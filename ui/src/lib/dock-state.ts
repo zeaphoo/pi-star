@@ -9,6 +9,7 @@
  * own preferences and live outside this module (see AppShell).
  */
 
+import { isRecord } from "./is-record";
 import { emptyCodeWorkspace, sanitizeCodeWorkspace, type CodeWorkspaceState } from "./code-workspace";
 import { emptyGitWorkspace, sanitizeGitWorkspace, type GitWorkspaceState } from "./git-workspace";
 import {
@@ -347,10 +348,6 @@ function storage(): Storage | null {
   } catch {
     return null;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 interface SanitizeBudget {

@@ -28,6 +28,7 @@
  * render through the same split diff view as the built-in edit tool.
  */
 
+import { isRecord } from "./is-record";
 import type { SplitDiffCell, SplitDiffFile, SplitDiffRow } from "./patch";
 
 export interface ApplyPatchPreviewFile {
@@ -54,10 +55,6 @@ export function getApplyPatchInputText(input: unknown, rawInput?: string): strin
     if (typeof value === "string" && value.length > 0) return value;
   }
   return typeof rawInput === "string" ? rawInput : "";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

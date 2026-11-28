@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getAgentDir, type LoadExtensionsResult } from "@earendil-works/pi-coding-agent";
 import { dump as stringifyYaml } from "js-yaml";
@@ -636,10 +637,6 @@ export function saveProjectSubagentProfile(cwd: string, profile: Omit<SubagentPr
 
 export function deleteProjectSubagentProfile(cwd: string, name: string): void {
   deleteSubagentProfile(cwd, "project", name);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 type ValidSubagentMetadataData = Record<string, unknown> & {

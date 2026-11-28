@@ -14,6 +14,7 @@ import {
 import type { GitFileStatus, GitFileStatusKind, GitStatusResponse } from "@/lib/git-types";
 import type { FileIndexEntry } from "@/lib/file-fuzzy";
 import { apiJson } from "@/lib/api-fetch";
+import { responseError } from "@/lib/errors";
 import {
   collectDroppedItems,
   fileUploadItems,
@@ -121,17 +122,6 @@ interface PendingConflict {
   items: UploadItem[];
   conflicts: string[];
   nonReplaceable: string[];
-}
-
-async function responseError(res: Response, fallback: string): Promise<Error> {
-  let message = `${fallback} (HTTP ${res.status})`;
-  try {
-    const data = await res.json() as { error?: string };
-    if (data.error) message = data.error;
-  } catch {
-    // ignore non-JSON error bodies
-  }
-  return new Error(message);
 }
 
 async function fetchEntries(dirPath: string, showHidden = false): Promise<FileNode[]> {

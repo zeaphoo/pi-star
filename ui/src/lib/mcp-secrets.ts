@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record";
 // Secret classification and masking for MCP server entries (ADR 0006). The
 // Settings panel and the trust dialog show a server's command, arguments and
 // URL to a browser that may be on another machine, and a project's `mcp.json`
@@ -475,10 +476,6 @@ export function argSecretParts(args: readonly string[]): string[] {
 export type LiteralSecretField =
   | { kind: "env" | "header"; name: string }
   | { kind: "oauth-client-secret" | "url" | "args" | "command" };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** A resolved value (env, header, `oauth.clientSecret`) written out rather than referenced or computed. */
 function isLiteral(value: string): boolean {

@@ -19,6 +19,7 @@ import {
   type ValueGrammar,
   type VsCodeInput,
 } from "./mcp-import-core";
+import { isRecord } from "./is-record";
 import { isSecretName } from "./mcp-secrets";
 import { literalWord, splitShellWords } from "./shell-words";
 
@@ -42,9 +43,9 @@ export interface EntryContext {
 /** A server read from the paste, or the note that says why it is not one. */
 export type EntryOutcome = { draft: ServerDraft } | { note: McpImportNote };
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+// Re-exported: the importer's modules take it from here, one definition lives
+// in lib/is-record.ts.
+export { isRecord };
 
 /** Keys that only Gemini's `settings.json` uses; its `$NAME` is a reference, unlike Claude's. */
 const GEMINI_KEYS = ["httpUrl", "trust", "includeTools", "excludeTools", "authProviderType", "targetAudience", "targetServiceAccount", "tcp"];

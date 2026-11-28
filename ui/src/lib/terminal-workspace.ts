@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record";
 /**
  * Project-scoped multi-tab, split-pane terminal layout.
  *
@@ -241,10 +242,6 @@ function storage(): Storage | null {
   } catch {
     return null;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function sanitizeNode(value: unknown, remaining: { count: number }): TerminalTreeNode | null {

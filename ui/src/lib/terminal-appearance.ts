@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record";
 import {
   fontFamilyCss,
   readFontPreference,
@@ -83,10 +84,6 @@ export const DEFAULT_TERMINAL_APPEARANCE: TerminalAppearance = {
   minimumContrastRatio: TERMINAL_CONTRAST_MIN,
   scrollback: 8000,
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));

@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record";
 /**
  * Project-scoped Git browser state.
  *
@@ -39,10 +40,6 @@ function storage(): Storage | null {
   } catch {
     return null;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Read one stored workspace; exported for the right dock's per-leaf copies. */

@@ -120,3 +120,31 @@ test("server rendering answers the default and touches no browser API", () => {
     globalThis.window = previous;
   }
 });
+test("a multi-field choice keeps its own shape — the store is for one value", async () => {
+  // pi-star stores the chat appearance (width and font size) and the font
+  // preferences (family and weight per kind) as objects with their own
+  // defaults and validation, and the theme resolves `auto` against the system.
+  // Those keep their own hooks; this pins that the store is not stretched to
+  // hold them: it stores text, and a caller that needs a record composes one
+  // (lib/terminal-appearance.ts) rather than teaching the store its shape.
+  const b = browser();
+  b.install();
+  const store = createStoredChoice({
+    key: "pi-test-record",
+    fallback: { width: 820, fontSize: 14 },
+    parse: (raw) => {
+      try {
+        const value = JSON.parse(raw);
+        return typeof value.width === "number" && typeof value.fontSize === "number"
+          ? { width: value.width, fontSize: value.fontSize }
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    serialize: (value) => JSON.stringify(value),
+  });
+  store.set({ width: 1000, fontSize: 16 });
+  assert.equal(b.stored.get("pi-test-record"), '{"width":1000,"fontSize":16}');
+  assert.deepEqual(store.get(), { width: 1000, fontSize: 16 });
+});

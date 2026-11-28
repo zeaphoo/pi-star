@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record";
 import type { McpConfigFieldRef } from "./api-types";
 
 // Which values of an `mcp.json` entry pi resolves before it connects, and the
@@ -17,10 +18,6 @@ export interface McpResolvedConfigValue extends McpConfigFieldRef {
 export interface McpConfigValueParsers {
   isCommandConfigValue(value: string): boolean;
   getConfigValueEnvVarNames(value: string): string[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringEntries(value: unknown): [string, string][] {

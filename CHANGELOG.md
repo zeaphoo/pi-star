@@ -76,9 +76,17 @@
 
 ### Changed
 
+- **一个 `isRecord`**：客户端原先有 19 份同义实现，统一到 `lib/is-record.ts`；
+  `lib/mcp-import-json.ts` 继续 re-export，导入方的既有路径不变。
+- **一个错误读取**：`lib/errors.ts` 的 `errorMessage` / `responseErrorMessage` / `responseError`
+  取代 `useSessionUiState`、`ProjectTrustDialog`、`FileExplorer` 里各自的副本，HTTP 错误的文案
+  统一为「服务端的 `error`，否则 `fallback (HTTP 状态)`」。
+- **代码主题与终端主题也走同一套存储**：这两个钩子同样是单值 + 文档副作用，已迁到
+  `createStoredChoice`；外观/字体/主题这三个多字段（且各自带校验、系统色偏好解析）的钩子保持原样，
+  这是 pi-star 与 pi-web 的差异所在，不为统一而扭曲它们。
 - **每个浏览器的选择用同一套存储**：新增 `lib/stored-choice.ts`（快照 + `storage` 跨标签页同步 +
-  浏览器拒存时仍留在内存），回车发送、文件图标风格与图标主题三个 hook 改用它；其余主题/外观 hook
-  可按同样形状迁移。顺带修掉「浏览器拒存后重新挂载丢选择」（此前只有回车发送处理了）。
+  浏览器拒存时仍留在内存），回车发送、文件图标风格、图标主题、代码主题与终端主题改用它。
+  顺带修掉「浏览器拒存后重新挂载丢选择」（此前只有回车发送处理了）。
 - **请求统一走 `apiFetch` / `apiJson`**：本批新增的调用点（`#` 引用的会话读取、上传预检、
   文件树的 mkdir/move/rename/delete）改用既有的 `apiJson`（超时 + 用服务端的 `error` 文案抛错），
   不再各自手写 `response.ok` 检查。

@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record";
 import type { Tab } from "@/components/TabBar";
 import { openFileTab, rewriteFileTabPaths } from "@/components/file-tab-state";
 import type { FileLineRange } from "@/lib/file-links";
@@ -76,10 +77,6 @@ export function saveMainView(view: MainView): void {
   } catch {
     // Storage is best-effort.
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function sanitizeTab(value: unknown): Tab | null {
