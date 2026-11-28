@@ -13,7 +13,7 @@ UI 已从 pi-web `v0.13.0` 同步到 `v0.15.0`（侧聊 `/side` 除外，保留 
 | 组 | 状态 | 说明 |
 | --- | --- | --- |
 | 会话扫描/增量索引 | ✅ | 文件指纹缓存 + 并行解析 + 持久化 `pi-star-session-index.json`；命中后约 20ms |
-| 会话读取/树/上下文分页 | ✅ | 活动分支、tail/before、summary 列表、projectRoot/branch |
+| 会话读取/树/上下文分页 | ✅ | 活动分支、tail/before、summary 列表、projectRoot/branch；`/reference` 把一条分支渲染成有界转录，供对话里的 `#` 引用使用 |
 | 会话写操作 | ✅ | rename、delete、delete-many、fork、stats、search、export |
 | 会话自动命名 | ✅ | 调用当前/默认模型生成标题；无可用模型时回退到本地截取 |
 | 侧边栏 UI 状态 | ✅ | 加锁、原子写、revision、损坏备份 |

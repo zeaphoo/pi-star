@@ -108,6 +108,8 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
       historyMenuOpen: false, inputHistory: ["previous"], historyActiveIndex: 0,
       slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [{}], slashActiveIndex: 0,
       atMenuOpen: false, atQuery: null, atMatches: [{}], atActiveIndex: 0,
+      hashMenuOpen: false, hashQuery: null, hashMatches: [{}], hashActiveIndex: 0,
+      setHashMenuOpen() {}, setHashActiveIndex() {}, applyHashCompletion() { action = "session"; },
       onSteer() {}, onFollowUp() {},
       sendQueued(mode) { action = mode; }, handleSend() { action = "send"; },
       applySlashCommand() { action = "slash"; },
@@ -300,6 +302,9 @@ test("file mention arrows wrap around the match list", () => {
       historyMenuOpen: false, inputHistory: [], historyActiveIndex: 0,
       slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [], slashActiveIndex: 0,
       atMenuOpen: true, atQuery: {}, atMatches: Array.from({ length }, () => ({})), atActiveIndex,
+      // The `#` picker is closed here: its keys are checked first in the handler.
+      hashMenuOpen: false, hashQuery: null, hashMatches: [], hashActiveIndex: 0,
+      setHashMenuOpen() {}, setHashActiveIndex() {}, applyHashCompletion() {},
       onSteer() {}, onFollowUp() {},
       sendQueued() {}, handleSend() {},
       applySlashCommand() {},
@@ -1116,4 +1121,52 @@ test("grows the composer to its text and hides the scrollbar until the text is t
   autoGrowTextarea(tall);
   assert.equal(tall.style.height, "200px", "the box caps at 200 px");
   assert.equal(tall.style.overflowY, "auto", "capped text scrolls");
+});
+
+test("the session picker's arrows wrap and Escape closes it", () => {
+  const source = ts.createSourceFile("ChatInput.tsx", readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  function findHandler(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "handleKeyDown") {
+      return node.initializer.arguments[0];
+    }
+    return ts.forEachChild(node, findHandler);
+  }
+  const script = new Script(ts.transpileModule(findHandler(source).getText(source), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  }).outputText);
+
+  function press(key, hashActiveIndex, length) {
+    const seen = { index: null, closed: false, chose: null };
+    const handler = script.runInNewContext({
+      Date: { now: () => 1000 },
+      COMPOSITION_END_ENTER_GRACE_MS: 100,
+      isMobile: false, isStreaming: false, enterSendMode: "enter",
+      isComposingRef: { current: false }, lastCompositionEndAtRef: { current: 0 },
+      historyMenuOpen: false, inputHistory: [], historyActiveIndex: 0,
+      slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [], slashActiveIndex: 0,
+      atMenuOpen: false, atQuery: null, atMatches: [], atActiveIndex: 0,
+      hashMenuOpen: true, hashQuery: { start: 0, query: "" }, hashMatches: Array.from({ length }, () => ({ id: "s" })), hashActiveIndex,
+      setHashActiveIndex(update) {
+        seen.index = typeof update === "function" ? update(hashActiveIndex) : update;
+      },
+      setHashMenuOpen(value) { seen.closed = value === false; },
+      applyHashCompletion(choice) { seen.chose = choice; },
+      onSteer() {}, onFollowUp() {}, sendQueued() {}, handleSend() {},
+      applySlashCommand() {}, isExactSlashCommand() { return false; }, value: "#",
+      setSlashMenuOpen() {}, setAtMenuOpen() {}, applyAtCompletion() {}, applyHistoryInput() {},
+      cycleListIndex,
+    });
+    handler({
+      key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
+      nativeEvent: { isComposing: false, keyCode: 0 },
+      preventDefault() {},
+    });
+    return seen;
+  }
+
+  assert.equal(press("ArrowDown", 0, 3).index, 1);
+  assert.equal(press("ArrowDown", 2, 3).index, 0);
+  assert.equal(press("ArrowUp", 0, 3).index, 2);
+  assert.equal(press("Escape", 0, 3).closed, true);
+  assert.equal(press("Enter", 1, 3).chose?.id, "s");
 });

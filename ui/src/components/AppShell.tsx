@@ -38,6 +38,7 @@ import {
   type MainView,
 } from "@/lib/code-workspace";
 import { agentTabSessionId, openFileTab, rewriteFileTabPaths, saveFileViewerState } from "./file-tab-state";
+import { sessionDeepLink } from "@/lib/session-links";
 import type { FileLineRange, FileLinkTarget } from "@/lib/file-links";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
@@ -1592,6 +1593,34 @@ export function AppShell() {
   }, [isMobile]);
 
   const closeSubagentDialog = useCallback(() => setSubagentDialog(null), []);
+
+  /** What the composer's `#` picker offers: this project's sessions first, then the rest. */
+  const sessionChoices = useMemo(() => {
+    const projectRoot = selectedSession?.projectRoot ?? selectedSession?.cwd ?? null;
+    const candidates = sessionCatalog.filter((session) => session.relation?.kind !== "subagent");
+    const score = (session: typeof candidates[number]) => (
+      projectRoot && (session.projectRoot === projectRoot || session.cwd === projectRoot) ? 0 : 1
+    );
+    return [...candidates]
+      .sort((a, b) => score(a) - score(b) || (b.modified ?? "").localeCompare(a.modified ?? ""))
+      .slice(0, 200)
+      .map((session) => ({
+        id: session.id,
+        title: session.name || session.firstMessage || session.id.slice(0, 8),
+        cwd: session.cwd,
+        modified: session.modified,
+      }));
+  }, [selectedSession?.cwd, selectedSession?.projectRoot, sessionCatalog]);
+
+  /** A session quoted by a `#` reference opens here, as its sidebar row does. */
+  const handleOpenQuotedSession = useCallback((sessionId: string) => {
+    const target = sessionCatalog.find((entry) => entry.id === sessionId);
+    if (target) {
+      handleSelectSession(target);
+      return;
+    }
+    window.location.href = `${window.location.pathname}${sessionDeepLink(sessionId)}`;
+  }, [handleSelectSession, sessionCatalog]);
 
   // The agent switcher's row button: opens the transcript, or closes the same
   // one when it is already showing.
@@ -3169,6 +3198,8 @@ export function AppShell() {
               onOpenSettings={openSettingsSection}
               onContextUsageChange={handleContextUsageChange}
                   onOpenFile={handleOpenArtifactFile}
+                  onOpenSession={handleOpenQuotedSession}
+                  sessionChoices={sessionChoices}
                   missingWrittenPaths={missingArtifactPaths}
                   onArtifactsChange={handleArtifactsChange}
                   onFilesUploaded={handleExplorerRefresh}

@@ -51,6 +51,7 @@ import { updateExtensionWidgets } from "@/lib/extension-widgets";
 import { bareMcpOpensSettings } from "@/lib/mcp-command";
 import type { SettingsSection } from "@/lib/settings-navigation";
 import { withTranscriptNotices, type TranscriptNotice } from "@/lib/transcript-notices";
+import { expandSessionReferences, fetchSessionReference } from "@/lib/session-reference";
 import {
   enqueueExtensionUiRequest,
   removeExtensionUiRequest,
@@ -2219,6 +2220,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return;
       }
     }
+    // A `#` session reference is quoted into the message once, as it is sent;
+    // the draft keeps the compact token. The restore path below keeps the
+    // user's own text, so a failed send returns the token, not the quote.
+    const expandedMessage = await expandSessionReferences(message, fetchSessionReference).catch(() => message);
     const isSlashCommandPrompt = !images?.length && trimmedMessage.startsWith("/");
 
     const isBashCommand = !images?.length && trimmedMessage.startsWith("!");
@@ -2300,7 +2305,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         promptRequestStarted = true;
         const queuedAck = await sendAgentCommand<{ queued?: boolean }>(sid, {
           type: "prompt",
-          message,
+          message: expandedMessage,
           ...(piImages?.length ? { images: piImages } : {}),
         });
         if (queuedAck?.queued) dropOptimisticUserMessage();
@@ -2311,7 +2316,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         promptRequestStarted = true;
         const queuedAck = await sendAgentCommand<{ queued?: boolean }>(session.id, {
           type: "prompt",
-          message,
+          message: expandedMessage,
           ...(piImages?.length ? { images: piImages } : {}),
         });
         if (queuedAck?.queued) dropOptimisticUserMessage();
@@ -2957,7 +2962,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     try {
       await sendAgentCommand(sid, {
         type: "prompt",
-        message,
+        message: await expandSessionReferences(message, fetchSessionReference).catch(() => message),
         streamingBehavior: behavior,
         ...(piImages?.length ? { images: piImages } : {}),
       });

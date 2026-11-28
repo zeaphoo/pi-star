@@ -26,6 +26,8 @@ import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { isBareMcpCommand, isBuiltinMcpCommand } from "@/lib/mcp-command";
 import { FileIcon, FolderIcon } from "./FileIcons";
+import { sessionReferenceToken } from "@/lib/session-reference";
+import { formatShortRelativeTime } from "@/lib/i18n/format";
 import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -45,6 +47,27 @@ import { AgentBackendSelector, type AgentBackendOption } from "./AgentBackendSel
 
 export { filterModelOptions } from "./ModelSelector";
 
+/** One session the `#` picker offers; its title is the token's link text. */
+export interface SessionChoice {
+  id: string;
+  title: string;
+  cwd?: string;
+  modified?: string;
+}
+
+/** The `#` token being typed before the caret: where it starts and its query. */
+interface HashQueryMatch {
+  start: number;
+  query: string;
+}
+
+function extractHashQuery(text: string): HashQueryMatch | null {
+  const match = /(^|[\s])#([^\s#]*)$/.exec(text);
+  if (!match) return null;
+  // The `#` itself, not the whitespace before it.
+  return { start: match.index + match[1].length, query: match[2] };
+}
+
 export interface AttachedImage {
   data: string;   // base64, no prefix
   mimeType: string;
@@ -53,6 +76,8 @@ export interface AttachedImage {
 
 interface Props {
   onSend: (message: string, images?: AttachedImage[]) => void;
+  /** Sessions a `#` reference may quote, newest first (the composer's own project first). */
+  sessionChoices?: SessionChoice[];
   onAbort: () => void;
   onSteer?: (message: string, images?: AttachedImage[]) => void;
   onFollowUp?: (message: string, images?: AttachedImage[]) => void;
@@ -740,9 +765,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   draftKey,
   cwd,
   onAttachFiles,
+  sessionChoices,
   compact = false,
 }: Props, ref) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { fontSize } = useChatAppearance();
   const { ui: uiFontFamily, uiWeight } = useFontPreferences();
   const isMobile = useIsMobile();
@@ -764,6 +790,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const [slashMenuMaxHeight, setSlashMenuMaxHeight] = useState<number | null>(null);
   const [atQuery, setAtQuery] = useState<AtQueryMatch | null>(null);
   const [atMenuOpen, setAtMenuOpen] = useState(false);
+  const [hashQuery, setHashQuery] = useState<HashQueryMatch | null>(null);
+  const [hashMenuOpen, setHashMenuOpen] = useState(false);
+  const [hashActiveIndex, setHashActiveIndex] = useState(0);
+  const hashItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [atMenuMaxHeight, setAtMenuMaxHeight] = useState<number | null>(null);
   const [atActiveIndex, setAtActiveIndex] = useState(0);
   const [imageWarningDismissed, setImageWarningDismissed] = useState(false);
@@ -1216,6 +1246,52 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     setAtQuery(extractAtQuery(text.slice(0, pos)));
   }, [cwd]);
 
+  const updateHashQuery = useCallback((text: string, cursor: number | null) => {
+    const pos = cursor ?? text.length;
+    setHashQuery(extractHashQuery(text.slice(0, pos)));
+  }, []);
+
+  const hashChoices = sessionChoices ?? [];
+  const hashMatches = React.useMemo(() => {
+    const query = hashQuery?.query.trim().toLocaleLowerCase() ?? "";
+    const matches = query
+      ? hashChoices.filter((choice) => `${choice.title} ${choice.cwd ?? ""}`.toLocaleLowerCase().includes(query))
+      : hashChoices;
+    return matches.slice(0, 50);
+  }, [hashChoices, hashQuery]);
+
+  // Open the picker when a `#` token appears or changes; Escape closes it until
+  // the token changes again, as the @ menu does.
+  const hashTokenKey = hashQuery === null ? null : `${hashQuery.start}:${hashQuery.query}`;
+  useEffect(() => {
+    if (hashTokenKey === null) {
+      setHashMenuOpen(false);
+      setHashActiveIndex(0);
+      return;
+    }
+    setHashMenuOpen(true);
+    setHashActiveIndex(0);
+  }, [hashTokenKey]);
+
+  useEffect(() => {
+    if (hashActiveIndex >= hashMatches.length) setHashActiveIndex(Math.max(0, hashMatches.length - 1));
+  }, [hashMatches.length, hashActiveIndex]);
+
+  useEffect(() => {
+    if (!hashMenuOpen) return;
+    hashItemRefs.current[hashActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [hashActiveIndex, hashMenuOpen]);
+
+  const applyHashCompletion = useCallback((choice: SessionChoice) => {
+    const ta = textareaRef.current;
+    if (!ta || !hashQuery) return;
+    const token = sessionReferenceToken({ id: choice.id, title: choice.title });
+    // A space after the token: the sentence goes on, and the token reads back.
+    replaceTextareaRange(ta, hashQuery.start, hashQuery.start + 1 + hashQuery.query.length, `${token} `, token.length + 1);
+    setHashQuery(null);
+    setHashMenuOpen(false);
+  }, [hashQuery]);
+
   const atQueryText = atQuery?.query ?? null;
   const atLocalMatches: FileIndexEntry[] = React.useMemo(() => (
     atQueryText !== null && fileIndex && fileIndex.cwd === cwd
@@ -1538,6 +1614,29 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
       // @ file menu — skip while composing so IME candidate navigation
       // (arrows/Enter/Tab) is never intercepted.
+      if (hashMenuOpen && hashQuery !== null && !isComposing) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, 1));
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, -1));
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setHashMenuOpen(false);
+          return;
+        }
+        if ((e.key === "Tab" || acceptShortcut) && hashMatches[hashActiveIndex]) {
+          e.preventDefault();
+          applyHashCompletion(hashMatches[hashActiveIndex]);
+          return;
+        }
+      }
+
       if (atMenuOpen && atQuery !== null && !isComposing) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
@@ -2245,6 +2344,73 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </div>
             </div>
           )}
+          {hashMenuOpen && hashQuery !== null && (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: "calc(100% + 8px)",
+                zIndex: 121,
+                background: "var(--bg)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                boxShadow: "0 -6px 20px rgba(0,0,0,0.12)",
+                overflow: "hidden",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                maxHeight: "min(48vh, 400px)",
+              }}
+            >
+              <div style={{ padding: "8px 10px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11, color: "var(--text-dim)", flexShrink: 0 }}>
+                <span>{t("chat.sessionReferences", { count: hashMatches.length })}</span>
+                <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
+              </div>
+              <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 4 }}>
+                {hashMatches.length === 0 ? (
+                  <div style={{ padding: "6px 8px", fontSize: 12, color: "var(--text-dim)" }}>{t("chat.noMatchingSessions")}</div>
+                ) : hashMatches.map((choice, index) => {
+                  const active = index === hashActiveIndex;
+                  const project = choice.cwd ? choice.cwd.split(/[\\/]/).pop() ?? "" : "";
+                  const updated = choice.modified ? formatShortRelativeTime(choice.modified, locale, new Date()) : "";
+                  return (
+                    <button
+                      key={choice.id}
+                      ref={(node) => { hashItemRefs.current[index] = node; }}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applyHashCompletion(choice);
+                      }}
+                      onMouseEnter={() => setHashActiveIndex(index)}
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        alignItems: "baseline",
+                        gap: 8,
+                        padding: "6px 8px",
+                        border: "none",
+                        borderRadius: 6,
+                        background: active ? "var(--bg-selected)" : "none",
+                        color: "var(--text)",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {choice.title || choice.id.slice(0, 8)}
+                      </span>
+                      <span style={{ flexShrink: 0, fontSize: 10.5, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "40%" }}>
+                        {[project, updated].filter(Boolean).join(" · ")}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {atMenuOpen && atQuery !== null && (() => {
             const indexLoading = fileIndexLoading && (!fileIndex || fileIndex.cwd !== cwd);
              const matchCountLabel = atMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: atMatches.length });
@@ -2377,10 +2543,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               setValue(e.target.value);
               setHistoryMenuOpen(false);
               updateAtQuery(e.target.value, e.target.selectionStart);
+              updateHashQuery(e.target.value, e.target.selectionStart);
             }}
             onSelect={(e) => {
               const el = e.currentTarget;
               updateAtQuery(el.value, el.selectionStart);
+              updateHashQuery(el.value, el.selectionStart);
             }}
             onKeyDown={handleKeyDown}
             onCompositionStart={() => {
@@ -2391,6 +2559,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               lastCompositionEndAtRef.current = Date.now();
               const el = e.currentTarget;
               updateAtQuery(el.value, el.selectionStart);
+              updateHashQuery(el.value, el.selectionStart);
             }}
             onInput={handleInput}
             onPaste={handlePaste}

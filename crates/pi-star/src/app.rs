@@ -45,6 +45,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(routes::sessions::auto_name),
         )
         .route("/sessions/{id}/entries", get(routes::sessions::entries))
+        .route("/sessions/{id}/reference", get(routes::sessions::reference))
         .route(
             "/sessions/{id}/entries/{entry_id}",
             get(routes::sessions::entry),

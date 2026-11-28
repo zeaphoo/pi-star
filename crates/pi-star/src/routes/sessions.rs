@@ -867,6 +867,82 @@ pub async fn entries(
     }))
 }
 
+/// `GET /sessions/{id}/reference` — one session's active branch as the bounded
+/// transcript a `#` session reference quotes.
+///
+/// The chat writes that quote into the prompt it sends, so a refresh, a fork
+/// and pi's own resume all read the same text. Tool calls and results stay out
+/// (the quote is the conversation, not the work log); over the caps the
+/// beginning and the recent end are kept in whole turns, with a note saying
+/// how many messages are left out.
+pub async fn reference(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let Some(path) = session_path(state.config.clone(), id.clone()).await else {
+        return not_found("Session not found");
+    };
+    let read_path = path.clone();
+    let prepared = match blocking(move || -> Result<_, String> {
+        let session = read_session(&read_path).map_err(|error| error.to_string())?;
+        let leaf = session.leaf_id();
+        let text = pi_star_core::session_reference::session_to_markdown(&session.entries, leaf.as_deref());
+        let info = session.info();
+        let modified = std::fs::metadata(&read_path)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|elapsed| {
+                let seconds = elapsed.as_secs();
+                // ISO 8601, UTC, second precision: what the chat's tooltip reads.
+                let days = seconds / 86_400;
+                let time = seconds % 86_400;
+                let (year, month, day) = civil_from_days(days as i64);
+                format!(
+                    "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+                    time / 3600,
+                    (time % 3600) / 60,
+                    time % 60
+                )
+            });
+        Ok((text, info, modified))
+    })
+    .await
+    {
+        Ok(prepared) => prepared,
+        Err(response) => return response,
+    };
+    let (text, info, modified) = match prepared {
+        Ok(prepared) => prepared,
+        Err(error) => return internal(error),
+    };
+    no_store(json!({
+        "id": id,
+        "path": path.to_string_lossy(),
+        "title": info.name,
+        "cwd": info.cwd,
+        "modified": modified,
+        "markdown": text.markdown,
+        "messageCount": text.message_count,
+        "omittedMessages": text.omitted_messages,
+    }))
+}
+
+/// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's
+/// `civil_from_days`), so the reference needs no date library.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
 /// `GET /sessions/{id}/entries/{entry_id}` — one raw entry, no preview cap.
 /// The trace detail panel asks for this when a block arrived truncated.
 pub async fn entry(

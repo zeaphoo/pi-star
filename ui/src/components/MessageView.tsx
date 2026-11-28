@@ -36,6 +36,7 @@ import { mcpToolLabel, prettyMcpResultText } from "@/lib/mcp-tool-display";
 import { streamRateKey, streamRateStart, streamTokensPerSecond, type StreamRateStart } from "@/lib/stream-token-rate";
 import { formatNoticeTokens, getTranscriptNotices } from "@/lib/transcript-notices";
 import { TRANSCRIPT_NOTICE_WARNING_COLOR, transcriptNoticeText } from "@/components/TranscriptNotices";
+import { messageSegments, type SessionReferenceView } from "@/lib/session-reference";
 import type {
   AgentMessage,
   UserMessage,
@@ -110,6 +111,63 @@ const thinkingContentCache = new Map<string, Promise<string>>();
 // scroll area around the oversized message's own and shows two scrollbars (#1825).
 const USER_TEXT_MAX_HEIGHT = 300;
 
+/**
+ * One quoted session inside a sent message (what a `#` reference became):
+ * a single line by default — title, message count, a link to that session —
+ * expanding to the text the model actually read. Quoting a long conversation
+ * must not push the rest of the transcript off the screen, so it starts
+ * collapsed, and a quote that left messages out says so.
+ */
+const SessionReferenceBlock = memo(function SessionReferenceBlock({ reference, onOpenSession }: {
+  reference: SessionReferenceView;
+  onOpenSession?: (sessionId: string) => void;
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const title = reference.title.trim() || reference.id.slice(0, 8);
+  const project = reference.cwd ? reference.cwd.split(/[\\/]/).pop() ?? "" : "";
+  const details = [
+    reference.messages === null ? null : t("chat.referencedMessages", { count: reference.messages }),
+    reference.omitted > 0 ? t("chat.referencedOmitted", { count: reference.omitted }) : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div style={{ border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg-panel)", margin: "4px 0", overflow: "hidden" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", minWidth: 0 }}>
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          aria-expanded={expanded}
+          title={reference.path}
+          style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1, padding: 0, border: "none", background: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 12, textAlign: "left" }}
+        >
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 0.12s" }}>
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+          <span style={{ color: "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+          {details && <span style={{ color: "var(--text-dim)", flexShrink: 0 }}>{details}</span>}
+          {project && <span style={{ color: "var(--text-dim)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>· {project}</span>}
+        </button>
+        {onOpenSession && (
+          <button
+            type="button"
+            onClick={() => onOpenSession(reference.id)}
+            title={t("chat.openReferencedSession")}
+            aria-label={t("chat.openReferencedSession")}
+            style={{ flexShrink: 0, padding: "1px 6px", border: "1px solid var(--border)", borderRadius: 5, background: "transparent", color: "var(--text-muted)", cursor: "pointer", fontSize: 11 }}
+          >
+            {t("chat.open")}
+          </button>
+        )}
+      </div>
+      {expanded && (
+        <pre style={{ margin: 0, padding: "6px 8px", borderTop: "1px solid var(--border)", maxHeight: 420, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "var(--font-mono)", fontSize: 11.5, lineHeight: 1.55, color: "var(--text-muted)" }}>
+          {reference.body}
+        </pre>
+      )}
+    </div>
+  );
+});
+
 function loadThinkingContent(sessionId: string, entryId: string, blockIndex: number): Promise<string> {
   const key = `${sessionId}:${entryId}:${blockIndex}`;
   const cached = thinkingContentCache.get(key);
@@ -146,6 +204,8 @@ interface Props {
   modelNames?: Record<string, string>;
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
+  /** Open a session quoted by a `#` reference. */
+  onOpenSession?: (sessionId: string) => void;
   missingWrittenPaths?: ReadonlySet<string>;
   onOpenSubagent?: (sessionId: string, label: string) => void;
   entryId?: string;
@@ -241,9 +301,9 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, missingWrittenPaths, onOpenSubagent, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
-    return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
+    return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
     return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
@@ -296,10 +356,12 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.compactError === next.compactError;
 });
 
-function UserMessageView({ message, cwd, onOpenFile, entryId, forkEntryId, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing }: {
+function UserMessageView({ message, cwd, onOpenFile, onOpenSession, entryId, forkEntryId, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing }: {
   message: UserMessage;
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
+  /** Open a session quoted by a `#` reference. */
+  onOpenSession?: (sessionId: string) => void;
   entryId?: string;
   forkEntryId?: string;
   onFork?: (entryId: string) => void;
@@ -490,7 +552,11 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, forkEntryId, onFor
           ) : (
           <>
           {imageBlocksNode}
-          {content && <SafeMarkdownBody className="markdown-user-message" maxHeight={USER_TEXT_MAX_HEIGHT} keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{content}</SafeMarkdownBody>}
+          {content && messageSegments(content).map((segment, index) => (
+            segment.kind === "reference"
+              ? <SessionReferenceBlock key={`reference-${index}`} reference={segment.reference} onOpenSession={onOpenSession} />
+              : <SafeMarkdownBody key={`text-${index}`} className="markdown-user-message" maxHeight={USER_TEXT_MAX_HEIGHT} keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{segment.text}</SafeMarkdownBody>
+          ))}
           </>
           )}
         </div>

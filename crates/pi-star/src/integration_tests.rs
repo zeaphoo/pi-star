@@ -199,6 +199,30 @@ async fn health_and_static_spa() {
 }
 
 #[tokio::test]
+async fn a_session_reference_quotes_its_active_branch() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri(format!("/api/sessions/{}/reference", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The quote is the conversation: the fixture's user message and reply, with
+    // the path the agent may open and what the chat reads back.
+    assert_eq!(body["id"], fixture.session_id);
+    let markdown = body["markdown"].as_str().unwrap();
+    assert!(markdown.contains("hello fixture"), "{markdown}");
+    assert!(body["path"].as_str().unwrap().ends_with(".jsonl"));
+    assert!(body["messageCount"].as_u64().unwrap() >= 2);
+    assert_eq!(body["omittedMessages"], 0);
+}
+
+#[tokio::test]
 async fn transcript_notices_follow_the_switch_and_the_project_file() {
     let temp = tempfile::tempdir().unwrap();
     let agent_dir = temp.path().join("agent");
