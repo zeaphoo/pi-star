@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.1.0-rc.6] - 2026-11-28
+
 ### Added
 
 - **用 `#` 引用其他会话**：在输入框输入 `#` 打开会话选择器（本项目优先，其余按最近更新排序），
@@ -466,7 +468,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.1.0-rc.5...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.1.0-rc.6...HEAD
+[0.1.0-rc.6]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.6
 [0.1.0-rc.5]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.5
 [0.1.0-rc.4]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.4
 [0.1.0-rc.3]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.3
