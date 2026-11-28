@@ -620,8 +620,59 @@ pub fn validate_upload_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Refuses an entry whose own name is `.git` (in any case a case-insensitive
+/// disk or Windows' dropped trailing dots reads as it). Deleting, renaming or
+/// moving a repository's metadata would break the checkout, and pi-web refuses
+/// the same names in every file action.
+pub fn refuse_git_entry(path: &Path) -> Result<()> {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return Ok(());
+    };
+    if is_git_name(name) {
+        return Err(anyhow!("Refusing to touch .git"));
+    }
+    Ok(())
+}
+
+/// Refuses a folder that any git checkout is built on: the folder holds a
+/// worktree (`.git/worktrees/*`) whose gitdir points at a path below it, so
+/// moving the folder would leave every worktree pointing at nothing.
+///
+/// Only a folder is checked, only one level, and only when it has a `.git`
+/// directory of its own: an ordinary folder is not walked.
+pub fn refuse_worktree_holder(path: &Path) -> Result<()> {
+    let git = path.join(".git");
+    if !git.is_dir() {
+        return Ok(());
+    }
+    let worktrees = git.join("worktrees");
+    let Ok(entries) = fs::read_dir(&worktrees) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let gitdir = entry.path().join("gitdir");
+        let Ok(text) = fs::read_to_string(&gitdir) else {
+            continue;
+        };
+        let target = PathBuf::from(text.trim());
+        let target = if target.is_absolute() {
+            target
+        } else {
+            gitdir.parent().unwrap_or(&gitdir).join(target)
+        };
+        let target = target.canonicalize().unwrap_or(target);
+        if target.starts_with(path.canonicalize().unwrap_or_else(|_| path.to_path_buf())) {
+            return Err(anyhow!(
+                "Refusing a folder a worktree is checked out from"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Delete a file or a directory tree. Symlinks remove only the link.
 pub fn delete_entry(path: &Path) -> Result<()> {
+    refuse_git_entry(path)?;
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() {
         fs::remove_dir_all(path)?;
@@ -637,6 +688,11 @@ pub fn delete_entry(path: &Path) -> Result<()> {
 /// existing destination. The caller has already checked the allowed roots.
 pub fn rename_entry(path: &Path, new_name: &str) -> Result<PathBuf> {
     let name = validate_entry_name(new_name)?;
+    if is_git_name(name) {
+        return Err(anyhow!("Refusing to name an entry .git"));
+    }
+    refuse_git_entry(path)?;
+    refuse_worktree_holder(path)?;
     let parent = path
         .parent()
         .ok_or_else(|| anyhow!("Cannot rename a filesystem root"))?;
@@ -654,6 +710,10 @@ pub fn rename_entry(path: &Path, new_name: &str) -> Result<PathBuf> {
 /// that already exists. The caller has already checked the allowed roots.
 pub fn create_directory(parent: &Path, name: &str) -> Result<PathBuf> {
     let name = validate_entry_name(name)?;
+    if is_git_name(name) {
+        return Err(anyhow!("Refusing to name a folder .git"));
+    }
+    refuse_git_entry(parent)?;
     let destination = parent.join(name);
     if fs::symlink_metadata(&destination).is_ok() {
         return Err(anyhow!("An entry with that name already exists"));
@@ -674,6 +734,15 @@ pub fn move_entry(path: &Path, destination_dir: &Path) -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("Cannot move a filesystem root"))?;
     if !destination_dir.is_dir() {
         return Err(anyhow!("The destination is not a folder"));
+    }
+    refuse_git_entry(path)?;
+    refuse_worktree_holder(path)?;
+    // The folder it goes into, and every folder on the way to it, stays out of
+    // a checkout's metadata: a move writes nothing inside `.git`.
+    let mut ancestor = Some(destination_dir);
+    while let Some(dir) = ancestor {
+        refuse_git_entry(dir)?;
+        ancestor = dir.parent();
     }
     // `rename` moves the link itself, never what it names.
     let metadata = fs::symlink_metadata(path)?;
@@ -1028,6 +1097,50 @@ mod tests {
         // Nothing on the way: "b.txt" inside a missing folder is no conflict.
         let (conflicts, _) = inspect_upload_targets(root, &["missing/b.txt".to_string()]);
         assert!(conflicts.is_empty());
+    }
+
+    #[test]
+    fn no_file_action_touches_git_or_a_worktrees_checkout() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::create_dir_all(root.join(".git").join("objects")).unwrap();
+        std::fs::write(root.join(".git/config"), "x").unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.ts"), "x").unwrap();
+
+        // `.git` in any case, and with Windows' dropped trailing dots, is refused
+        // by every action.
+        for git_name in [".git", ".GIT", ".git."] {
+            let path = root.join(git_name);
+            std::fs::create_dir_all(&path).unwrap();
+            assert!(delete_entry(&path).is_err(), "delete {git_name}");
+            assert!(rename_entry(&path, "metadata").is_err(), "rename {git_name}");
+            assert!(move_entry(&path, &root.join("src")).is_err(), "move {git_name}");
+            assert!(create_directory(root, git_name).is_err(), "mkdir {git_name}");
+            std::fs::remove_dir_all(&path).unwrap();
+        }
+        // An entry cannot be renamed to `.git` either, and nothing moves into one.
+        assert!(rename_entry(&root.join("src/a.ts"), ".git").is_err());
+        let git = root.join(".git");
+        assert!(move_entry(&root.join("src/a.ts"), &git).is_err());
+        assert!(create_directory(&git, "nested").is_err());
+        assert!(std::fs::read_to_string(root.join("src/a.ts")).is_ok());
+
+        // A folder a worktree is checked out from is not moved or renamed.
+        let project = root.join("project");
+        let checkout = project.join("feature");
+        std::fs::create_dir_all(project.join(".git").join("worktrees").join("feature")).unwrap();
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(
+            project.join(".git/worktrees/feature/gitdir"),
+            checkout.join(".git").to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+        std::fs::write(checkout.join(".git"), format!("gitdir: {}\n", project.join(".git/worktrees/feature").display())).unwrap();
+        std::fs::create_dir_all(root.join("elsewhere")).unwrap();
+        assert!(move_entry(&project, &root.join("elsewhere")).is_err());
+        assert!(rename_entry(&project, "moved-project").is_err());
+        assert!(project.join("feature").is_dir());
     }
 
     #[test]
