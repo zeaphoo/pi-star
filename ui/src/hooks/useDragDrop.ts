@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import type { DroppedItem } from "@/lib/file-upload-client";
+import type { DroppedFolderEntry, DroppedItem } from "@/lib/file-upload-client";
 
 function hasDraggedFiles(e: React.DragEvent): boolean {
   return Array.from(e.dataTransfer.items).some((item) => item.kind === "file");
@@ -18,7 +18,7 @@ export function droppedItems(dataTransfer: DataTransfer): DroppedItem[] {
     if (item.kind !== "file") continue;
     const entry = item.webkitGetAsEntry?.();
     if (entry?.isDirectory) {
-      items.push({ kind: "folder", name: entry.name });
+      items.push({ kind: "folder", name: entry.name, entry: entry as unknown as DroppedFolderEntry });
       continue;
     }
     const file = item.getAsFile();

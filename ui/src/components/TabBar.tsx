@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { FileIcon } from "./FileIcons";
 import { useI18n } from "@/hooks/useI18n";
+import type { FileLineRange } from "@/lib/file-links";
 import type { FileViewerDisplayMode, FileViewerState } from "@/lib/file-viewer-state";
 
 export interface Tab {
@@ -15,6 +16,8 @@ export interface Tab {
   initialDisplayMode?: FileViewerDisplayMode;
   /** PDF page requested by the link that opened this tab (`#page=N`). */
   page?: number;
+  /** Lines requested by the link that opened this tab (`:42`, `:10-20`); dropped once its viewer reports. */
+  lines?: FileLineRange;
   viewerState?: FileViewerState;
   viewerRevision?: number;
 }

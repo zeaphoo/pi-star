@@ -11,7 +11,7 @@ import { SafeMarkdownBody } from "./SafeMarkdownBody";
 interface Props {
   report: SubagentReport;
   cwd?: string;
-  onOpenFile?: (filePath: string, page?: number) => void;
+  onOpenFile?: (filePath: string, target?: import("@/lib/file-links").FileLinkTarget) => void;
   onOpenSubagent?: (sessionId: string, label: string) => void;
 }
 

@@ -64,6 +64,39 @@ test("resolves absolute markdown file links and strips line suffixes", async () 
   );
 });
 
+test("carries the lines a link points at, as a page is carried for a PDF", async () => {
+  const { resolveLocalFileLink } = await loadSubject();
+
+  assert.deepEqual(
+    resolveLocalFileLink("/home/me/project/src/app.ts:42", "/home/me/project"),
+    { path: "/home/me/project/src/app.ts", target: { page: undefined, lines: { start: 42, end: 42 } } },
+  );
+  // `:42:7` is line and column: one line. `:10-20` is a range.
+  assert.deepEqual(
+    resolveLocalFileLink("/home/me/project/src/app.ts:42:7", "/home/me/project")?.target?.lines,
+    { start: 42, end: 42 },
+  );
+  assert.deepEqual(
+    resolveLocalFileLink("/home/me/project/src/app.ts:10-20", "/home/me/project")?.target?.lines,
+    { start: 10, end: 20 },
+  );
+  // A reversed or non-numeric suffix is not a range; the path keeps it only
+  // when it names no line at all.
+  assert.deepEqual(
+    resolveLocalFileLink("/home/me/project/src/app.ts:20-10", "/home/me/project")?.target?.lines,
+    { start: 20, end: 20 },
+  );
+  assert.equal(
+    resolveLocalFileLink("/home/me/project/src/app.ts", "/home/me/project")?.target,
+    undefined,
+  );
+  // A PDF page still arrives through the same target.
+  assert.deepEqual(
+    resolveLocalFileLink("/home/me/project/doc.pdf#page=12", "/home/me/project")?.target,
+    { page: 12, lines: undefined },
+  );
+});
+
 test("resolves absolute file links outside cwd", async () => {
   const { resolveLocalFileHref } = await loadSubject();
 

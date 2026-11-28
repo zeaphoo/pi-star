@@ -1,3 +1,4 @@
+import type { FileLinkTarget } from "@/lib/file-links";
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
@@ -9,7 +10,7 @@ interface Props {
   label: string;
   running: boolean;
   onClose: () => void;
-  onOpenFile: (filePath: string, page?: number) => void;
+  onOpenFile: (filePath: string, target?: FileLinkTarget) => void;
   /** Opens a nested sub-agent's transcript in this dialog. */
   onOpenSubagent?: (sessionId: string, label: string) => void;
 }

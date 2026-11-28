@@ -636,16 +636,7 @@ pub fn delete_entry(path: &Path) -> Result<()> {
 /// `new_name` is a single path component: no separators, no `.`/`..`, and no
 /// existing destination. The caller has already checked the allowed roots.
 pub fn rename_entry(path: &Path, new_name: &str) -> Result<PathBuf> {
-    let name = new_name.trim();
-    if name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains('\0')
-    {
-        return Err(anyhow!("Invalid file name"));
-    }
+    let name = validate_entry_name(new_name)?;
     let parent = path
         .parent()
         .ok_or_else(|| anyhow!("Cannot rename a filesystem root"))?;
@@ -657,28 +648,198 @@ pub fn rename_entry(path: &Path, new_name: &str) -> Result<PathBuf> {
     Ok(destination)
 }
 
-pub fn inspect_upload_targets(dir: &Path, names: &[String]) -> (Vec<String>, Vec<String>) {
+/// A new directory inside `parent`.
+///
+/// `name` is a single path component: no separators, no `.`/`..`, and nothing
+/// that already exists. The caller has already checked the allowed roots.
+pub fn create_directory(parent: &Path, name: &str) -> Result<PathBuf> {
+    let name = validate_entry_name(name)?;
+    let destination = parent.join(name);
+    if fs::symlink_metadata(&destination).is_ok() {
+        return Err(anyhow!("An entry with that name already exists"));
+    }
+    fs::create_dir(&destination)?;
+    Ok(destination)
+}
+
+/// Move an entry into `destination_dir`, keeping its name.
+///
+/// The entry is handled by name in its real parent, so a link is moved itself
+/// rather than its target. A move never overwrites, refuses a folder into
+/// itself or one of its own children, and says so when the two paths are on
+/// different filesystems instead of returning the OS' own error.
+pub fn move_entry(path: &Path, destination_dir: &Path) -> Result<PathBuf> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| anyhow!("Cannot move a filesystem root"))?;
+    if !destination_dir.is_dir() {
+        return Err(anyhow!("The destination is not a folder"));
+    }
+    // `rename` moves the link itself, never what it names.
+    let metadata = fs::symlink_metadata(path)?;
+    let destination = destination_dir.join(name);
+    if fs::symlink_metadata(&destination).is_ok() {
+        return Err(anyhow!("An entry with that name already exists in that folder"));
+    }
+    // A folder cannot be moved into itself: compare canonical paths, since the
+    // destination may be reached through a link.
+    if metadata.is_dir()
+        && !metadata.file_type().is_symlink()
+        && destination_dir
+            .canonicalize()
+            .map(|target| target.starts_with(path.canonicalize().unwrap_or_else(|_| path.to_path_buf())))
+            .unwrap_or(false)
+    {
+        return Err(anyhow!("Cannot move a folder into itself"));
+    }
+    if let Err(error) = fs::rename(path, &destination) {
+        if error.raw_os_error() == Some(18) {
+            return Err(anyhow!(
+                "Cannot move across disks; copy the entry instead"
+            ));
+        }
+        return Err(error.into());
+    }
+    Ok(destination)
+}
+
+fn validate_entry_name(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
+        return Err(anyhow!("Invalid file name"));
+    }
+    Ok(name)
+}
+
+/// `.DS_Store`, `.git`: dot entries an uploaded folder leaves out. `.git` is
+/// compared the way a case-insensitive disk and Windows' trailing dots read it.
+pub fn is_git_name(name: &str) -> bool {
+    name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".git")
+}
+
+/// Checks each file's path inside the upload folder: relative, `/`-separated,
+/// no empty, `.` or `..` segment, no `.git`. A path that is also another one's
+/// folder is refused, since one of the two could never be written.
+pub fn validate_upload_paths(paths: &[String]) -> Result<()> {
+    if paths.is_empty() {
+        return Err(anyhow!("No files selected"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut folders = std::collections::HashSet::new();
+    for path in paths {
+        if path.starts_with('/') || path.contains('\\') || Path::new(path).is_absolute() {
+            return Err(anyhow!("Upload paths must be relative: {path}"));
+        }
+        let segments: Vec<&str> = path.split('/').collect();
+        for segment in &segments {
+            if segment.is_empty() || *segment == "." || *segment == ".." || segment.contains('\0') {
+                return Err(anyhow!(
+                    "Invalid file name: {} in {path}",
+                    if segment.is_empty() { "(empty)" } else { segment }
+                ));
+            }
+            if is_git_name(segment) {
+                return Err(anyhow!("Cannot upload into .git: {path}"));
+            }
+        }
+        if !seen.insert(path.clone()) {
+            return Err(anyhow!("Duplicate file name in upload: {path}"));
+        }
+        for index in 1..segments.len() {
+            folders.insert(segments[..index].join("/"));
+        }
+    }
+    for path in paths {
+        if folders.contains(path) {
+            return Err(anyhow!(
+                "{path} is both a file and a folder in the upload"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn lstat_or_null(target: &Path) -> Option<fs::Metadata> {
+    match fs::symlink_metadata(target) {
+        Ok(metadata) => Some(metadata),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => None,
+    }
+}
+
+/// Where a file of the upload goes, or `None` while a folder on the way does
+/// not exist yet (nothing there to replace).
+fn existing_upload_destination(dir: &Path, upload_path: &str) -> Option<PathBuf> {
+    let mut current = dir.to_path_buf();
+    let segments: Vec<&str> = upload_path.split('/').collect();
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        current.push(segment);
+        let metadata = lstat_or_null(&current)?;
+        // A file or a link on the way: not a folder this upload can write into.
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return None;
+        }
+    }
+    current.push(segments[segments.len() - 1]);
+    Some(current)
+}
+
+/// Which of `paths` already exist, and which of those cannot be replaced (a
+/// folder or a link).
+pub fn inspect_upload_targets(dir: &Path, paths: &[String]) -> (Vec<String>, Vec<String>) {
     let mut conflicts = Vec::new();
     let mut non_replaceable = Vec::new();
-    for name in names {
-        let destination = dir.join(name);
-        match fs::symlink_metadata(&destination) {
-            Ok(metadata) => {
-                conflicts.push(name.clone());
-                if !metadata.is_file() || metadata.file_type().is_symlink() {
-                    non_replaceable.push(name.clone());
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => {}
+    for upload_path in paths {
+        let Some(destination) = existing_upload_destination(dir, upload_path) else {
+            continue;
+        };
+        let Some(metadata) = lstat_or_null(&destination) else {
+            continue;
+        };
+        conflicts.push(upload_path.clone());
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            non_replaceable.push(upload_path.clone());
         }
     }
     (conflicts, non_replaceable)
 }
 
-pub fn write_upload(dir: &Path, name: &str, bytes: &[u8], overwrite: bool) -> Result<PathBuf> {
-    validate_upload_name(name)?;
-    let destination = dir.join(name);
+/// Creates the folders of one uploaded file's path one segment at a time and
+/// returns its destination. A segment that is a file or a link is refused
+/// rather than followed, so a link inside the project cannot send the write
+/// outside the allowed roots.
+pub fn prepare_upload_destination(dir: &Path, upload_path: &str) -> Result<PathBuf> {
+    let segments: Vec<&str> = upload_path.split('/').collect();
+    let mut current = dir.to_path_buf();
+    for (index, segment) in segments[..segments.len().saturating_sub(1)].iter().enumerate() {
+        current.push(segment);
+        let metadata = match lstat_or_null(&current) {
+            Some(metadata) => metadata,
+            None => {
+                let _ = fs::create_dir(&current);
+                fs::symlink_metadata(&current)?
+            }
+        };
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(anyhow!(
+                "{} is not a folder",
+                segments[..index + 1].join("/")
+            ));
+        }
+    }
+    current.push(segments[segments.len() - 1]);
+    Ok(current)
+}
+
+pub fn write_upload(dir: &Path, upload_path: &str, bytes: &[u8], overwrite: bool) -> Result<PathBuf> {
+    validate_upload_paths(&[upload_path.to_string()])?;
+    let destination = prepare_upload_destination(dir, upload_path)?;
     if !overwrite {
         let mut file = fs::OpenOptions::new()
             .create_new(true)
@@ -693,7 +854,10 @@ pub fn write_upload(dir: &Path, name: &str, bytes: &[u8], overwrite: bool) -> Re
     if !metadata.is_file() || metadata.file_type().is_symlink() {
         return Err(anyhow!("Cannot replace a directory or symbolic link"));
     }
-    let staging = dir.join(format!(".pi-upload-{}", uuid::Uuid::new_v4()));
+    let staging_dir = destination
+        .parent()
+        .ok_or_else(|| anyhow!("Invalid upload path"))?;
+    let staging = staging_dir.join(format!(".pi-upload-{}", uuid::Uuid::new_v4()));
     {
         use std::io::Write;
         let mut file = fs::OpenOptions::new()
@@ -810,6 +974,108 @@ mod tests {
 
     fn language(path: &str) -> &'static str {
         language_for(Path::new(path))
+    }
+
+    #[test]
+    fn upload_paths_stay_relative_and_inside_the_project() {
+        let path = |value: &str| vec![value.to_string()];
+        assert!(validate_upload_paths(&path("a.txt")).is_ok());
+        assert!(validate_upload_paths(&path("src/components/a.ts")).is_ok());
+        // Absolute, Windows separators, empty/dot/dotdot segments, .git.
+        assert!(validate_upload_paths(&path("/etc/passwd")).is_err());
+        assert!(validate_upload_paths(&path("C:\\x")).is_err());
+        assert!(validate_upload_paths(&path("a//b")).is_err());
+        assert!(validate_upload_paths(&path("a/./b")).is_err());
+        assert!(validate_upload_paths(&path("a/../b")).is_err());
+        assert!(validate_upload_paths(&path(".GIT/config")).is_err());
+        assert!(validate_upload_paths(&path(".git.")).is_err());
+        // A repeated path, and a path that is also another one's folder.
+        assert!(validate_upload_paths(&vec!["a".into(), "a".into()]).is_err());
+        assert!(validate_upload_paths(&vec!["src".into(), "src/a.ts".into()]).is_err());
+    }
+
+    #[test]
+    fn an_uploads_folders_are_created_one_segment_at_a_time() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        // Folders on the way are created; the file's own path is returned.
+        let destination = prepare_upload_destination(root, "a/b/c.txt").unwrap();
+        assert_eq!(destination, root.join("a/b/c.txt"));
+        assert!(root.join("a/b").is_dir());
+
+        // A link on the way is refused rather than followed, so a write cannot
+        // leave the allowed roots.
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(root.join("real")).unwrap();
+            std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+            assert!(prepare_upload_destination(root, "link/x.txt").is_err());
+        }
+
+        // A file on the way is not a folder.
+        std::fs::write(root.join("plain"), "x").unwrap();
+        assert!(prepare_upload_destination(root, "plain/x.txt").is_err());
+
+        // An existing path is reported as a conflict, and a folder there is not
+        // replaceable.
+        std::fs::write(root.join("a/b/c.txt"), "old").unwrap();
+        let (conflicts, non_replaceable) =
+            inspect_upload_targets(root, &["a/b/c.txt".to_string()]);
+        assert_eq!(conflicts, vec!["a/b/c.txt".to_string()]);
+        assert!(non_replaceable.is_empty());
+        let (_, non_replaceable) = inspect_upload_targets(root, &["a/b".to_string()]);
+        assert_eq!(non_replaceable, vec!["a/b".to_string()]);
+        // Nothing on the way: "b.txt" inside a missing folder is no conflict.
+        let (conflicts, _) = inspect_upload_targets(root, &["missing/b.txt".to_string()]);
+        assert!(conflicts.is_empty());
+    }
+
+    #[test]
+    fn creates_folders_and_moves_entries_without_overwriting() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("a.ts"), "x").unwrap();
+
+        // A new folder inside a folder.
+        let created = create_directory(&root.join("src"), " components ").unwrap();
+        assert!(created.is_dir());
+        assert_eq!(created.file_name().unwrap(), "components");
+        // The same name twice, a path separator and a dot name are refused.
+        assert!(create_directory(&root.join("src"), "components").is_err());
+        assert!(create_directory(&root.join("src"), "a/b").is_err());
+        assert!(create_directory(&root.join("src"), "..").is_err());
+
+        // A file moves into a folder, keeping its name.
+        let moved = move_entry(&root.join("a.ts"), &created).unwrap();
+        assert_eq!(moved, created.join("a.ts"));
+        assert!(moved.exists());
+        assert!(!root.join("a.ts").exists());
+
+        // Never over an existing entry.
+        std::fs::write(&created.join("b.ts"), "y").unwrap();
+        std::fs::write(&root.join("b.ts"), "z").unwrap();
+        assert!(move_entry(&root.join("b.ts"), &created).is_err());
+
+        // A folder cannot move into itself, and the destination must be one.
+        assert!(move_entry(&root.join("src"), &created).is_err());
+        assert!(move_entry(&moved, &root.join("missing")).is_err());
+    }
+
+    #[test]
+    fn a_symlink_is_moved_itself_not_its_target() {
+        #[cfg(unix)]
+        {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            std::fs::create_dir_all(root.join("dest")).unwrap();
+            std::fs::write(root.join("real.txt"), "content").unwrap();
+            std::os::unix::fs::symlink(root.join("real.txt"), root.join("link.txt")).unwrap();
+
+            let moved = move_entry(&root.join("link.txt"), &root.join("dest")).unwrap();
+            assert!(std::fs::symlink_metadata(&moved).unwrap().file_type().is_symlink());
+            assert_eq!(std::fs::read_to_string(root.join("real.txt")).unwrap(), "content");
+        }
     }
 
     #[test]

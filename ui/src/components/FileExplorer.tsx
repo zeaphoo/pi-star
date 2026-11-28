@@ -13,7 +13,20 @@ import {
 } from "@/lib/file-paths";
 import type { GitFileStatus, GitFileStatusKind, GitStatusResponse } from "@/lib/git-types";
 import type { FileIndexEntry } from "@/lib/file-fuzzy";
-import { uploadFiles, type DroppedItem, type UploadConflictStrategy, type UploadError, type UploadResponse } from "@/lib/file-upload-client";
+import {
+  collectDroppedItems,
+  fileUploadItems,
+  inspectUpload,
+  MAX_UPLOAD_TOTAL_BYTES,
+  pickedFolderItems,
+  uploadFiles,
+  uploadTotalBytes,
+  type DroppedItem,
+  type UploadConflictStrategy,
+  type UploadError,
+  type UploadItem,
+  type UploadResponse,
+} from "@/lib/file-upload-client";
 import { buildSearchTree, type SearchTreeNode } from "@/lib/search-tree";
 import type { FileTreeHiddenReason } from "@/lib/file-tree-visibility";
 import { createExpandedPathsMemory } from "@/lib/file-tree-expansion";
@@ -22,6 +35,7 @@ import { droppedItems } from "@/hooks/useDragDrop";
 import { useI18n } from "@/hooks/useI18n";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
 import { copyText } from "@/lib/clipboard";
+import { SidebarToast, type SidebarToastData } from "./SidebarToast";
 import { revealMenuLabelKey } from "@/lib/context-menu/file-manager.js";
 import { desktopPlatform } from "@/lib/desktop";
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -66,15 +80,29 @@ interface Props {
   onFileSearchOpenChange?: (open: boolean) => void;
   /** Also list what Git ignores, dimmed (the explorer bar's switch). */
   showHidden?: boolean;
+  /** An entry moved (drag or menu): open views of `from` and everything under it follow to `to`. */
+  onPathMoved?: (from: string, to: string) => void;
 }
 
 export interface FileExplorerHandle {
   openUploadPicker: () => void;
+  /** Ask for a whole folder, uploaded with its subfolders. */
+  openFolderPicker: () => void;
+  /** Ask for a name and create a folder at the root. */
+  newFolder: () => void;
   /** Expand the path's parents, highlight it, and scroll it into view. */
   revealPath: (fullPath: string) => void;
 }
 
 type UploadPhase = "idle" | "checking" | "uploading";
+
+/** A tree row dragged onto a folder (`text/plain` keeps a stray drop harmless). */
+const ENTRY_DRAG_TYPE = "application/x-pi-star-entry";
+
+function draggingEntry(dataTransfer: DataTransfer | null): string | null {
+  if (!dataTransfer || !dataTransfer.types.includes(ENTRY_DRAG_TYPE)) return null;
+  return dataTransfer.getData(ENTRY_DRAG_TYPE) || null;
+}
 
 // Each folder's open directories for the page's life, so moving to another
 // project and back (a session picked in another group) does not fold the tree.
@@ -89,7 +117,7 @@ interface UploadSummary {
 
 interface PendingConflict {
   directory: string;
-  files: File[];
+  items: UploadItem[];
   conflicts: string[];
   nonReplaceable: string[];
 }
@@ -227,6 +255,8 @@ export function TreeNode({
   onDropFiles,
   onDropTargetChange,
   onTreeChanged,
+  onEntryDropped,
+  onEntryRenamed,
   t,
 }: {
   node: FileNode;
@@ -248,12 +278,17 @@ export function TreeNode({
   onDropTargetChange?: (path: string | null) => void;
   /** A rename/delete changed this listing: reload loaded directories. */
   onTreeChanged?: () => void;
+  /** A row was dropped onto this folder: move it there (the explorer validates). */
+  onEntryDropped?: (source: string, directory: string) => void;
+  /** A rename finished: the explorer offers Undo and follows open views. */
+  onEntryRenamed?: (from: string, to: string) => void;
   t: Translate;
 }) {
   const menu = useContextMenu();
   const open = expandedPaths.has(node.fullPath);
   const hidden = node.hidden ?? parentHidden;
-  const isDropTarget = node.isDir && dropTargetPath === node.fullPath;
+  const [entryDragOver, setEntryDragOver] = useState(false);
+  const isDropTarget = node.isDir && (dropTargetPath === node.fullPath || entryDragOver);
   const highlighted = highlightedPaths.has(node.fullPath);
   const normalizedPath = normalizeFilePathSlashes(node.fullPath);
   const gitStatus = gitStatusByPath.get(normalizedPath);
@@ -365,7 +400,7 @@ export function TreeNode({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cwd, path: node.fullPath }),
       });
-      if (!response.ok) throw new Error(await errorMessage(response));
+      if (!response.ok) throw await responseError(response, t("files.actionFailed"));
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     }
@@ -386,9 +421,11 @@ export function TreeNode({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
-      if (!response.ok) throw new Error(await errorMessage(response));
+      if (!response.ok) throw await responseError(response, t("files.renameFailed"));
+      const data = await response.json() as { path?: string };
       setRenameOpen(false);
       onTreeChanged?.();
+      onEntryRenamed?.(node.fullPath, data.path ?? joinFilePath(node.fullPath.slice(0, node.fullPath.lastIndexOf("/")) || "/", name));
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -404,7 +441,7 @@ export function TreeNode({
       const response = await fetch(`/api/files/${encodeFilePathForApi(node.fullPath)}`, {
         method: "DELETE",
       });
-      if (!response.ok) throw new Error(await errorMessage(response));
+      if (!response.ok) throw await responseError(response, t("files.actionFailed"));
       setDeleteOpen(false);
       onTreeChanged?.();
     } catch (error) {
@@ -518,18 +555,36 @@ export function TreeNode({
         onClick={handleClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
+        // Every row can be dragged onto a folder (a move), and a folder can be
+        // dropped onto too.
+        draggable={depth > 0}
+        onDragStart={depth > 0 ? (event) => {
+          event.dataTransfer.setData(ENTRY_DRAG_TYPE, node.fullPath);
+          event.dataTransfer.effectAllowed = "move";
+        } : undefined}
         onDragOver={node.isDir ? (event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
+          const dragged = event.dataTransfer.types.includes(ENTRY_DRAG_TYPE);
+          const files = event.dataTransfer.types.includes("Files");
+          if (!files && !dragged) return;
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = "copy";
+          event.dataTransfer.dropEffect = dragged ? "move" : "copy";
+          setEntryDragOver(dragged);
           onDropTargetChange?.(node.fullPath);
         } : undefined}
+        onDragLeave={node.isDir ? () => setEntryDragOver(false) : undefined}
         onDrop={node.isDir ? (event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
+          const source = draggingEntry(event.dataTransfer);
+          const files = event.dataTransfer.types.includes("Files");
+          if (!files && !source) return;
           event.preventDefault();
           event.stopPropagation();
+          setEntryDragOver(false);
           onDropTargetChange?.(null);
+          if (source) {
+            onEntryDropped?.(source, node.fullPath);
+            return;
+          }
           onDropFiles?.(node.fullPath, droppedItems(event.dataTransfer));
         } : undefined}
         style={{
@@ -757,6 +812,8 @@ export function TreeNode({
               onDropFiles={onDropFiles}
               onDropTargetChange={onDropTargetChange}
               onTreeChanged={onTreeChanged}
+              onEntryDropped={onEntryDropped}
+              onEntryRenamed={onEntryRenamed}
               t={t}
             />
           ))}
@@ -1109,6 +1166,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   fileSearchOpen = false,
   onFileSearchOpenChange,
   showHidden = false,
+  onPathMoved,
 }, ref) {
   const { t } = useI18n();
   const [roots, setRoots] = useState<FileNode[]>([]);
@@ -1134,11 +1192,19 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const [searchExpanded, setSearchExpanded] = useState<Set<string>>(new Set());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
+  // Undo for a move or a rename: the same toast the sidebar uses.
+  const [toast, setToast] = useState<SidebarToastData | null>(null);
+  const toastIdRef = useRef(0);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderError, setNewFolderError] = useState<string | null>(null);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const fileDragDepthRef = useRef(0);
   const prevCwdRef = useRef<string | null>(null);
   const expandedPathsRef = useRef(expandedPaths);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const refreshToken = `${refreshKey ?? 0}:${treeRefreshKey}`;
   const uploadBusy = uploadPhase !== "idle";
   const hasSearchQuery = searchQuery.trim().length > 0;
@@ -1258,7 +1324,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }, []);
 
   const performUpload = useCallback(async (
-    files: File[],
+    uploads: UploadItem[],
     strategy: UploadConflictStrategy,
     directory: string,
   ) => {
@@ -1268,11 +1334,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     setUploadPhase("uploading");
 
     try {
-      const { status, data } = await uploadFiles(directory, files, strategy, setUploadProgress);
+      const { status, data } = await uploadFiles(directory, uploads, strategy, setUploadProgress);
       if (status === 409 && data.conflicts?.length) {
         setPendingConflict({
           directory,
-          files,
+          items: uploads,
           conflicts: data.conflicts,
           nonReplaceable: data.nonReplaceable ?? [],
         });
@@ -1290,8 +1356,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     }
   }, [applyUploadResult]);
 
-  const prepareUpload = useCallback(async (files: File[], directory: string) => {
-    if (files.length === 0 || uploadBusy) return;
+  const prepareUpload = useCallback(async (uploads: UploadItem[], directory: string) => {
+    if (uploads.length === 0 || uploadBusy) return;
     setUploadSummary(null);
     setHighlightedPaths(new Set());
     setPendingConflict(null);
@@ -1299,45 +1365,79 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     setUploadProgress(0);
     setUploadPhase("checking");
 
+    // The limit is checked here, before anything is sent.
+    if (uploadTotalBytes(uploads) > MAX_UPLOAD_TOTAL_BYTES) {
+      setUploadError(t("chat.dropTooLarge"));
+      setUploadPhase("idle");
+      return;
+    }
+
     try {
-      const res = await fetch(
-        `/api/files/${encodeFilePathForApi(directory)}?type=upload-check`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileNames: files.map((file) => file.name) }),
-        },
-      );
-      const data = await res.json().catch(() => ({})) as UploadResponse;
-      if (!res.ok) throw new Error(data.error ?? `Upload check failed (HTTP ${res.status})`);
+      const { status, data } = await inspectUpload(directory, uploads.map((item) => item.path));
+      if (status !== 200) throw new Error(data.error ?? `Upload check failed (HTTP ${status})`);
 
       if (data.conflicts?.length) {
         setPendingConflict({
           directory,
-          files,
+          items: uploads,
           conflicts: data.conflicts,
           nonReplaceable: data.nonReplaceable ?? [],
         });
         return;
       }
 
-      await performUpload(files, "error", directory);
+      await performUpload(uploads, "error", directory);
     } catch (uploadFailure) {
       setUploadError(uploadFailure instanceof Error ? uploadFailure.message : String(uploadFailure));
     } finally {
       setUploadPhase("idle");
     }
-  }, [performUpload, uploadBusy]);
+  }, [performUpload, t, uploadBusy]);
 
   const handleUploadInput = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    void prepareUpload(files, cwd);
+    const input = event.target;
+    const files = Array.from(input.files ?? []);
+    // A folder picked from the Upload menu arrives with `webkitdirectory`,
+    // keeping each file's path below it.
+    const items = input.webkitdirectory ? pickedFolderItems(files) : fileUploadItems(files);
+    input.value = "";
+    void prepareUpload(items, cwd);
   }, [cwd, prepareUpload]);
+
+  const submitNewFolder = useCallback(async (event: React.FormEvent, parent: string = cwd) => {
+    event.preventDefault();
+    const name = newFolderName.trim();
+    if (!name) {
+      setNewFolderOpen(false);
+      return;
+    }
+    setNewFolderError(null);
+    try {
+      const response = await fetch(`/api/files/${encodeFilePathForApi(parent)}?type=mkdir`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!response.ok) throw await responseError(response, t("files.newFolderFailed"));
+      setNewFolderOpen(false);
+      setNewFolderName("");
+      setTreeRefreshKey((key) => key + 1);
+    } catch (error) {
+      setNewFolderError(error instanceof Error ? error.message : String(error));
+    }
+  }, [cwd, newFolderName]);
 
   useImperativeHandle(ref, () => ({
     openUploadPicker() {
       if (!uploadBusy) uploadInputRef.current?.click();
+    },
+    openFolderPicker() {
+      if (!uploadBusy) folderInputRef.current?.click();
+    },
+    newFolder() {
+      setNewFolderName("");
+      setNewFolderError(null);
+      setNewFolderOpen(true);
     },
     revealPath(fullPath: string) {
       const target = normalizeFilePathSlashes(fullPath);
@@ -1395,15 +1495,17 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 
   const handleDropFiles = useCallback((directory: string, items: DroppedItem[]) => {
     resetFileDrag();
-    // The endpoint writes files only: a dropped folder would fail the whole
-    // upload, so folders are left out with the chat drop's notice.
-    const files = items.flatMap((item) => (item.kind === "file" ? [item.file] : []));
-    const folders = items.flatMap((item) => (item.kind === "folder" ? [item.name] : []));
-    void prepareUpload(files, directory).then(() => {
-      if (folders.length === 0) return;
-      const notice = t("chat.dropFoldersUnsupported", { names: folders.join(", ") });
-      // An error from this upload says why its files did not land: keep it.
-      setUploadError((error) => (error && files.length > 0 ? error : notice));
+    // A dropped folder keeps its subfolders: its files arrive at
+    // `folder/…/name`, dot entries left out as everywhere else.
+    void collectDroppedItems(items).then((collected) => {
+      for (const failure of collected.failed) {
+        setUploadError(`${failure.name}: ${failure.error}`);
+      }
+      for (const name of collected.empty) {
+        setUploadError((error) => error ?? t("chat.dropEmptyFolder", { name }));
+      }
+      if (collected.items.length === 0) return;
+      void prepareUpload(collected.items, directory);
     });
   }, [prepareUpload, resetFileDrag, t]);
 
@@ -1417,6 +1519,58 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const handleDropTargetChange = useCallback((path: string | null) => {
     setDropTargetPath((prev) => (prev === path ? prev : path));
   }, []);
+
+  /** An entry moved or renamed: open views follow it, and Undo reverses it. */
+  const reportEntryChange = useCallback((from: string, to: string, message: string, undo: () => void) => {
+    onPathMoved?.(from, to);
+    setToast({
+      id: ++toastIdRef.current,
+      message,
+      actions: [{ id: "undo", label: t("sidebar.undo"), onClick: undo }],
+    });
+    setTreeRefreshKey((key) => key + 1);
+  }, [onPathMoved, t]);
+
+  /** Move `source` into `directory`, then offer Undo: the reverse move. */
+  const moveEntry = useCallback(async (source: string, directory: string) => {
+    if (source === directory || !directory.startsWith(cwd)) return;
+    // A folder cannot move into its own subtree.
+    if (directory === source || directory.startsWith(`${source}/`)) {
+      setMoveError(t("files.moveIntoSelf"));
+      return;
+    }
+    setMoveError(null);
+    try {
+      const response = await fetch(`/api/files/${encodeFilePathForApi(source)}?type=move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ destination: directory }),
+      });
+      if (!response.ok) throw await responseError(response, t("files.moveFailed"));
+      const data = await response.json() as { path?: string };
+      const moved = data.path ?? joinFilePath(directory, getFileName(source));
+      const previousParent = source.slice(0, source.lastIndexOf("/")) || "/";
+      const folder = getRelativeFilePath(directory, cwd) || ".";
+      reportEntryChange(
+        source,
+        moved,
+        t("files.moved", { name: getFileName(source), folder }),
+        () => { void moveEntry(moved, previousParent); },
+      );
+    } catch (error) {
+      setMoveError(error instanceof Error ? error.message : String(error));
+    }
+  }, [cwd, reportEntryChange, t]);
+
+  const handleEntryRenamed = useCallback((from: string, to: string) => {
+    const parent = from.slice(0, from.lastIndexOf("/")) || "/";
+    reportEntryChange(
+      from,
+      to,
+      t("files.renamedTo", { name: getFileName(to) }),
+      () => { void moveEntry(to, parent); },
+    );
+  }, [moveEntry, reportEntryChange, t]);
 
   useEffect(() => {
     onUploadBusyChange?.(uploadBusy);
@@ -1533,6 +1687,16 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       onDrop={handleExplorerDrop}
     >
       <input ref={uploadInputRef} type="file" multiple hidden onChange={handleUploadInput} />
+      {/* `webkitdirectory` picks a whole folder; every file arrives at
+          `folder/…/name` in `webkitRelativePath`, so its subfolders are kept. */}
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        hidden
+        onChange={handleUploadInput}
+        {...{ webkitdirectory: "" }}
+      />
       {showUploadFeedback && (
         <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--border)" }}>
         {uploadBusy && (
@@ -1570,10 +1734,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
               </div>
             )}
             <div style={{ display: "flex", gap: 5, marginTop: 7 }}>
-              <button type="button" onClick={() => void performUpload(pendingConflict.files, "overwrite", pendingConflict.directory)} style={{ height: 22, padding: "0 7px", border: "1px solid #ef4444", borderRadius: 4, background: "transparent", color: "#ef4444", cursor: "pointer", fontSize: 10 }}>
+              <button type="button" onClick={() => void performUpload(pendingConflict.items, "overwrite", pendingConflict.directory)} style={{ height: 22, padding: "0 7px", border: "1px solid #ef4444", borderRadius: 4, background: "transparent", color: "#ef4444", cursor: "pointer", fontSize: 10 }}>
                 {t("files.replace")}
               </button>
-              <button type="button" onClick={() => void performUpload(pendingConflict.files, "skip", pendingConflict.directory)} style={{ height: 22, padding: "0 7px", border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-panel)", color: "var(--text)", cursor: "pointer", fontSize: 10 }}>
+              <button type="button" onClick={() => void performUpload(pendingConflict.items, "skip", pendingConflict.directory)} style={{ height: 22, padding: "0 7px", border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-panel)", color: "var(--text)", cursor: "pointer", fontSize: 10 }}>
                 {t("files.skipExisting")}
               </button>
               <button type="button" onClick={() => setPendingConflict(null)} style={{ height: 22, padding: "0 7px", border: "none", borderRadius: 4, background: "transparent", color: "var(--text-muted)", cursor: "pointer", fontSize: 10 }}>
@@ -1718,6 +1882,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                     onDropFiles={handleDropFiles}
                     onDropTargetChange={handleDropTargetChange}
                     onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
+                    onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}
+                    onEntryRenamed={handleEntryRenamed}
                     t={t}
                   />
                 ))}
@@ -1823,6 +1989,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                 onDropFiles={handleDropFiles}
                 onDropTargetChange={handleDropTargetChange}
                 onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
+                onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}
+                onEntryRenamed={handleEntryRenamed}
                 t={t}
               />
             ))
@@ -1833,6 +2001,61 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
             </div>
           )}
         </div>
+      )}
+      {moveError && (
+        <div
+          role="alert"
+          style={{
+            position: "sticky",
+            bottom: 0,
+            zIndex: 1,
+            padding: "6px 8px",
+            borderTop: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            fontSize: 11,
+            color: "#f87171",
+            wordBreak: "break-word",
+          }}
+          onClick={() => setMoveError(null)}
+        >
+          {moveError}
+        </div>
+      )}
+      {/* Undo for the last move or rename, where the sidebar's own toast sits. */}
+      <div className="sidebar-toast-region">
+        <SidebarToast toast={toast} onDismiss={() => setToast(null)} dismissLabel={t("i18n.close")} />
+      </div>
+      {newFolderOpen && (
+        <dialog
+          open
+          className="files-dialog"
+          style={{ position: "fixed", inset: 0, zIndex: 60, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
+          onCancel={() => setNewFolderOpen(false)}
+        >
+          <form
+            onSubmit={(event) => { void submitNewFolder(event); }}
+            style={{ width: 320, maxWidth: "calc(100vw - 32px)", display: "flex", flexDirection: "column", gap: 10, padding: 16, borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg)" }}
+          >
+            <span style={{ fontSize: 13, fontWeight: 600 }}>{t("files.newFolderTitle")}</span>
+            <input
+              autoFocus
+              value={newFolderName}
+              onChange={(event) => setNewFolderName(event.target.value)}
+              placeholder={t("files.newFolderPlaceholder")}
+              aria-label={t("files.newFolderTitle")}
+              style={{ height: 30, padding: "0 8px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-panel)", color: "var(--text)", fontSize: 13 }}
+            />
+            {newFolderError && <span role="alert" style={{ fontSize: 11, color: "#f87171" }}>{newFolderError}</span>}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+              <button type="button" onClick={() => setNewFolderOpen(false)} style={{ height: 28, padding: "0 10px", borderRadius: 6, border: "1px solid var(--border)", background: "transparent", color: "var(--text-muted)", fontSize: 12 }}>
+                {t("i18n.cancel")}
+              </button>
+              <button type="submit" style={{ height: 28, padding: "0 10px", borderRadius: 6, border: "1px solid var(--accent)", background: "var(--accent)", color: "#fff", fontSize: 12 }}>
+                {t("files.newFolderCreate")}
+              </button>
+            </div>
+          </form>
+        </dialog>
       )}
       {/* Last, pinned to the bottom: at the top it pushed every row down as
           a drag came in, so the row under the pointer changed. Drags pass

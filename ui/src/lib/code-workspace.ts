@@ -1,5 +1,6 @@
 import type { Tab } from "@/components/TabBar";
-import { openFileTab } from "@/components/file-tab-state";
+import { openFileTab, rewriteFileTabPaths } from "@/components/file-tab-state";
+import type { FileLineRange } from "@/lib/file-links";
 
 /**
  * Project-scoped code browser state.
@@ -175,14 +176,16 @@ export function openCodeFileTab(
   state: CodeWorkspaceState,
   filePath: string,
   fileName: string,
-  page?: number,
+  target: { page?: number; lines?: FileLineRange; modeHint?: "diff" } = {},
 ): CodeWorkspaceState {
   const tabId = `code:${filePath}`;
   const tabs = openFileTab(state.tabs, {
     fileName,
     filePath,
     tabId,
-    page,
+    page: target.page,
+    lines: target.lines,
+    modeHint: target.modeHint,
     sourceSessionId: null,
   });
   return { ...state, tabs, activeTabId: tabId };
@@ -225,4 +228,19 @@ export function closeCodeTabsToRight(state: CodeWorkspaceState, activeId: string
     tabs: state.tabs.slice(0, index + 1),
     activeTabId: activeId,
   };
+}
+
+/** A move or rename on disk: every open tab of that entry (or inside it) follows. */
+export function rewriteCodeWorkspacePaths(
+  state: CodeWorkspaceState,
+  from: string,
+  to: string,
+): CodeWorkspaceState {
+  const tabs = state.tabs.map((tab) => {
+    const [rewritten] = rewriteFileTabPaths([tab], from, to);
+    return { ...rewritten, id: rewritten.id.replace(/^file:/, "code:") };
+  });
+  const activeTabId = tabs.find((tab) => tab.id === state.activeTabId)?.id ?? state.activeTabId;
+  const changed = tabs.some((tab, index) => tab !== state.tabs[index]) || activeTabId !== state.activeTabId;
+  return changed ? { ...state, tabs, activeTabId } : state;
 }

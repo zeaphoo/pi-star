@@ -59,6 +59,12 @@ pub struct RenameBody {
     name: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct MoveBody {
+    #[serde(rename = "destination")]
+    destination: String,
+}
+
 pub async fn get_file(
     State(state): State<Arc<AppState>>,
     AxumPath(path): AxumPath<String>,
@@ -353,6 +359,50 @@ pub async fn post_file(
             Err(response) => response,
         };
     }
+    if kind == "mkdir" {
+        if !state.roots.is_allowed(&directory) || !state.roots.is_allowed_existing(&directory) {
+            return forbidden("Access denied");
+        }
+        let body = match Json::<RenameBody>::from_request(request, &state).await {
+            Ok(body) => body.0,
+            Err(error) => return bad_request(error.to_string()),
+        };
+        let parent = directory.clone();
+        let name = body.name;
+        return match blocking(move || files::create_directory(&parent, &name)).await {
+            Ok(Ok(path)) => no_store(json!({"path": path.to_string_lossy()})),
+            Ok(Err(error)) => bad_request(error.to_string()),
+            Err(response) => response,
+        };
+    }
+    if kind == "move" {
+        // The entry is addressed by its own path; the body names the folder it
+        // moves into. Both sides must stay inside the allowed roots, and a
+        // project root cannot be moved away.
+        if !state.roots.is_allowed(&directory) || !state.roots.is_allowed_existing(&directory) {
+            return forbidden("Access denied");
+        }
+        if is_allowed_root(&state, &directory) {
+            return bad_request("Refusing to move a project root");
+        }
+        let body = match Json::<MoveBody>::from_request(request, &state).await {
+            Ok(body) => body.0,
+            Err(error) => return bad_request(error.to_string()),
+        };
+        let destination = PathBuf::from(body.destination.trim());
+        if !destination.is_absolute() {
+            return bad_request("destination must be an absolute path");
+        }
+        if !state.roots.is_allowed(&destination) || !state.roots.is_allowed_existing(&destination) {
+            return forbidden("Access denied");
+        }
+        let source = directory.clone();
+        return match blocking(move || files::move_entry(&source, &destination)).await {
+            Ok(Ok(path)) => no_store(json!({"path": path.to_string_lossy()})),
+            Ok(Err(error)) => bad_request(error.to_string()),
+            Err(response) => response,
+        };
+    }
     if kind == "allow-link" {
         let body = match Json::<AllowLinkBody>::from_request(request, &state).await {
             Ok(body) => body.0,
@@ -383,17 +433,23 @@ pub async fn post_file(
     if kind == "upload-check" {
         #[derive(Deserialize)]
         struct CheckBody {
-            #[serde(rename = "fileNames")]
+            #[serde(rename = "fileNames", default)]
             file_names: Vec<String>,
+            /// Each file's path inside the upload folder (`folder/sub/name`).
+            #[serde(default)]
+            paths: Vec<String>,
         }
         let body = match Json::<CheckBody>::from_request(request, &state).await {
             Ok(body) => body.0,
             Err(error) => return bad_request(error.to_string()),
         };
         let inspect_dir = directory.clone();
-        let file_names = body.file_names;
+        let paths = if body.paths.is_empty() { body.file_names } else { body.paths };
+        if let Err(error) = files::validate_upload_paths(&paths) {
+            return bad_request(error.to_string());
+        }
         let (conflicts, non_replaceable) = match blocking(move || {
-            files::inspect_upload_targets(&inspect_dir, &file_names)
+            files::inspect_upload_targets(&inspect_dir, &paths)
         })
         .await
         {
@@ -411,7 +467,19 @@ pub async fn post_file(
     let mut skipped = Vec::new();
     let mut errors = Vec::new();
     let mut total = 0usize;
+    // `paths` may arrive before or after the files it names, so the fields are
+    // collected first and matched by order.
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut paths: Vec<String> = Vec::new();
     while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "paths" {
+            match field.text().await {
+                Ok(value) => paths.push(value),
+                Err(error) => return bad_request(error.to_string()),
+            }
+            continue;
+        }
         let Some(file_name) = field.file_name().map(str::to_owned) else {
             continue;
         };
@@ -430,24 +498,62 @@ pub async fn post_file(
             )
                 .into_response();
         }
-        let destination = directory.join(&file_name);
-        let exists = destination.exists();
+        files.push((file_name, data.to_vec()));
+    }
+    if !paths.is_empty() && paths.len() != files.len() {
+        return bad_request("paths must name each file");
+    }
+    let upload_paths: Vec<String> = if paths.is_empty() {
+        files.iter().map(|(name, _)| name.clone()).collect()
+    } else {
+        paths
+    };
+    if let Err(error) = files::validate_upload_paths(&upload_paths) {
+        return bad_request(error.to_string());
+    }
+    let inspect_dir = directory.clone();
+    let inspect_paths = upload_paths.clone();
+    let (conflicts, non_replaceable) = match blocking(move || {
+        files::inspect_upload_targets(&inspect_dir, &inspect_paths)
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(response) => return response,
+    };
+    if strategy == "error" && !conflicts.is_empty() {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "One or more files already exist",
+                "conflicts": conflicts,
+                "nonReplaceable": non_replaceable,
+            })),
+        )
+            .into_response();
+    }
+    let conflict_set: std::collections::HashSet<&String> = conflicts.iter().collect();
+    let non_replaceable_set: std::collections::HashSet<&String> = non_replaceable.iter().collect();
+    for (index, (file_name, data)) in files.into_iter().enumerate() {
+        let upload_path = upload_paths[index].clone();
+        let exists = conflict_set.contains(&upload_path);
         if exists && strategy == "skip" {
-            skipped.push(file_name);
+            skipped.push(upload_path);
             continue;
         }
-        if exists && strategy == "error" {
-            errors.push(json!({"name": file_name, "error": "File already exists"}));
+        if exists && non_replaceable_set.contains(&upload_path) {
+            errors.push(json!({"name": upload_path, "error": "Cannot replace a directory or symbolic link"}));
             continue;
         }
         let upload_dir = directory.clone();
-        let upload_name = file_name.clone();
+        let upload_name = upload_path.clone();
         match blocking(move || files::write_upload(&upload_dir, &upload_name, &data, exists)).await
         {
             Ok(Ok(path)) => uploaded.push(path.to_string_lossy().into_owned()),
-            Ok(Err(error)) => errors.push(json!({"name": file_name, "error": error.to_string()})),
+            Ok(Err(error)) => errors.push(json!({"name": upload_path, "error": error.to_string()})),
             Err(response) => return response,
         }
+        let _ = file_name;
     }
     no_store(json!({"uploaded": uploaded, "skipped": skipped, "errors": errors}))
 }

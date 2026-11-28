@@ -6,6 +6,7 @@ import { copyText } from "@/lib/clipboard";
 import { getFileName } from "@/lib/file-paths";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
+import type { FileLinkTarget } from "@/lib/file-links";
 import type { SessionArtifact } from "@/lib/session-artifacts";
 import { FileViewer } from "./FileViewer";
 import { FileIcon } from "./FileIcons";
@@ -32,7 +33,7 @@ interface Props {
    * Opens a file in this pane. `sourceSessionId` is the session whose cwd the
    * path belongs to: the pane's own, or a sub-agent's when its tab linked it.
    */
-  onOpenFile: (filePath: string, page?: number, sourceSessionId?: string | null) => void;
+  onOpenFile: (filePath: string, target?: FileLinkTarget, sourceSessionId?: string | null) => void;
   onOpenInCode: (filePath: string) => void;
   onOpenCodeView: () => void;
   onViewerStateChange: (tabId: string, revision: number, state: FileViewerState) => void;
@@ -269,10 +270,11 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
             sourceSessionId={activeTab.sourceSessionId ?? sessionId}
             initialDisplayMode={activeTab.initialDisplayMode}
             initialPage={activeTab.page}
+            initialLines={activeTab.lines}
             initialState={activeTab.viewerState}
             watchEnabled
             onStateChange={(state) => onViewerStateChange(activeTab.id, activeTab.viewerRevision ?? 0, state)}
-            onOpenFile={(filePath, page) => onOpenFile(filePath, page, activeTab.sourceSessionId ?? sessionId)}
+            onOpenFile={(filePath, target) => onOpenFile(filePath, target, activeTab.sourceSessionId ?? sessionId)}
             onAtMention={onAtMention}
             onMentionLines={onMentionLines}
           />

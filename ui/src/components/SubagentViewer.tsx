@@ -1,3 +1,4 @@
+import type { FileLinkTarget } from "@/lib/file-links";
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -13,7 +14,7 @@ interface Props {
   /** Label from the subagent tool call (`description || profile`), used until the session info loads. */
   fallbackLabel: string;
   running: boolean;
-  onOpenFile: (filePath: string, page?: number) => void;
+  onOpenFile: (filePath: string, target?: FileLinkTarget) => void;
   /** Opens a nested sub-agent's transcript in the same dialog. */
   onOpenSubagent?: (sessionId: string, label: string) => void;
   /** Closes the viewer; also offered when the child session no longer exists. */

@@ -19,7 +19,7 @@ and "Ask in new chat" are kept). The item-by-item comparison, ported scope, and 
 | Session writes | ✅ | rename, delete, delete-many, fork, stats, search, export |
 | Session auto-title | ✅ | Generates a title with the current/default model; falls back to local truncation when no model is available |
 | Sidebar UI state | ✅ | Locking, atomic writes, revision, backup on corruption |
-| Files | ✅ | list/read/download/meta/upload/upload-check/allow-link/watch, DOCX preview | The `@` index drops repeated paths (a merge conflict lists a file once), and an untracked file's diff is capped at 256 KiB.
+| Files | ✅ | list/read/download/meta/upload/upload-check/allow-link/watch, DOCX preview; mkdir/move with the rename checks, upload paths that keep a folder's subfolders | The `@` index drops repeated paths (a merge conflict lists a file once), and an untracked file's diff is capped at 256 KiB.
 | @ file index | ✅ | git ls-files with ignore-rule fallback, fuzzy matching |
 | Git / worktree | ✅ | status, diff, list/add/remove |
 | Live transport | ✅ | one `/api/stream` WebSocket per browser profile: channel subscriptions, cursor resume, backpressure, whole-hub buffer budget, SharedWorker across tabs |

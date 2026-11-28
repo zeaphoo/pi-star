@@ -17,6 +17,8 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
   ).map((node) => node.getText(file)).join("\n");
   const sourceRows = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "sourceRows");
   assert.ok(sourceRows, "sourceRows is declared");
+  const sourceLineClassName = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "sourceLineClassName");
+  assert.ok(sourceLineClassName, "sourceLineClassName is declared");
   const { outputText } = ts.transpileModule(`
     return (data, displayMode, hasGitDiff = false, isDeletedDiff = false, wrapLines = false, filePath = "/tmp/file.txt") => {
       const isDelimitedTablePath = (path) => /\\.(csv|tsv)$/i.test(path);
@@ -27,6 +29,7 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
       const FILE_SOURCE_LINE_CONTENT_STYLE = {};
       const FILE_LINE_NUMBER_STYLE = {};
       const FILE_PINNED_LINE_NUMBER_STYLE = {};
+      ${sourceLineClassName.getText(file)}
       ${sourceRows.getText(file)}
       ${calculations}
       return {
@@ -168,8 +171,8 @@ test("the line-number gutter is pinned only in views of at most SOURCE_PINNED_MA
   assert.equal(numberStyleFor(pinnedMax), pinnedStyle);
   assert.equal(numberStyleFor(pinnedMax + 1), gutterStyle);
   assert.match(source, /visible\.size <= SOURCE_PINNED_MAX_LINES/);
-  assert.match(source, /sourceRows\(sourceLines, highlightedSourceLines, sourceLineNumberStyle, wrapLines\)/);
-  assert.match(source, /sourceRows\(sourceLines, null, FILE_LINE_NUMBER_STYLE, wrapLines\)/);
+  assert.match(source, /sourceRows\(sourceLines, highlightedSourceLines, sourceLineNumberStyle, wrapLines, targetLines\)/);
+  assert.match(source, /sourceRows\(sourceLines, null, FILE_LINE_NUMBER_STYLE, wrapLines, targetLines\)/);
 
   // The gutter repeats the code line's height in px, so a code-font change
   // without it puts the numbers off the line boxes they belong to.

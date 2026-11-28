@@ -11,7 +11,7 @@ import { getFileName } from "@/lib/file-paths";
 import { movePanelTab } from "@/lib/panel-tab-order";
 import { saveFileViewerState } from "./file-tab-state";
 import { loadShowIgnoredFiles, saveShowIgnoredFiles } from "@/lib/sidebar-prefs";
-import { EyeIcon, SearchIcon, UploadIcon } from "./SidebarIcons";
+import { EyeIcon, FolderPlusIcon, SearchIcon, UploadIcon } from "./SidebarIcons";
 import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { copyText } from "@/lib/clipboard";
 import type { CodeWorkspaceState } from "@/lib/code-workspace";
@@ -22,6 +22,7 @@ import {
   closeOtherCodeTabs,
 } from "@/lib/code-workspace";
 import type { FileViewerState } from "@/lib/file-viewer-state";
+import type { FileLineRange } from "@/lib/file-links";
 
 interface Props {
   root: string | null;
@@ -36,10 +37,12 @@ interface Props {
    * every dock leaf are separate browsers, so they must not share one key.
    */
   instanceId?: string;
-  onOpenFile: (filePath: string, fileName: string, page?: number) => void;
+  onOpenFile: (filePath: string, fileName: string, page?: number, lines?: FileLineRange, modeHint?: "diff") => void;
   onChange: (state: CodeWorkspaceState) => void;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
+  /** A move or rename on disk: open tabs of that entry (or inside it) follow. */
+  onPathMoved?: (from: string, to: string) => void;
 }
 
 const TREE_DEFAULT_WIDTH = 260;
@@ -78,7 +81,7 @@ function IconButton({
   disabled = false,
 }: {
   label: string;
-  onClick: () => void;
+  onClick: (element: HTMLButtonElement) => void;
   children: ReactNode;
   pressed?: boolean;
   disabled?: boolean;
@@ -90,7 +93,7 @@ function IconButton({
       aria-label={label}
       aria-pressed={pressed}
       disabled={disabled}
-      onClick={onClick}
+      onClick={(event) => onClick(event.currentTarget)}
       style={{
         display: "flex",
         alignItems: "center",
@@ -185,6 +188,7 @@ export function CodeWorkspace({
   onChange,
   onAtMention,
   onMentionLines,
+  onPathMoved,
 }: Props) {
   const { t } = useI18n();
   const [treeOpen, setTreeOpen] = useState(() => readTreeOpen(instanceId));
@@ -208,6 +212,7 @@ export function CodeWorkspace({
   const explorerRef = useRef<FileExplorerHandle>(null);
   const moreButtonRef = useRef<HTMLSpanElement>(null);
   const [tabMenu, setTabMenu] = useState<{ anchor: SidebarMenuAnchor; opener: HTMLElement | null } | null>(null);
+  const [uploadMenu, setUploadMenu] = useState<{ anchor: SidebarMenuAnchor; opener: HTMLElement | null } | null>(null);
   const treeWidthRef = useRef(TREE_DEFAULT_WIDTH);
   const treeResizer = useResizablePanel({
     ariaLabel: t("code.resizeTree"),
@@ -384,8 +389,14 @@ export function CodeWorkspace({
     });
   }, [onChange, state]);
 
-  const openFile = useCallback((filePath: string, fileName?: string, page?: number) => {
-    onOpenFile(filePath, fileName ?? getFileName(filePath), page);
+  const openFile = useCallback((
+    filePath: string,
+    fileName?: string,
+    page?: number,
+    lines?: FileLineRange,
+    modeHint?: "diff",
+  ) => {
+    onOpenFile(filePath, fileName ?? getFileName(filePath), page, lines, modeHint);
   }, [onOpenFile]);
 
   const tree = treeVisible ? (
@@ -442,9 +453,26 @@ export function CodeWorkspace({
           {projectName ?? t("code.files")}
         </span>
         <IconButton
+          label={t("files.newFolder")}
+          disabled={!root}
+          onClick={() => explorerRef.current?.newFolder()}
+        >
+          <FolderPlusIcon size={14} />
+        </IconButton>
+        <IconButton
           label={t("sidebar.uploadFilesTitle")}
           disabled={!root || uploadBusy}
-          onClick={() => explorerRef.current?.openUploadPicker()}
+          onClick={(button) => {
+            const rect = button.getBoundingClientRect();
+            setUploadMenu({
+              anchor: {
+                kind: "rect",
+                rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+                align: "end",
+              },
+              opener: button,
+            });
+          }}
         >
           <UploadIcon size={14} />
         </IconButton>
@@ -489,11 +517,12 @@ export function CodeWorkspace({
           <FileExplorer
             ref={explorerRef}
             cwd={root}
-            onOpenFile={(filePath, fileName) => openFile(filePath, fileName)}
+            onOpenFile={(filePath, fileName, options) => openFile(filePath, fileName, undefined, undefined, options?.modeHint)}
             refreshKey={refreshKey + treeRefreshKey}
             changesCollapsed
             onAtMention={onAtMention}
             onUploadBusyChange={setUploadBusy}
+            onPathMoved={onPathMoved}
             fileSearchOpen={fileSearchOpen}
             onFileSearchOpenChange={setFileSearchOpen}
             showHidden={showHidden}
@@ -602,6 +631,7 @@ export function CodeWorkspace({
               gitRefreshKey={refreshKey + fileRefreshKey}
               initialDisplayMode={activeTab.initialDisplayMode}
               initialPage={activeTab.page}
+              initialLines={activeTab.lines}
               initialState={activeTab.viewerState}
               watchEnabled={active}
               onStateChange={(viewerState) => handleStateChange(
@@ -611,13 +641,28 @@ export function CodeWorkspace({
               )}
               onMentionLines={onMentionLines}
               onAtMention={onAtMention}
-              onOpenFile={(filePath, page) => openFile(filePath, getFileName(filePath), page)}
+              onOpenFile={(filePath, target) => openFile(filePath, getFileName(filePath), target?.page, target?.lines)}
             />
           ) : (
             <CodeEmptyState projectName={projectName} />
           )}
         </div>
       </div>
+      <SidebarMenu
+        open={uploadMenu !== null}
+        anchor={uploadMenu?.anchor ?? null}
+        sheet={isMobile}
+        ariaLabel={t("sidebar.uploadFilesTitle")}
+        title={t("sidebar.uploadFilesTitle")}
+        cancelLabel={t("i18n.cancel")}
+        items={[
+          { type: "item", id: "upload-files", label: t("files.uploadFiles"), onSelect: () => explorerRef.current?.openUploadPicker() },
+          { type: "item", id: "upload-folder", label: t("files.uploadFolder"), onSelect: () => explorerRef.current?.openFolderPicker() },
+        ]}
+        onClose={() => setUploadMenu(null)}
+        returnFocusTo={uploadMenu?.opener ?? null}
+        width={220}
+      />
       <SidebarMenu
         open={tabMenu !== null}
         anchor={tabMenu?.anchor ?? null}

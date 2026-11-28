@@ -14,7 +14,16 @@ import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { isHiddenRelation } from "@/lib/session-family";
-import { dropMentionText, splitDroppedItems, uploadFiles, type DroppedItem } from "@/lib/file-upload-client";
+import {
+  collectDroppedItems,
+  dropMentionText,
+  MAX_UPLOAD_TOTAL_BYTES,
+  splitDroppedItems,
+  summarizeNames,
+  uploadFiles,
+  uploadTotalBytes,
+  type DroppedItem,
+} from "@/lib/file-upload-client";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
@@ -32,6 +41,7 @@ import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
+import type { FileLinkTarget } from "@/lib/file-links";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
@@ -82,7 +92,7 @@ interface Props {
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
   onOpenSettings?: (section: SettingsSection) => void;
   onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
-  onOpenFile?: (filePath: string, page?: number) => void;
+  onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** Written files whose file no longer exists; their chat pills are marked. */
   missingWrittenPaths?: ReadonlySet<string>;
   /** The files this session's transcript in hand wrote, for the artifacts pane. */
@@ -641,25 +651,41 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // upload into the working directory, never replacing a file already there,
   // and come back as @mentions. The composer's attach button takes the same
   // path, for phones that cannot drop files.
-  const uploadDroppedFiles = useCallback(async (files: File[]) => {
+  const uploadDroppedFiles = useCallback(async (items: DroppedItem[]) => {
     const cwd = session?.cwd ?? newSessionCwd;
     if (!cwd) {
       addNotice({ type: "warning", message: t("chat.dropNeedsCwd") });
       return;
     }
+    // A folder arrives as its files, at `folder/…/name`, so its structure lands
+    // in the working directory as it was dropped. Dot entries stay out.
+    const collected = await collectDroppedItems(items);
+    for (const failure of collected.failed) {
+      addNotice({ type: "error", message: t("chat.dropFailed", { message: `${failure.name}: ${failure.error}` }) });
+    }
+    for (const name of collected.empty) {
+      addNotice({ type: "warning", message: t("chat.dropEmptyFolder", { name }) });
+    }
+    const uploads = collected.items;
+    if (uploads.length === 0) return;
+    // The 100 MB limit is checked here, before anything crosses the wire.
+    if (uploadTotalBytes(uploads) > MAX_UPLOAD_TOTAL_BYTES) {
+      addNotice({ type: "error", message: t("chat.dropTooLarge") });
+      return;
+    }
     try {
-      const { status, data } = await uploadFiles(cwd, files, "skip");
+      const { status, data } = await uploadFiles(cwd, uploads, "skip");
       if (status !== 200 && status !== 207) throw new Error(data.error ?? `HTTP ${status}`);
       const uploaded = data.uploaded ?? [];
       const skipped = data.skipped ?? [];
-      const mentions = dropMentionText(files, [...uploaded, ...skipped]);
+      const mentions = dropMentionText(uploads, [...uploaded, ...skipped]);
       if (mentions) chatInputRef?.current?.insertText(mentions);
       if (uploaded.length > 0) {
         addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length }) });
         onFilesUploaded?.();
       }
       if (skipped.length > 0) {
-        addNotice({ type: "warning", message: t("chat.dropAlreadyExists", { names: skipped.join(", ") }) });
+        addNotice({ type: "warning", message: t("chat.dropAlreadyExists", { names: summarizeNames(skipped, (count) => t("i18n.andMore", { count })) }) });
       }
       for (const failure of data.errors ?? []) {
         addNotice({ type: "error", message: t("chat.dropFailed", { message: `${failure.name}: ${failure.error}` }) });
@@ -670,13 +696,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
 
   const onDrop = useCallback((items: DroppedItem[]) => {
-    const { images, files, folders } = splitDroppedItems(items);
+    const { images, uploads } = splitDroppedItems(items);
     if (images.length > 0) chatInputRef?.current?.addImages(images);
-    if (folders.length > 0) {
-      addNotice({ type: "warning", message: t("chat.dropFoldersUnsupported", { names: folders.join(", ") }) });
-    }
-    if (files.length > 0) void uploadDroppedFiles(files);
-  }, [addNotice, chatInputRef, t, uploadDroppedFiles]);
+    if (uploads.length > 0) void uploadDroppedFiles(uploads);
+  }, [chatInputRef, uploadDroppedFiles]);
 
   const onAttachFiles = useCallback((files: File[]) => {
     onDrop(files.map((file) => ({ kind: "file", file })));
@@ -1404,7 +1427,7 @@ const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResul
   toolResults: Map<string, ToolResultMessage>;
   modelNames: Record<string, string>;
   cwd?: string;
-  onOpenFile?: (filePath: string, page?: number) => void;
+  onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   onOpenSubagent?: (sessionId: string, label: string) => void;
 }) {
   const message = useStreamingSelector(store, selectStreamingMessage);

@@ -1963,6 +1963,17 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
   /** The model row being dragged, and the row its drop line is on. */
   const draggedModelRef = useRef<{ providerName: string; index: number } | null>(null);
   const [modelDrop, setModelDrop] = useState<{ providerName: string; index: number; after: boolean } | null>(null);
+  // Selecting several models of one custom provider to delete them in one go.
+  // Delete changes the draft only; Save writes models.json.
+  const [bulkProvider, setBulkProvider] = useState<string | null>(null);
+  const [bulkIndices, setBulkIndices] = useState<number[]>([]);
+  const bulkAnchorRef = useRef<number | null>(null);
+
+  const stopBulk = useCallback(() => {
+    setBulkProvider(null);
+    setBulkIndices([]);
+    bulkAnchorRef.current = null;
+  }, []);
   /** The provider name field while it differs from the provider's id. */
   const [providerNameDraft, setProviderNameDraft] = useState<{ provider: string; name: string } | null>(null);
   const dirty = !loading
@@ -2229,6 +2240,21 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     applyModelOrder(sortModelEntries(config, savedModelIdsRef.current, providerName));
   }, [applyModelOrder, config, loadError, saving]);
 
+  /** Delete several models of one provider from the draft; Save writes it. */
+  const deleteModels = useCallback((providerName: string, indices: number[]) => {
+    const drop = new Set(indices);
+    setConfig((prev) => {
+      const provider = prev.providers?.[providerName] ?? {};
+      const models = (provider.models ?? []).filter((_, index) => !drop.has(index));
+      return { ...prev, providers: { ...(prev.providers ?? {}), [providerName]: { ...provider, models: models.length ? models : undefined } } };
+    });
+    setSavedOk(false);
+    setSaveError(null);
+    setSelection((current) => (current?.type === "model" && current.providerName === providerName && drop.has(current.index)
+      ? { type: "provider", name: providerName }
+      : current));
+  }, []);
+
   const removeModel = useCallback((providerName: string, index: number) => {
     savedModelIdsRef.current.get(providerName)?.splice(index, 1);
     setConfig((prev) => {
@@ -2459,11 +2485,32 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
                       return (
                         <ConfigSidebarItem
                           key={modelKey}
-                          active={isModelSelected}
+                          active={bulkProvider === pName ? bulkIndices.includes(i) : isModelSelected}
                           className="models-sidebar-indented-item"
                           style={drop ? { boxShadow: `inset 0 ${drop.after ? "-2px" : "2px"} 0 var(--accent)` } : undefined}
                           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                          onClick={() => setSelection({ type: "model", providerName: pName, index: i })}
+                          onClick={(event) => {
+                            if (bulkProvider !== pName) {
+                              setSelection({ type: "model", providerName: pName, index: i });
+                              return;
+                            }
+                            // Click, Shift-click a range, Ctrl/Cmd-click one.
+                            const shift = event.shiftKey;
+                            const toggleOne = event.ctrlKey || event.metaKey;
+                            setBulkIndices((current) => {
+                              if (shift && bulkAnchorRef.current !== null) {
+                                const from = Math.min(bulkAnchorRef.current, i);
+                                const to = Math.max(bulkAnchorRef.current, i);
+                                const range = Array.from({ length: to - from + 1 }, (_, step) => from + step);
+                                return Array.from(new Set([...current, ...range]));
+                              }
+                              bulkAnchorRef.current = i;
+                              if (toggleOne) {
+                                return current.includes(i) ? current.filter((entry) => entry !== i) : [...current, i];
+                              }
+                              return current.includes(i) ? current.filter((entry) => entry !== i) : [...current, i];
+                            });
+                          }}
                           onKeyDown={(event) => {
                             if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                             const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
@@ -2483,24 +2530,76 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
                       );
                     })}
 
-                    {/* Add model button, and A–Z */}
+                    {bulkProvider === pName ? (
+                      <div className="models-sidebar-model-footer">
+                        <ConfigSidebarItem
+                          className="models-sidebar-indented-item models-sidebar-add-item"
+                          onClick={() => setBulkIndices(models.map((_, index) => index))}
+                        >
+                          <ConfigSidebarText>{t("models.bulkSelectAll")}</ConfigSidebarText>
+                        </ConfigSidebarItem>
+                        <button
+                          type="button"
+                          className="models-sidebar-sort-button"
+                          disabled={bulkIndices.length === 0}
+                          onClick={() => setBulkIndices([])}
+                        >
+                          {t("models.bulkClear")}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="models-sidebar-model-footer">
+                        <ConfigSidebarItem
+                          className="models-sidebar-indented-item models-sidebar-add-item"
+                          onClick={(e) => { e.stopPropagation(); addModel(pName); }}
+                        >
+                          <ConfigSidebarText>+ {t("i18n.model")}</ConfigSidebarText>
+                        </ConfigSidebarItem>
+                        <button
+                          type="button"
+                          className="models-sidebar-sort-button"
+                          aria-label={t("models.sortByName")}
+                          title={t("models.sortByName")}
+                          disabled={saving || loadError !== null || models.length < 2}
+                          onClick={() => sortModels(pName)}
+                        >
+                          A–Z
+                        </button>
+                      </div>
+                    )}
+                    {/* Select, Delete (n), Done — the delete changes the draft only. */}
                     <div className="models-sidebar-model-footer">
-                      <ConfigSidebarItem
-                        className="models-sidebar-indented-item models-sidebar-add-item"
-                        onClick={(e) => { e.stopPropagation(); addModel(pName); }}
-                      >
-                        <ConfigSidebarText>+ {t("i18n.model")}</ConfigSidebarText>
-                      </ConfigSidebarItem>
-                      <button
-                        type="button"
-                        className="models-sidebar-sort-button"
-                        aria-label={t("models.sortByName")}
-                        title={t("models.sortByName")}
-                        disabled={saving || loadError !== null || models.length < 2}
-                        onClick={() => sortModels(pName)}
-                      >
-                        A–Z
-                      </button>
+                      {bulkProvider === pName ? (
+                        <>
+                          <button
+                            type="button"
+                            className="models-sidebar-sort-button"
+                            disabled={bulkIndices.length === 0}
+                            onClick={() => {
+                              deleteModels(pName, bulkIndices);
+                              stopBulk();
+                            }}
+                          >
+                            {t("models.bulkDelete", { count: bulkIndices.length })}
+                          </button>
+                          <button type="button" className="models-sidebar-sort-button" onClick={stopBulk}>
+                            {t("models.bulkDone")}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="models-sidebar-sort-button"
+                          disabled={models.length === 0}
+                          onClick={() => {
+                            setBulkProvider(pName);
+                            setBulkIndices([]);
+                            bulkAnchorRef.current = null;
+                          }}
+                        >
+                          {t("models.bulkSelect")}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

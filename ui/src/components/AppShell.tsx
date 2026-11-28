@@ -31,12 +31,14 @@ import {
   loadMainView,
   makeCodeWorkspaceKey,
   openCodeFileTab,
+  rewriteCodeWorkspacePaths,
   saveCodeWorkspace,
   saveMainView,
   type CodeWorkspaceState,
   type MainView,
 } from "@/lib/code-workspace";
-import { agentTabSessionId, openFileTab, saveFileViewerState } from "./file-tab-state";
+import { agentTabSessionId, openFileTab, rewriteFileTabPaths, saveFileViewerState } from "./file-tab-state";
+import type { FileLineRange, FileLinkTarget } from "@/lib/file-links";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
@@ -1422,9 +1424,15 @@ export function AppShell() {
     saveCodeWorkspace(codeWorkspaceKey, next);
   }, [codeWorkspaceKey]);
 
-  const openCodeFile = useCallback((filePath: string, fileName: string, page?: number) => {
+  const openCodeFile = useCallback((
+    filePath: string,
+    fileName: string,
+    page?: number,
+    lines?: FileLineRange,
+    modeHint?: "diff",
+  ) => {
     if (!codeRoot || !codeWorkspace) return;
-    updateCodeWorkspace(openCodeFileTab(codeWorkspace, filePath, fileName, page));
+    updateCodeWorkspace(openCodeFileTab(codeWorkspace, filePath, fileName, { page, lines, modeHint }));
     setMainView("code");
     setCodeMounted(true);
     saveMainView("code");
@@ -1597,7 +1605,7 @@ export function AppShell() {
 
   const handleOpenArtifactFile = useCallback((
     filePath: string,
-    page?: number,
+    target?: FileLinkTarget,
     sourceSessionId?: string | null,
   ) => {
     if (!artifactPaneKey) return;
@@ -1606,7 +1614,8 @@ export function AppShell() {
       tabs: openFileTab(current.tabs, {
         fileName: getFileName(filePath),
         filePath,
-        page,
+        page: target?.page,
+        lines: target?.lines,
         sourceSessionId: sourceSessionId ?? selectedSession?.id ?? null,
         tabId,
       }),
@@ -1615,6 +1624,21 @@ export function AppShell() {
     setArtifactsOpen(true);
     if (isMobile) setSidebarOpen(false);
   }, [artifactPaneKey, isMobile, selectedSession?.id, updateArtifactPane]);
+
+  /**
+   * An entry moved or renamed on disk: the code view's tabs and the artifacts
+   * pane's tabs follow to the new path, keeping their scroll.
+   */
+  const handlePathMoved = useCallback((from: string, to: string) => {
+    if (codeWorkspace) updateCodeWorkspace(rewriteCodeWorkspacePaths(codeWorkspace, from, to));
+    updateArtifactPane((current) => {
+      const tabs = rewriteFileTabPaths(current.tabs, from, to);
+      if (tabs.every((tab, index) => tab === current.tabs[index])) return current;
+      const activeTabId = tabs.find((tab) => tab.filePath === current.tabs.find((entry) => entry.id === current.activeTabId)?.filePath)?.id
+        ?? current.activeTabId;
+      return { ...current, tabs, activeTabId };
+    });
+  }, [codeWorkspace, updateArtifactPane, updateCodeWorkspace]);
 
   const handleArtifactViewerStateChange = useCallback((tabId: string, revision: number, viewerState: FileViewerState) => {
     updateArtifactPane((current) => {
@@ -3276,6 +3300,7 @@ export function AppShell() {
                 onChange={updateCodeWorkspace}
                 onAtMention={handleAtMention}
                 onMentionLines={handleFileLineMention}
+                onPathMoved={handlePathMoved}
               />
             </div>
           )}
@@ -3346,8 +3371,8 @@ export function AppShell() {
         label={subagentDialog.label}
         running={runningSessionIds.has(subagentDialog.sessionId)}
         onClose={closeSubagentDialog}
-        onOpenFile={(filePath, page) => {
-          handleOpenArtifactFile(filePath, page, subagentDialog.sessionId);
+        onOpenFile={(filePath, target) => {
+          handleOpenArtifactFile(filePath, target, subagentDialog.sessionId);
           closeSubagentDialog();
         }}
         onOpenSubagent={openSubagentDialog}

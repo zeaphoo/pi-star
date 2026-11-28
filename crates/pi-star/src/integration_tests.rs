@@ -736,6 +736,91 @@ async fn files_list_read_and_index() {
 }
 
 #[tokio::test]
+async fn files_create_a_folder_and_move_an_entry_inside_the_allowed_roots() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let encoded = fixture
+        .cwd
+        .to_string_lossy()
+        .trim_start_matches('/')
+        .to_string();
+    std::fs::write(fixture.cwd.join("move-me.txt"), "x").unwrap();
+
+    // A new folder at the root.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{encoded}?type=mkdir"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"name":"docs"}"#))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let docs = fixture.cwd.join("docs");
+    assert!(docs.is_dir());
+
+    // The same name again is refused, not overwritten.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{encoded}?type=mkdir"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"name":"docs"}"#))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A file moves into it, keeping its name.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{encoded}/move-me.txt?type=move"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"destination": docs.to_string_lossy()}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["path"].as_str().unwrap().ends_with("docs/move-me.txt"));
+    assert!(docs.join("move-me.txt").is_file());
+    assert!(!fixture.cwd.join("move-me.txt").exists());
+
+    // A project root cannot be moved, and a destination outside the roots is
+    // refused before anything touches the disk.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{encoded}?type=move"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"destination": docs.to_string_lossy()}).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a project root is not a move source");
+
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{encoded}/docs/move-me.txt?type=move"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"destination":"/etc"}"#))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(docs.join("move-me.txt").is_file());
+}
+
+#[tokio::test]
 async fn files_rename_and_delete_respect_the_allowed_roots() {
     let fixture = write_fixture();
     let app = router(&fixture).await;

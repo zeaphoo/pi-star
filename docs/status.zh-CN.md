@@ -17,7 +17,7 @@ UI 已从 pi-web `v0.13.0` 同步到 `v0.15.0`（侧聊 `/side` 除外，保留 
 | 会话写操作 | ✅ | rename、delete、delete-many、fork、stats、search、export |
 | 会话自动命名 | ✅ | 调用当前/默认模型生成标题；无可用模型时回退到本地截取 |
 | 侧边栏 UI 状态 | ✅ | 加锁、原子写、revision、损坏备份 |
-| 文件 | ✅ | list/read/download/meta/upload/upload-check/allow-link/watch、DOCX 预览；`@` 索引对合并冲突的路径去重，未跟踪文件的 diff 上限 256 KiB |
+| 文件 | ✅ | list/read/download/meta/upload/upload-check/allow-link/watch、DOCX 预览、mkdir/move（与重命名同一套校验）、保留子目录的上传路径；`@` 索引对合并冲突的路径去重，未跟踪文件的 diff 上限 256 KiB |
 | @ 文件索引 | ✅ | git ls-files + 忽略规则回退，模糊匹配 |
 | Git / worktree | ✅ | status、diff、list/add/remove |
 | 实时传输 | ✅ | 单条 `/api/stream` WebSocket，频道订阅、游标续传、背压与全局缓冲预算；SharedWorker 跨标签页共享 |

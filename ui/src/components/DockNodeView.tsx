@@ -7,7 +7,7 @@ import { CodeWorkspace } from "./CodeWorkspace";
 import { GitWorkspace } from "./GitWorkspace";
 import { TerminalWorkspace } from "./TerminalWorkspace";
 import { DockCloseIcon, DockPlusIcon, dockViewIcon } from "./dock-icons";
-import { openCodeFileTab } from "@/lib/code-workspace";
+import { openCodeFileTab, rewriteCodeWorkspacePaths } from "@/lib/code-workspace";
 import { getFileName } from "@/lib/file-paths";
 import {
   DOCK_VIEWS,
@@ -237,16 +237,21 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
             isMobile={isMobile}
             refreshKey={refreshKey}
             instanceId={leaf.id}
-            onOpenFile={(filePath, fileName, page) => {
+            onOpenFile={(filePath, fileName, page, lines, modeHint) => {
               onChange((current) => {
                 const currentCode = current.code[leaf.id];
                 if (!currentCode) return current;
-                return setDockLeafCode(current, leaf.id, openCodeFileTab(currentCode, filePath, fileName, page));
+                return setDockLeafCode(current, leaf.id, openCodeFileTab(currentCode, filePath, fileName, { page, lines, modeHint }));
               });
             }}
             onChange={(next) => onChange((current) => setDockLeafCode(current, leaf.id, next))}
             onAtMention={onAtMention}
             onMentionLines={onMentionLines}
+            onPathMoved={(from, to) => onChange((current) => {
+              const currentCode = current.code[leaf.id];
+              if (!currentCode) return current;
+              return setDockLeafCode(current, leaf.id, rewriteCodeWorkspacePaths(currentCode, from, to));
+            })}
           />
         ) : leaf.view === "diff" ? (
           <GitWorkspace

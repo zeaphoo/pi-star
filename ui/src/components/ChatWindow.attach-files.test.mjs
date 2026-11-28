@@ -6,7 +6,14 @@ import { createJiti } from "jiti";
 import ts from "typescript";
 
 const jiti = createJiti(import.meta.url);
-const { dropMentionText, splitDroppedItems } = await jiti.import("../lib/file-upload-client.ts");
+const {
+  collectDroppedItems,
+  dropMentionText,
+  MAX_UPLOAD_TOTAL_BYTES,
+  splitDroppedItems,
+  summarizeNames,
+  uploadTotalBytes,
+} = await jiti.import("../lib/file-upload-client.ts");
 
 const sourceText = readFileSync(new URL("./ChatWindow.tsx", import.meta.url), "utf8");
 const source = ts.createSourceFile("ChatWindow.tsx", sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -45,8 +52,12 @@ async function attach(files, { cwd = "/project", response } = {}) {
     onFilesUploaded: () => { calls.refreshed += 1; },
     splitDroppedItems,
     dropMentionText,
+    collectDroppedItems,
+    MAX_UPLOAD_TOTAL_BYTES,
+    uploadTotalBytes,
+    summarizeNames,
     uploadFiles: async (target, uploads, strategy) => {
-      calls.uploads.push([target, uploads.map((file) => file.name), strategy]);
+      calls.uploads.push([target, uploads.map((item) => item.path), strategy]);
       return response;
     },
   };
