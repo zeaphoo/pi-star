@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/api-fetch";
 import { buildAtMentionText } from "./file-fuzzy";
 import { encodeFilePathForApi } from "./file-paths";
 
@@ -108,7 +109,9 @@ export async function inspectUpload(
   targetDirectory: string,
   paths: readonly string[],
 ): Promise<{ status: number; data: UploadResponse }> {
-  const response = await fetch(
+  // A conflict is a normal answer here (409 with the conflicting paths), so
+  // this reads the body itself rather than `apiJson`, which throws on it.
+  const response = await apiFetch(
     `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload-check`,
     {
       method: "POST",

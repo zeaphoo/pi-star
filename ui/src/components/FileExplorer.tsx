@@ -13,6 +13,7 @@ import {
 } from "@/lib/file-paths";
 import type { GitFileStatus, GitFileStatusKind, GitStatusResponse } from "@/lib/git-types";
 import type { FileIndexEntry } from "@/lib/file-fuzzy";
+import { apiJson } from "@/lib/api-fetch";
 import {
   collectDroppedItems,
   fileUploadItems,
@@ -416,13 +417,11 @@ export function TreeNode({
     setBusy(true);
     setActionError(null);
     try {
-      const response = await fetch(`/api/files/${encodeFilePathForApi(node.fullPath)}?type=rename`, {
+      const data = await apiJson<{ path?: string }>(`/api/files/${encodeFilePathForApi(node.fullPath)}?type=rename`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
-      if (!response.ok) throw await responseError(response, t("files.renameFailed"));
-      const data = await response.json() as { path?: string };
       setRenameOpen(false);
       onTreeChanged?.();
       onEntryRenamed?.(node.fullPath, data.path ?? joinFilePath(node.fullPath.slice(0, node.fullPath.lastIndexOf("/")) || "/", name));
@@ -438,10 +437,7 @@ export function TreeNode({
     setBusy(true);
     setActionError(null);
     try {
-      const response = await fetch(`/api/files/${encodeFilePathForApi(node.fullPath)}`, {
-        method: "DELETE",
-      });
-      if (!response.ok) throw await responseError(response, t("files.actionFailed"));
+      await apiJson(`/api/files/${encodeFilePathForApi(node.fullPath)}`, { method: "DELETE" });
       setDeleteOpen(false);
       onTreeChanged?.();
     } catch (error) {
@@ -1413,19 +1409,18 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     }
     setNewFolderError(null);
     try {
-      const response = await fetch(`/api/files/${encodeFilePathForApi(parent)}?type=mkdir`, {
+      await apiJson(`/api/files/${encodeFilePathForApi(parent)}?type=mkdir`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
-      if (!response.ok) throw await responseError(response, t("files.newFolderFailed"));
       setNewFolderOpen(false);
       setNewFolderName("");
       setTreeRefreshKey((key) => key + 1);
     } catch (error) {
       setNewFolderError(error instanceof Error ? error.message : String(error));
     }
-  }, [cwd, newFolderName]);
+  }, [newFolderName]);
 
   useImperativeHandle(ref, () => ({
     openUploadPicker() {
@@ -1541,13 +1536,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     }
     setMoveError(null);
     try {
-      const response = await fetch(`/api/files/${encodeFilePathForApi(source)}?type=move`, {
+      const data = await apiJson<{ path?: string }>(`/api/files/${encodeFilePathForApi(source)}?type=move`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ destination: directory }),
       });
-      if (!response.ok) throw await responseError(response, t("files.moveFailed"));
-      const data = await response.json() as { path?: string };
       const moved = data.path ?? joinFilePath(directory, getFileName(source));
       const previousParent = source.slice(0, source.lastIndexOf("/")) || "/";
       const folder = getRelativeFilePath(directory, cwd) || ".";

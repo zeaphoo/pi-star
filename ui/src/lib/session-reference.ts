@@ -14,6 +14,8 @@
 // the quote is model input, and the app has no locale there. UI copy stays in
 // lib/i18n.
 
+import { apiJson } from "@/lib/api-fetch";
+
 export const SESSION_REFERENCE_TOKEN_RE =
   /\[([^\]\r\n]*)\]\(#session:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\)/g;
 
@@ -161,9 +163,17 @@ interface ReferenceResponse {
  * per-transcript limit.
  */
 export async function fetchSessionReference(id: string, maxChars: number): Promise<ReferenceSession | null> {
-  const response = await fetch(`/api/sessions/${encodeURIComponent(id)}/reference?maxChars=${Math.max(0, Math.floor(maxChars))}`);
-  if (!response.ok) return null;
-  const data = await response.json() as ReferenceResponse;
+  let data: ReferenceResponse;
+  try {
+    data = await apiJson<ReferenceResponse>(
+      `/api/sessions/${encodeURIComponent(id)}/reference?maxChars=${Math.max(0, Math.floor(maxChars))}`,
+      { timeoutMs: 20_000 },
+    );
+  } catch {
+    // A session that vanished, or a server that answers with an error: the
+    // reference becomes an explicit "could not be read" note (expandSessionReferences).
+    return null;
+  }
   if (!data.path) return null;
   return {
     id: data.id ?? id,

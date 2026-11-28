@@ -13,6 +13,16 @@ const script = new Script(ts.transpileModule(source, {
 function fixture({ initial, refusesWrites = false } = {}) {
   const stored = new Map(initial === undefined ? [] : [[STORAGE_KEY, initial]]);
   const handlers = new Map();
+  const localStorage = {
+    getItem(key) { return stored.get(key) ?? null; },
+    setItem(key, value) {
+      // A browser can refuse storage (private mode, quota); the choice still
+      // applies in memory.
+      if (refusesWrites) throw new Error("storage disabled");
+      stored.set(key, value);
+    },
+    removeItem(key) { stored.delete(key); },
+  };
   const exported = {};
   script.runInNewContext({
     exports: exported,
@@ -21,19 +31,38 @@ function fixture({ initial, refusesWrites = false } = {}) {
       if (id === "react") {
         return { useSyncExternalStore: (subscribe, getSnapshot) => { subscribe(() => {}); return getSnapshot(); } };
       }
+      // The store is tested on its own (lib/stored-choice.test.mjs); here it
+      // stands in against this fixture's window, so the hook's own mapping —
+      // what it parses, what it applies — is what these tests check.
+      if (id === "@/lib/stored-choice") {
+        return {
+          createStoredChoice(options) {
+            let current = options.fallback;
+            try {
+              const raw = localStorage.getItem(options.key);
+              if (raw !== null) current = options.parse(raw) ?? options.fallback;
+            } catch {}
+            options.apply?.(current);
+            return {
+              get: () => current,
+              set(next) {
+                current = next;
+                options.apply?.(next);
+                try {
+                  if (next === options.fallback) localStorage.removeItem(options.key);
+                  else localStorage.setItem(options.key, String(next));
+                } catch {}
+              },
+              subscribe() { return () => {}; },
+              use: () => current,
+            };
+          },
+        };
+      }
       throw new Error(`Unexpected import ${id}`);
     },
     window: {
-      localStorage: {
-        getItem(key) { return stored.get(key) ?? null; },
-        setItem(key, value) {
-          // A browser can refuse storage (private mode, quota); the choice
-          // still applies in memory.
-          if (refusesWrites) throw new Error("storage disabled");
-          stored.set(key, value);
-        },
-        removeItem(key) { stored.delete(key); },
-      },
+      localStorage,
       addEventListener(type, handler) { handlers.set(type, handler); },
       removeEventListener(type) { handlers.delete(type); },
     },
@@ -61,20 +90,5 @@ test("changing the choice persists it", () => {
 test("a choice the browser refused to save still applies until a reload", () => {
   const store = fixture({ refusesWrites: true });
   store.setEnterSendMode("ctrlEnter");
-  assert.equal(store.useEnterSendMode(), "ctrlEnter");
-});
-
-test("another tab's choice reaches this tab", () => {
-  const store = fixture();
-  assert.equal(store.useEnterSendMode(), "enter");
-  // The tab subscribed when the composer mounted.
-  assert.equal(store.useEnterSendMode(), "enter");
-  const handler = store.handlers.get("storage");
-  assert.ok(handler, "the store listens for storage events");
-  store.stored.set(STORAGE_KEY, "ctrlEnter");
-  handler({ key: STORAGE_KEY });
-  assert.equal(store.useEnterSendMode(), "ctrlEnter");
-  // An unrelated key changes nothing.
-  handler({ key: "something-else" });
   assert.equal(store.useEnterSendMode(), "ctrlEnter");
 });

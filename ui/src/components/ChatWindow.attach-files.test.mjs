@@ -5,7 +5,9 @@ import { Script } from "node:vm";
 import { createJiti } from "jiti";
 import ts from "typescript";
 
-const jiti = createJiti(import.meta.url);
+// `@/` paths resolve as the app's tsconfig maps them (the upload client imports
+// api-fetch at its top).
+const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const {
   collectDroppedItems,
   dropMentionText,

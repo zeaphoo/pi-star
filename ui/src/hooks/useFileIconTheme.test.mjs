@@ -13,6 +13,11 @@ const script = new Script(ts.transpileModule(source, {
 function fixture({ initial = {}, server = false } = {}) {
   const stored = new Map(Object.entries(initial));
   const events = new Map();
+  const localStorage = {
+    getItem(key) { return stored.get(key) ?? null; },
+    setItem(key, value) { stored.set(key, value); },
+    removeItem(key) { stored.delete(key); },
+  };
   const exported = {};
   script.runInNewContext({
     exports: exported,
@@ -21,15 +26,39 @@ function fixture({ initial = {}, server = false } = {}) {
       if (id === "@/lib/icon-themes") {
         return { ICON_THEMES: [{ id: "catppuccin" }, { id: "material" }, { id: "seti" }, { id: "vscode" }] };
       }
+      // The store is tested on its own (lib/stored-choice.test.mjs); here it
+      // stands in against this fixture's window, so the hook's own mapping —
+      // what it parses, what it applies — is what these tests check.
+      if (id === "@/lib/stored-choice") {
+        return {
+          createStoredChoice(options) {
+            let current = options.fallback;
+            try {
+              const raw = localStorage.getItem(options.key);
+              if (raw !== null) current = options.parse(raw) ?? options.fallback;
+            } catch {}
+            options.apply?.(current);
+            return {
+              get: () => current,
+              set(next) {
+                current = next;
+                options.apply?.(next);
+                try {
+                  if (next === options.fallback) localStorage.removeItem(options.key);
+                  else localStorage.setItem(options.key, String(next));
+                } catch {}
+              },
+              subscribe() { return () => {}; },
+              use: () => current,
+            };
+          },
+        };
+      }
       throw new Error(`Unexpected import ${id}`);
     },
     ...(!server && {
       window: {
-        localStorage: {
-          getItem(key) { return stored.get(key) ?? null; },
-          setItem(key, value) { stored.set(key, value); },
-          removeItem(key) { stored.delete(key); },
-        },
+        localStorage,
         addEventListener(type, listener) { events.set(type, listener); },
         removeEventListener(type, listener) { if (events.get(type) === listener) events.delete(type); },
       },

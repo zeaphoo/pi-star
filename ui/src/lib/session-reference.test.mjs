@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-const jiti = createJiti(import.meta.url);
+// `@/` paths resolve as the app's tsconfig maps them (api-fetch is imported
+// at the top of the module under test).
+const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const {
   buildReferenceBlock,
   expandSessionReferences,
