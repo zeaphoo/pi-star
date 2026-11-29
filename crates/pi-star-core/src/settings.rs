@@ -212,9 +212,11 @@ pub struct QueueModes {
 
 /// pi reads an older file's `queueMode` as `steeringMode`.
 fn queue_mode_of(settings: &Value, key: &str) -> QueueModeSetting {
-    let value = settings
-        .get(key)
-        .or_else(|| (key == "steeringMode").then(|| settings.get("queueMode")).flatten());
+    let value = settings.get(key).or_else(|| {
+        (key == "steeringMode")
+            .then(|| settings.get("queueMode"))
+            .flatten()
+    });
     match value.and_then(Value::as_str) {
         Some("all") => QueueModeSetting::All,
         _ => QueueModeSetting::OneAtATime,
@@ -244,8 +246,16 @@ pub fn effective_queue_modes(config: &Config, cwd: &Path) -> QueueModes {
             || (key == "steeringMode" && project.get("queueMode").and_then(Value::as_str).is_some())
     };
     QueueModes {
-        steering_mode: if has("steeringMode") { queue_mode_of(&project, "steeringMode") } else { global.steering_mode },
-        follow_up_mode: if has("followUpMode") { queue_mode_of(&project, "followUpMode") } else { global.follow_up_mode },
+        steering_mode: if has("steeringMode") {
+            queue_mode_of(&project, "steeringMode")
+        } else {
+            global.steering_mode
+        },
+        follow_up_mode: if has("followUpMode") {
+            queue_mode_of(&project, "followUpMode")
+        } else {
+            global.follow_up_mode
+        },
     }
 }
 
@@ -259,9 +269,7 @@ pub fn update_queue_modes(config: &Config, body: &Value) -> Result<QueueModes> {
         match value.as_str() {
             Some("one-at-a-time") => Ok(Some(QueueModeSetting::OneAtATime)),
             Some("all") => Ok(Some(QueueModeSetting::All)),
-            _ => Err(anyhow!(
-                "{key} must be \"one-at-a-time\" or \"all\""
-            )),
+            _ => Err(anyhow!("{key} must be \"one-at-a-time\" or \"all\"")),
         }
     };
     let steering = parse("steeringMode")?;

@@ -166,10 +166,7 @@ mod tests {
         std::fs::create_dir_all(&checkout).unwrap();
         std::fs::write(
             git_dir.join("config"),
-            format!(
-                "[core]\n\tworktree = {}\n",
-                checkout.to_string_lossy()
-            ),
+            format!("[core]\n\tworktree = {}\n", checkout.to_string_lossy()),
         )
         .unwrap();
         std::fs::write(checkout.join(".git"), "gitdir: ../.git/modules/sub\n").unwrap();

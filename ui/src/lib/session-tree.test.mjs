@@ -53,6 +53,17 @@ function iso(ms) {
   return new Date(ms).toISOString();
 }
 
+/** A local time `daysAgo` days back, at noon (plus `minutesAgo`): the day bands
+ *  read local days, so a fixture made from UTC instants marks a different band
+ *  in every timezone. */
+function localIso(daysAgo, minutesAgo = 0) {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() - daysAgo);
+  date.setMinutes(date.getMinutes() - minutesAgo);
+  return date.toISOString();
+}
+
 function session(id, { project = "/work/alpha", cwd = project, modified = BASE, ...rest } = {}) {
   return {
     path: `${cwd}/${id}.jsonl`,
@@ -118,15 +129,14 @@ function describeRows(rows) {
 }
 
 test("the date list: one list of every project's sessions, newest first, under day bands", () => {
-  const now = BASE + 10 * DAY;
   const sessions = [
-    session("today-b", { project: "/work/beta", modified: now - 60_000 }),
-    session("today-a", { project: "/work/alpha", modified: now - 120_000 }),
-    session("yesterday", { modified: now - DAY - 60_000 }),
-    session("week", { modified: now - 3 * DAY }),
-    session("earlier", { modified: now - 30 * DAY }),
+    session("today-b", { project: "/work/beta", modified: localIso(0, 1) }),
+    session("today-a", { project: "/work/alpha", modified: localIso(0, 2) }),
+    session("yesterday", { modified: localIso(1) }),
+    session("week", { modified: localIso(3) }),
+    session("earlier", { modified: localIso(30) }),
   ];
-  const rows = buildSessionTree(input({ sessions, mode: "by-date", now })).rows;
+  const rows = buildSessionTree(input({ sessions, mode: "by-date" })).rows;
   assert.deepEqual(describeRows(rows), [
     "-",
     "date:today:2",
@@ -157,13 +167,12 @@ test("the date list: one list of every project's sessions, newest first, under d
 });
 
 test("the date list keeps the pinned section above it, and skips a band with nothing in it", () => {
-  const now = BASE + 10 * DAY;
   const sessions = [
-    session("pinned-one", { modified: now - 40 * DAY }),
-    session("today", { modified: now }),
+    session("pinned-one", { modified: localIso(40) }),
+    session("today", { modified: localIso(0) }),
   ];
   const pinned = uiState({ sessions: { "pinned-one": { pinnedAt: 1 } } });
-  const rows = buildSessionTree(input({ sessions, mode: "by-date", now, uiState: pinned })).rows;
+  const rows = buildSessionTree(input({ sessions, mode: "by-date", uiState: pinned })).rows;
   assert.deepEqual(describeRows(rows), [
     "-",
     "pinned:1",

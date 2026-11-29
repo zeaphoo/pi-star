@@ -39,7 +39,9 @@ struct QuotedMessage {
 fn newest_chain<'a>(entries: &'a [Value], leaf: Option<&str>) -> Vec<&'a Value> {
     let by_id: std::collections::HashMap<&str, &Value> = entries
         .iter()
-        .filter_map(|entry| entry_id(entry).map(|id| (Box::leak(id.into_boxed_str()) as &str, entry)))
+        .filter_map(|entry| {
+            entry_id(entry).map(|id| (Box::leak(id.into_boxed_str()) as &str, entry))
+        })
         .collect();
     let mut chain = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -177,7 +179,10 @@ fn cut_to_fit(rendered: &mut [String], indexes: &[usize], mut room: i64) {
         let length = rendered[*index].chars().count() as i64;
         if length > share {
             let keep = (share - 1).max(1) as usize;
-            rendered[*index] = format!("{}…", rendered[*index].chars().take(keep).collect::<String>());
+            rendered[*index] = format!(
+                "{}…",
+                rendered[*index].chars().take(keep).collect::<String>()
+            );
         }
         room -= rendered[*index].chars().count() as i64;
     }
@@ -211,7 +216,12 @@ pub fn session_to_markdown_bounded(
             let line = format!("{} {}", message.label, message.text);
             // One message may not outgrow the whole quote.
             if line.chars().count() > max_chars {
-                format!("{}…", line.chars().take(max_chars.saturating_sub(1)).collect::<String>())
+                format!(
+                    "{}…",
+                    line.chars()
+                        .take(max_chars.saturating_sub(1))
+                        .collect::<String>()
+                )
             } else {
                 line
             }
@@ -234,8 +244,11 @@ pub fn session_to_markdown_bounded(
     };
 
     // Under both caps the quote is the whole conversation.
-    let full_chars: usize =
-        rendered.iter().map(|line| line.chars().count()).sum::<usize>() + messages.len().saturating_sub(1) * 2;
+    let full_chars: usize = rendered
+        .iter()
+        .map(|line| line.chars().count())
+        .sum::<usize>()
+        + messages.len().saturating_sub(1) * 2;
     if messages.len() <= max_messages && full_chars <= max_chars {
         return render(&[], &(0..messages.len()).collect::<Vec<_>>(), &rendered);
     }
@@ -252,15 +265,14 @@ pub fn session_to_markdown_bounded(
     };
     let mut chars: i64 = 0;
     let mut count: usize = 0;
-    let fits = |turn: &Vec<usize>, limit_chars: i64, limit_messages: usize, chars: i64, count: usize| {
-        chars + cost(turn) <= limit_chars && count + turn.len() <= limit_messages
-    };
+    let fits =
+        |turn: &Vec<usize>, limit_chars: i64, limit_messages: usize, chars: i64, count: usize| {
+            chars + cost(turn) <= limit_chars && count + turn.len() <= limit_messages
+        };
     // The beginning gets at most a quarter, so the recent end, what a reader
     // quoting a session usually carries on from, keeps most of the room.
     let mut first = 0usize;
-    while first + 1 < turns.len()
-        && fits(&turns[first], room / 4, max_messages / 4, chars, count)
-    {
+    while first + 1 < turns.len() && fits(&turns[first], room / 4, max_messages / 4, chars, count) {
         chars += cost(&turns[first]);
         count += turns[first].len();
         first += 1;
@@ -364,7 +376,10 @@ mod tests {
                 {"type": "image", "source": {"type": "base64", "data": "AAAA"}}
             ]}
         })];
-        assert_eq!(session_to_markdown(&entries, None).markdown, "User: What is this?\n[image]");
+        assert_eq!(
+            session_to_markdown(&entries, None).markdown,
+            "User: What is this?\n[image]"
+        );
     }
 
     #[test]
@@ -393,8 +408,18 @@ mod tests {
         for index in 0..40 {
             let user = format!("u{index}");
             let assistant = format!("a{index}");
-            entries.push(entry(&user, parent.as_deref(), "user", &format!("question {index}")));
-            entries.push(entry(&assistant, Some(&user), "assistant", &format!("answer {index}")));
+            entries.push(entry(
+                &user,
+                parent.as_deref(),
+                "user",
+                &format!("question {index}"),
+            ));
+            entries.push(entry(
+                &assistant,
+                Some(&user),
+                "assistant",
+                &format!("answer {index}"),
+            ));
             parent = Some(assistant);
         }
         // 12 messages: the newest turns fill it, the beginning gets a share.
@@ -408,7 +433,12 @@ mod tests {
         let lines: Vec<&str> = markdown.markdown.split("\n\n").collect();
         for (index, line) in lines.iter().enumerate() {
             if line.starts_with("User: ") {
-                assert!(lines.get(index + 1).is_some_and(|next| next.starts_with("Assistant: ")), "{line}");
+                assert!(
+                    lines
+                        .get(index + 1)
+                        .is_some_and(|next| next.starts_with("Assistant: ")),
+                    "{line}"
+                );
             }
         }
     }

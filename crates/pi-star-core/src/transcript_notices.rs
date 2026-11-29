@@ -498,9 +498,7 @@ pub fn collect(
                     let previous = ancestor(entry, &by_id, |candidate| {
                         assistant_message(candidate).is_some()
                     })
-                    .and_then(|previous| {
-                        assistant_message(previous).and_then(dropped_reasoning)
-                    });
+                    .and_then(|previous| assistant_message(previous).and_then(dropped_reasoning));
                     push_notice(
                         &mut notices_by_entry,
                         &id,
@@ -659,7 +657,14 @@ mod tests {
             assistant("a1", None, 9_500.0, 500.0, 0.0),
             assistant("a2", Some("a1"), 30_000.0, 0.0, 0.5),
         ];
-        let notices = collect(&entries, Some("a2"), Notices { cache_misses: true, ..Default::default() });
+        let notices = collect(
+            &entries,
+            Some("a2"),
+            Notices {
+                cache_misses: true,
+                ..Default::default()
+            },
+        );
         let list = notices.get("a2").expect("miss notice");
         assert_eq!(list[0]["kind"], "cache_miss");
         assert!(list[0]["missedCost"].as_f64().unwrap() > 0.1);
@@ -683,7 +688,10 @@ mod tests {
         let warming_only = collect(
             &entries,
             Some("a2"),
-            Notices { cache_warming: true, ..Default::default() },
+            Notices {
+                cache_warming: true,
+                ..Default::default()
+            },
         );
         assert!(warming_only.is_empty());
     }

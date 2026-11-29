@@ -662,9 +662,7 @@ pub fn refuse_worktree_holder(path: &Path) -> Result<()> {
         };
         let target = target.canonicalize().unwrap_or(target);
         if target.starts_with(path.canonicalize().unwrap_or_else(|_| path.to_path_buf())) {
-            return Err(anyhow!(
-                "Refusing a folder a worktree is checked out from"
-            ));
+            return Err(anyhow!("Refusing a folder a worktree is checked out from"));
         }
     }
     Ok(())
@@ -748,7 +746,9 @@ pub fn move_entry(path: &Path, destination_dir: &Path) -> Result<PathBuf> {
     let metadata = fs::symlink_metadata(path)?;
     let destination = destination_dir.join(name);
     if fs::symlink_metadata(&destination).is_ok() {
-        return Err(anyhow!("An entry with that name already exists in that folder"));
+        return Err(anyhow!(
+            "An entry with that name already exists in that folder"
+        ));
     }
     // A folder cannot be moved into itself: compare canonical paths, since the
     // destination may be reached through a link.
@@ -756,16 +756,16 @@ pub fn move_entry(path: &Path, destination_dir: &Path) -> Result<PathBuf> {
         && !metadata.file_type().is_symlink()
         && destination_dir
             .canonicalize()
-            .map(|target| target.starts_with(path.canonicalize().unwrap_or_else(|_| path.to_path_buf())))
+            .map(|target| {
+                target.starts_with(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+            })
             .unwrap_or(false)
     {
         return Err(anyhow!("Cannot move a folder into itself"));
     }
     if let Err(error) = fs::rename(path, &destination) {
         if error.raw_os_error() == Some(18) {
-            return Err(anyhow!(
-                "Cannot move across disks; copy the entry instead"
-            ));
+            return Err(anyhow!("Cannot move across disks; copy the entry instead"));
         }
         return Err(error.into());
     }
@@ -789,7 +789,8 @@ fn validate_entry_name(name: &str) -> Result<&str> {
 /// `.DS_Store`, `.git`: dot entries an uploaded folder leaves out. `.git` is
 /// compared the way a case-insensitive disk and Windows' trailing dots read it.
 pub fn is_git_name(name: &str) -> bool {
-    name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".git")
+    name.trim_end_matches(['.', ' '])
+        .eq_ignore_ascii_case(".git")
 }
 
 /// Checks each file's path inside the upload folder: relative, `/`-separated,
@@ -810,7 +811,11 @@ pub fn validate_upload_paths(paths: &[String]) -> Result<()> {
             if segment.is_empty() || *segment == "." || *segment == ".." || segment.contains('\0') {
                 return Err(anyhow!(
                     "Invalid file name: {} in {path}",
-                    if segment.is_empty() { "(empty)" } else { segment }
+                    if segment.is_empty() {
+                        "(empty)"
+                    } else {
+                        segment
+                    }
                 ));
             }
             if is_git_name(segment) {
@@ -826,9 +831,7 @@ pub fn validate_upload_paths(paths: &[String]) -> Result<()> {
     }
     for path in paths {
         if folders.contains(path) {
-            return Err(anyhow!(
-                "{path} is both a file and a folder in the upload"
-            ));
+            return Err(anyhow!("{path} is both a file and a folder in the upload"));
         }
     }
     Ok(())
@@ -886,7 +889,10 @@ pub fn inspect_upload_targets(dir: &Path, paths: &[String]) -> (Vec<String>, Vec
 pub fn prepare_upload_destination(dir: &Path, upload_path: &str) -> Result<PathBuf> {
     let segments: Vec<&str> = upload_path.split('/').collect();
     let mut current = dir.to_path_buf();
-    for (index, segment) in segments[..segments.len().saturating_sub(1)].iter().enumerate() {
+    for (index, segment) in segments[..segments.len().saturating_sub(1)]
+        .iter()
+        .enumerate()
+    {
         current.push(segment);
         let metadata = match lstat_or_null(&current) {
             Some(metadata) => metadata,
@@ -906,7 +912,12 @@ pub fn prepare_upload_destination(dir: &Path, upload_path: &str) -> Result<PathB
     Ok(current)
 }
 
-pub fn write_upload(dir: &Path, upload_path: &str, bytes: &[u8], overwrite: bool) -> Result<PathBuf> {
+pub fn write_upload(
+    dir: &Path,
+    upload_path: &str,
+    bytes: &[u8],
+    overwrite: bool,
+) -> Result<PathBuf> {
     validate_upload_paths(&[upload_path.to_string()])?;
     let destination = prepare_upload_destination(dir, upload_path)?;
     if !overwrite {
@@ -1088,8 +1099,7 @@ mod tests {
         // An existing path is reported as a conflict, and a folder there is not
         // replaceable.
         std::fs::write(root.join("a/b/c.txt"), "old").unwrap();
-        let (conflicts, non_replaceable) =
-            inspect_upload_targets(root, &["a/b/c.txt".to_string()]);
+        let (conflicts, non_replaceable) = inspect_upload_targets(root, &["a/b/c.txt".to_string()]);
         assert_eq!(conflicts, vec!["a/b/c.txt".to_string()]);
         assert!(non_replaceable.is_empty());
         let (_, non_replaceable) = inspect_upload_targets(root, &["a/b".to_string()]);
@@ -1114,9 +1124,18 @@ mod tests {
             let path = root.join(git_name);
             std::fs::create_dir_all(&path).unwrap();
             assert!(delete_entry(&path).is_err(), "delete {git_name}");
-            assert!(rename_entry(&path, "metadata").is_err(), "rename {git_name}");
-            assert!(move_entry(&path, &root.join("src")).is_err(), "move {git_name}");
-            assert!(create_directory(root, git_name).is_err(), "mkdir {git_name}");
+            assert!(
+                rename_entry(&path, "metadata").is_err(),
+                "rename {git_name}"
+            );
+            assert!(
+                move_entry(&path, &root.join("src")).is_err(),
+                "move {git_name}"
+            );
+            assert!(
+                create_directory(root, git_name).is_err(),
+                "mkdir {git_name}"
+            );
             std::fs::remove_dir_all(&path).unwrap();
         }
         // An entry cannot be renamed to `.git` either, and nothing moves into one.
@@ -1136,7 +1155,14 @@ mod tests {
             checkout.join(".git").to_string_lossy().as_bytes(),
         )
         .unwrap();
-        std::fs::write(checkout.join(".git"), format!("gitdir: {}\n", project.join(".git/worktrees/feature").display())).unwrap();
+        std::fs::write(
+            checkout.join(".git"),
+            format!(
+                "gitdir: {}\n",
+                project.join(".git/worktrees/feature").display()
+            ),
+        )
+        .unwrap();
         std::fs::create_dir_all(root.join("elsewhere")).unwrap();
         assert!(move_entry(&project, &root.join("elsewhere")).is_err());
         assert!(rename_entry(&project, "moved-project").is_err());
@@ -1186,8 +1212,16 @@ mod tests {
             std::os::unix::fs::symlink(root.join("real.txt"), root.join("link.txt")).unwrap();
 
             let moved = move_entry(&root.join("link.txt"), &root.join("dest")).unwrap();
-            assert!(std::fs::symlink_metadata(&moved).unwrap().file_type().is_symlink());
-            assert_eq!(std::fs::read_to_string(root.join("real.txt")).unwrap(), "content");
+            assert!(
+                std::fs::symlink_metadata(&moved)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("real.txt")).unwrap(),
+                "content"
+            );
         }
     }
 

@@ -273,7 +273,11 @@ async fn transcript_notices_follow_the_switch_and_the_project_file() {
         .map(|line| line.to_string())
         .collect::<Vec<_>>()
         .join("\n");
-    std::fs::write(dir.join(format!("2026-01-01T00-00-00.000Z_{id}.jsonl")), text).unwrap();
+    std::fs::write(
+        dir.join(format!("2026-01-01T00-00-00.000Z_{id}.jsonl")),
+        text,
+    )
+    .unwrap();
     let fixture = Fixture {
         _temp: temp,
         agent_dir: agent_dir.clone(),
@@ -824,11 +828,17 @@ async fn files_create_a_folder_and_move_an_entry_inside_the_allowed_roots() {
             .method("POST")
             .uri(format!("/api/files/{encoded}?type=move"))
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(json!({"destination": docs.to_string_lossy()}).to_string()))
+            .body(Body::from(
+                json!({"destination": docs.to_string_lossy()}).to_string(),
+            ))
             .unwrap(),
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "a project root is not a move source");
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a project root is not a move source"
+    );
 
     let (status, _) = call(
         app,

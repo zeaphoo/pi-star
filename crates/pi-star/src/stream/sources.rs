@@ -113,10 +113,16 @@ async fn live_transcript_notices(
                     std::path::Path::new(&header.cwd),
                 );
                 if !notices.any() {
-                    return Some(Read { notices, entries: None });
+                    return Some(Read {
+                        notices,
+                        entries: None,
+                    });
                 }
                 if !with_entries {
-                    return Some(Read { notices, entries: None });
+                    return Some(Read {
+                        notices,
+                        entries: None,
+                    });
                 }
                 let session = pi_star_core::session::read_session(&read_path).ok()?;
                 let entries = session

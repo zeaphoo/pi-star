@@ -886,7 +886,8 @@ pub async fn reference(
     let prepared = match blocking(move || -> Result<_, String> {
         let session = read_session(&read_path).map_err(|error| error.to_string())?;
         let leaf = session.leaf_id();
-        let text = pi_star_core::session_reference::session_to_markdown(&session.entries, leaf.as_deref());
+        let text =
+            pi_star_core::session_reference::session_to_markdown(&session.entries, leaf.as_deref());
         let info = session.info();
         let modified = std::fs::metadata(&read_path)
             .and_then(|metadata| metadata.modified())

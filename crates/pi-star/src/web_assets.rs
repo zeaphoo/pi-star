@@ -270,7 +270,10 @@ mod tests {
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| *value)
         };
-        assert_eq!(header("content-security-policy"), Some("frame-ancestors 'self'"));
+        assert_eq!(
+            header("content-security-policy"),
+            Some("frame-ancestors 'self'")
+        );
         assert_eq!(header("x-frame-options"), Some("SAMEORIGIN"));
     }
 

@@ -16,12 +16,12 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
+use pi_star_agent::QueueMode;
 use pi_star_agent::agent_tool::AgentTool;
 use pi_star_agent::error::AgentError;
 use pi_star_agent::events::{AgentEmitter, AgentEvent};
 use pi_star_agent::message::{AgentMessage, CustomMessage};
 use pi_star_agent::types::{AgentToolResult, TextContentOrImage};
-use pi_star_agent::QueueMode;
 use pi_star_ai::model::Model;
 use pi_star_ai::provider::Provider;
 use pi_star_ai::providers::anthropic::AnthropicProvider;
@@ -1955,11 +1955,7 @@ mod tests {
         assert_eq!(resolve_thinking(&config, &cwd), "medium");
 
         std::fs::create_dir_all(&config.agent_dir).unwrap();
-        std::fs::write(
-            config.settings_path(),
-            r#"{"defaultThinkingLevel":"low"}"#,
-        )
-        .unwrap();
+        std::fs::write(config.settings_path(), r#"{"defaultThinkingLevel":"low"}"#).unwrap();
         assert_eq!(resolve_thinking(&config, &cwd), "low");
     }
 

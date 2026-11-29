@@ -610,13 +610,13 @@ fn payload_has_models(payload: &Value) -> bool {
     if payload.as_array().is_some_and(|models| !models.is_empty()) {
         return true;
     }
-    ["data", "models", "results", "items"].iter().any(|key| {
-        match payload.get(*key) {
+    ["data", "models", "results", "items"]
+        .iter()
+        .any(|key| match payload.get(*key) {
             Some(Value::Array(models)) => !models.is_empty(),
             Some(Value::Object(models)) => !models.is_empty(),
             _ => false,
-        }
-    })
+        })
 }
 
 #[derive(Debug, Deserialize)]
@@ -719,9 +719,14 @@ pub async fn providers(State(state): State<Arc<AppState>>) -> Response {
             .map(|entries| {
                 entries
                     .iter()
-                    .filter(|(_, entry)| entry.get("type").and_then(Value::as_str) == Some("api_key"))
+                    .filter(|(_, entry)| {
+                        entry.get("type").and_then(Value::as_str) == Some("api_key")
+                    })
                     .filter_map(|(provider, entry)| {
-                        Some((provider.clone(), models::stored_key_resolves(entry) == Some(false)))
+                        Some((
+                            provider.clone(),
+                            models::stored_key_resolves(entry) == Some(false),
+                        ))
                     })
                     .collect()
             })

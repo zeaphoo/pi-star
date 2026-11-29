@@ -1121,7 +1121,11 @@ mod tests {
             Some(true)
         );
         // A `!command` that prints something resolves...
-        let prints = if cfg!(windows) { "!echo sk-from-vault" } else { "!printf 'sk-from-vault\\n'" };
+        let prints = if cfg!(windows) {
+            "!echo sk-from-vault"
+        } else {
+            "!printf 'sk-from-vault\\n'"
+        };
         assert_eq!(
             stored_key_resolves(&json!({"type": "api_key", "key": prints})),
             Some(true)
@@ -1224,8 +1228,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("models-store.json"),
-            json!({ "catalog-one": { "models": [{ "id": "chat", "name": "Chat" }] } })
-                .to_string(),
+            json!({ "catalog-one": { "models": [{ "id": "chat", "name": "Chat" }] } }).to_string(),
         )
         .unwrap();
         std::fs::write(

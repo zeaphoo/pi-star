@@ -444,18 +444,19 @@ pub async fn post_file(
             Err(error) => return bad_request(error.to_string()),
         };
         let inspect_dir = directory.clone();
-        let paths = if body.paths.is_empty() { body.file_names } else { body.paths };
+        let paths = if body.paths.is_empty() {
+            body.file_names
+        } else {
+            body.paths
+        };
         if let Err(error) = files::validate_upload_paths(&paths) {
             return bad_request(error.to_string());
         }
-        let (conflicts, non_replaceable) = match blocking(move || {
-            files::inspect_upload_targets(&inspect_dir, &paths)
-        })
-        .await
-        {
-            Ok(result) => result,
-            Err(response) => return response,
-        };
+        let (conflicts, non_replaceable) =
+            match blocking(move || files::inspect_upload_targets(&inspect_dir, &paths)).await {
+                Ok(result) => result,
+                Err(response) => return response,
+            };
         return no_store(json!({"conflicts": conflicts, "nonReplaceable": non_replaceable}));
     }
     let mut multipart = match Multipart::from_request(request, &state).await {
@@ -513,14 +514,11 @@ pub async fn post_file(
     }
     let inspect_dir = directory.clone();
     let inspect_paths = upload_paths.clone();
-    let (conflicts, non_replaceable) = match blocking(move || {
-        files::inspect_upload_targets(&inspect_dir, &inspect_paths)
-    })
-    .await
-    {
-        Ok(result) => result,
-        Err(response) => return response,
-    };
+    let (conflicts, non_replaceable) =
+        match blocking(move || files::inspect_upload_targets(&inspect_dir, &inspect_paths)).await {
+            Ok(result) => result,
+            Err(response) => return response,
+        };
     if strategy == "error" && !conflicts.is_empty() {
         return (
             StatusCode::CONFLICT,
