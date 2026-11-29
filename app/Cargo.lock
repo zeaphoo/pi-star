@@ -2531,7 +2531,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star-app"
-version = "0.1.0-rc.6"
+version = "0.1.0-rc.7"
 dependencies = [
  "base64 0.22.1",
  "libc",
