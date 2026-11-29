@@ -56,6 +56,8 @@ Common environment variables:
 - `TAURI_BUNDLES=deb` / `nsis`: build only some installers.
 - `DIST_DIR=...`: custom output directory.
 - `MAC_SIGN_IDENTITY=...`: macOS signing identity.
+- `DMG_CREATE_ATTEMPTS=...` / `DMG_CREATE_DELAY=...`: how often `hdiutil create` is retried
+  (5 times, 5s apart) when a busy runner refuses the image, and how long to wait between tries.
 
 The runtime preparation script can also be run on its own:
 

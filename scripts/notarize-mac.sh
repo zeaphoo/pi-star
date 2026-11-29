@@ -6,6 +6,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/macos-dmg.sh
+source "$ROOT/scripts/macos-dmg.sh"
 DIST_DIR="${DIST_DIR:-$ROOT/dist/mac}"
 APP_NAME="PiStar"
 APP="$DIST_DIR/$APP_NAME.app"
@@ -135,7 +137,7 @@ ditto "$APP" "$STAGE/$APP_NAME.app"
 ln -s /Applications "$STAGE/Applications"
 DMG="$DIST_DIR/pi-star-app_${version}_macos_${MAC_ARCH}.dmg"
 rm -f "$DMG"
-hdiutil create -volname "Pi Star" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+create_dmg "$STAGE" "$DMG" || fail "hdiutil 连续 ${DMG_CREATE_ATTEMPTS} 次未能生成 DMG"
 notarize "$DMG" "dmg"
 stapler_retry staple "$DMG"
 stapler_retry validate "$DMG"

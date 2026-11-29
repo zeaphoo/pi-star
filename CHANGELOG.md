@@ -8,6 +8,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **macOS 打包在 CI 上偶发 `hdiutil: create failed - Resource busy`**：`hdiutil create -srcfolder`
+  会先挂载临时镜像、拷入内容再卸载，运行环境繁忙时（Spotlight 正在索引刚签名的 app）卸载被拒绝，
+  整步就失败。DMG 生成抽到 `scripts/macos-dmg.sh` 并加了 `-nospotlight`（旧版 hdiutil 不支持时自动不传）、
+  失败重试（默认 5 次、间隔 5 秒）、先卸载同名 `Pi Star` 卷、以及先写临时文件再改名（不会留下半成品）。
+  `package-mac.sh` 与 `notarize-mac.sh` 共用它；重试次数/间隔可用 `DMG_CREATE_ATTEMPTS` /
+  `DMG_CREATE_DELAY` 调整。
+
 ## [0.1.0-rc.7] - 2026-11-29
 
 ### Added

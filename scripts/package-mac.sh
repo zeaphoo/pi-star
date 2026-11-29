@@ -4,6 +4,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/macos-dmg.sh
+source "$ROOT/scripts/macos-dmg.sh"
 VERSION="$("$ROOT/scripts/check-desktop-version.sh")"
 DIST_DIR="${DIST_DIR:-$ROOT/dist/mac}"
 RUNTIME_DIR="${PI_RUNTIME_DIR:-$ROOT/app/pi-runtime}"
@@ -155,7 +157,10 @@ trap 'rm -rf "$STAGE"; cleanup' EXIT
 ditto "$APP" "$STAGE/$APP_NAME.app"
 ln -s /Applications "$STAGE/Applications"
 DMG="$DIST_DIR/pi-star-app_${VERSION}_macos_${MAC_ARCH}.dmg"
-hdiutil create -volname "Pi Star" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+if ! create_dmg "$STAGE" "$DMG"; then
+    echo "hdiutil 连续 ${DMG_CREATE_ATTEMPTS} 次未能生成 DMG" >&2
+    exit 1
+fi
 rm -rf "$STAGE"
 trap cleanup EXIT
 

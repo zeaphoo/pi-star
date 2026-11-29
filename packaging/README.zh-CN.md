@@ -53,6 +53,8 @@ Windows；`pi-star` 会使用 `pi-runtime/git/bin/bash.exe`，并把 `git`/`cmd`
 - `TAURI_BUNDLES=deb` / `nsis`：只出部分安装包。
 - `DIST_DIR=...`：自定义输出目录。
 - `MAC_SIGN_IDENTITY=...`：macOS 签名身份。
+- `DMG_CREATE_ATTEMPTS=...` / `DMG_CREATE_DELAY=...`：`hdiutil create` 因运行环境繁忙失败时的
+  重试次数（默认 5 次）与间隔（默认 5 秒）。
 
 运行时准备脚本也可以单独执行：
 
