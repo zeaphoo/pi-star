@@ -7,6 +7,7 @@
  */
 
 .trace-view {
+  container-type: inline-size;
   /* One colour per event family, used by both the row badge and the rail mark,
      so "amber means tools" holds everywhere in this view. Each hue is mixed
      towards `--text`, which darkens it on light themes and lifts it on dark
@@ -48,6 +49,29 @@
   padding: 0 8px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
+}
+
+/* The project row leads the toolbar; it shrinks into the centre column's
+   width rather than the viewport's (the dock can take half of it). */
+.trace-toolbar .project-context-inline {
+  max-width: 190px;
+}
+.trace-toolbar .project-context-inline .project-context-name {
+  max-width: 110px;
+}
+@container (max-width: 720px) {
+  .trace-toolbar .project-context-inline {
+    max-width: 120px;
+  }
+  .trace-toolbar .project-context-inline .project-context-worktree {
+    display: none;
+  }
+}
+@container (max-width: 560px) {
+  .trace-toolbar .project-context-inline .project-context-name,
+  .trace-toolbar .project-context-inline .project-context-chevron {
+    display: none;
+  }
 }
 
 .trace-chip {

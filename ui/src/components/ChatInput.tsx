@@ -85,6 +85,8 @@ interface Props {
   isStreaming: boolean;
   /** Text-only composer without the session controls or outer spacing. */
   compact?: boolean;
+  /** The session's project context, under the composer and above its controls. */
+  projectContextNode?: ReactNode;
   model?: { provider: string; modelId: string } | null;
   isAutoModelSelection?: boolean;
   modelNames?: Record<string, string>;
@@ -767,6 +769,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   onAttachFiles,
   sessionChoices,
   compact = false,
+  projectContextNode,
 }: Props, ref) {
   const { t, locale } = useI18n();
   const { fontSize } = useChatAppearance();
@@ -2748,8 +2751,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             )}
           </div>
 
-          {/* spacer */}
-          {!isMobile && <div style={{ flex: 1 }} />}
+          {/* Between the model controls and the thinking/tools controls: the
+              session's project. Desktop only: a phone's row has no room, and a
+              separate line under the composer costs more than it says. */}
+          {!isMobile && (
+            <div className="chat-input-project-slot">{projectContextNode}</div>
+          )}
 
           {/* RIGHT: thinking + tools preset + compact + sound (idle) | Stop + sound (streaming) */}
           <div ref={controlsMenuRef} style={{

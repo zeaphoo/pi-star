@@ -176,6 +176,8 @@ export interface SessionSidebarControl {
   openFolderForNewSession(onPicked: (target: NewSessionTarget) => void, returnFocusTo: HTMLElement | null): void;
   /** Lists the worktrees of the sidebar's cwd again (the composer's worktree menu opening). */
   refreshWorktrees(): void;
+  /** Open the sidebar on the current project's group (or the selected chat when sorted by date). */
+  revealCurrentProject(): void;
   /** Creates a worktree of `project` and lists it at once; the caller starts the session in it. */
   createWorktree(project: ProjectChoice, branch: string): Promise<{ path: string } | { error: string }>;
 }
@@ -1036,7 +1038,24 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     },
     refreshWorktrees,
     createWorktree,
-  }), [createWorktree, refreshWorktrees]);
+    revealCurrentProject: () => {
+      const key = selectedProject?.key;
+      setArchiveView(false);
+      setSessionSearchOpen(false);
+      if (!key) return;
+      treeRevealIdRef.current += 1;
+      setTreeReveal({
+        id: treeRevealIdRef.current,
+        at: Date.now(),
+        rowKey: sidebarMode === "grouped"
+          ? `group:${key}`
+          : selectedSessionIdRef.current
+            ? `session:group:${selectedSessionIdRef.current}`
+            : `group:${key}`,
+        ...(sidebarMode === "grouped" ? { block: "start" as const } : {}),
+      });
+    },
+  }), [createWorktree, refreshWorktrees, selectedProject?.key, setArchiveView, sidebarMode]);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {

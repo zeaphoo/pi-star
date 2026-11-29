@@ -45,6 +45,7 @@ import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDial
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { AgentSessionPanel } from "./AgentSessionPanel";
 import { SessionContextPanel } from "./SessionContextPanel";
+import { ProjectContextBar } from "./ProjectContextBar";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { ArtifactsIcon, EMPTY_ARTIFACT_PANE, SessionArtifactsPane, type ArtifactPaneState } from "./SessionArtifactsPane";
 import { SubagentDialog } from "./SubagentDialog";
@@ -62,6 +63,7 @@ import { useAudio } from "@/hooks/useAudio";
 import { copyText } from "@/lib/clipboard";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { getFileName } from "@/lib/file-paths";
+import { projectContextOf } from "@/lib/project-context";
 import { buildAtMentionText, buildFileLineMentionText } from "@/lib/file-fuzzy";
 import {
   claimExtensionAttentionNotification,
@@ -1800,6 +1802,43 @@ export function AppShell() {
     />
   ) : null;
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
+  // The project every content surface names: the sidebar's own report (which
+  // carries the display alias and the checkout list), the selected session's
+  // resolved root, then the cwd while the sidebar is still hydrating.
+  const projectContext = useMemo(() => projectContextOf({
+    projectKey: sidebarNewSessionContext?.project.key ?? activeProjectKey ?? selectedSession?.projectKey ?? null,
+    projectRoot: sidebarNewSessionContext?.project.root ?? selectedSession?.projectRoot ?? activeCwd ?? null,
+    projectAlias: sidebarNewSessionContext?.project.alias ?? null,
+    projects: sidebarNewSessionContext?.projects,
+    cwd: selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd ?? null,
+    worktreePath: sidebarNewSessionContext?.currentWorktreePath ?? null,
+    isWorktree: selectedSession?.isWorktree ?? false,
+    branch: selectedSession?.branch ?? newSessionMoveRef.current?.branch ?? null,
+    worktrees: sidebarNewSessionContext?.worktrees ?? null,
+  }), [activeCwd, activeProjectKey, effectiveNewSessionCwd, selectedSession, sidebarNewSessionContext]);
+  const revealProjectInSidebar = useCallback(() => {
+    setSidebarOpen(true);
+    sidebarControlRef.current?.revealCurrentProject();
+  }, []);
+  const openWorktreeFromContext = useCallback((worktree: { path: string }) => {
+    const project = sidebarNewSessionContext?.project;
+    if (!project) return;
+    sidebarControlRef.current?.startNewSessionIn({
+      cwd: worktree.path,
+      projectKey: project.key,
+      projectRoot: project.root,
+    });
+  }, [sidebarNewSessionContext?.project]);
+  const projectContextBarNode = (variant: "bar" | "dock" | "inline" = "bar") => projectContext ? (
+    <ProjectContextBar
+      context={projectContext}
+      variant={variant}
+      isMobile={isMobile}
+      onRevealInSidebar={revealProjectInSidebar}
+      onOpenWorktree={openWorktreeFromContext}
+    />
+  ) : null;
+  const dockProjectContext = projectContextBarNode("dock");
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
   const projectTrustCwdRunning = useMemo(
     () => Boolean(
@@ -1906,7 +1945,9 @@ export function AppShell() {
   }, [projectTrustCwd]);
 
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
-  const windowTitle = activeCwdName ? `${activeCwdName} - Pi Star` : "Pi Star";
+  const windowTitle = projectContext
+    ? `${projectContext.displayName}${projectContext.worktreeLabel ? ` · ${projectContext.worktreeLabel}` : ""} - Pi Star`
+    : activeCwdName ? `${activeCwdName} - Pi Star` : "Pi Star";
 
   useEffect(() => {
     const syncWindowTitle = () => {
@@ -3179,6 +3220,7 @@ export function AppShell() {
               newSessionCwd={effectiveNewSessionCwd}
               newSessionDraftKey={newSessionDraftKey}
               newSessionContextBar={newSessionContextBar}
+              projectContextBar={selectedSession && mainView === "chat" ? projectContextBarNode("inline") : null}
               initialNewSessionChoices={selectedSession === null ? carriedNewSessionChoices : null}
               onNewSessionChoicesChange={handleNewSessionChoicesChange}
               onAgentEnd={handleAgentEnd}
@@ -3306,6 +3348,7 @@ export function AppShell() {
                 tools={systemTools}
                 isMobile={isMobile}
                 active={mainView === "trace"}
+                projectContextNode={projectContextBarNode("inline")}
                 // The session's own fingerprint, refreshed with the catalog row
                 // on every list reload: the trace reloads when the log grows
                 // rather than only while a run is in flight.
@@ -3339,6 +3382,7 @@ export function AppShell() {
             <div style={{ display: mainView === "git" ? "flex" : "none", width: "100%", height: "100%", minWidth: 0, minHeight: 0, flex: 1 }}>
               <GitWorkspace
                 projectRoot={gitProjectRoot ?? null}
+                projectContextNode={projectContextBarNode("inline")}
                 state={gitWorkspace}
                 active={mainView === "git"}
                 isMobile={isMobile}
@@ -3351,6 +3395,7 @@ export function AppShell() {
               <TerminalWorkspace
                 projectRoot={gitProjectRoot ?? null}
                 defaultCwd={terminalDefaultCwd ?? null}
+                projectContextNode={projectContextBarNode("inline")}
                 state={terminalWorkspace}
                 active={mainView === "terminal"}
                 isMobile={isMobile}
@@ -3385,6 +3430,7 @@ export function AppShell() {
           gitRoot={gitProjectRoot}
           defaultCwd={terminalDefaultCwd}
           projectName={codeRoot ? getFileName(codeRoot) || codeRoot : null}
+          projectContextNode={dockProjectContext}
           refreshKey={explorerRefreshKey}
           expanded={dockExpanded}
           onChange={updateDockState}

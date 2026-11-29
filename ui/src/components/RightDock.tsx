@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { forwardRef, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { DockNodeView } from "./DockNodeView";
 import {
@@ -40,6 +40,8 @@ interface Props {
   gitRoot: string | null;
   defaultCwd: string | null;
   projectName: string | null;
+  /** The project's context row for the header; null shows the generic dock title. */
+  projectContextNode?: ReactNode;
   refreshKey: number;
   expanded: boolean;
   onChange: (next: DockStateUpdater) => void;
@@ -74,6 +76,7 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
   gitRoot,
   defaultCwd,
   projectName,
+  projectContextNode,
   refreshKey,
   expanded,
   onChange,
@@ -154,7 +157,11 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
     >
       <div className="dock-header">
         <span className="dock-header-icon" aria-hidden="true"><DockPanelIcon size={14} /></span>
-        <span className="dock-header-title">{t("dock.title")}</span>
+        {projectContextNode ? (
+          <div className="dock-header-project">{projectContextNode}</div>
+        ) : (
+          <span className="dock-header-title">{t("dock.title")}</span>
+        )}
         <span className="dock-header-spacer" />
         <div ref={splitMenuRef} className="dock-split-control">
           <button

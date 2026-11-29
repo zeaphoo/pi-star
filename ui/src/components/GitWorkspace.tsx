@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { apiFetch } from "@/lib/api-fetch";
 import { getFileName } from "@/lib/file-paths";
@@ -20,6 +20,8 @@ import { filePathMenuItems } from "@/lib/context-menu/file-menu.js";
 
 interface Props {
   projectRoot: string | null;
+  /** The project's inline context row, inside the toolbar (the main view only; the dock's header already names it). */
+  projectContextNode?: ReactNode;
   state: GitWorkspaceState;
   active: boolean;
   isMobile: boolean;
@@ -663,7 +665,7 @@ function HistoryView({
 }
 
 /** The project-scoped Git browser shown in the centre column. */
-export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }: Props) {
+export function GitWorkspace({ projectRoot, projectContextNode, state, active, isMobile, onChange }: Props) {
   const { t } = useI18n();
   const [repos, setRepos] = useState<GitRepo[]>([]);
   const [reposLoading, setReposLoading] = useState(false);
@@ -973,6 +975,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
             overflow: "hidden",
           }}
         >
+          {projectContextNode}
           <select
             className="git-repo-select"
             aria-label={t("git.repository")}

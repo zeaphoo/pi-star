@@ -58,10 +58,23 @@ try {
   await page.waitForFunction(() => window.__piStarBus().state === "open");
   const initial = await page.evaluate(() => window.__piStarBus());
   assert.equal(initial.sockets, 1, "the page holds one bus socket");
+  // The chat names the project it works in above the composer, even when the
+  // sidebar is closed and the right dock holds the workspace views.
+  const chatProject = page.locator(".chat-input-project-slot .project-context-name");
+  await chatProject.waitFor();
+  assert.equal((await chatProject.textContent())?.trim(), "project");
+  // The trace is session-scoped too; its toolbar names the project.
+  await page.locator(".main-view-tab").nth(1).click();
+  const traceProject = page.locator(".trace-toolbar .project-context-name");
+  await traceProject.waitFor();
+  assert.equal((await traceProject.textContent())?.trim(), "project");
   // The main-view terminal is a channel on the same socket. The UI follows the
   // browser's language, so match the tab by its position, not its label.
   await page.getByRole("tab", { name: /^(Terminal|终端|終端)$/ }).click();
   await page.locator('.terminal-panel:visible[data-status="ready"]').waitFor();
+  const terminalProject = page.locator(".terminal-workspace-toolbar .project-context-name");
+  await terminalProject.waitFor();
+  assert.equal((await terminalProject.textContent())?.trim(), "project", "the Terminal view names its project too");
   const first = await page.evaluate(() => window.__piStarBus());
   assert.equal(first.sockets, 1);
   assert.ok(first.channels.some((channel) => channel.kind === "terminal"), JSON.stringify(first.channels));

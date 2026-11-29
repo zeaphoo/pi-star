@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { openStackedDialog } from "@/lib/stacked-dialog";
@@ -31,6 +31,8 @@ import { TerminalPanel, type TerminalStatus } from "./TerminalPanel";
 interface Props {
   projectRoot: string | null;
   defaultCwd: string | null;
+  /** The project's inline context row, leading the tab strip (the main view only; the dock's header already names it). */
+  projectContextNode?: ReactNode;
   state: TerminalWorkspaceState;
   active: boolean;
   isMobile: boolean;
@@ -429,7 +431,7 @@ function TerminalNodeView({
 }
 
 /** Project-scoped terminal workspace with multiple tabs and recursive splits. */
-export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMobile, onChange }: Props) {
+export function TerminalWorkspace({ projectRoot, defaultCwd, projectContextNode, state, active, isMobile, onChange }: Props) {
   const { t } = useI18n();
   const terminalTheme = useTerminalTheme();
   const autoCreatedForRef = useRef<Set<string>>(new Set());
@@ -624,6 +626,7 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
           background: chrome.panel,
         }}
       >
+        {projectContextNode}
         <div
           role="tablist"
           aria-label={t("terminal.title")}

@@ -2571,6 +2571,141 @@ pre, code {
   flex: none;
 }
 
+/* The current project's small context row: above a chat's composer, at the
+   top of the Git and Terminal views, and in the right dock's header. Quiet by
+   default; the name, the checkout and a quiet chevron. */
+.project-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.project-context:hover,
+.project-context[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.project-context:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.project-context-name {
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-context-worktree {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.project-context-worktree-name {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-context-chevron {
+  flex: none;
+  opacity: 0.35;
+  transition: opacity 0.12s;
+}
+.project-context:hover .project-context-chevron,
+.project-context:focus-visible .project-context-chevron,
+.project-context[aria-expanded="true"] .project-context-chevron {
+  opacity: 0.8;
+}
+.project-context-bar {
+  height: 24px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.project-context-inline {
+  align-self: center;
+  flex: none;
+  height: 24px;
+  max-width: 240px;
+  margin: 0 2px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.project-context-inline .project-context-name {
+  max-width: 150px;
+}
+.project-context-inline .project-context-worktree-name {
+  max-width: 100px;
+}
+.git-repo-controls .project-context-inline {
+  margin-right: auto;
+}
+.terminal-workspace-toolbar .project-context-inline {
+  color: var(--terminal-muted);
+}
+.terminal-workspace-toolbar .project-context-inline:hover,
+.terminal-workspace-toolbar .project-context-inline[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--terminal-strong) 10%, transparent);
+  color: var(--terminal-strong);
+}
+.terminal-workspace-toolbar .project-context-inline .project-context-worktree {
+  border-left-color: var(--terminal-border);
+  color: var(--terminal-muted);
+}
+@media (max-width: 640px) {
+  .project-context-inline .project-context-name {
+    max-width: 90px;
+  }
+  .project-context-inline .project-context-worktree {
+    display: none;
+  }
+}
+.chat-input-project-slot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.chat-input-project-slot .project-context-inline {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.chat-input-project-slot .project-context-inline .project-context-name {
+  max-width: 140px;
+}
+.project-context-dock {
+  max-width: min(100%, 300px);
+  height: 100%;
+  padding: 0 8px;
+  border-radius: 0;
+  color: var(--text);
+  font-size: 12px;
+}
+.project-context-dock .project-context-name {
+  max-width: 160px;
+}
+.project-context-dock .project-context-worktree {
+  color: var(--text-muted);
+}
+
 /* The project and worktree: a row of their own, under the brand. The
    project button's own padding is pulled out on the left, so its folder
    icon stands on the logo's and the composer card's edge. */
@@ -3808,6 +3943,12 @@ span.token.table {
   color: var(--text-muted);
   font-size: 12px;
   white-space: nowrap;
+}
+.dock-header-project {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow: hidden;
 }
 .dock-header-spacer {
   flex: 1;
