@@ -617,6 +617,10 @@ mod subagent_prompt_tests {
             "---\nname: review\ndescription: Review code\n---\n\nReview body.\n",
         )
         .unwrap();
+        // `.pi/skills` needs the project's trust, as it does in pi and pi-web.
+        // Without it this test passed only on a machine whose home directory
+        // happens to hold skills, which the CI runner's does not.
+        crate::settings::set_project_trust(&config, &cwd, true).unwrap();
         let tools = vec!["read".to_string()];
         let with_skills = build_system_prompt_with(
             &config,
