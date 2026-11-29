@@ -1199,6 +1199,47 @@ async fn mcp_test_reports_missing_server() {
     assert!(body["error"].as_str().unwrap().contains("not found"));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn mcp_test_omits_a_missing_cwd() {
+    let fixture = write_fixture();
+    // A minimal stdio server: answer `initialize` with id 1, then `tools/list`
+    // with id 2, so the test path runs without a network or SDK.
+    let script = r#"read init; printf '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"demo","version":"1"}}}\n'; read note; read list; printf '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"echo"},{"name":"echo_two"},{"name":"other"}]}}\n'"#;
+    std::fs::write(
+        fixture.agent_dir.join("mcp.json"),
+        json!({"mcpServers": {"demo": {
+            "command": "sh",
+            "args": ["-c", script],
+            "exposure": "direct",
+            "toolExposure": {"echo": "hidden", "echo*": "deferred", "ec*": "codemode"},
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri("/api/mcp/test")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"scope": "global", "name": "demo"}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["result"]["state"], "connected");
+    // Per tool: the exact name wins, then the first matching pattern, then the server's exposure.
+    assert_eq!(body["result"]["tools"][0]["exposure"], "hidden");
+    assert_eq!(body["result"]["tools"][1]["exposure"], "deferred");
+    assert_eq!(body["result"]["tools"][2]["exposure"], "direct");
+    // No cwd was asked for, so the key is omitted; a null would crash the panel.
+    assert!(body["result"].get("cwd").is_none());
+}
+
 #[tokio::test]
 async fn forbidden_path_is_rejected() {
     let fixture = write_fixture();
@@ -2890,6 +2931,12 @@ async fn mcp_config_is_listed_and_auth_keys_round_trip() {
     assert_eq!(body["servers"][0]["scope"], "global");
     assert_eq!(body["servers"][0]["transport"], "stdio");
     assert_eq!(body["servers"][0]["envNames"][0], "TOKEN");
+    assert_eq!(body["servers"][0]["command"], "echo");
+    // The SDK's default, not an unknown "default": the panel translates this value.
+    assert_eq!(body["servers"][0]["exposure"], "codemode");
+    // An absent url is left out, never sent as null (the panel reads it as a
+    // string and would crash).
+    assert!(body["servers"][0].get("url").is_none());
     assert!(
         body["files"]
             .as_array()
@@ -2919,6 +2966,7 @@ async fn mcp_config_is_listed_and_auth_keys_round_trip() {
     assert_eq!(body["requiresTrust"], true);
     assert_eq!(body["trusted"], false);
     assert_eq!(body["mcpServers"][0]["name"], "project-demo");
+    assert!(body["mcpServers"][0].get("url").is_none());
 
     let (status, body) = call(
         app.clone(),

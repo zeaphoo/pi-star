@@ -1495,24 +1495,66 @@ fn collect_mcp_file(path: &Path, scope: &str, files: &mut Vec<Value>, servers: &
         let url = object
             .and_then(|object| object.get("url"))
             .and_then(Value::as_str);
-        servers.push(json!({
-            "name": name,
-            "scope": scope,
-            "sourcePath": path.to_string_lossy(),
-            "configKey": config_key,
-            "enabled": object.and_then(|object| object.get("enabled")).and_then(Value::as_bool).unwrap_or(true),
-            "validated": true,
-            "transport": if url.is_some() { "http" } else { "stdio" },
-            "exposure": object.and_then(|object| object.get("exposure")).and_then(Value::as_str).unwrap_or("default"),
-            "command": object.and_then(|object| object.get("command")).and_then(Value::as_str),
-            "args": object.and_then(|object| object.get("args")).cloned().unwrap_or_else(|| json!([])),
-            "envNames": env_names,
-            "headerNames": header_names,
-            "url": url,
-            "usesOAuth": false,
-            "commandFields": [],
-            "variableReferences": [],
-        }));
+        let command = object
+            .and_then(|object| object.get("command"))
+            .and_then(Value::as_str);
+        // A non-array `args` (or non-string members) would reach the panel as
+        // the wrong shape, so only the strings are passed on.
+        let args = object
+            .and_then(|object| object.get("args"))
+            .and_then(Value::as_array)
+            .map(|args| {
+                args.iter()
+                    .filter_map(Value::as_str)
+                    .map(|arg| Value::String(arg.to_string()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let mut info = serde_json::Map::new();
+        info.insert("name".into(), Value::String(name));
+        info.insert("scope".into(), Value::String(scope.to_string()));
+        info.insert(
+            "sourcePath".into(),
+            Value::String(path.to_string_lossy().into_owned()),
+        );
+        info.insert("configKey".into(), Value::String(config_key));
+        info.insert(
+            "enabled".into(),
+            Value::Bool(
+                object
+                    .and_then(|object| object.get("enabled"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+            ),
+        );
+        info.insert("validated".into(), Value::Bool(true));
+        info.insert(
+            "transport".into(),
+            Value::String(if url.is_some() { "http" } else { "stdio" }.to_string()),
+        );
+        info.insert(
+            "exposure".into(),
+            Value::String(
+                mcp_exposure(object.and_then(|object| object.get("exposure")))
+                    .unwrap_or("codemode")
+                    .to_string(),
+            ),
+        );
+        // Absent fields are left out, not sent as null: the panel reads them
+        // as optional strings and crashes on a null (`url`, `command`).
+        if let Some(command) = command {
+            info.insert("command".into(), Value::String(command.to_string()));
+        }
+        info.insert("args".into(), Value::Array(args));
+        info.insert("envNames".into(), json!(env_names));
+        info.insert("headerNames".into(), json!(header_names));
+        if let Some(url) = url {
+            info.insert("url".into(), Value::String(url.to_string()));
+        }
+        info.insert("usesOAuth".into(), Value::Bool(false));
+        info.insert("commandFields".into(), Value::Array(Vec::new()));
+        info.insert("variableReferences".into(), Value::Array(Vec::new()));
+        servers.push(Value::Object(info));
     }
 }
 
@@ -1692,6 +1734,65 @@ async fn run_mcp_test(entry: &Value, cwd: Option<&str>) -> Value {
     }
 }
 
+/// The exposures pi knows. `default` is not one: the SDK writes `codemode`
+/// when an entry names none.
+const MCP_EXPOSURES: [&str; 4] = ["codemode", "deferred", "direct", "hidden"];
+
+fn mcp_exposure(value: Option<&Value>) -> Option<&str> {
+    value
+        .and_then(Value::as_str)
+        .filter(|exposure| MCP_EXPOSURES.contains(exposure))
+}
+
+fn mcp_server_exposure(entry: &Value) -> &str {
+    mcp_exposure(entry.get("exposure")).unwrap_or("codemode")
+}
+
+/// The exposure of one tool: an exact `toolExposure` name, else the first
+/// matching `*` pattern, else the server's, as pi's `getMcpToolExposure()`
+/// decides it. Anything but a known exposure falls through.
+fn mcp_tool_exposure(entry: &Value, tool: &str) -> String {
+    let server = mcp_server_exposure(entry);
+    let Some(overrides) = entry.get("toolExposure").and_then(Value::as_object) else {
+        return server.to_string();
+    };
+    if let Some(exposure) = mcp_exposure(overrides.get(tool)) {
+        return exposure.to_string();
+    }
+    for (pattern, value) in overrides {
+        if pattern.contains('*') && mcp_pattern_matches(pattern, tool) {
+            if let Some(exposure) = mcp_exposure(Some(value)) {
+                return exposure.to_string();
+            }
+        }
+    }
+    server.to_string()
+}
+
+/// Whether `*` in `pattern` matches any characters in `text`; everything else
+/// is literal, and the pattern anchors both ends.
+fn mcp_pattern_matches(pattern: &str, text: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or("");
+    let Some(mut rest) = text.strip_prefix(first) else {
+        return false;
+    };
+    let mut parts = parts.peekable();
+    while let Some(part) = parts.next() {
+        if part.is_empty() {
+            continue;
+        }
+        if parts.peek().is_none() {
+            return rest.ends_with(part);
+        }
+        let Some(index) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[index + part.len()..];
+    }
+    true
+}
+
 fn mcp_headers(entry: &Value) -> reqwest::header::HeaderMap {
     let mut headers = reqwest::header::HeaderMap::new();
     if let Some(object) = entry.get("headers").and_then(Value::as_object) {
@@ -1767,11 +1868,12 @@ async fn mcp_test_http(entry: &Value, url: &str) -> Result<Value, String> {
                         .pointer("/annotations/readOnlyHint")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
+                    let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
                     json!({
-                        "name": tool.get("name").and_then(Value::as_str).unwrap_or(""),
+                        "name": name,
                         "description": tool.get("description").and_then(Value::as_str).map(|value| value.lines().next().unwrap_or("").chars().take(160).collect::<String>()),
                         "readOnly": read_only,
-                        "exposure": "default",
+                        "exposure": mcp_tool_exposure(entry, name),
                     })
                 })
                 .collect::<Vec<_>>()
@@ -1905,12 +2007,15 @@ async fn mcp_test_stdio(entry: &Value, cwd: Option<&str>) -> Result<Value, Strin
                             .pointer("/result/tools")
                             .and_then(Value::as_array)
                             .map(|tools| {
-                                tools.iter().map(|tool| json!({
-                                    "name": tool.get("name").and_then(Value::as_str).unwrap_or(""),
-                                    "description": tool.get("description").and_then(Value::as_str).map(|value| value.lines().next().unwrap_or("").chars().take(160).collect::<String>()),
-                                    "readOnly": tool.pointer("/annotations/readOnlyHint").and_then(Value::as_bool).unwrap_or(false),
-                                    "exposure": "default",
-                                })).collect::<Vec<_>>()
+                                tools.iter().map(|tool| {
+                                    let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
+                                    json!({
+                                        "name": name,
+                                        "description": tool.get("description").and_then(Value::as_str).map(|value| value.lines().next().unwrap_or("").chars().take(160).collect::<String>()),
+                                        "readOnly": tool.pointer("/annotations/readOnlyHint").and_then(Value::as_bool).unwrap_or(false),
+                                        "exposure": mcp_tool_exposure(entry, name),
+                                    })
+                                }).collect::<Vec<_>>()
                             })
                             .unwrap_or_default();
                         break;
@@ -1921,13 +2026,18 @@ async fn mcp_test_stdio(entry: &Value, cwd: Option<&str>) -> Result<Value, Strin
         }
     }
     let _ = child.kill().await;
-    Ok(json!({
+    let mut result = json!({
         "state": "connected",
         "tools": tools,
         "toolCount": tools.len(),
         "serverInfo": server_info,
-        "cwd": cwd,
-    }))
+    });
+    // Omitted rather than null when the test ran in the session's own folder:
+    // the panel reads it as an optional string.
+    if let Some(cwd) = cwd {
+        result["cwd"] = Value::String(cwd.to_string());
+    }
+    Ok(result)
 }
 
 fn expand_env(value: &str) -> String {

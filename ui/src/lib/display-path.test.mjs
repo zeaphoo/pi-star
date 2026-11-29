@@ -21,3 +21,10 @@ test("a sibling folder that shares the root's prefix is not inside it", () => {
   assert.equal(displayPathWithin("/opt/elsewhere/x", "/Users/alex/repo"), "/opt/elsewhere/x");
   assert.equal(displayPathWithin("/Users/alex/x", ""), "~/x");
 });
+
+test("a missing path reads as empty rather than throwing", () => {
+  assert.equal(shortenPath(null), "");
+  assert.equal(shortenPath(undefined), "");
+  assert.equal(displayPathWithin(null, "/Users/alex/repo"), "");
+  assert.equal(displayPathWithin("/Users/alex/repo/x", null), "~/repo/x");
+});

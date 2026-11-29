@@ -19,8 +19,8 @@ const HIDDEN_CHARACTER = new RegExp(`[${HIDDEN_CHARACTERS}]`, "gu");
 const HAS_HIDDEN_CHARACTER = new RegExp(`[${HIDDEN_CHARACTERS}]`, "u");
 
 /** Whether `text` holds a character `revealHiddenCharacters()` would replace. */
-export function hasHiddenCharacters(text: string): boolean {
-  return HAS_HIDDEN_CHARACTER.test(text);
+export function hasHiddenCharacters(text: string | null | undefined): boolean {
+  return typeof text === "string" && HAS_HIDDEN_CHARACTER.test(text);
 }
 
 /**
@@ -28,8 +28,8 @@ export function hasHiddenCharacters(text: string): boolean {
  * a visible `\u{XXXX}` escape. Not `\n` or `\t`: a Windows path such as
  * `C:\new\tools` is written with backslashes and must not read as escapes.
  */
-export function revealHiddenCharacters(text: string): string {
-  return text.replace(HIDDEN_CHARACTER, (character) => {
+export function revealHiddenCharacters(text: string | null | undefined): string {
+  return (text ?? "").replace(HIDDEN_CHARACTER, (character) => {
     const code = character.codePointAt(0) ?? 0;
     return `\\u{${code.toString(16).toUpperCase().padStart(4, "0")}}`;
   });
@@ -42,7 +42,7 @@ const NEEDS_QUOTES = /[\s"'`$|&;<>()*?#~]/;
  * One argument as a reader would retype it: double-quoted when it is empty or
  * holds whitespace, shell syntax or a hidden character, which is shown escaped.
  */
-function displayArgument(argument: string): string {
+function displayArgument(argument: string | null | undefined): string {
   const hidden = hasHiddenCharacters(argument);
   const shown = revealHiddenCharacters(argument);
   if (shown !== "" && !hidden && !NEEDS_QUOTES.test(shown)) return shown;
@@ -66,8 +66,11 @@ export function formatMcpCommandLine(command: string, args: readonly string[] = 
  * or command, whichever it has. Hidden characters are shown escaped.
  */
 export function mcpServerTarget(server: Pick<McpServerInfo, "transport" | "command" | "args" | "url">): string | undefined {
-  const commandLine = server.command !== undefined ? formatMcpCommandLine(server.command, server.args) : undefined;
-  const url = server.url !== undefined ? revealHiddenCharacters(server.url) : undefined;
+  // A server that holds `null` where the type says `string | undefined` (an
+  // entry written by an older backend) names nothing; treat it as absent.
+  const command = server.command ?? undefined;
+  const url = typeof server.url === "string" ? revealHiddenCharacters(server.url) : undefined;
+  const commandLine = command !== undefined ? formatMcpCommandLine(command, server.args ?? []) : undefined;
   if (server.transport === "http") return url;
   if (server.transport === "stdio") return commandLine;
   return url ?? commandLine;
@@ -81,7 +84,7 @@ export function mcpServerTarget(server: Pick<McpServerInfo, "transport" | "comma
 export function mcpServerHasHiddenCharacters(
   server: Pick<McpServerInfo, "name" | "command" | "args" | "cwd" | "url" | "envNames" | "headerNames">,
 ): boolean {
-  return [server.name, server.command, server.cwd, server.url, ...(server.args ?? []), ...server.envNames, ...server.headerNames]
+  return [server.name, server.command, server.cwd, server.url, ...(server.args ?? []), ...(server.envNames ?? []), ...(server.headerNames ?? [])]
     .some((text) => text !== undefined && hasHiddenCharacters(text));
 }
 

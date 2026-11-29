@@ -48,6 +48,10 @@ test("hidden characters are shown escaped and force quotes, so the text shown is
   assert.equal(revealHiddenCharacters("C:\\new\\tools 服务器 é"), "C:\\new\\tools 服务器 é");
   assert.equal(hasHiddenCharacters("C:\\new\\tools"), false);
   assert.equal(hasHiddenCharacters("a\u2066b"), true);
+  // A null field (an older backend sent absent optional fields as null) reads
+  // as empty rather than throwing.
+  assert.equal(revealHiddenCharacters(null), "");
+  assert.equal(hasHiddenCharacters(null), false);
 
   assert.equal(mcpServerTarget({ transport: "http", url: "https://x.example/\u202Emcp" }), "https://x.example/\\u{202E}mcp");
   const server = { name: "ok", envNames: [], headerNames: [] };
@@ -65,6 +69,11 @@ test("an entry's target is its URL over HTTP and its command line over stdio", (
   assert.equal(mcpServerTarget({ url: "https://x.example/sse" }), "https://x.example/sse");
   assert.equal(mcpServerTarget({ command: "node" }), "node");
   assert.equal(mcpServerTarget({}), undefined);
+  // Absent optional fields may arrive as null; each must read as absent, not throw.
+  assert.equal(mcpServerTarget({ transport: "http", url: null }), undefined);
+  assert.equal(mcpServerTarget({ transport: "stdio", command: null }), undefined);
+  assert.equal(mcpServerTarget({ command: null, url: null }), undefined);
+  assert.equal(mcpServerTarget({ transport: "stdio", command: "node", args: null }), "node");
 });
 
 test("field labels name the value without its content", () => {

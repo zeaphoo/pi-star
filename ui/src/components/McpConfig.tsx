@@ -1645,7 +1645,7 @@ function McpServerDetail({
                     </select>
                     {busy === `exposure:${key}` && <span role="status" className="mcp-config-line is-dim">{t("i18n.saving")}</span>}
                   </span>
-                  <span id={exposureId} className="mcp-config-line">{t(MCP_EXPOSURE_KEYS[server.exposure])}</span>
+                  <span id={exposureId} className="mcp-config-line">{server.exposure && MCP_EXPOSURE_KEYS[server.exposure] ? t(MCP_EXPOSURE_KEYS[server.exposure]) : null}</span>
                   {server.toolExposureCount !== undefined && (
                     <span className="mcp-config-line is-dim">{t("mcp.exposure.toolOverrides", { count: server.toolExposureCount })}</span>
                   )}
@@ -1794,7 +1794,7 @@ function McpTestStatusLines({
         </span>
       )}
       {status.resources && <span className="mcp-config-line is-dim">{t("mcp.test.resources")}</span>}
-      {status.cwd !== undefined && status.cwd !== entryCwd && (
+      {typeof status.cwd === "string" && status.cwd !== entryCwd && (
         <span className="mcp-config-line is-dim">{t("mcp.test.ranIn", { path: displayPath(status.cwd) })}</span>
       )}
       {status.queuedMs !== undefined && status.queuedMs >= 500 && (
@@ -1837,18 +1837,22 @@ function McpTestToolList({ status, serverExposure }: { status: McpServerStatus &
   return (
     <span className="mcp-config-lines">
       <ul className="mcp-test-tools">
-        {status.tools.map((tool, index) => (
-          <li key={`${index}\0${tool.name}`} className="mcp-test-tool">
-            <span className="mcp-config-chips">
-              <code className="mcp-config-chip">{revealHiddenCharacters(tool.name)}</code>
-              {tool.readOnly && <span className="mcp-test-tool-tag">{t("mcp.test.readOnly")}</span>}
-              {tool.exposure !== (serverExposure ?? "codemode") && (
-                <span className="mcp-test-tool-tag">{t(MCP_EXPOSURE_SHORT_KEYS[tool.exposure])}</span>
-              )}
-            </span>
-            {tool.description && <span className="mcp-config-line is-dim">{revealHiddenCharacters(tool.description)}</span>}
-          </li>
-        ))}
+        {status.tools.map((tool, index) => {
+          // A backend that sends an exposure the panel does not know shows no tag, not `undefined`.
+          const exposureKey = MCP_EXPOSURE_SHORT_KEYS[tool.exposure];
+          return (
+            <li key={`${index}\0${tool.name}`} className="mcp-test-tool">
+              <span className="mcp-config-chips">
+                <code className="mcp-config-chip">{revealHiddenCharacters(tool.name)}</code>
+                {tool.readOnly && <span className="mcp-test-tool-tag">{t("mcp.test.readOnly")}</span>}
+                {exposureKey !== undefined && tool.exposure !== (serverExposure ?? "codemode") && (
+                  <span className="mcp-test-tool-tag">{t(exposureKey)}</span>
+                )}
+              </span>
+              {tool.description && <span className="mcp-config-line is-dim">{revealHiddenCharacters(tool.description)}</span>}
+            </li>
+          );
+        })}
       </ul>
       {notShown > 0 && <span className="mcp-config-line is-dim">{t("mcp.test.moreTools", { count: notShown })}</span>}
     </span>
