@@ -111,10 +111,68 @@ function describeRows(rows) {
       case "group-empty": return "empty";
       case "spacer": return "-";
       case "archive-group": return `archive-group:${row.project.name}:${row.count}${row.expanded ? "" : " (collapsed)"}`;
+      case "date-header": return `date:${row.bucket}:${row.count}`;
       default: return row.kind;
     }
   });
 }
+
+test("the date list: one list of every project's sessions, newest first, under day bands", () => {
+  const now = BASE + 10 * DAY;
+  const sessions = [
+    session("today-b", { project: "/work/beta", modified: now - 60_000 }),
+    session("today-a", { project: "/work/alpha", modified: now - 120_000 }),
+    session("yesterday", { modified: now - DAY - 60_000 }),
+    session("week", { modified: now - 3 * DAY }),
+    session("earlier", { modified: now - 30 * DAY }),
+  ];
+  const rows = buildSessionTree(input({ sessions, mode: "by-date", now })).rows;
+  assert.deepEqual(describeRows(rows), [
+    "-",
+    "date:today:2",
+    "group:today-b",
+    "group:today-a",
+    "-",
+    "date:yesterday:1",
+    "group:yesterday",
+    "-",
+    "date:week:1",
+    "group:week",
+    "-",
+    "date:earlier:1",
+    "group:earlier",
+  ]);
+
+  // The row names its project, since no group header does.
+  const projectNames = rows
+    .filter((row) => row.kind === "session")
+    .map((row) => (row.kind === "session" ? [row.family.root.id, row.project.name, row.showProject] : null));
+  assert.deepEqual(projectNames, [
+    ["today-b", "beta", true],
+    ["today-a", "alpha", true],
+    ["yesterday", "alpha", true],
+    ["week", "alpha", true],
+    ["earlier", "alpha", true],
+  ]);
+});
+
+test("the date list keeps the pinned section above it, and skips a band with nothing in it", () => {
+  const now = BASE + 10 * DAY;
+  const sessions = [
+    session("pinned-one", { modified: now - 40 * DAY }),
+    session("today", { modified: now }),
+  ];
+  const pinned = uiState({ sessions: { "pinned-one": { pinnedAt: 1 } } });
+  const rows = buildSessionTree(input({ sessions, mode: "by-date", now, uiState: pinned })).rows;
+  assert.deepEqual(describeRows(rows), [
+    "-",
+    "pinned:1",
+    "pinned:pinned-one",
+    "-",
+    "date:today:1",
+    "group:today",
+  ]);
+});
 
 test("an awaiting member marks its family; the group header counts it as awaiting, not running", () => {
   const sessions = [session("root"), subagent("child", "root")];
@@ -807,6 +865,8 @@ test("row offsets follow each kind's height for the layout", () => {
   for (const layout of ["desktop", "mobile"]) {
     assert.equal(SIDEBAR_ROW_HEIGHTS[layout]["pinned-header"], SIDEBAR_ROW_HEIGHTS[layout].group, layout);
     assert.equal(SIDEBAR_ROW_HEIGHTS[layout].group, SIDEBAR_ROW_HEIGHTS[layout].session, layout);
+    // The date list's band headers keep the same rhythm.
+    assert.equal(SIDEBAR_ROW_HEIGHTS[layout]["date-header"], SIDEBAR_ROW_HEIGHTS[layout].group, layout);
   }
 });
 

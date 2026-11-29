@@ -188,6 +188,16 @@ export function TerminalIcon(props: SidebarIconProps) {
   );
 }
 
+/** The sessions list's layout switch: by project, or one list by date. */
+export function ClockIcon(props: SidebarIconProps) {
+  return (
+    <SidebarIcon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 7 12 12 16 14" />
+    </SidebarIcon>
+  );
+}
+
 export function SearchIcon(props: SidebarIconProps) {
   return (
     <SidebarIcon {...props}>

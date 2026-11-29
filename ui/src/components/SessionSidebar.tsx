@@ -37,6 +37,9 @@ import {
   saveArchiveCollapsed,
   saveGroupExpansion,
   savePinnedCollapsed,
+  loadSidebarMode,
+  saveSidebarMode,
+  type SidebarMode,
 } from "@/lib/sidebar-prefs";
 import {
   deleteProjectSessions,
@@ -98,6 +101,7 @@ import {
   RestoreIcon,
   SearchIcon,
   TrashIcon,
+  ClockIcon,
 } from "./SidebarIcons";
 
 declare global {
@@ -425,6 +429,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [keptOpenGroups, setKeptOpenGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [moreShown, setMoreShown] = useState<Readonly<Record<string, number>>>({});
   const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
+  // By project, or one list by date; the choice is this browser's.
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => loadSidebarMode());
   // The archive view's folded projects, per browser (lib/sidebar-prefs.ts).
   const [archiveCollapsed, setArchiveCollapsed] = useState<readonly string[]>([]);
   const [archiveView, setArchiveViewState] = useState(false);
@@ -1091,7 +1097,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     groupExpansion: shownGroupExpansion,
     moreShown,
     pinnedCollapsed,
-  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed]);
+    mode: sidebarMode,
+  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, sidebarMode]);
   // Built while the archive view is rendered, its way out included: it
   // leaves as it was, not empty.
   const archiveMounted = archiveMotion.archiveMounted;
@@ -2330,6 +2337,20 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
             <ChevronIcon size={10} className="sidebar-icon-down" />
           </button>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            const next = sidebarMode === "grouped" ? "by-date" : "grouped";
+            setSidebarMode(next);
+            saveSidebarMode(next);
+          }}
+          title={t(sidebarMode === "grouped" ? "sidebar.sortByDate" : "sidebar.sortByProject")}
+          aria-label={t(sidebarMode === "grouped" ? "sidebar.sortByDate" : "sidebar.sortByProject")}
+          aria-pressed={sidebarMode === "by-date"}
+          className={`sidebar-search-toggle sidebar-mode-toggle${sidebarMode === "by-date" ? " is-active" : ""}`}
+        >
+          <ClockIcon size={16} />
+        </button>
         <button
           ref={searchButtonRef}
           type="button"

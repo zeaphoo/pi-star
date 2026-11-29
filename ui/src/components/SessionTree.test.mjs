@@ -584,9 +584,9 @@ test("headers lead with their chevron, and every row's text starts in one column
   // One rhythm: session rows, every header (a project's, the pinned
   // section's, the archive's projects) and the empty note are one height,
   // 28px (44px on a phone); only "show more" is shorter.
-  assert.deepEqual(SIDEBAR_ROW_HEIGHTS.desktop, { "pinned-header": 28, session: 28, "pinned-more": 26, group: 28, "group-more": 26, "group-empty": 28, spacer: 8, "archive-group": 28 });
+  assert.deepEqual(SIDEBAR_ROW_HEIGHTS.desktop, { "pinned-header": 28, session: 28, "pinned-more": 26, group: 28, "group-more": 26, "group-empty": 28, spacer: 8, "archive-group": 28, "date-header": 28 });
   for (const [layout, height] of [["desktop", 28], ["mobile", 44]]) {
-    for (const kind of ["session", "group", "pinned-header", "group-empty", "archive-group"]) {
+    for (const kind of ["session", "group", "pinned-header", "group-empty", "archive-group", "date-header"]) {
       assert.equal(SIDEBAR_ROW_HEIGHTS[layout][kind], height, `${layout} ${kind}`);
     }
   }
@@ -617,4 +617,32 @@ test("the drag ghost is shorter than a header", () => {
   // its height to keep it clear of the pointer and the line).
   assert.match(cssRule(".session-tree-drag-ghost"), /\n\s*height: 22px;/);
   assert.ok(22 < SIDEBAR_ROW_HEIGHTS.desktop.group, "shorter than a header");
+});
+
+test("the date list draws a band header per day range, and rows name their project", () => {
+  const now = new Date("2026-11-28T12:00:00.000Z").getTime();
+  const tree = buildSessionTree({
+    sessions: [
+      session("today", { modified: new Date(now - 60_000).toISOString() }),
+      session("lastWeek", { cwd: "/work/beta", projectRoot: "/work/beta", projectKey: "/work/beta", modified: new Date(now - 3 * 86_400_000).toISOString() }),
+    ],
+    uiState: { version: 1, revision: 0, sessions: {}, projects: {} },
+    runningIds: new Set(),
+    unreadIds: new Set(),
+    selectedSessionId: null,
+    currentProject: null,
+    groupExpansion: {},
+    moreShown: {},
+    pinnedCollapsed: false,
+    mode: "by-date",
+    now,
+  });
+  const html = render({ rows: tree.rows });
+  assert.match(html, /session-tree-date-header/);
+  assert.match(html, /session-tree-date-label/);
+  // The two bands, and each session's project where a grouped row shows a clock.
+  assert.match(html, />Today</);
+  assert.match(html, />Previous 7 days</);
+  assert.match(html, /class="session-tree-project">app</);
+  assert.match(html, /class="session-tree-project">beta</);
 });

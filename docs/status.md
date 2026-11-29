@@ -15,7 +15,7 @@ and "Ask in new chat" are kept). The item-by-item comparison, ported scope, and 
 | Group | Status | Notes |
 | --- | --- | --- |
 | Session scan / incremental index | ✅ | File fingerprint cache + parallel parsing + persisted `pi-star-session-index.json`; ~20ms on a hit |
-| Session read / tree / context paging | ✅ | Active branch, tail/before, summary list, projectRoot/branch; `/reference` quotes one branch as a bounded transcript for the chat's `#` references |
+| Session read / tree / context paging | ✅ | Active branch, tail/before, summary list, projectRoot/branch; `/reference` quotes one branch as a bounded transcript for the chat's `#` references |; the sidebar lists sessions by project or by date
 | Session writes | ✅ | rename, delete, delete-many, fork, stats, search, export |
 | Session auto-title | ✅ | Generates a title with the current/default model; falls back to local truncation when no model is available |
 | Sidebar UI state | ✅ | Locking, atomic writes, revision, backup on corruption |

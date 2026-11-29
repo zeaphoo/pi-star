@@ -27,6 +27,7 @@ const DIRECTORY_SORT_STORAGE_KEY = "pi-star:directory-picker-sort";
 const FILES_COLLAPSED_STORAGE_KEY = "pi-star:sidebar-files-collapsed";
 const CHANGES_VIEW_MODE_STORAGE_KEY = "pi-star:sidebar-changes-view-mode";
 const NON_GIT_CWDS_STORAGE_KEY = "pi-star:sidebar-non-git-cwds";
+const SIDEBAR_MODE_STORAGE_KEY = "pi-star:sidebar-mode";
 /**
  * Keys nothing reads now: the sessions/explorer split's, which the two tabs
  * replaced, and the group choices before v2 (loadGroupExpansion reads them
@@ -43,6 +44,9 @@ export type SidebarTab = "sessions" | "files";
 
 /** Flat list (default) or folder tree for the Git changes panel. */
 export type ChangesViewMode = "list" | "tree";
+
+/** Sessions grouped by project (default) or one list by date. */
+export type SidebarMode = "grouped" | "by-date";
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -206,6 +210,29 @@ export function saveShowIgnoredFiles(
   if (!storage) return;
   try {
     storage.setItem(SHOW_IGNORED_FILES_STORAGE_KEY, String(show));
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+/** The sessions list's layout: by project unless the browser saved the date list. */
+export function loadSidebarMode(storage: StorageLike | null = getBrowserStorage()): SidebarMode {
+  if (!storage) return "grouped";
+  try {
+    return storage.getItem(SIDEBAR_MODE_STORAGE_KEY) === "by-date" ? "by-date" : "grouped";
+  } catch {
+    return "grouped";
+  }
+}
+
+export function saveSidebarMode(
+  mode: SidebarMode,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  if (!storage) return;
+  try {
+    if (mode === "grouped") storage.removeItem?.(SIDEBAR_MODE_STORAGE_KEY);
+    else storage.setItem(SIDEBAR_MODE_STORAGE_KEY, mode);
   } catch {
     // Persistence is best-effort.
   }

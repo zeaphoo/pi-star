@@ -601,7 +601,7 @@ const SessionRowView = memo(function SessionRowView({
     meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
     metaState = " is-unread";
     metaTitle = t("sidebar.newActivity");
-  } else if (context === "pinned") {
+  } else if (context === "pinned" || row.showProject) {
     meta = <span className="session-tree-project">{row.project.name}</span>;
   } else {
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
@@ -1030,6 +1030,39 @@ const PlainRowView = memo(function PlainRowView({
               />
             )}
           </button>
+        </div>
+      );
+    case "date-header":
+      return (
+        <div className="session-tree-row session-tree-date-header" style={style} data-row-key={row.key}>
+          <span className="session-tree-date-label">
+            {t(`sidebar.date.${row.bucket}`)}
+          </span>
+          <span className="session-tree-date-count">· {row.count}</span>
+          {row.running > 0 && (
+            <span
+              className="session-tree-pinned-dot is-running"
+              role="img"
+              title={t("sidebar.agentRunning")}
+              aria-label={`${t("sidebar.agentRunning")} (${row.running})`}
+            />
+          )}
+          {row.awaiting > 0 && (
+            <span
+              className="session-tree-pinned-dot is-awaiting"
+              role="img"
+              title={t("sidebar.agentAwaitingInput")}
+              aria-label={`${t("sidebar.agentAwaitingInput")} (${row.awaiting})`}
+            />
+          )}
+          {row.unread > 0 && (
+            <span
+              className="session-tree-pinned-dot is-unread"
+              role="img"
+              title={t("sidebar.newSessionActivity")}
+              aria-label={`${t("sidebar.newSessionActivity")} (${row.unread})`}
+            />
+          )}
         </div>
       );
     case "pinned-more":

@@ -332,3 +332,24 @@ test("falls back when accessing browser storage throws", () => {
     else delete globalThis.window;
   }
 });
+
+test("the sessions list remembers whether it shows projects or dates", async () => {
+  const { loadSidebarMode, saveSidebarMode } = await jiti.import("./sidebar-prefs.ts");
+  const stored = new Map();
+  const storage = {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+    removeItem: (key) => stored.delete(key),
+  };
+  // The default is the project list, and it is stored as the absence of a key.
+  assert.equal(loadSidebarMode(storage), "grouped");
+  saveSidebarMode("by-date", storage);
+  assert.equal(stored.get("pi-star:sidebar-mode"), "by-date");
+  assert.equal(loadSidebarMode(storage), "by-date");
+  saveSidebarMode("grouped", storage);
+  assert.equal(stored.has("pi-star:sidebar-mode"), false);
+  assert.equal(loadSidebarMode(storage), "grouped");
+  // Storage that throws, and no storage at all, still answer the default.
+  assert.equal(loadSidebarMode({ getItem() { throw new Error("blocked"); } }), "grouped");
+  assert.equal(loadSidebarMode(null), "grouped");
+});

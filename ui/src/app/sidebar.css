@@ -151,6 +151,28 @@
   text-transform: uppercase;
 }
 
+/* The date list's band header: the same rhythm as the pinned and project
+   headers, without a toggle (nothing folds a day band). */
+.session-tree-date-header {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px 0 calc(var(--session-tree-inset-left) + 5px);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.session-tree-date-label {
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.session-tree-date-count {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
 .session-tree-pinned-count {
   color: var(--text-dim);
   font-weight: 400;

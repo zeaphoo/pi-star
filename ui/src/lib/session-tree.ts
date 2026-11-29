@@ -25,7 +25,13 @@ import { workspaceKeyOf } from "./workspace-memory";
 export type SidebarLayout = "desktop" | "mobile";
 export type SidebarRowKind =
   | "pinned-header" | "session" | "pinned-more" | "group" | "group-more" | "group-empty"
-  | "spacer" | "archive-group";
+  | "spacer" | "archive-group" | "date-header";
+
+/** The calendar day band a session row falls in, by the viewer's own days. */
+export type DateBucket = "today" | "yesterday" | "week" | "earlier";
+
+/** How the session list is laid out: by project, or one list by date. */
+export type SidebarMode = "grouped" | "by-date";
 
 /**
  * Per-kind row heights: one rhythm. Session rows, the section headers (a
@@ -36,8 +42,8 @@ export type SidebarRowKind =
  * group from the next and the groups from the footer.
  */
 export const SIDEBAR_ROW_HEIGHTS: Record<SidebarLayout, Record<SidebarRowKind, number>> = {
-  desktop: { "pinned-header": 28, session: 28, "pinned-more": 26, group: 28, "group-more": 26, "group-empty": 28, spacer: 8, "archive-group": 28 },
-  mobile: { "pinned-header": 44, session: 44, "pinned-more": 36, group: 44, "group-more": 36, "group-empty": 44, spacer: 8, "archive-group": 44 },
+  desktop: { "pinned-header": 28, session: 28, "pinned-more": 26, group: 28, "group-more": 26, "group-empty": 28, spacer: 8, "archive-group": 28, "date-header": 28 },
+  mobile: { "pinned-header": 44, session: 44, "pinned-more": 36, group: 44, "group-more": 36, "group-empty": 44, spacer: 8, "archive-group": 44, "date-header": 44 },
 };
 export const GROUP_VISIBLE_LIMIT = 6;
 export const PINNED_VISIBLE_LIMIT = 8;
@@ -57,13 +63,35 @@ export interface SidebarFamilyStatus { running: boolean; awaiting: boolean; unre
 // input counts as awaiting, not running.
 export type SidebarRow =
   | { kind: "pinned-header"; key: "pinned-header"; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
-  | { kind: "session"; key: string; family: SessionFamily; context: "pinned" | "group" | "archive"; project: SidebarProject; status: SidebarFamilyStatus }
+  | {
+      kind: "session";
+      key: string;
+      family: SessionFamily;
+      context: "pinned" | "group" | "archive";
+      project: SidebarProject;
+      status: SidebarFamilyStatus;
+      /** In the date list there is no group header, so the row names its project. */
+      showProject?: boolean;
+    }
   | { kind: "pinned-more"; key: "pinned-more"; hidden: number; canShowLess: boolean; nextShown: number }
   | { kind: "group"; key: string; project: SidebarProject; expanded: boolean; running: number; awaiting: number; unread: number }
   | { kind: "group-more"; key: string; projectKey: string; hidden: number; canShowLess: boolean; nextShown: number }
   | { kind: "group-empty"; key: string; project: SidebarProject }
-  | { kind: "spacer"; key: "top-spacer" | "pinned-spacer" | `group-spacer:${string}` }
-  | { kind: "archive-group"; key: string; project: SidebarProject; count: number; expanded: boolean };
+  | {
+      kind: "spacer";
+      key: "top-spacer" | "pinned-spacer" | `group-spacer:${string}` | `date-spacer:${DateBucket}`;
+    }
+  | { kind: "archive-group"; key: string; project: SidebarProject; count: number; expanded: boolean }
+  | {
+      kind: "date-header";
+      key: string;
+      /** The band this header opens. */
+      bucket: DateBucket;
+      count: number;
+      running: number;
+      awaiting: number;
+      unread: number;
+    };
 
 export interface SessionTreeInput {
   /** The full catalog (allSessions), subagents included. */
@@ -76,6 +104,10 @@ export interface SessionTreeInput {
   selectedSessionId: string | null;
   /** projectFor(selectedCwd); shown as a group even without sessions. */
   currentProject: { key: string; root: string } | null;
+  /** By project (the default) or one list by date; the pinned section is in both. */
+  mode?: SidebarMode;
+  /** The clock the date bands read; defaults to the real one (tests pin it). */
+  now?: number;
   /**
    * Explicit user choices (from prefs) over the groups kept open for the
    * page (effectiveGroupExpansion); see isGroupExpanded.
@@ -126,6 +158,24 @@ function timeOf(value: string): number {
 /** Descending comparison that is safe for ±Infinity (a - b would give NaN). */
 function compareDesc(a: number, b: number): number {
   return a === b ? 0 : a > b ? -1 : 1;
+}
+
+/**
+ * Which band a time falls in, by the viewer's local days: today, yesterday, the
+ * six days before that, then everything earlier.
+ */
+export function dateBucketOf(modified: string, now: number): DateBucket {
+  const time = Date.parse(modified);
+  if (Number.isNaN(time)) return "earlier";
+  const startOfDay = (value: number) => {
+    const date = new Date(value);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  };
+  const days = Math.round((startOfDay(now) - startOfDay(time)) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 7) return "week";
+  return "earlier";
 }
 
 export function familyIds(family: SessionFamily): string[] {
@@ -314,6 +364,7 @@ function sessionRow(
   context: "pinned" | "group" | "archive",
   project: SidebarProject,
   input: FamilyFlagsInput,
+  showProject = false,
 ): SidebarRow {
   return {
     kind: "session",
@@ -321,6 +372,7 @@ function sessionRow(
     family,
     context,
     project,
+    ...(showProject ? { showProject } : {}),
     status: familyStatus(family, input),
   };
 }
@@ -517,6 +569,48 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   const projectKeysToRecord = orderedProjects
     .filter((project) => !rank.has(project.key) && recordable(project))
     .map((project) => project.key);
+
+  if (input.mode === "by-date") {
+    // One list of every project's sessions, newest first, under the viewer's
+    // own days. The pinned section above is unchanged, and a project's own
+    // order is irrelevant here: the row names its project instead.
+    const dateFamilies = [...projectFamilies.entries()]
+      .flatMap(([, families]) => families)
+      .sort((a, b) => compareDesc(timeOf(a.latestModified), timeOf(b.latestModified)));
+    let currentBucket: DateBucket | null = null;
+    let bucketRows: Extract<SidebarRow, { kind: "session" }>[] = [];
+    const closeBucket = () => {
+      if (currentBucket === null) return;
+      const running = bucketRows.filter((row) => row.status.running).length;
+      const awaiting = bucketRows.filter((row) => row.status.awaiting).length;
+      const unread = bucketRows.filter((row) => row.status.unread).length;
+      rows.push({
+        kind: "date-header",
+        key: `date:${currentBucket}`,
+        bucket: currentBucket,
+        count: bucketRows.length,
+        running,
+        awaiting,
+        unread,
+      });
+      rows.push(...bucketRows);
+      bucketRows = [];
+    };
+    for (const family of dateFamilies) {
+      const bucket = dateBucketOf(family.latestModified, input.now ?? Date.now());
+      if (bucket !== currentBucket) {
+        // The pinned section's own spacer parts it from the first band; a
+        // spacer between two bands keeps their headers off the rows above.
+        const first = currentBucket === null;
+        closeBucket();
+        currentBucket = bucket;
+        if (!first) rows.push({ kind: "spacer", key: `date-spacer:${bucket}` });
+      }
+      bucketRows.push(sessionRow(family, "group", resolver.get(familyProjectKey(family)), input, true) as Extract<SidebarRow, { kind: "session" }>);
+    }
+    closeBucket();
+    return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
+  }
 
   for (const [index, project] of orderedProjects.entries()) {
     // A gap between two groups, open or folded (#1338): headers right on the
