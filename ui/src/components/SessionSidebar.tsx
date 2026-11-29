@@ -74,6 +74,7 @@ import {
 import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { noteRunningPoll } from "@/lib/page-debug";
+import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useSessionUiState } from "@/hooks/useSessionUiState";
@@ -351,18 +352,22 @@ function focusIfHidden(target: HTMLElement | null): void {
 }
 
 /**
- * How much of the toolbar row's labels fit (`data-fit`, app/sidebar.css):
- * all (0), New's + alone (1), then the brand in a smaller type (2): the
- * brand itself is never cut.
+ * How much of the toolbar row fits (`data-fit`, app/sidebar.css): everything
+ * (0), the brand in its meta type (1), the brand's text gone with its logo
+ * left (2), then New's + alone (3). The action's label outlasts the brand's
+ * text: the cells beside it are what a person reaches for.
+ *
  * Measured, not a fixed width, since the labels' widths change with the
- * language; on the row itself, before paint, again whenever it resizes or
- * `labels` change.
+ * language and the fonts. Measured on the row itself before paint, and again
+ * whenever it resizes, `labels` change, a font finishes loading or the font
+ * preference changes: a label that grew after mount would otherwise keep the
+ * level measured for the fallback font across a refresh.
  */
 function useHeaderFit(ref: RefObject<HTMLElement | null>, labels: string): void {
   const fit = useCallback(() => {
     const header = ref.current;
     if (!header) return;
-    for (const level of ["0", "1", "2"]) {
+    for (const level of ["0", "1", "2", "3"]) {
       header.dataset.fit = level;
       if (header.scrollWidth <= header.clientWidth) return;
     }
@@ -373,7 +378,15 @@ function useHeaderFit(ref: RefObject<HTMLElement | null>, labels: string): void 
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(header);
-    return () => observer.disconnect();
+    const fonts = typeof document === "undefined" ? undefined : document.fonts;
+    fonts?.addEventListener("loadingdone", fit);
+    void fonts?.ready.then(fit).catch(() => {});
+    const unsubscribeFonts = subscribeFontPreferences(fit);
+    return () => {
+      observer.disconnect();
+      fonts?.removeEventListener("loadingdone", fit);
+      unsubscribeFonts();
+    };
   }, [ref, fit, labels]);
 }
 

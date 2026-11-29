@@ -1,7 +1,9 @@
 export const MOBILE_MAX_WIDTH = 640;
 export const SPLIT_PANEL_MIN_WIDTH = 960;
 
-export const SIDEBAR_DEFAULT_WIDTH = 260;
+/** Wide enough for the brand beside New's label and the three icon cells the
+ *  header gained (the layout switch left the label two cells' room short). */
+export const SIDEBAR_DEFAULT_WIDTH = 284;
 export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_MAX_WIDTH = 480;
 

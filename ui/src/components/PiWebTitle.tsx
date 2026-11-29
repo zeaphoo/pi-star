@@ -23,7 +23,7 @@ export function PiWebTitle() {
           strokeLinejoin="round"
         />
       </svg>
-      {BRAND_TEXT}
+      <span className="sidebar-brand-text">{BRAND_TEXT}</span>
     </span>
   );
 }

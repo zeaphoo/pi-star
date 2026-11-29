@@ -1060,10 +1060,9 @@ a.session-tree-main {
 
 /* The brand (PiWebTitle) is the panel's typographic anchor, not a cell: no
    box, no line on its right; its text in the chevron column (6px in plus a
-   header toggle's 5px). Never cut: New's label gives way first, and on a row
-   too narrow for it the brand takes the sidebar's meta size (data-fit 2,
-   which only it reaches: "Pi Star" fits beside the cells at the sidebar's
-   180px minimum). */
+   header toggle's 5px). Never cut: it takes the sidebar's meta size before
+   New's label gives way (data-fit 1), and on a row too narrow even for that
+   its text goes and the logo stays (3). */
 .sidebar-brand {
   display: inline-flex;
   flex: none;
@@ -1109,22 +1108,38 @@ a.session-tree-main {
   padding: 0;
 }
 
-/* Where the labels do not fit (useHeaderFit measures them: their widths
-   change with the language): New keeps its + (data-fit 1), then the tabs
-   their icons, or the brand's versions take a smaller type (2). A hidden
-   label is still each one's name. */
-.sidebar-header[data-fit="1"] .sidebar-new-button,
-.sidebar-header[data-fit="2"] .sidebar-new-button {
+/* Where the cells and labels do not fit, in the order that keeps the most:
+   1 the brand takes the meta type, 2 its text goes and the logo stays, 3 New
+   keeps only its +. The action's label outlasts the brand's text: the cells
+   beside it are what a person reaches for. useHeaderFit measures, since the
+   labels' widths change with the language and the fonts. A hidden label is
+   still each one's name. */
+.sidebar-header[data-fit="1"] .sidebar-brand,
+.sidebar-header[data-fit="2"] .sidebar-brand,
+.sidebar-header[data-fit="3"] .sidebar-brand {
+  font-size: 11px;
+}
+
+.sidebar-header[data-fit="2"] .sidebar-brand {
+  min-width: 0;
+}
+
+.sidebar-header[data-fit="2"] .sidebar-brand-text,
+.sidebar-header[data-fit="3"] .sidebar-brand-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.sidebar-header[data-fit="3"] .sidebar-new-button {
   width: var(--top-bar-height);
   padding: 0;
 }
 
-.sidebar-header[data-fit="2"] .sidebar-brand {
-  font-size: 11px;
-}
-
-.sidebar-header[data-fit="1"] .sidebar-new-label,
-.sidebar-header[data-fit="2"] .sidebar-new-label {
+.sidebar-header[data-fit="3"] .sidebar-new-label {
   position: absolute;
   width: 1px;
   height: 1px;
