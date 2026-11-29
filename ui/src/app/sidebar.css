@@ -1050,6 +1050,14 @@ a.session-tree-main {
   color: var(--text);
 }
 
+/* The layout switch is a cell of its own, divided from search on its right as
+   New is divided from it on its left. `border-box`: the cell keeps the 36px
+   every icon cell has, the line inside it. */
+.sidebar-mode-toggle {
+  box-sizing: border-box;
+  border-right: 1px solid var(--border);
+}
+
 /* The brand (PiWebTitle) is the panel's typographic anchor, not a cell: no
    box, no line on its right; its text in the chevron column (6px in plus a
    header toggle's 5px). Never cut: New's label gives way first, and on a row
