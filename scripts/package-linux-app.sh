@@ -85,7 +85,11 @@ rm -f "$INJECT_CONFIG"
 # prerelease of 0.1.0 it is meant to be.
 debian_version() {
     local version="$1"
-    printf '%s\n' "${version//-/~}"
+    # Through a variable: bash tilde-expands a literal `~` in the replacement
+    # of ${version//-/~/}, which turns it into $HOME (valid on no Debian
+    # version, and sed then fails on the slash it brings).
+    local tilde='~'
+    printf '%s\n' "${version//-/$tilde}"
 }
 
 case "$(uname -m)" in
@@ -112,6 +116,10 @@ done
 for file in "${debs[@]}"; do
     version="$(dpkg-deb -f "$file" Version)"
     deb_version="$(debian_version "$version")"
+    if [[ "$deb_version" == */* ]] || ! dpkg --validate-version "$deb_version" 2>/dev/null; then
+        echo "deb 版本号非法：$deb_version（原始 $version）" >&2
+        exit 1
+    fi
     arch="$(dpkg-deb -f "$file" Architecture)"
     work="$(mktemp -d)"
     dpkg-deb -R "$file" "$work"
