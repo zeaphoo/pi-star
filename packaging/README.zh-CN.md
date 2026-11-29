@@ -55,6 +55,8 @@ Windows；`pi-star` 会使用 `pi-runtime/git/bin/bash.exe`，并把 `git`/`cmd`
 - `MAC_SIGN_IDENTITY=...`：macOS 签名身份。
 - `DMG_CREATE_ATTEMPTS=...` / `DMG_CREATE_DELAY=...`：`hdiutil create` 因运行环境繁忙失败时的
   重试次数（默认 5 次）与间隔（默认 5 秒）。
+- deb 的 `Version` 与文件名把预发布写成 `~`：`0.1.0-rc.7` 打包为 `0.1.0~rc.7`，这样 apt 认为它是
+  `0.1.0` 的预发布，而不是比 `0.1.0` 更新的版本。AppImage 保留清单里的写法，没有这条规则。
 
 运行时准备脚本也可以单独执行：
 

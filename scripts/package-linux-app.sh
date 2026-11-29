@@ -78,6 +78,16 @@ mkdir -p "$DIST_DIR"
 (cd "$ROOT/app" && cargo tauri build --config "$INJECT_CONFIG" --bundles deb,appimage)
 rm -f "$INJECT_CONFIG"
 
+# Debian reads `-` in a version as the start of the package revision, so a
+# prerelease written `0.1.0-rc.7` means upstream 0.1.0 with revision rc.7 — and
+# sorts *after* 0.1.0, which would make the stable release look like a
+# downgrade. `~` sorts before every other character, so `0.1.0~rc.7` is the
+# prerelease of 0.1.0 it is meant to be.
+debian_version() {
+    local version="$1"
+    printf '%s\n' "${version//-/~}"
+}
+
 case "$(uname -m)" in
     x86_64) LINUX_ARCH=amd64 ;;
     aarch64 | arm64) LINUX_ARCH=arm64 ;;
@@ -101,15 +111,25 @@ done
 # 避免和独立服务包同名；本仓库不发布服务包。
 for file in "${debs[@]}"; do
     version="$(dpkg-deb -f "$file" Version)"
+    deb_version="$(debian_version "$version")"
     arch="$(dpkg-deb -f "$file" Architecture)"
     work="$(mktemp -d)"
     dpkg-deb -R "$file" "$work"
     sed -i 's/^Package: .*/Package: pi-star-app/' "$work/DEBIAN/control"
-    out="$DIST_DIR/pi-star-app_${version}_linux_${arch}.deb"
+    if [[ "$deb_version" != "$version" ]]; then
+        sed -i "s/^Version: .*/Version: $deb_version/" "$work/DEBIAN/control"
+    fi
+    out="$DIST_DIR/pi-star-app_${deb_version}_linux_${arch}.deb"
     dpkg-deb --root-owner-group -b "$work" "$out" >/dev/null
     rm -rf "$work"
     pkg="$(dpkg-deb -f "$out" Package)"
     [[ "$pkg" == "pi-star-app" ]] || { echo "deb 包名错误：$pkg" >&2; exit 1; }
+    written="$(dpkg-deb -f "$out" Version)"
+    [[ "$written" == "$deb_version" ]] || { echo "deb 版本错误：$written（期望 $deb_version）" >&2; exit 1; }
+    if [[ "$version" == *-* ]] && ! dpkg --compare-versions "$deb_version" lt "${version%%-*}"; then
+        echo "deb 预发布版本没有排在正式版之前：$deb_version" >&2
+        exit 1
+    fi
     listing="$(dpkg-deb -c "$out")"
     for path in usr/lib/PiStar/pi-star usr/lib/PiStar/pi-runtime/node usr/lib/PiStar/pi-runtime/pi/package.json usr/lib/PiStar/pi-runtime/agent-extension/index.js usr/lib/PiStar/pi-runtime/agent-extension/subagent-child.js; do
         grep -q "$path$" <<<"$listing" || { echo "deb 缺少 $path" >&2; exit 1; }

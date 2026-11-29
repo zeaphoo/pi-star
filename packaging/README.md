@@ -58,6 +58,11 @@ Common environment variables:
 - `MAC_SIGN_IDENTITY=...`: macOS signing identity.
 - `DMG_CREATE_ATTEMPTS=...` / `DMG_CREATE_DELAY=...`: how often `hdiutil create` is retried
   (5 times, 5s apart) when a busy runner refuses the image, and how long to wait between tries.
+- `DMG_CREATE_ATTEMPTS=...` / `DMG_CREATE_DELAY=...`: how often `hdiutil create` is retried
+  (5 times, 5s apart) when a busy runner refuses the image, and how long to wait between tries.
+- Debian's `Version` (and the deb's file name) spells a prerelease with `~`: `0.1.0-rc.7` is packaged
+  as `0.1.0~rc.7`, so apt reads it as the prerelease of `0.1.0` rather than a package *newer* than
+  it. The AppImage keeps the manifest's spelling, which has no such rule.
 
 The runtime preparation script can also be run on its own:
 
