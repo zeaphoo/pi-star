@@ -8,14 +8,17 @@
 
 ## [Unreleased]
 
+## [0.1.0-rc.8] - 2026-11-29
+
 ### Fixed
 
 - **deb 的版本号把预发布写成 `~`**：Debian 把 `0.1.0-rc.7` 读成"上游 0.1.0 + 修订号 rc.7"，排序在
   `0.1.0` **之后**，于是正式版会被 apt 当成降级。Linux 打包现在把 `-` 换成 `~`（`0.1.0~rc.7`），
   control 的 `Version` 与 deb 文件名一致，并在打包后校验：写入的版本与预期一致、且预发布确实
   排在正式版之前。AppImage 保持清单里的写法。
-  注意一次性影响：已发布的 rc.6（以及本次的 rc.7）用的是旧写法，安装下一个 rc 包时 apt 会视为降级，
+  注意一次性影响：rc.1–rc.7 用的是旧写法，所以把 rc.8 装到已装 rc.7 的机器上时 apt 会视为降级，
   需要用 `apt install ./<deb> --allow-downgrades`（或 `dpkg -i`，它会提示但照常安装）。
+
 - **macOS 打包在 CI 上偶发 `hdiutil: create failed - Resource busy`**：`hdiutil create -srcfolder`
   会先挂载临时镜像、拷入内容再卸载，运行环境繁忙时（Spotlight 正在索引刚签名的 app）卸载被拒绝，
   整步就失败。DMG 生成抽到 `scripts/macos-dmg.sh` 并加了 `-nospotlight`（旧版 hdiutil 不支持时自动不传）、
@@ -496,7 +499,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.1.0-rc.7...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.1.0-rc.8...HEAD
+[0.1.0-rc.8]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.8
 [0.1.0-rc.7]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.7
 [0.1.0-rc.6]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.6
 [0.1.0-rc.5]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.5
