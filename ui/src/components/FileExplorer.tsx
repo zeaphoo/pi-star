@@ -154,7 +154,7 @@ async function allowOutsideLink(linkPath: string, target: string): Promise<void>
 }
 
 async function fetchGitStatus(cwd: string): Promise<GitStatusResponse> {
-  const params = new URLSearchParams({ cwd });
+  const params = new URLSearchParams({ cwd, stats: "1" });
   const res = await fetch(`/api/git/status?${params.toString()}`);
   if (!res.ok) throw new Error(`Failed to load Git status (HTTP ${res.status})`);
   return res.json() as Promise<GitStatusResponse>;

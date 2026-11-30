@@ -339,6 +339,9 @@ pub fn output_with_timeout_capped(
 - **目录降级后的展开**会多一次请求；只在截断时发生，正常仓库无感。
 - **patch 截断**可能切断 hunk；前端需要容忍不完整 patch 并在底部提示，不能假设最后一个
   hunk 完整。
+- **rename 的 scoped status**：`git status -- <newpath>` 会把重命名报告成 `A`，因此选中
+  重命名文件时展示的是“新文件全文”，不是 rename diff。列表本身仍由全量 status 标成 `R`。
+  后续可在 `GitFileStatus` 里带 `originalPath` 并传给 diff，消除这个差异。
 - **删除 numstat**：`stats` 默认关闭，只有 `FileExplorer` 显式请求；外部客户端如果依赖
   `additions` / `deletions` 的旧默认值，需要加 `stats=1`。字段仍在，只是未请求时为 0。
 - **2000 行上限**对超大 monorepo 仍可能截断；目录分页/加载更多是缓解，不是无限浏览。

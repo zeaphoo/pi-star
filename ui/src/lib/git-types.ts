@@ -6,12 +6,24 @@ export type GitFileStatusKind =
   | "untracked"
   | "conflict";
 
+export type GitFileKind = "file" | "directory";
+
+export type GitDiffKind =
+  | "text"
+  | "binary"
+  | "too_large"
+  | "directory"
+  | "no_changes"
+  | "unsupported";
+
 export interface GitFileStatus {
   filePath: string;
   status: GitFileStatusKind;
   code: "M" | "A" | "D" | "R" | "U" | "C";
   indexStatus: string;
   worktreeStatus: string;
+  /** Directories only appear when the untracked list was capped. */
+  kind?: GitFileKind;
 }
 
 export interface GitStatusResponse {
@@ -28,6 +40,8 @@ export interface GitStatusResponse {
   files: GitFileStatus[];
   /** The server capped `files` because the change list was too large. */
   filesTruncated?: boolean;
+  /** The untracked enumeration was capped; directories can be expanded. */
+  untrackedTruncated?: boolean;
   additions: number;
   deletions: number;
 }
@@ -68,6 +82,11 @@ export interface GitCommitDetail extends GitHistoryCommit {
 
 export interface GitFileDiffResponse {
   supported: boolean;
+  kind?: GitDiffKind;
   status?: GitFileStatusKind;
   patch?: string;
+  additions?: number;
+  deletions?: number;
+  /** The patch was cut at the server's byte cap. */
+  truncated?: boolean;
 }

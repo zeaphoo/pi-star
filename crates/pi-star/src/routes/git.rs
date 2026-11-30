@@ -22,6 +22,8 @@ pub struct CwdQuery {
     scope: Option<String>,
     // Context lines for a diff (`--unified`); other routes ignore it.
     context: Option<u32>,
+    // Request the whole-repository `--numstat` summary.
+    stats: Option<String>,
 }
 
 pub async fn status(State(state): State<Arc<AppState>>, Query(query): Query<CwdQuery>) -> Response {
@@ -41,7 +43,8 @@ pub async fn status(State(state): State<Arc<AppState>>, Query(query): Query<CwdQ
     if !state.roots.is_allowed_existing(&cwd) {
         return forbidden("Access denied");
     }
-    let result = match blocking(move || git::status(&cwd)).await {
+    let include_stats = matches!(query.stats.as_deref(), Some("1") | Some("true"));
+    let result = match blocking(move || git::status_with_stats(&cwd, include_stats)).await {
         Ok(result) => result,
         Err(response) => return response,
     };
@@ -74,6 +77,68 @@ pub async fn diff(State(state): State<Arc<AppState>>, Query(query): Query<CwdQue
             Err(response) => return response,
         };
     no_store(result)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct UntrackedQuery {
+    cwd: Option<String>,
+    path: Option<String>,
+    limit: Option<usize>,
+}
+
+/// List the untracked files under one collapsed directory. The status list
+/// only returns directories when its untracked enumeration was capped; this is
+/// the on-demand expansion for those rows.
+pub async fn untracked(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<UntrackedQuery>,
+) -> Response {
+    let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("cwd must be an absolute path");
+    };
+    let Some(path) = query.path.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("path must be an absolute path");
+    };
+    let cwd = PathBuf::from(cwd);
+    let path = PathBuf::from(&path);
+    if !cwd.is_absolute() || !path.is_absolute() {
+        return bad_request("cwd and path must be absolute paths");
+    }
+    if !state.roots.is_allowed(&cwd) || !state.roots.is_allowed(&path) {
+        return forbidden("Access denied");
+    }
+    if !state.roots.is_allowed_existing(&cwd) || !state.roots.is_allowed_existing(&path) {
+        return forbidden("Access denied");
+    }
+    if !path.is_dir() {
+        return bad_request("path must be a directory");
+    }
+    let limit = query.limit.unwrap_or(500);
+    let path_label = path.to_string_lossy().into_owned();
+    let outcome = blocking(
+        move || -> Result<(Vec<git::GitFileStatus>, bool), Response> {
+            let Some(root) = git::repository_root(&cwd) else {
+                return Err(bad_request("Not a git repository"));
+            };
+            let root = std::fs::canonicalize(&root).map_err(|error| internal(error.to_string()))?;
+            let target =
+                std::fs::canonicalize(&path).map_err(|_| not_found("Directory not found"))?;
+            if !target.starts_with(&root) {
+                return Err(forbidden("Access denied"));
+            }
+            Ok(git::untracked_in_dir(&root, &target, limit))
+        },
+    )
+    .await;
+    match outcome {
+        Ok(Ok((files, truncated))) => no_store(json!({
+            "path": path_label,
+            "files": files,
+            "truncated": truncated,
+        })),
+        Ok(Err(response)) => response,
+        Err(response) => response,
+    }
 }
 
 #[derive(Debug, Deserialize, Default)]

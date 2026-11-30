@@ -3367,6 +3367,10 @@ span.token.table {
   gap: 5px;
   height: 100%;
   padding: 0 12px;
+  /* WebKit squeezes flex items below their content width when the absolutely
+     positioned tab slot runs out of room; the labels then overlap. Keep each
+     tab at its natural width and let the slot decide when to go compact. */
+  flex-shrink: 0;
   box-sizing: border-box;
   border: none;
   border-bottom: 2px solid transparent;

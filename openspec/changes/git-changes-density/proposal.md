@@ -30,7 +30,7 @@ Changes 面板目前只显示一行 `A site`：`site/` 是一个未跟踪目录�
 - 未跟踪列表被截断时，额外返回折叠目录（`git ls-files --others --directory`），前端以可展开
   的目录行呈现；新增 `/api/git/untracked` 按目录懒加载，仍需遵守同样的数量/字节上限。
 - `GET /api/git/diff` 不再为了判断状态而全仓库跑一遍 `git status`，改为限定 pathspec 的单文件
-  查询；返回明确的 `reason`（`text` / `binary` / `too_large` / `directory` / `no_changes` /
+  查询；返回明确的 `kind`（`text` / `binary` / `too_large` / `directory` / `no_changes` /
   `unsupported`）与补丁字节上限，避免“没有文本变更”这种误导文案。
 - 前端 Changes 列表增加：总数头部、逐文件状态、截断提示与“加载更多”、未跟踪目录展开、
   diff 加载中/失败状态、最近若干文件的 diff 缓存；列表超过阈值时使用窗口化渲染。

@@ -15,6 +15,10 @@ interface Props {
   emptyLabel: string;
   /** When set, a gap row is a button that asks for more context lines. */
   onExpandContext?: () => void;
+  /** The selected file's patch is still in flight. */
+  loading?: boolean;
+  /** The server cut the patch at its byte cap. */
+  truncated?: boolean;
 }
 
 const CODE_STYLE = {
@@ -179,7 +183,7 @@ function GitDiffFile({ file, onExpandContext }: { file: SplitDiffFile; onExpandC
 }
 
 /** A compact unified diff for the Git tab, using the same parser as the file viewer. */
-export function GitDiffView({ patch, emptyLabel, onExpandContext }: Props) {
+export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, truncated }: Props) {
   const { t } = useI18n();
   const menu = useContextMenu();
   const files = patch ? parseUnifiedPatch(patch) : null;
@@ -198,6 +202,25 @@ export function GitDiffView({ patch, emptyLabel, onExpandContext }: Props) {
     });
   };
 
+  if (loading) {
+    return (
+      <div aria-busy="true" style={{ height: "100%", overflow: "hidden", background: "var(--code-bg)", padding: "0 12px" }}>
+        {Array.from({ length: 9 }, (_, index) => (
+          <div
+            key={index}
+            style={{
+              height: 13,
+              width: `${[82, 64, 71, 55, 77, 60, 69, 48, 73][index]}%`,
+              margin: "7px 0",
+              borderRadius: 3,
+              background: "var(--bg-hover)",
+            }}
+          />
+        ))}
+      </div>
+    );
+  }
+
   if (!patch || !files) {
     return (
       <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, color: "var(--text-dim)", fontSize: 12, textAlign: "center" }}>
@@ -212,6 +235,20 @@ export function GitDiffView({ patch, emptyLabel, onExpandContext }: Props) {
       onContextMenu={openDiffMenu}
       style={{ height: "100%", overflow: "auto", background: "var(--code-bg)", ...CODE_STYLE }}
     >
+      {truncated && (
+        <div
+          role="status"
+          style={{
+            padding: "5px 12px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            color: "var(--text-muted)",
+            fontSize: 11,
+          }}
+        >
+          {t("git.diffTruncated")}
+        </div>
+      )}
       {files.map((file, fi) => (
         <div key={`${file.newPath ?? file.oldPath ?? "diff"}:${fi}`}>
           <div

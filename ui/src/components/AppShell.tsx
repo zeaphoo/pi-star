@@ -482,35 +482,48 @@ export function AppShell() {
 
   // Centre the view switch in whatever the groups leave, and drop its labels
   // when that gap gets tight.
-  useEffect(() => {
+  const placeTabSlot = useCallback(() => {
     if (isMobile) return;
     const bar = topBarRef.current;
     if (!bar) return;
-    const update = () => {
-      const width = bar.clientWidth;
-      const leftInset = topBarLeftRef.current?.offsetWidth ?? 0;
-      const rightInset = topBarRightRef.current?.offsetWidth ?? 0;
-      const slotWidth = tabSlotRef.current?.offsetWidth ?? 0;
-      // Centred like upstream, but never under either group's buttons.
-      const maxLeft = Math.max(leftInset, width - rightInset - slotWidth);
-      const left = Math.min(Math.max((width - slotWidth) / 2, leftInset), maxLeft);
-      // The decision reads the chat column's width, never the groups' own: their
-      // labels collapse with `compact`, so measuring them would oscillate. Below
-      // this the labelled groups and the labelled switch no longer fit together.
-      const compact = width < 940;
-      setTabSlot((current) => (
-        Math.abs(current.left - left) < 0.5 && current.compact === compact
-          ? current
-          : { left, compact }
-      ));
-    };
-    update();
-    const observer = new ResizeObserver(update);
+    const width = bar.clientWidth;
+    const leftInset = topBarLeftRef.current?.offsetWidth ?? 0;
+    const rightInset = topBarRightRef.current?.offsetWidth ?? 0;
+    // Measure the tabs themselves, not the absolutely positioned slot: an
+    // overflowing slot's shrink-to-fit width depends on `left`, which would
+    // make the centring feedback into its own input.
+    const slotWidth = tabSlotRef.current?.querySelector<HTMLElement>(".main-view-tabs")?.scrollWidth
+      ?? tabSlotRef.current?.offsetWidth
+      ?? 0;
+    const available = width - leftInset - rightInset;
+    // Labelled tabs need roughly 400-460px in the widest locale. WebKit squeezes
+    // flex children below their content width, so without this the labels
+    // overlap when the side groups leave less room than the labels need.
+    // `tight` stays independent of `compact`: collapsing the centre must not
+    // change this measurement and flip `compact` back.
+    const compact = width < 940 || available < 480;
+    const tight = width < 940;
+    // Centred like upstream, but never under either group's buttons.
+    const maxLeft = Math.max(leftInset, width - rightInset - slotWidth);
+    const left = Math.min(Math.max((width - slotWidth) / 2, leftInset), maxLeft);
+    setTabSlot((current) => (
+      Math.abs(current.left - left) < 0.5 && current.compact === compact && current.tight === tight
+        ? current
+        : { left, compact, tight }
+    ));
+  }, [isMobile]);
+
+  useEffect(() => {
+    if (isMobile) return;
+    placeTabSlot();
+    const bar = topBarRef.current;
+    if (!bar) return;
+    const observer = new ResizeObserver(placeTabSlot);
     observer.observe(bar);
     if (topBarLeftRef.current) observer.observe(topBarLeftRef.current);
     if (topBarRightRef.current) observer.observe(topBarRightRef.current);
     return () => observer.disconnect();
-  }, [isMobile]);
+  }, [isMobile, placeTabSlot]);
 
   // The pane remembers whether it was open; the read runs after hydration so
   // the server's markup and the first client render agree.
@@ -575,7 +588,13 @@ export function AppShell() {
   const topBarLeftRef = useRef<HTMLDivElement>(null);
   const topBarRightRef = useRef<HTMLDivElement>(null);
   const tabSlotRef = useRef<HTMLDivElement>(null);
-  const [tabSlot, setTabSlot] = useState({ left: 0, compact: false });
+  const [tabSlot, setTabSlot] = useState({ left: 0, compact: false, tight: false });
+  // Compact tabs have a different width; recentre once that width is laid out.
+  // Depending only on `compact` keeps this from reacting to the `left` it sets.
+  useLayoutEffect(() => {
+    if (!isMobile) placeTabSlot();
+  }, [isMobile, tabSlot.compact, placeTabSlot]);
+
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
   // Branch navigator state — populated by ChatWindow via onBranchDataChange
   const [branchTree, setBranchTree] = useState<SessionTreeNode[]>([]);
@@ -2765,7 +2784,7 @@ export function AppShell() {
         {/* Top bar with sidebar toggle */}
         <div ref={topBarRef} style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div
-          data-toolbar-tight={tabSlot.compact ? "true" : undefined}
+          data-toolbar-tight={tabSlot.tight ? "true" : undefined}
           style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(36px + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}
         >
           {/* The two groups the centred view switch keeps clear of (see tabSlot). */}
@@ -2829,7 +2848,7 @@ export function AppShell() {
                 pointerEvents: "none",
               }}
             >
-              <div style={{ pointerEvents: "auto", minWidth: 0 }}>
+              <div style={{ pointerEvents: "auto", minWidth: 0, flexShrink: 0 }}>
                 <MainViewTabs value={mainView} onChange={handleMainViewChange} compact={tabSlot.compact} />
               </div>
             </div>

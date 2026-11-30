@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use serde::Serialize;
 
-use pi_star_tools::utils::process::output_with_timeout;
+use pi_star_tools::utils::process::{output_with_timeout, output_with_timeout_capped};
 
 /// Deadline for read-only git queries (status, rev-parse, diff, history).
 /// macOS volumes with iCloud/network I/O can leave `git` stuck indefinitely.
@@ -23,6 +23,9 @@ pub struct GitFileStatus {
     pub code: String,
     pub index_status: String,
     pub worktree_status: String,
+    /// `file` or `directory`. Directories only appear when the untracked list
+    /// was capped and falls back to collapsed entries the client can expand.
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,12 +45,27 @@ pub struct GitStatusResponse {
     /// More changed files existed than were returned; `files` is capped so a
     /// huge untracked tree cannot freeze the renderer.
     pub files_truncated: bool,
+    /// The untracked enumeration hit its byte or row cap. `untrackedCount` is
+    /// then a lower bound and the list ends with expandable directory rows.
+    pub untracked_truncated: bool,
     pub additions: u64,
     pub deletions: u64,
 }
 
-/// How many changed files one status response may carry.
+/// How many tracked file records one status response may carry.
 const MAX_STATUS_FILES: usize = 2_000;
+/// How many untracked file records one status response may carry.
+const MAX_UNTRACKED_FILES: usize = 2_000;
+/// Hard cap on the stdout kept from the tracked status call.
+const MAX_STATUS_BYTES: usize = 2 * 1024 * 1024;
+/// Hard cap on the stdout kept from the untracked enumeration.
+const MAX_UNTRACKED_BYTES: usize = 2 * 1024 * 1024;
+/// How many files one directory expansion may return.
+const MAX_DIR_FILES: usize = 500;
+/// Hard cap on one directory expansion's stdout.
+const MAX_DIR_BYTES: usize = 1024 * 1024;
+/// How large a patch may be before it is returned as a truncated prefix.
+const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
 /// How large a new (untracked) file may be and still be shown as a diff. A
 /// tracked file's diff comes from git and is bounded by what changed, never by
@@ -59,10 +77,31 @@ const MAX_UNTRACKED_DIFF_BYTES: u64 = 256 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct GitDiffResponse {
     pub supported: bool,
+    /// `text`, `binary`, `too_large`, `directory`, `no_changes`, or
+    /// `unsupported`. `supported` is kept for older clients.
+    pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<String>,
+    pub additions: u64,
+    pub deletions: u64,
+    /// The patch was cut at [`MAX_DIFF_BYTES`].
+    pub truncated: bool,
+}
+
+impl GitDiffResponse {
+    fn empty(kind: &str, status: Option<&str>) -> Self {
+        Self {
+            supported: false,
+            kind: kind.to_string(),
+            status: status.map(str::to_owned),
+            patch: None,
+            additions: 0,
+            deletions: 0,
+            truncated: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -71,9 +110,29 @@ struct PorcelainEntry {
     original_path: Option<String>,
     index_status: String,
     worktree_status: String,
+    is_directory: bool,
+}
+
+impl PorcelainEntry {
+    fn untracked(path: String, is_directory: bool) -> Self {
+        Self {
+            path,
+            original_path: None,
+            index_status: "?".to_string(),
+            worktree_status: "?".to_string(),
+            is_directory,
+        }
+    }
 }
 
 pub fn status(cwd: &Path) -> GitStatusResponse {
+    status_with_stats(cwd, false)
+}
+
+/// Read the working tree's status. `include_stats` runs the whole-repository
+/// `git diff --numstat HEAD`; only the file explorer's `+N/-N` summary needs
+/// it, so the changes tab leaves it off.
+pub fn status_with_stats(cwd: &Path, include_stats: bool) -> GitStatusResponse {
     let Some(root) = repository_root(cwd) else {
         return GitStatusResponse {
             is_git_repository: false,
@@ -88,14 +147,37 @@ pub fn status(cwd: &Path) -> GitStatusResponse {
             conflicts_count: 0,
             files: Vec::new(),
             files_truncated: false,
+            untracked_truncated: false,
             additions: 0,
             deletions: 0,
         };
     };
-    let porcelain = read_porcelain_v2(&root);
-    let entries = porcelain.entries;
-    let mut files = Vec::new();
-    for entry in entries.iter().take(MAX_STATUS_FILES) {
+    let PorcelainV2 {
+        branch,
+        upstream,
+        ahead,
+        behind,
+        staged,
+        unstaged,
+        conflicts,
+        entries,
+        truncated: tracked_output_truncated,
+        ..
+    } = read_porcelain_v2(&root);
+
+    let tracked_truncated = tracked_output_truncated || entries.len() > MAX_STATUS_FILES;
+    let mut all = entries
+        .into_iter()
+        .take(MAX_STATUS_FILES)
+        .collect::<Vec<_>>();
+    let (mut untracked, untracked_truncated) = read_untracked_entries(&root);
+    untracked.truncate(MAX_UNTRACKED_FILES);
+    let untracked_count = untracked.len() as u32;
+    all.extend(untracked);
+    all.sort_by(|left, right| left.path.cmp(&right.path));
+
+    let mut files = Vec::with_capacity(all.len());
+    for entry in all {
         let file_path = root.join(&entry.path);
         let relative = file_path.strip_prefix(cwd).unwrap_or(&file_path);
         let file_path = cwd.join(relative).to_string_lossy().into_owned();
@@ -104,24 +186,34 @@ pub fn status(cwd: &Path) -> GitStatusResponse {
             file_path,
             status: status.to_string(),
             code: code.to_string(),
-            index_status: entry.index_status.clone(),
-            worktree_status: entry.worktree_status.clone(),
+            index_status: entry.index_status,
+            worktree_status: entry.worktree_status,
+            kind: if entry.is_directory {
+                "directory".to_string()
+            } else {
+                "file".to_string()
+            },
         });
     }
-    let (additions, deletions) = numstat(&root);
+    let (additions, deletions) = if include_stats {
+        numstat(&root)
+    } else {
+        (0, 0)
+    };
     GitStatusResponse {
         is_git_repository: true,
         repository_root: Some(root.to_string_lossy().into_owned()),
-        branch: porcelain.branch,
-        upstream: porcelain.upstream,
-        ahead: porcelain.ahead,
-        behind: porcelain.behind,
-        staged_count: porcelain.staged,
-        unstaged_count: porcelain.unstaged,
-        untracked_count: porcelain.untracked,
-        conflicts_count: porcelain.conflicts,
+        branch,
+        upstream,
+        ahead,
+        behind,
+        staged_count: staged,
+        unstaged_count: unstaged,
+        untracked_count,
+        conflicts_count: conflicts,
         files,
-        files_truncated: entries.len() > MAX_STATUS_FILES,
+        files_truncated: tracked_truncated || untracked_truncated,
+        untracked_truncated,
         additions,
         deletions,
     }
@@ -145,38 +237,31 @@ pub fn diff_scoped_with_context(
     let Some(root) =
         repository_root(cwd).or_else(|| repository_root(file_path.parent().unwrap_or(cwd)))
     else {
-        return GitDiffResponse {
-            supported: false,
-            status: None,
-            patch: None,
-        };
+        return GitDiffResponse::empty("unsupported", None);
     };
+    if file_path.is_dir() {
+        return GitDiffResponse::empty("directory", None);
+    }
     let Ok(relative) = file_path.strip_prefix(&root) else {
-        return GitDiffResponse {
-            supported: false,
-            status: None,
-            patch: None,
-        };
+        return GitDiffResponse::empty("unsupported", None);
     };
     let relative = relative.to_string_lossy().replace('\\', "/");
-    let entry = read_porcelain(&root)
-        .into_iter()
-        .find(|entry| entry.path == relative);
-    let Some(entry) = entry else {
-        return GitDiffResponse {
-            supported: false,
-            status: None,
-            patch: None,
-        };
+    // Only ask git about this one path. The previous implementation ran a
+    // whole-repository `git status` on every file click just to find this row.
+    let Some(entry) = read_porcelain_scoped(&root, &relative) else {
+        return GitDiffResponse::empty(
+            if file_path.exists() {
+                "no_changes"
+            } else {
+                "unsupported"
+            },
+            None,
+        );
     };
     let (status, _) = classify(&entry.index_status, &entry.worktree_status);
     if status == "untracked" {
         if scope == "staged" {
-            return GitDiffResponse {
-                supported: false,
-                status: None,
-                patch: None,
-            };
+            return GitDiffResponse::empty("no_changes", Some(status));
         }
         // A new file's diff is its whole content, so the read is bounded: a
         // multi-gigabyte log would otherwise be read and copied into a patch.
@@ -184,30 +269,27 @@ pub fn diff_scoped_with_context(
             .map(|metadata| metadata.len() > MAX_UNTRACKED_DIFF_BYTES)
             .unwrap_or(false);
         if too_large {
-            return GitDiffResponse {
-                supported: false,
-                status: None,
-                patch: None,
-            };
+            return GitDiffResponse::empty("too_large", Some(status));
         }
-        let Ok(content) = std::fs::read_to_string(file_path) else {
-            return GitDiffResponse {
-                supported: false,
-                status: None,
-                patch: None,
-            };
+        let Ok(bytes) = std::fs::read(file_path) else {
+            return GitDiffResponse::empty("unsupported", Some(status));
+        };
+        let Ok(content) = String::from_utf8(bytes) else {
+            return GitDiffResponse::empty("binary", Some(status));
         };
         if content.as_bytes().contains(&0) {
-            return GitDiffResponse {
-                supported: false,
-                status: None,
-                patch: None,
-            };
+            return GitDiffResponse::empty("binary", Some(status));
         }
+        let patch = added_patch(&relative, &content);
+        let (additions, deletions) = patch_stats(&patch);
         return GitDiffResponse {
             supported: true,
+            kind: "text".to_string(),
             status: Some(status.to_string()),
-            patch: Some(added_patch(&relative, &content)),
+            patch: Some(patch),
+            additions,
+            deletions,
+            truncated: false,
         };
     }
     let paths = match &entry.original_path {
@@ -227,25 +309,58 @@ pub fn diff_scoped_with_context(
     }
     args.push("--".to_string());
     args.extend(paths);
-    let Ok(patch) = git_text(&root, &args) else {
-        return GitDiffResponse {
-            supported: false,
-            status: None,
-            patch: None,
-        };
+    let Some((patch, truncated)) = capped_text(&root, &args, MAX_DIFF_BYTES) else {
+        return GitDiffResponse::empty("unsupported", Some(status));
     };
     if !patch.contains("\n@@ ") {
-        return GitDiffResponse {
-            supported: false,
-            status: None,
-            patch: None,
+        let kind = if patch.contains("Binary files") || patch.contains("GIT binary patch") {
+            "binary"
+        } else {
+            "no_changes"
         };
+        return GitDiffResponse::empty(kind, Some(status));
     }
+    let (additions, deletions) = patch_stats(&patch);
     GitDiffResponse {
         supported: true,
+        kind: "text".to_string(),
         status: Some(status.to_string()),
         patch: Some(patch),
+        additions,
+        deletions,
+        truncated,
     }
+}
+
+/// Run a git command and keep at most `max_bytes` of stdout.
+fn capped_text(root: &Path, args: &[String], max_bytes: usize) -> Option<(String, bool)> {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(root).args(args).env("LC_ALL", "C");
+    pi_star_tools::sanitize_std_command(&mut command);
+    let output = output_with_timeout_capped(&mut command, GIT_TIMEOUT, max_bytes).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some((
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        output.truncated,
+    ))
+}
+
+fn patch_stats(patch: &str) -> (u64, u64) {
+    let mut additions = 0;
+    let mut deletions = 0;
+    for line in patch.lines() {
+        if line.starts_with("+++") || line.starts_with("---") {
+            continue;
+        }
+        if line.starts_with('+') {
+            additions += 1;
+        } else if line.starts_with('-') {
+            deletions += 1;
+        }
+    }
+    (additions, deletions)
 }
 
 fn added_patch(path: &str, content: &str) -> String {
@@ -289,45 +404,171 @@ fn classify(index: &str, worktree: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn read_porcelain(root: &Path) -> Vec<PorcelainEntry> {
+/// Split NUL-delimited git output. When the reader was stopped at its byte
+/// cap the last record may be half-written, so drop it.
+fn complete_records(text: String, truncated: bool) -> Vec<String> {
+    let text = if truncated && !text.ends_with('\0') {
+        match text.rfind('\0') {
+            Some(index) => text[..index].to_string(),
+            None => String::new(),
+        }
+    } else {
+        text
+    };
+    text.split('\0')
+        .filter(|record| !record.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn untracked_entry(path: String) -> PorcelainEntry {
+    let is_directory = path.ends_with('/');
+    PorcelainEntry::untracked(path.trim_end_matches('/').to_string(), is_directory)
+}
+
+fn read_untracked_paths(root: &Path) -> (Vec<String>, bool) {
+    let args = ["ls-files", "--others", "--exclude-standard", "-z"]
+        .map(String::from)
+        .to_vec();
+    let Some((text, truncated)) = capped_text(root, &args, MAX_UNTRACKED_BYTES) else {
+        return (Vec::new(), false);
+    };
+    let paths = complete_records(text, truncated);
+    let row_truncated = paths.len() > MAX_UNTRACKED_FILES;
+    (
+        paths.into_iter().take(MAX_UNTRACKED_FILES).collect(),
+        truncated || row_truncated,
+    )
+}
+
+fn read_untracked_directories(root: &Path) -> (Vec<String>, bool) {
+    let args = [
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "--directory",
+        "-z",
+    ]
+    .map(String::from)
+    .to_vec();
+    let Some((text, truncated)) = capped_text(root, &args, MAX_UNTRACKED_BYTES) else {
+        return (Vec::new(), false);
+    };
+    let mut paths = complete_records(text, truncated)
+        .into_iter()
+        .map(|path| path.trim_end_matches('/').to_string())
+        .collect::<Vec<_>>();
+    let row_truncated = paths.len() > MAX_UNTRACKED_FILES;
+    paths.truncate(MAX_UNTRACKED_FILES);
+    (paths, truncated || row_truncated)
+}
+
+/// Enumerate untracked files. `git status -unormal` collapses a directory into
+/// one row; `ls-files --others` gives the per-file list GitHub Desktop shows.
+/// The list is bounded by bytes and rows; when either cap hits, the partial
+/// prefix is replaced by top-level files plus collapsed directories so the
+/// client can expand what it needs.
+fn read_untracked_entries(root: &Path) -> (Vec<PorcelainEntry>, bool) {
+    let (paths, truncated) = read_untracked_paths(root);
+    if !truncated {
+        return (paths.into_iter().map(untracked_entry).collect(), false);
+    }
+    let mut entries = paths
+        .into_iter()
+        .filter(|path| !path.contains('/'))
+        .map(untracked_entry)
+        .collect::<Vec<_>>();
+    let (directories, _) = read_untracked_directories(root);
+    entries.extend(
+        directories
+            .into_iter()
+            .map(|path| PorcelainEntry::untracked(path, true)),
+    );
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    entries.dedup_by(|left, right| left.path == right.path);
+    entries.truncate(MAX_UNTRACKED_FILES);
+    (entries, true)
+}
+
+/// List the untracked files under one directory, for the client's on-demand
+/// expansion of a collapsed row.
+pub fn untracked_in_dir(repo_root: &Path, dir: &Path, limit: usize) -> (Vec<GitFileStatus>, bool) {
+    let limit = limit.clamp(1, MAX_DIR_FILES);
+    let Ok(relative) = dir.strip_prefix(repo_root) else {
+        return (Vec::new(), false);
+    };
+    let mut relative = relative.to_string_lossy().replace('\\', "/");
+    if !relative.is_empty() && !relative.ends_with('/') {
+        relative.push('/');
+    }
+    let mut args = vec![
+        "ls-files".to_string(),
+        "--others".to_string(),
+        "--exclude-standard".to_string(),
+        "-z".to_string(),
+    ];
+    if !relative.is_empty() {
+        args.push("--".to_string());
+        args.push(relative);
+    }
+    let Some((text, capped)) = capped_text(repo_root, &args, MAX_DIR_BYTES) else {
+        return (Vec::new(), false);
+    };
+    // A nested repository (or anything else git refuses to descend into) comes
+    // back as `dir/`; expanding it again would just repeat the same row.
+    let paths = complete_records(text, capped)
+        .into_iter()
+        .filter(|path| !path.ends_with('/'))
+        .collect::<Vec<_>>();
+    let row_truncated = paths.len() > limit;
+    let files = paths
+        .into_iter()
+        .take(limit)
+        .map(|path| {
+            let absolute = repo_root.join(&path);
+            GitFileStatus {
+                file_path: absolute.to_string_lossy().into_owned(),
+                status: "untracked".to_string(),
+                code: "A".to_string(),
+                index_status: "?".to_string(),
+                worktree_status: "?".to_string(),
+                kind: "file".to_string(),
+            }
+        })
+        .collect();
+    (files, capped || row_truncated)
+}
+
+fn read_porcelain_scoped(root: &Path, relative: &str) -> Option<PorcelainEntry> {
     let mut command = Command::new("git");
     command
         .arg("-C")
         .arg(root)
-        .args(["status", "--porcelain=v1", "-z"])
+        .args([
+            "status",
+            "--porcelain=v2",
+            "--untracked-files=normal",
+            "-z",
+            "--",
+            relative,
+        ])
         .env("LC_ALL", "C");
     pi_star_tools::sanitize_std_command(&mut command);
-    let Ok(output) = output_with_timeout(&mut command, GIT_TIMEOUT) else {
-        return Vec::new();
-    };
+    let output = output_with_timeout(&mut command, GIT_TIMEOUT).ok()?;
     if !output.status.success() {
-        return Vec::new();
+        return None;
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let mut records = text.split('\0');
-    let mut entries = Vec::new();
     while let Some(record) = records.next() {
-        if record.len() < 4 || &record[2..3] != " " {
+        if record.is_empty() || record.starts_with('#') {
             continue;
         }
-        let index_status = record[0..1].to_string();
-        let worktree_status = record[1..2].to_string();
-        let path = record[3..].to_string();
-        let original_path = if matches!(index_status.as_str(), "R" | "C")
-            || matches!(worktree_status.as_str(), "R" | "C")
-        {
-            records.next().map(str::to_owned)
-        } else {
-            None
-        };
-        entries.push(PorcelainEntry {
-            path,
-            original_path,
-            index_status,
-            worktree_status,
-        });
+        if let Some(entry) = parse_v2_entry(record, &mut records) {
+            return Some(entry);
+        }
     }
-    entries
+    None
 }
 
 fn numstat(root: &Path) -> (u64, u64) {
@@ -532,6 +773,8 @@ struct PorcelainV2 {
     untracked: u32,
     conflicts: u32,
     entries: Vec<PorcelainEntry>,
+    /// The status output was cut at the byte cap.
+    truncated: bool,
 }
 
 fn split_xy(xy: &str) -> (String, String) {
@@ -562,6 +805,61 @@ fn count_entry(result: &mut PorcelainV2, entry: &PorcelainEntry) {
     }
 }
 
+fn parse_v2_entry(record: &str, records: &mut std::str::Split<'_, char>) -> Option<PorcelainEntry> {
+    let mut entry = match record.as_bytes()[0] {
+        b'1' => {
+            let parts: Vec<&str> = record.splitn(9, ' ').collect();
+            if parts.len() < 9 {
+                return None;
+            }
+            let (index, worktree) = split_xy(parts[1]);
+            PorcelainEntry {
+                path: parts[8].to_string(),
+                original_path: None,
+                index_status: index,
+                worktree_status: worktree,
+                is_directory: false,
+            }
+        }
+        b'2' => {
+            let parts: Vec<&str> = record.splitn(10, ' ').collect();
+            if parts.len() < 10 {
+                return None;
+            }
+            let (index, worktree) = split_xy(parts[1]);
+            PorcelainEntry {
+                path: parts[9].to_string(),
+                original_path: records.next().map(str::to_owned),
+                index_status: index,
+                worktree_status: worktree,
+                is_directory: false,
+            }
+        }
+        b'u' => {
+            let parts: Vec<&str> = record.splitn(11, ' ').collect();
+            if parts.len() < 11 {
+                return None;
+            }
+            let (index, worktree) = split_xy(parts[1]);
+            PorcelainEntry {
+                path: parts[10].to_string(),
+                original_path: None,
+                index_status: index,
+                worktree_status: worktree,
+                is_directory: false,
+            }
+        }
+        b'?' => PorcelainEntry::untracked(record[2..].to_string(), false),
+        _ => return None,
+    };
+    // A trailing slash is how `--directory` marks a collapsed untracked dir.
+    if entry.index_status == "?" && entry.path.ends_with('/') {
+        entry.path = entry.path.trim_end_matches('/').to_string();
+        entry.is_directory = true;
+    }
+    Some(entry)
+}
+
 fn read_porcelain_v2(root: &Path) -> PorcelainV2 {
     let mut result = PorcelainV2::default();
     let mut command = Command::new("git");
@@ -572,22 +870,22 @@ fn read_porcelain_v2(root: &Path) -> PorcelainV2 {
             "status",
             "--porcelain=v2",
             "--branch",
-            // `all` enumerates every file inside an untracked directory. A
-            // workspace that holds dozens of nested repositories (each with
-            // node_modules) then returns hundreds of thousands of entries and
-            // the Changes tab cannot render them. `normal` collapses an
-            // untracked directory to one entry, like `git status` itself.
-            "--untracked-files=normal",
+            // Untracked files are enumerated separately by `ls-files`, with
+            // byte and row caps. `normal` here would collapse a directory into
+            // one row and hide the per-file list.
+            "--untracked-files=no",
             "-z",
         ])
         .env("LC_ALL", "C");
     pi_star_tools::sanitize_std_command(&mut command);
-    let Ok(output) = output_with_timeout(&mut command, GIT_TIMEOUT) else {
-        return result;
+    let output = match output_with_timeout_capped(&mut command, GIT_TIMEOUT, MAX_STATUS_BYTES) {
+        Ok(output) => output,
+        Err(_) => return result,
     };
     if !output.status.success() {
         return result;
     }
+    result.truncated = output.truncated;
     let text = String::from_utf8_lossy(&output.stdout);
     let mut records = text.split('\0');
     while let Some(record) = records.next() {
@@ -612,55 +910,7 @@ fn read_porcelain_v2(root: &Path) -> PorcelainV2 {
             }
             continue;
         }
-        let entry = match record.as_bytes()[0] {
-            b'1' => {
-                let parts: Vec<&str> = record.splitn(9, ' ').collect();
-                if parts.len() < 9 {
-                    continue;
-                }
-                let (index, worktree) = split_xy(parts[1]);
-                Some(PorcelainEntry {
-                    path: parts[8].to_string(),
-                    original_path: None,
-                    index_status: index,
-                    worktree_status: worktree,
-                })
-            }
-            b'2' => {
-                let parts: Vec<&str> = record.splitn(10, ' ').collect();
-                if parts.len() < 10 {
-                    continue;
-                }
-                let (index, worktree) = split_xy(parts[1]);
-                Some(PorcelainEntry {
-                    path: parts[9].to_string(),
-                    original_path: records.next().map(str::to_owned),
-                    index_status: index,
-                    worktree_status: worktree,
-                })
-            }
-            b'u' => {
-                let parts: Vec<&str> = record.splitn(11, ' ').collect();
-                if parts.len() < 11 {
-                    continue;
-                }
-                let (index, worktree) = split_xy(parts[1]);
-                Some(PorcelainEntry {
-                    path: parts[10].to_string(),
-                    original_path: None,
-                    index_status: index,
-                    worktree_status: worktree,
-                })
-            }
-            b'?' => Some(PorcelainEntry {
-                path: record[2..].to_string(),
-                original_path: None,
-                index_status: "?".to_string(),
-                worktree_status: "?".to_string(),
-            }),
-            _ => None,
-        };
-        if let Some(entry) = entry {
+        if let Some(entry) = parse_v2_entry(record, &mut records) {
             count_entry(&mut result, &entry);
             result.entries.push(entry);
         }
@@ -1094,7 +1344,9 @@ mod tests {
         // A new file's diff is its whole body, so it is capped...
         let untracked = repo.join("new.txt");
         std::fs::write(&untracked, &long).unwrap();
-        assert!(!diff(repo, &untracked).supported);
+        let result = diff(repo, &untracked);
+        assert!(!result.supported);
+        assert_eq!(result.kind, "too_large");
 
         // ...while a tracked file's comes from git and is bounded by the change.
         let tracked = repo.join("tracked.ts");
@@ -1108,23 +1360,134 @@ mod tests {
     }
 
     #[test]
-    fn an_untracked_directory_is_one_entry_not_every_file() {
+    fn an_untracked_directory_lists_every_file() {
         let temp = tempfile::tempdir().unwrap();
         let repo = temp.path();
         init_repo(repo);
-        for i in 0..50 {
-            std::fs::create_dir_all(repo.join("node_modules/pkg")).unwrap();
-            std::fs::write(repo.join(format!("node_modules/pkg/f{i}.js")), "x").unwrap();
+        for path in [
+            "site/package.json",
+            "site/src/index.astro",
+            "site/public/logo.svg",
+        ] {
+            std::fs::create_dir_all(repo.join(path).parent().unwrap()).unwrap();
+            std::fs::write(repo.join(path), "x").unwrap();
         }
         let result = status(repo);
         assert!(result.is_git_repository);
-        assert_eq!(
-            result.files.len(),
-            1,
-            "normal status collapses the directory"
-        );
+        assert_eq!(result.files.len(), 3, "one row per untracked file");
+        assert_eq!(result.untracked_count, 3);
         assert!(!result.files_truncated);
-        assert_eq!(result.files[0].status, "untracked");
+        assert!(!result.untracked_truncated);
+        assert!(result.files.iter().all(|file| file.status == "untracked"));
+        assert!(result.files.iter().all(|file| file.kind == "file"));
+        assert!(
+            !result
+                .files
+                .iter()
+                .any(|file| file.file_path.ends_with("site"))
+        );
+    }
+
+    #[test]
+    fn an_untracked_nested_repository_stays_one_directory_row() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let nested = repo.join("site");
+        std::fs::create_dir_all(&nested).unwrap();
+        init_repo(&nested);
+        std::fs::write(nested.join("a.txt"), "x").unwrap();
+        let result = status(repo);
+        assert_eq!(result.files.len(), 1);
+        assert_eq!(result.files[0].kind, "directory");
+        assert!(result.files[0].file_path.ends_with("site"));
+    }
+
+    #[test]
+    fn expanding_a_nested_repository_yields_no_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let nested = repo.join("site");
+        std::fs::create_dir_all(&nested).unwrap();
+        init_repo(&nested);
+        std::fs::write(nested.join("a.txt"), "x").unwrap();
+        let (files, truncated) = untracked_in_dir(repo, &nested, 500);
+        assert!(files.is_empty());
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn a_long_untracked_list_falls_back_to_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let dir = repo.join("blob");
+        std::fs::create_dir_all(&dir).unwrap();
+        for index in 0..(MAX_UNTRACKED_FILES + 5) {
+            std::fs::write(dir.join(format!("f{index}.txt")), "x").unwrap();
+        }
+        let result = status(repo);
+        assert!(result.untracked_truncated);
+        assert!(result.files_truncated);
+        assert!(result.files.iter().any(|file| file.kind == "directory"));
+        assert!(result.files.len() <= MAX_UNTRACKED_FILES + 1);
+    }
+
+    #[test]
+    fn a_file_inside_an_untracked_directory_gets_a_diff() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let file = repo.join("site/src/index.astro");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "hello\n").unwrap();
+        let result = diff(repo, &file);
+        assert!(result.supported);
+        assert_eq!(result.kind, "text");
+        assert_eq!(result.status.as_deref(), Some("untracked"));
+        assert_eq!(result.additions, 1);
+        assert!(result.patch.unwrap().contains("+hello"));
+    }
+
+    #[test]
+    fn a_directory_diff_is_reported_as_a_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let dir = repo.join("site");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "x").unwrap();
+        let result = diff(repo, &dir);
+        assert!(!result.supported);
+        assert_eq!(result.kind, "directory");
+    }
+
+    #[test]
+    fn a_binary_untracked_file_is_reported_as_binary() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let file = repo.join("logo.png");
+        std::fs::write(&file, [0u8, 1, 2, 3]).unwrap();
+        let result = diff(repo, &file);
+        assert!(!result.supported);
+        assert_eq!(result.kind, "binary");
+    }
+
+    #[test]
+    fn the_numstat_summary_is_opt_in() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(repo, &["add", "a.txt"]);
+        git(repo, &["commit", "-qm", "seed"]);
+        std::fs::write(repo.join("a.txt"), "one\ntwo\n").unwrap();
+        let plain = status(repo);
+        assert_eq!((plain.additions, plain.deletions), (0, 0));
+        let with_stats = status_with_stats(repo, true);
+        assert!(with_stats.additions >= 1);
     }
 
     #[test]

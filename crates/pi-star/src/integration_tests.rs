@@ -1287,6 +1287,9 @@ async fn git_status_lists_untracked_files() {
     git(&["add", "hello.txt"]);
     git(&["commit", "-qm", "initial"]);
     std::fs::write(fixture.cwd.join("changed.txt"), "new file\n").unwrap();
+    std::fs::create_dir_all(fixture.cwd.join("site/src")).unwrap();
+    std::fs::write(fixture.cwd.join("site/package.json"), "{\n}\n").unwrap();
+    std::fs::write(fixture.cwd.join("site/src/index.astro"), "hello\n").unwrap();
 
     let app = router(&fixture).await;
     let (status, body) = call(
@@ -1302,6 +1305,26 @@ async fn git_status_lists_untracked_files() {
     assert!(body["files"].as_array().unwrap().iter().any(|file| {
         file["filePath"].as_str().unwrap().ends_with("changed.txt") && file["status"] == "untracked"
     }));
+    // The untracked directory is expanded per file, not collapsed into "site".
+    let untracked = body["files"].as_array().unwrap();
+    assert!(untracked.iter().any(|file| {
+        file["filePath"]
+            .as_str()
+            .unwrap()
+            .ends_with("site/package.json")
+            && file["kind"] == "file"
+    }));
+    assert!(untracked.iter().any(|file| {
+        file["filePath"]
+            .as_str()
+            .unwrap()
+            .ends_with("site/src/index.astro")
+    }));
+    assert!(
+        !untracked
+            .iter()
+            .any(|file| file["filePath"].as_str().unwrap().ends_with("/site"))
+    );
 
     let changed = fixture.cwd.join("changed.txt");
     let (status, body) = call(
@@ -1318,8 +1341,58 @@ async fn git_status_lists_untracked_files() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["supported"], true);
+    assert_eq!(body["kind"], "text");
     assert_eq!(body["status"], "untracked");
     assert!(body["patch"].as_str().unwrap().contains("+new file"));
+
+    // A file inside an untracked directory gets a scoped diff too.
+    let nested = fixture.cwd.join("site/src/index.astro");
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/git/diff?cwd={}&path={}",
+                urlencoding(&fixture.cwd),
+                urlencoding(&nested)
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["supported"], true);
+    assert_eq!(body["kind"], "text");
+    assert_eq!(body["additions"], 1);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/git/untracked?cwd={}&path={}",
+                urlencoding(&fixture.cwd),
+                urlencoding(&fixture.cwd.join("site"))
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["files"].as_array().unwrap().len(), 2);
+    assert_eq!(body["truncated"], false);
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/git/untracked?cwd={}&path={}",
+                urlencoding(&fixture.cwd),
+                urlencoding(&fixture.cwd.join("changed.txt"))
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a file is not a directory");
 
     let (status, body) = call(
         app,

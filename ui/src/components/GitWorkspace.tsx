@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { apiFetch } from "@/lib/api-fetch";
-import { getFileName } from "@/lib/file-paths";
 import type {
   GitCommitDetail,
   GitCommitFile,
@@ -59,38 +58,54 @@ function relativePath(root: string | null, path: string): string {
     : normalizedPath;
 }
 
+/** GitHub Desktop's status colours. */
 function statusColor(status: string): string {
   switch (status) {
     case "added":
     case "untracked":
-      return "#4ade80";
+      return "#28a745";
     case "deleted":
+      return "#d73a49";
     case "conflict":
-      return "#f87171";
+      return "#f66a0a";
     case "renamed":
     case "copied":
-      return "#60a5fa";
+      return "#6f42c1";
     default:
-      return "#d6a84b";
+      return "#f0b429";
   }
 }
 
-function statusLetter(status: string): string {
-  switch (status) {
-    case "added":
-    case "untracked":
-      return "A";
-    case "deleted":
-      return "D";
-    case "renamed":
-      return "R";
-    case "copied":
-      return "C";
-    case "conflict":
-      return "!";
-    default:
-      return "M";
-  }
+/** A compact, GitHub Desktop-style status glyph: a rounded square with a
+ *  plus (added), dot (modified), minus (deleted), arrow (renamed) or an
+ *  exclamation (conflict). */
+function StatusIcon({ status, size = 16 }: { status: string; size?: number }) {
+  const added = status === "added" || status === "untracked";
+  const deleted = status === "deleted";
+  const renamed = status === "renamed" || status === "copied";
+  const conflict = status === "conflict";
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      style={{ flexShrink: 0, color: statusColor(status) }}
+    >
+      <rect x="1.6" y="1.6" width="12.8" height="12.8" rx="2.6" stroke="currentColor" strokeWidth="1.3" />
+      {added && <path d="M8 4.6v6.8M4.6 8h6.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
+      {deleted && <path d="M4.6 8h6.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
+      {renamed && <path d="M4.6 8h6.8M8.9 5.6 11.4 8l-2.5 2.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />}
+      {conflict && (
+        <>
+          <path d="M8 4.6v4.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="8" cy="11.1" r="0.85" fill="currentColor" />
+        </>
+      )}
+      {!added && !deleted && !renamed && !conflict && <circle cx="8" cy="8" r="2.4" fill="currentColor" />}
+    </svg>
+  );
 }
 
 function formatDate(value: string): string {
@@ -186,13 +201,51 @@ function SectionHeader({ label, count }: { label: string; count: number }) {
   );
 }
 
+const LIST_PAGE = 200;
+const DIR_PAGE = 200;
+
+interface DirectoryExpansion {
+  files: GitFileStatus[];
+  expanded: boolean;
+  loading: boolean;
+  truncated: boolean;
+  error: string | null;
+  visible: number;
+}
+
+function diffEmptyLabel(
+  diff: GitFileDiffResponse | null,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  switch (diff?.kind) {
+    case "binary":
+      return t("git.diffBinary");
+    case "too_large":
+      return t("git.diffTooLarge");
+    case "directory":
+      return t("git.diffDirectory");
+    case "no_changes":
+      return t("git.diffNoChanges");
+    case "unsupported":
+      return t("git.diffUnsupported");
+    default:
+      return diff?.supported ? t("git.noTextDiff") : t("git.selectFileHint");
+  }
+}
+
 function ChangesView({
   root,
   status,
   selectedFile,
   diff,
+  diffLoading,
+  dirExpansion,
+  visibleLimit,
   onExpandContext,
   onSelectFile,
+  onToggleDirectory,
+  onShowMoreDirectory,
+  onShowMore,
   isMobile,
   loading,
   t,
@@ -201,8 +254,14 @@ function ChangesView({
   status: GitStatusResponse | null;
   selectedFile: { path: string; scope: "staged" | "unstaged" | "all" } | null;
   diff: GitFileDiffResponse | null;
+  diffLoading: boolean;
+  dirExpansion: Record<string, DirectoryExpansion>;
+  visibleLimit: number;
   onExpandContext?: () => void;
   onSelectFile: (path: string, scope: "staged" | "unstaged" | "all") => void;
+  onToggleDirectory: (path: string) => void;
+  onShowMoreDirectory: (path: string) => void;
+  onShowMore: () => void;
   isMobile: boolean;
   loading: boolean;
   t: ReturnType<typeof useI18n>["t"];
@@ -227,41 +286,114 @@ function ChangesView({
     return { staged, unstaged, untracked, conflicts };
   }, [status]);
 
-  const total = (status?.files.length ?? 0);
+  const total = status?.files.length ?? 0;
   const empty = !loading && total === 0;
+  const activeGroups = [groups.conflicts, groups.staged, groups.unstaged, groups.untracked]
+    .filter((group) => group.length > 0).length;
+  const showSectionHeaders = activeGroups > 1;
+  const summaryCount = status?.filesTruncated ? `${total}+` : total;
+  const hasMore = [groups.conflicts, groups.staged, groups.unstaged, groups.untracked]
+    .some((group) => group.length > visibleLimit);
+
+  const renderUntracked = (file: GitFileStatus) => {
+    if (file.kind !== "directory") {
+      return (
+        <ChangeRow
+          key={`untracked:${file.filePath}`}
+          file={file}
+          root={root}
+          scope="unstaged"
+          selectedFile={selectedFile}
+          onSelectFile={onSelectFile}
+        />
+      );
+    }
+    const expansion = dirExpansion[file.filePath];
+    return (
+      <div key={`directory:${file.filePath}`}>
+        <ChangeRow
+          file={file}
+          root={root}
+          scope="unstaged"
+          selectedFile={selectedFile}
+          onSelectFile={onSelectFile}
+          isDirectory
+          expanded={expansion?.expanded ?? false}
+          dirLoading={expansion?.loading ?? false}
+          onToggle={() => onToggleDirectory(file.filePath)}
+        />
+        {expansion?.expanded && (
+          <div>
+            {expansion.files.slice(0, expansion.visible).map((child) => (
+              <ChangeRow
+                key={`untracked-child:${child.filePath}`}
+                file={child}
+                root={root}
+                scope="unstaged"
+                selectedFile={selectedFile}
+                onSelectFile={onSelectFile}
+                indent={1}
+              />
+            ))}
+            {!expansion.loading && !expansion.error && expansion.files.length === 0 && (
+              <div style={{ padding: "4px 10px 4px 28px", color: "var(--text-muted)", fontSize: 10 }}>
+                {t("git.dirEmpty")}
+              </div>
+            )}
+            {expansion.error && (
+              <div style={{ display: "flex", gap: 8, padding: "4px 10px 4px 28px", color: "#f87171", fontSize: 10 }}>
+                <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{expansion.error}</span>
+                <button type="button" onClick={() => onToggleDirectory(file.filePath)} style={{ border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", fontSize: 10 }}>
+                  {t("git.retry")}
+                </button>
+              </div>
+            )}
+            {!expansion.error && expansion.files.length > expansion.visible && (
+              <button type="button" onClick={() => onShowMoreDirectory(file.filePath)} style={{ display: "block", width: "100%", padding: "4px 10px 4px 28px", border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", textAlign: "left", fontSize: 10 }}>
+                {t("git.showMore")}
+              </button>
+            )}
+            {expansion.truncated && (
+              <div style={{ padding: "2px 10px 4px 28px", color: "var(--text-muted)", fontSize: 10 }}>
+                {t("git.dirTruncated")}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const rows = (
     <>
       {groups.conflicts.length > 0 && (
         <div>
-          <SectionHeader label={t("git.conflicts")} count={groups.conflicts.length} />
-          {groups.conflicts.map((file) => (
+          {showSectionHeaders && <SectionHeader label={t("git.conflicts")} count={groups.conflicts.length} />}
+          {groups.conflicts.slice(0, visibleLimit).map((file) => (
             <ChangeRow key={`conflict:${file.filePath}`} file={file} root={root} scope="all" selectedFile={selectedFile} onSelectFile={onSelectFile} />
           ))}
         </div>
       )}
       {groups.staged.length > 0 && (
         <div>
-          <SectionHeader label={t("git.staged")} count={groups.staged.length} />
-          {groups.staged.map((file) => (
+          {showSectionHeaders && <SectionHeader label={t("git.staged")} count={groups.staged.length} />}
+          {groups.staged.slice(0, visibleLimit).map((file) => (
             <ChangeRow key={`staged:${file.filePath}`} file={file} root={root} scope="staged" selectedFile={selectedFile} onSelectFile={onSelectFile} />
           ))}
         </div>
       )}
       {groups.unstaged.length > 0 && (
         <div>
-          <SectionHeader label={t("git.unstaged")} count={groups.unstaged.length} />
-          {groups.unstaged.map((file) => (
+          {showSectionHeaders && <SectionHeader label={t("git.unstaged")} count={groups.unstaged.length} />}
+          {groups.unstaged.slice(0, visibleLimit).map((file) => (
             <ChangeRow key={`unstaged:${file.filePath}`} file={file} root={root} scope="unstaged" selectedFile={selectedFile} onSelectFile={onSelectFile} />
           ))}
         </div>
       )}
       {groups.untracked.length > 0 && (
         <div>
-          <SectionHeader label={t("git.untracked")} count={groups.untracked.length} />
-          {groups.untracked.map((file) => (
-            <ChangeRow key={`untracked:${file.filePath}`} file={file} root={root} scope="unstaged" selectedFile={selectedFile} onSelectFile={onSelectFile} />
-          ))}
+          {showSectionHeaders && <SectionHeader label={t("git.untracked")} count={groups.untracked.length} />}
+          {groups.untracked.slice(0, visibleLimit).map(renderUntracked)}
         </div>
       )}
     </>
@@ -283,6 +415,13 @@ function ChangesView({
           paddingBottom: 8,
         }}
       >
+        {!empty && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
+            {status?.untrackedTruncated
+              ? t("git.changedItems", { count: summaryCount })
+              : t("git.changedFiles", { count: summaryCount })}
+          </div>
+        )}
         {status?.filesTruncated && (
           <div
             role="status"
@@ -294,7 +433,9 @@ function ChangesView({
               lineHeight: 1.5,
             }}
           >
-            {t("git.filesTruncated", { count: total })}
+            {status.untrackedTruncated
+              ? t("git.untrackedTruncated")
+              : t("git.filesTruncated", { count: total })}
           </div>
         )}
         {loading && total === 0 ? (
@@ -303,14 +444,29 @@ function ChangesView({
           <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12, textAlign: "center", lineHeight: 1.6 }}>
             {t("git.noChanges")}
           </div>
-        ) : rows}
+        ) : (
+          <>
+            {rows}
+            {hasMore && (
+              <button
+                type="button"
+                onClick={onShowMore}
+                style={{ display: "block", width: "100%", padding: "6px 10px", border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", textAlign: "left", fontSize: 10 }}
+              >
+                {t("git.showMore")}
+              </button>
+            )}
+          </>
+        )}
       </div>
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
         {selectedFile ? (
           <GitDiffView
             patch={diff?.supported ? diff.patch ?? null : null}
-            emptyLabel={diff?.supported ? t("git.noTextDiff") : t("git.selectFileHint")}
+            emptyLabel={diffEmptyLabel(diff, t)}
             onExpandContext={onExpandContext}
+            loading={diffLoading}
+            truncated={diff?.truncated}
           />
         ) : (
           <EmptyState title={t("git.selectFile")} hint={t("git.selectFileHint")} />
@@ -326,27 +482,36 @@ function ChangeRow({
   scope,
   selectedFile,
   onSelectFile,
+  isDirectory = false,
+  expanded = false,
+  dirLoading = false,
+  onToggle,
+  indent = 0,
 }: {
   file: GitFileStatus;
   root: string | null;
   scope: "staged" | "unstaged" | "all";
   selectedFile: { path: string; scope: "staged" | "unstaged" | "all" } | null;
   onSelectFile: (path: string, scope: "staged" | "unstaged" | "all") => void;
+  isDirectory?: boolean;
+  expanded?: boolean;
+  dirLoading?: boolean;
+  onToggle?: () => void;
+  indent?: number;
 }) {
   const menu = useContextMenu();
   const { t } = useI18n();
   const path = relativePath(root, file.filePath);
-  const name = getFileName(path);
-  const parent = path.slice(0, Math.max(0, path.length - name.length - 1));
-  const selected = selectedFile?.path === file.filePath && selectedFile.scope === scope;
-  const color = statusColor(file.status);
+  const directory = isDirectory || file.kind === "directory";
+  const label = directory ? `${path}/` : path;
+  const selected = !directory && selectedFile?.path === file.filePath && selectedFile.scope === scope;
   const openMenu = (event) => {
     event.preventDefault();
     event.stopPropagation();
     menu.open({
       anchor: { kind: "point", x: event.clientX, y: event.clientY },
       items: filePathMenuItems({ absolute: file.filePath, relative: path, t }),
-      ariaLabel: name,
+      ariaLabel: label,
     });
   };
   return (
@@ -354,15 +519,19 @@ function ChangeRow({
       type="button"
       data-context-menu="git-file"
       onContextMenu={openMenu}
-      onClick={() => onSelectFile(file.filePath, scope)}
+      onClick={() => {
+        if (directory) onToggle?.();
+        else onSelectFile(file.filePath, scope);
+      }}
+      aria-expanded={directory ? expanded : undefined}
       title={path}
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 7,
+        gap: 8,
         width: "100%",
-        minHeight: 28,
-        padding: "3px 8px 3px 10px",
+        minHeight: 30,
+        padding: `4px 8px 4px ${8 + indent * 14}px`,
         border: "none",
         borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
         background: selected ? "var(--bg-selected)" : "transparent",
@@ -374,13 +543,13 @@ function ChangeRow({
       onMouseEnter={(event) => { if (!selected) event.currentTarget.style.background = "var(--bg-hover)"; }}
       onMouseLeave={(event) => { if (!selected) event.currentTarget.style.background = "transparent"; }}
     >
-      <span style={{ width: 13, flexShrink: 0, color, fontFamily: "var(--font-mono)", fontWeight: 700, textAlign: "center" }}>
-        {statusLetter(file.status)}
+      <span style={{ width: 10, flexShrink: 0, color: "var(--text-dim)", fontSize: 9, textAlign: "center" }}>
+        {directory ? (dirLoading ? "…" : expanded ? "▾" : "▸") : ""}
       </span>
       <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-        {name}
-        {parent && <span style={{ marginLeft: 6, color: "var(--text-dim)", fontSize: 10 }}>{parent}</span>}
+        {label}
       </span>
+      <StatusIcon status={file.status} />
     </button>
   );
 }
@@ -642,7 +811,7 @@ function HistoryView({
                         fontSize: 11,
                       }}
                     >
-                      <span style={{ width: 13, flexShrink: 0, color: statusColor(file.status), fontFamily: "var(--font-mono)", fontWeight: 700 }}>{statusLetter(file.status)}</span>
+                      <StatusIcon status={file.status} />
                       <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{relativePath(root, file.path)}</span>
                       <span style={{ flexShrink: 0, color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 9 }}>+{file.additions} -{file.deletions}</span>
                     </button>
@@ -680,6 +849,12 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   const [detail, setDetail] = useState<GitCommitDetail | null>(null);
   const [commitDiff, setCommitDiff] = useState<string | null>(null);
   const [commitDiffContext, setCommitDiffContext] = useState(DIFF_CONTEXT_START);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
+  const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
+  const diffCacheRef = useRef(new Map<string, GitFileDiffResponse>());
+  const dirExpansionRef = useRef(dirExpansion);
+  dirExpansionRef.current = dirExpansion;
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -700,6 +875,14 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
     setCommitDiffContext(DIFF_CONTEXT_START);
   }, [state.selectedRepoPath, state.selectedCommitSha, state.selectedCommitFilePath]);
 
+  // Directory expansions and cached patches belong to the repo/refresh they
+  // were read in.
+  useEffect(() => {
+    setDirExpansion({});
+    setVisibleLimit(LIST_PAGE);
+    diffCacheRef.current.clear();
+  }, [state.selectedRepoPath, refreshToken, state.tab]);
+
   // Keep `onChange` in a ref: callers (the right dock) pass an inline arrow, so
   // depending on it would make `update` — and the scan effect below — restart
   // on every parent render.
@@ -707,6 +890,91 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   onChangeRef.current = onChange;
   const update = useCallback((next: Partial<GitWorkspaceState>) => {
     onChangeRef.current({ ...stateRef.current, ...next });
+  }, []);
+
+  const loadDirectory = useCallback((dirPath: string) => {
+    const repoPath = stateRef.current.selectedRepoPath;
+    if (!repoPath) return;
+    setDirExpansion((prev) => ({
+      ...prev,
+      [dirPath]: {
+        files: prev[dirPath]?.files ?? [],
+        expanded: true,
+        loading: true,
+        truncated: prev[dirPath]?.truncated ?? false,
+        error: null,
+        visible: prev[dirPath]?.visible ?? DIR_PAGE,
+      },
+    }));
+    const params = new URLSearchParams({
+      cwd: repoPath,
+      path: dirPath,
+      limit: "500",
+    });
+    apiFetch(`/api/git/untracked?${params.toString()}`)
+      .then((response) => readJson<{ files: GitFileStatus[]; truncated: boolean }>(response, t("git.loadDirFailed")))
+      .then((data) => {
+        if (stateRef.current.selectedRepoPath !== repoPath) return;
+        setDirExpansion((prev) => {
+          const existing = prev[dirPath];
+          if (!existing) return prev;
+          return {
+            ...prev,
+            [dirPath]: {
+              ...existing,
+              files: data.files ?? [],
+              truncated: !!data.truncated,
+              loading: false,
+              error: null,
+            },
+          };
+        });
+      })
+      .catch((reason) => {
+        if (stateRef.current.selectedRepoPath !== repoPath) return;
+        setDirExpansion((prev) => {
+          const existing = prev[dirPath];
+          if (!existing) return prev;
+          return {
+            ...prev,
+            [dirPath]: {
+              ...existing,
+              loading: false,
+              error: reason instanceof Error ? reason.message : String(reason),
+            },
+          };
+        });
+      });
+  }, [t]);
+
+  const toggleDirectory = useCallback((dirPath: string) => {
+    const existing = dirExpansionRef.current[dirPath];
+    if (existing?.expanded && !existing.error) {
+      setDirExpansion((prev) => ({
+        ...prev,
+        [dirPath]: { ...existing, expanded: false },
+      }));
+      return;
+    }
+    if (existing && !existing.error && existing.files.length > 0) {
+      setDirExpansion((prev) => ({
+        ...prev,
+        [dirPath]: { ...existing, expanded: true },
+      }));
+      return;
+    }
+    loadDirectory(dirPath);
+  }, [loadDirectory]);
+
+  const showMoreDirectory = useCallback((dirPath: string) => {
+    setDirExpansion((prev) => {
+      const existing = prev[dirPath];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        [dirPath]: { ...existing, visible: existing.visible + DIR_PAGE },
+      };
+    });
   }, []);
 
   // A tab switch must not re-scan the workspace. Remember what the current
@@ -767,6 +1035,10 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
       .then((next) => {
         setStatus(next);
         setError(null);
+        const current = stateRef.current;
+        if (current.selectedFilePath && !next.files.some((file) => file.filePath === current.selectedFilePath)) {
+          update({ selectedFilePath: null, selectedFileScope: "all" });
+        }
       })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
@@ -781,6 +1053,14 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   useEffect(() => {
     if (!active || !state.selectedRepoPath || !state.selectedFilePath || state.tab !== "changes") {
       setDiff(null);
+      setDiffLoading(false);
+      return;
+    }
+    const key = [state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope, diffContext].join("\0");
+    const cached = diffCacheRef.current.get(key);
+    if (cached) {
+      setDiff(cached);
+      setDiffLoading(false);
       return;
     }
     const controller = new AbortController();
@@ -790,11 +1070,34 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
       scope: state.selectedFileScope,
       context: String(diffContext),
     });
+    setDiff(null);
+    setDiffLoading(true);
     apiFetch(`/api/git/diff?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<GitFileDiffResponse>(response, t("git.loadDiffFailed")))
-      .then(setDiff)
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        const cache = diffCacheRef.current;
+        cache.set(key, next);
+        while (cache.size > 20) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
+        let bytes = 0;
+        for (const value of cache.values()) bytes += value.patch?.length ?? 0;
+        while (bytes > 16 * 1024 * 1024 && cache.size > 1) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          bytes -= cache.get(oldest)?.patch?.length ?? 0;
+          cache.delete(oldest);
+        }
+        setDiff(next);
+      })
       .catch(() => {
-        if (!controller.signal.aborted) setDiff({ supported: false });
+        if (!controller.signal.aborted) setDiff({ supported: false, kind: "unsupported" });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDiffLoading(false);
       });
     return () => controller.abort();
   }, [active, state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope, state.tab, refreshToken, t, diffContext]);
@@ -892,12 +1195,9 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   const selectedStatus = status && selectedRepo && sameRepoPath(status.repositoryRoot, selectedRepo.path)
     ? status
     : null;
-  const dirtyCount = selectedStatus
-    ? (selectedStatus.stagedCount ?? 0)
-      + (selectedStatus.unstagedCount ?? 0)
-      + (selectedStatus.untrackedCount ?? 0)
-      + (selectedStatus.conflictsCount ?? 0)
-    : 0;
+  // A path that is staged and then edited again is one changed file, not two.
+  const changedFilesCount = selectedStatus?.files.length ?? 0;
+  const changedFilesLabel = `${changedFilesCount}${selectedStatus?.filesTruncated ? "+" : ""}`;
 
   if (!projectRoot) {
     return <EmptyState title={t("git.selectProject")} hint={t("git.selectProjectHint")} />;
@@ -953,8 +1253,8 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
                 }}
               >
                 {tab === "changes" ? t("git.changes") : t("git.history")}
-                {tab === "changes" && dirtyCount > 0 && (
-                  <span style={{ marginLeft: 6, color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 10 }}>{dirtyCount}</span>
+                {tab === "changes" && changedFilesCount > 0 && (
+                  <span style={{ marginLeft: 6, color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 10 }}>{changedFilesLabel}</span>
                 )}
                 {selected && <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 2, background: "var(--accent)" }} />}
               </button>
@@ -1008,11 +1308,11 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
               </span>
               {(selectedStatus.ahead ?? 0) > 0 && <span style={{ color: "#4ade80" }}>↑{selectedStatus.ahead}</span>}
               {(selectedStatus.behind ?? 0) > 0 && <span style={{ color: "#f87171" }}>↓{selectedStatus.behind}</span>}
-              {dirtyCount > 0 && <span style={{ color: "var(--text)" }}>● {dirtyCount}</span>}
+              {changedFilesCount > 0 && <span style={{ color: "var(--text)" }}>● {changedFilesLabel}</span>}
             </div>
           )}
-          {isMobile && dirtyCount > 0 && (
-            <span style={{ flexShrink: 0, color: "var(--text)", fontSize: 10, fontFamily: "var(--font-mono)" }}>● {dirtyCount}</span>
+          {isMobile && changedFilesCount > 0 && (
+            <span style={{ flexShrink: 0, color: "var(--text)", fontSize: 10, fontFamily: "var(--font-mono)" }}>● {changedFilesLabel}</span>
           )}
 
           {error && <span title={error} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#f87171", fontSize: 10 }}>{error}</span>}
@@ -1030,11 +1330,17 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
           status={status}
           selectedFile={state.selectedFilePath ? { path: state.selectedFilePath, scope: state.selectedFileScope } : null}
           diff={diff}
+          diffLoading={diffLoading}
+          dirExpansion={dirExpansion}
+          visibleLimit={visibleLimit}
           loading={statusLoading}
           isMobile={isMobile}
           t={t}
           onExpandContext={diffContext < DIFF_CONTEXT_MAX ? expandDiffContext : undefined}
           onSelectFile={(path, scope) => update({ selectedFilePath: path, selectedFileScope: scope })}
+          onToggleDirectory={toggleDirectory}
+          onShowMoreDirectory={showMoreDirectory}
+          onShowMore={() => setVisibleLimit((limit) => limit + LIST_PAGE)}
         />
       ) : (
         <HistoryView
