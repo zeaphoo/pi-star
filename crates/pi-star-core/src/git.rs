@@ -23,6 +23,10 @@ pub struct GitFileStatus {
     pub code: String,
     pub index_status: String,
     pub worktree_status: String,
+    /// The path a rename moved the file from, so the UI can read `old → new`
+    /// instead of only the current path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_path: Option<String>,
     /// `file` or `directory`. Directories only appear when the untracked list
     /// was capped and falls back to collapsed entries the client can expand.
     pub kind: String,
@@ -190,6 +194,7 @@ pub fn status_with_stats(cwd: &Path, include_stats: bool) -> GitStatusResponse {
             code: code.to_string(),
             index_status: entry.index_status,
             worktree_status: entry.worktree_status,
+            original_path: entry.original_path,
             kind: if entry.is_directory {
                 "directory".to_string()
             } else {
@@ -235,6 +240,22 @@ pub fn diff_scoped_with_context(
     scope: &str,
     context: u32,
 ) -> GitDiffResponse {
+    diff_scoped_with_origin(cwd, file_path, None, scope, context)
+}
+
+/// Like [`diff_scoped_with_context`], but with the path a rename came from.
+///
+/// `git status -- <new path>` cannot pair a rename (the old path is not in the
+/// pathspec), so it reports an added file and the diff would name `/dev/null`
+/// as its source. The status list already knows the original path; passing it
+/// here lets git diff both sides as the rename it is.
+pub fn diff_scoped_with_origin(
+    cwd: &Path,
+    file_path: &Path,
+    old_path: Option<&Path>,
+    scope: &str,
+    context: u32,
+) -> GitDiffResponse {
     let unified = format!("--unified={}", context.min(500));
     let Some(root) =
         repository_root(cwd).or_else(|| repository_root(file_path.parent().unwrap_or(cwd)))
@@ -248,6 +269,18 @@ pub fn diff_scoped_with_context(
         return GitDiffResponse::empty("unsupported", None);
     };
     let relative = relative.to_string_lossy().replace('\\', "/");
+    let old_relative = old_path
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .filter(|path| {
+            !path.is_empty()
+                && path != &relative
+                && Path::new(path).components().all(|part| {
+                    matches!(
+                        part,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                })
+        });
     // Only ask git about this one path. The previous implementation ran a
     // whole-repository `git status` on every file click just to find this row.
     let Some(entry) = read_porcelain_scoped(&root, &relative) else {
@@ -260,7 +293,7 @@ pub fn diff_scoped_with_context(
             None,
         );
     };
-    let (status, _) = classify(&entry.index_status, &entry.worktree_status);
+    let (mut status, _) = classify(&entry.index_status, &entry.worktree_status);
     if status == "untracked" {
         if scope == "staged" {
             return GitDiffResponse::empty("no_changes", Some(status));
@@ -294,9 +327,20 @@ pub fn diff_scoped_with_context(
             truncated: false,
         };
     }
-    let paths = match &entry.original_path {
-        Some(original) if original != &relative => vec![original.clone(), relative.clone()],
-        _ => vec![relative.clone()],
+    let paths = match old_relative.or_else(|| {
+        entry
+            .original_path
+            .clone()
+            .filter(|original| original != &relative)
+    }) {
+        Some(original) => {
+            // The scoped status could not pair the rename; the caller did.
+            if status == "added" {
+                status = "renamed";
+            }
+            vec![original, relative.clone()]
+        }
+        None => vec![relative.clone()],
     };
     let mut args = vec![
         "diff".to_string(),
@@ -593,6 +637,7 @@ pub fn untracked_in_dir(repo_root: &Path, dir: &Path, limit: usize) -> (Vec<GitF
                 code: "A".to_string(),
                 index_status: "?".to_string(),
                 worktree_status: "?".to_string(),
+                original_path: None,
                 kind: "file".to_string(),
             }
         })
@@ -1418,6 +1463,46 @@ mod tests {
         let patch = diff(repo, &tracked);
         assert!(patch.supported);
         assert!(patch.patch.unwrap().contains("+CHANGED_SENTINEL"));
+    }
+
+    #[test]
+    fn a_rename_reports_the_path_it_came_from() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        std::fs::write(repo.join("old.ts"), "line1\nline2\nline3\nline4\n").unwrap();
+        git(repo, &["add", "old.ts"]);
+        git(repo, &["commit", "-qm", "seed"]);
+        git(repo, &["mv", "old.ts", "new.ts"]);
+        std::fs::write(repo.join("new.ts"), "line1\nline2\nline3\nline4\nline5\n").unwrap();
+
+        let result = status(repo);
+        let renamed = result
+            .files
+            .iter()
+            .find(|file| file.file_path.ends_with("new.ts"))
+            .expect("the rename is listed");
+        assert_eq!(renamed.status, "renamed");
+        assert_eq!(
+            renamed.original_path.as_deref(),
+            Some("old.ts"),
+            "the UI reads `old → new` from this path"
+        );
+
+        // The per-file status lookup cannot pair the rename on its own, which
+        // is why the client hands the original path back to the diff.
+        let scoped = diff_scoped_with_origin(
+            repo,
+            &repo.join("new.ts"),
+            Some(Path::new("old.ts")),
+            "all",
+            3,
+        );
+        assert_eq!(scoped.status.as_deref(), Some("renamed"));
+        let patch = scoped.patch.expect("a rename with edits has a patch");
+        assert!(patch.contains("rename from old.ts"));
+        assert!(patch.contains("rename to new.ts"));
+        assert!(!patch.contains("/dev/null"));
     }
 
     #[test]

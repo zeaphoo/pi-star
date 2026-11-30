@@ -22,6 +22,8 @@ export interface GitFileStatus {
   code: "M" | "A" | "D" | "R" | "U" | "C";
   indexStatus: string;
   worktreeStatus: string;
+  /** Renames only: the path the file moved from. */
+  originalPath?: string | null;
   /** Directories only appear when the untracked list was capped. */
   kind?: GitFileKind;
 }

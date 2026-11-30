@@ -225,3 +225,22 @@ test("labels a gap's count in the UI language", async () => {
   assert.equal(diffGapLabel(1, t), "diff.unchangedLine");
   assert.equal(diffGapLabel(7, t), 'diff.unchangedLines{"count":7}');
 });
+
+test("treats /dev/null as the absent side of an added or deleted file", async () => {
+  const { parseUnifiedPatch } = await loadSubject();
+  const files = parseUnifiedPatch(`--- /dev/null
++++ b/new.ts
+@@ -0,0 +1 @@
++hi
+--- a/gone.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+`);
+
+  assert.equal(files?.length, 2);
+  assert.equal(files?.[0].oldPath, undefined);
+  assert.equal(files?.[0].newPath, "new.ts");
+  assert.equal(files?.[1].oldPath, "gone.ts");
+  assert.equal(files?.[1].newPath, undefined);
+});

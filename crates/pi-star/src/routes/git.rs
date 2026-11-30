@@ -21,10 +21,6 @@ use crate::state::AppState;
 #[derive(Debug, Deserialize)]
 pub struct CwdQuery {
     cwd: Option<String>,
-    path: Option<String>,
-    scope: Option<String>,
-    // Context lines for a diff (`--unified`); other routes ignore it.
-    context: Option<u32>,
     // Request the whole-repository `--numstat` summary.
     stats: Option<String>,
 }
@@ -54,7 +50,18 @@ pub async fn status(State(state): State<Arc<AppState>>, Query(query): Query<CwdQ
     no_store(result)
 }
 
-pub async fn diff(State(state): State<Arc<AppState>>, Query(query): Query<CwdQuery>) -> Response {
+#[derive(Debug, Deserialize, Default)]
+pub struct DiffQuery {
+    cwd: Option<String>,
+    path: Option<String>,
+    scope: Option<String>,
+    context: Option<u32>,
+    /// A rename's source path (repository-relative), so git diffs both sides.
+    #[serde(rename = "oldPath")]
+    old_path: Option<String>,
+}
+
+pub async fn diff(State(state): State<Arc<AppState>>, Query(query): Query<DiffQuery>) -> Response {
     let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
         return bad_request("cwd must be an absolute path");
     };
@@ -74,11 +81,18 @@ pub async fn diff(State(state): State<Arc<AppState>>, Query(query): Query<CwdQue
     }
     let scope = query.scope.unwrap_or_else(|| "all".to_string());
     let context = query.context.unwrap_or(3);
-    let result =
-        match blocking(move || git::diff_scoped_with_context(&cwd, &path, &scope, context)).await {
-            Ok(result) => result,
-            Err(response) => return response,
-        };
+    let old_path = query
+        .old_path
+        .filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from);
+    let result = match blocking(move || {
+        git::diff_scoped_with_origin(&cwd, &path, old_path.as_deref(), &scope, context)
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(response) => return response,
+    };
     no_store(result)
 }
 

@@ -17,6 +17,14 @@
   versions appear side by side with Deleted / Added labels, pixel dimensions, byte sizes and a size
   delta, and file lists and diff headers show green/red line stats.
 
+### Fixed
+
+- **变更列表的改名显示 / Renames in the changes list**：文件列表和 diff 标题改为显示 `旧路径 → 新路径`，
+  不再把改名渲染成 `/dev/null → 新路径`；按旧路径读取改名前的版本，图片与 SVG 预览也能拿到旧文件。
+  English: The changes list and diff header now read `old → new` instead of rendering a rename as
+  `/dev/null → new`; the old path is used when reading the previous version, so image and SVG
+  previews keep working for renamed files.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

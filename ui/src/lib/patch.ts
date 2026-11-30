@@ -208,8 +208,11 @@ export function diffGapLabel(count: number, t: (key: string, params?: Translatio
   return count === 1 ? t("diff.unchangedLine") : t("diff.unchangedLines", { count });
 }
 
-function cleanPatchPath(path: string, stripPrefix?: "a" | "b"): string {
+function cleanPatchPath(path: string, stripPrefix?: "a" | "b"): string | undefined {
   const clean = path.split("\t")[0].trim();
+  // A new or deleted file has no path on that side; showing `/dev/null → x`
+  // would read as a rename whose source went missing.
+  if (clean === "/dev/null") return undefined;
   // `git diff` writes `--- a/path` / `+++ b/path`; the prefix names the side,
   // not a directory, so drop it for display (renames still read `old → new`).
   if (stripPrefix && clean.startsWith(`${stripPrefix}/`)) {

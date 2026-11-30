@@ -60,6 +60,16 @@ function relativePath(root: string | null, path: string): string {
     : normalizedPath;
 }
 
+/** `old → new` for a rename; null when the path did not move. */
+function renameLabel(
+  root: string | null,
+  originalPath: string | null | undefined,
+  path: string,
+): string | null {
+  if (!originalPath || originalPath === path) return null;
+  return `${relativePath(root, originalPath)} → ${relativePath(root, path)}`;
+}
+
 /** GitHub Desktop's status colours. */
 function statusColor(status: string): string {
   switch (status) {
@@ -457,6 +467,7 @@ function GitBlobUrl(root: string | null, filePath: string, rev: string): string 
 function GitImageDiff({
   root,
   filePath,
+  oldPath,
   scope,
   status,
   t,
@@ -464,6 +475,8 @@ function GitImageDiff({
 }: {
   root: string | null;
   filePath: string;
+  /** A rename's source path (absolute), so the old version still loads. */
+  oldPath?: string | null;
   scope: "staged" | "unstaged" | "all";
   status?: string;
   t: ReturnType<typeof useI18n>["t"];
@@ -473,7 +486,10 @@ function GitImageDiff({
   const deleted = status === "deleted";
   const beforeRev = added ? null : scope === "unstaged" ? "index" : "head";
   const afterRev = deleted ? null : scope === "staged" ? "index" : "worktree";
-  const before = beforeRev ? GitBlobUrl(root, filePath, beforeRev) : null;
+  // An unstaged diff compares against the index, which already holds the new
+  // path; only the HEAD-based scopes have the old path to read.
+  const beforePath = scope === "unstaged" ? filePath : oldPath || filePath;
+  const before = beforeRev ? GitBlobUrl(root, beforePath, beforeRev) : null;
   const after = afterRev ? GitBlobUrl(root, filePath, afterRev) : null;
   return (
     <ImageDiff
@@ -531,6 +547,7 @@ function GitCommitImageDiff({
 function GitSvgDiff({
   root,
   filePath,
+  oldPath,
   scope,
   status,
   patch,
@@ -540,6 +557,7 @@ function GitSvgDiff({
 }: {
   root: string | null;
   filePath: string;
+  oldPath?: string | null;
   scope: "staged" | "unstaged" | "all";
   status?: string;
   patch: string | null;
@@ -596,7 +614,7 @@ function GitSvgDiff({
       </div>
       {mode === "preview" ? (
         <div style={{ flex: 1, minHeight: 0 }}>
-          <GitImageDiff root={root} filePath={filePath} scope={scope} status={status} t={t} />
+          <GitImageDiff root={root} filePath={filePath} oldPath={oldPath} scope={scope} status={status} t={t} />
         </div>
       ) : mode === "code" ? (
         <div style={{ flex: 1, minHeight: 0 }}>
@@ -613,6 +631,7 @@ function GitSvgDiff({
             <GitImageDiff
               root={root}
               filePath={filePath}
+              oldPath={oldPath}
               scope={scope}
               status={status}
               t={t}
@@ -688,6 +707,15 @@ function ChangesView({
 
   const total = status?.files.length ?? 0;
   const empty = !loading && total === 0;
+  const selectedOriginalPath = selectedFile
+    ? status?.files.find((file) => file.filePath === selectedFile.path)?.originalPath
+    : null;
+  const selectedPathLabel = selectedFile
+    ? renameLabel(root, selectedOriginalPath, selectedFile.path)
+    : null;
+  const selectedOriginalAbsolute = selectedOriginalPath && root
+    ? `${root.replace(/[\\/]+$/, "")}/${selectedOriginalPath}`
+    : null;
   const activeGroups = [groups.conflicts, groups.staged, groups.unstaged, groups.untracked]
     .filter((group) => group.length > 0).length;
   const showSectionHeaders = activeGroups > 1;
@@ -868,6 +896,7 @@ function ChangesView({
             <GitSvgDiff
               root={root}
               filePath={selectedFile.path}
+              oldPath={selectedOriginalAbsolute}
               scope={selectedFile.scope}
               status={diff.status}
               patch={diff.patch ?? null}
@@ -881,6 +910,7 @@ function ChangesView({
             <GitImageDiff
               root={root}
               filePath={selectedFile.path}
+              oldPath={selectedOriginalAbsolute}
               scope={selectedFile.scope}
               status={diff?.status}
               t={t}
@@ -890,6 +920,7 @@ function ChangesView({
               patch={diff?.supported ? diff.patch ?? null : null}
               emptyLabel={diffEmptyLabel(diff, t)}
               stats={diff?.kind === "text" ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 } : null}
+              pathLabel={selectedPathLabel}
               onExpandContext={onExpandContext}
               loading={diffLoading}
               truncated={diff?.truncated}
@@ -930,7 +961,7 @@ function ChangeRow({
   const { t } = useI18n();
   const path = relativePath(root, file.filePath);
   const directory = isDirectory || file.kind === "directory";
-  const label = directory ? `${path}/` : path;
+  const label = directory ? `${path}/` : renameLabel(root, file.originalPath, file.filePath) ?? path;
   const selected = !directory && selectedFile?.path === file.filePath && selectedFile.scope === scope;
   const openMenu = (event) => {
     event.preventDefault();
@@ -951,7 +982,7 @@ function ChangeRow({
         else onSelectFile(file.filePath, scope);
       }}
       aria-expanded={directory ? expanded : undefined}
-      title={path}
+      title={label}
       style={{
         display: "flex",
         alignItems: "center",
@@ -1205,6 +1236,7 @@ function HistoryView({
                 </div>
                 {detail.files.map((file) => {
                   const selected = selectedFile?.path === file.path;
+                  const label = renameLabel(root, file.oldPath, file.path) ?? relativePath(root, file.path);
                   return (
                     <button
                       key={file.path}
@@ -1224,7 +1256,7 @@ function HistoryView({
                         });
                       }}
                       onClick={() => onSelectFile(file)}
-                      title={file.path}
+                      title={label}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -1242,7 +1274,7 @@ function HistoryView({
                       }}
                     >
                       <StatusIcon status={file.status} />
-                      <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{relativePath(root, file.path)}</span>
+                      <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
                       {!file.binary && (
                         <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 9 }}>
                           <span style={{ color: "#3fb950" }}>+{file.additions}</span>{" "}
@@ -1269,6 +1301,7 @@ function HistoryView({
                     patch={commitDiff}
                     emptyLabel={selectedFile?.binary ? t("git.binaryDiff") : t("git.noTextDiff")}
                     stats={selectedFile ? { additions: selectedFile.additions, deletions: selectedFile.deletions } : null}
+                    pathLabel={selectedFile ? renameLabel(root, selectedFile.oldPath, selectedFile.path) : null}
                     onExpandContext={onExpandContext}
                   />
                 )}
@@ -1498,13 +1531,16 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   }, [active, state.selectedRepoPath, state.tab, refreshToken, t]);
 
   // Load the selected file's working-tree diff, scoped to its group.
+  const selectedOriginalPath = status && sameRepoPath(status.repositoryRoot, state.selectedRepoPath)
+    ? status.files.find((file) => file.filePath === state.selectedFilePath)?.originalPath ?? null
+    : null;
   useEffect(() => {
     if (!active || !state.selectedRepoPath || !state.selectedFilePath || state.tab !== "changes") {
       setDiff(null);
       setDiffLoading(false);
       return;
     }
-    const key = [state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope, diffContext].join("\0");
+    const key = [state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, diffContext].join("\0");
     const cached = diffCacheRef.current.get(key);
     if (cached) {
       setDiff(cached);
@@ -1518,6 +1554,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
       scope: state.selectedFileScope,
       context: String(diffContext),
     });
+    if (selectedOriginalPath) params.set("oldPath", selectedOriginalPath);
     setDiff(null);
     setDiffLoading(true);
     apiFetch(`/api/git/diff?${params.toString()}`, { signal: controller.signal })
@@ -1548,7 +1585,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
         if (!controller.signal.aborted) setDiffLoading(false);
       });
     return () => controller.abort();
-  }, [active, state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope, state.tab, refreshToken, t, diffContext]);
+  }, [active, state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, state.tab, refreshToken, t, diffContext]);
 
   // Load history for the selected repository.
   useEffect(() => {
