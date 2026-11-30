@@ -3914,6 +3914,69 @@ async fn pi_rpc_refuses_a_session_owned_by_a_subagent() {
 }
 
 #[tokio::test]
+async fn git_blob_serves_image_versions() {
+    let fixture = write_fixture();
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&fixture.cwd)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {:?} failed", args);
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+    let image = fixture.cwd.join("logo.png");
+    std::fs::write(&image, b"old-bytes").unwrap();
+    git(&["add", "logo.png"]);
+    git(&["commit", "-qm", "seed"]);
+    std::fs::write(&image, b"new-bytes").unwrap();
+
+    let app = router(&fixture).await;
+    let get = |rev: &str| {
+        Request::builder()
+            .uri(format!(
+                "/api/git/blob?cwd={}&path={}&rev={rev}",
+                urlencoding(&fixture.cwd),
+                urlencoding(&image)
+            ))
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let response = app.clone().oneshot(get("head")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/png"
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"old-bytes");
+
+    let response = app.clone().oneshot(get("worktree")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"new-bytes");
+
+    // The route is for images only, not a general blob reader.
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .uri(format!(
+                "/api/git/blob?cwd={}&path={}&rev=head",
+                urlencoding(&fixture.cwd),
+                urlencoding(&fixture.cwd.join("hello.txt"))
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn git_tab_scans_status_history_and_commit_detail() {
     let fixture = write_fixture();
     let run_git = |args: &[&str]| {

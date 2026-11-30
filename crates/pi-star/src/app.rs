@@ -79,6 +79,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/git/status", get(routes::git::status))
         .route("/git/diff", get(routes::git::diff))
         .route("/git/untracked", get(routes::git::untracked))
+        .route("/git/blob", get(routes::git::blob))
         .route("/git/repos", get(routes::git::repos))
         .route("/git/history", get(routes::git::history))
         .route("/git/commit", get(routes::git::commit))

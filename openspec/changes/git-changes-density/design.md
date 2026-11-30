@@ -210,6 +210,13 @@ pub fn output_with_timeout_capped(
 `kind` 枚举：`text` / `binary` / `too_large` / `directory` / `no_changes` / `unsupported`。
 `supported` 保留，`kind !== "text"` 时前端不再笼统显示“没有文本变更”。
 
+二进制图片额外走预览：前端按扩展名识别图片，`kind` 为 `binary` / `too_large` 时请求
+`GET /api/git/blob` 取 HEAD、index 或工作区版本，并排显示修改前/后。该接口只返回图片 MIME，
+单个版本上限 24 MiB，工作区版本会 canonicalize 后校验仍在仓库内。
+
+SVG 在 Git 里是文本：`kind === "text"` 时默认显示“渲染预览 + 源码 diff”的上下分栏，并提供
+“两者 / 代码 / 预览”切换，兼顾视觉变化和源码差异。
+
 ### 7. API 契约
 
 `GET /api/git/status?cwd=...&stats=1`
@@ -261,6 +268,9 @@ pub fn output_with_timeout_capped(
 
 `GET /api/git/untracked?cwd=&path=&limit=500`
 见第 5 节。
+
+`GET /api/git/blob?cwd=&path=&rev=worktree|index|head`
+返回图片字节；`rev=head` 用 `git show HEAD:<path>`，`index` 用 `:<path>`，`worktree` 读磁盘。
 
 ### 8. 前端数据流与渲染
 

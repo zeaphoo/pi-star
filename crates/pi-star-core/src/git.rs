@@ -66,6 +66,8 @@ const MAX_DIR_FILES: usize = 500;
 const MAX_DIR_BYTES: usize = 1024 * 1024;
 /// How large a patch may be before it is returned as a truncated prefix.
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
+/// How large one file version may be when previewing an image.
+const MAX_BLOB_BYTES: usize = 24 * 1024 * 1024;
 
 /// How large a new (untracked) file may be and still be shown as a diff. A
 /// tracked file's diff comes from git and is bounded by what changed, never by
@@ -361,6 +363,52 @@ fn patch_stats(patch: &str) -> (u64, u64) {
         }
     }
     (additions, deletions)
+}
+
+/// Read one version of a repository file for an image preview: the working
+/// tree, the index (`:<path>`), or `HEAD:<path>`. Binary only, and bounded so a
+/// huge asset cannot be copied into memory.
+pub fn blob(root: &Path, relative: &str, rev: &str) -> Option<Vec<u8>> {
+    if relative.is_empty()
+        || Path::new(relative).components().any(|part| {
+            !matches!(
+                part,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+    {
+        return None;
+    }
+    if rev == "worktree" {
+        let canonical_root = fs::canonicalize(root).ok()?;
+        let path = fs::canonicalize(canonical_root.join(relative)).ok()?;
+        // A symlink inside the repository must not read a file outside it.
+        if !path.starts_with(&canonical_root) {
+            return None;
+        }
+        let metadata = fs::metadata(&path).ok()?;
+        if !metadata.is_file() || metadata.len() > MAX_BLOB_BYTES as u64 {
+            return None;
+        }
+        return fs::read(path).ok();
+    }
+    let spec = match rev {
+        "head" => format!("HEAD:{relative}"),
+        "index" => format!(":{relative}"),
+        _ => return None,
+    };
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .args(["show", &spec])
+        .env("LC_ALL", "C");
+    pi_star_tools::sanitize_std_command(&mut command);
+    let output = output_with_timeout_capped(&mut command, GIT_TIMEOUT, MAX_BLOB_BYTES).ok()?;
+    if !output.status.success() || output.truncated {
+        return None;
+    }
+    Some(output.stdout)
 }
 
 fn added_patch(path: &str, content: &str) -> String {
@@ -1473,6 +1521,38 @@ mod tests {
         let result = diff(repo, &file);
         assert!(!result.supported);
         assert_eq!(result.kind, "binary");
+    }
+
+    #[test]
+    fn an_image_blob_reads_head_index_and_worktree_versions() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let image = repo.join("logo.png");
+        std::fs::write(&image, b"old-bytes").unwrap();
+        git(repo, &["add", "logo.png"]);
+        git(repo, &["commit", "-qm", "seed"]);
+        std::fs::write(&image, b"new-bytes").unwrap();
+
+        assert_eq!(
+            blob(repo, "logo.png", "head").as_deref(),
+            Some(b"old-bytes".as_slice())
+        );
+        assert_eq!(
+            blob(repo, "logo.png", "index").as_deref(),
+            Some(b"old-bytes".as_slice())
+        );
+        assert_eq!(
+            blob(repo, "logo.png", "worktree").as_deref(),
+            Some(b"new-bytes".as_slice())
+        );
+
+        git(repo, &["add", "logo.png"]);
+        assert_eq!(
+            blob(repo, "logo.png", "index").as_deref(),
+            Some(b"new-bytes".as_slice())
+        );
+        assert!(blob(repo, "../outside.png", "head").is_none());
     }
 
     #[test]

@@ -14,6 +14,8 @@ import type {
 } from "@/lib/git-types";
 import type { GitTab, GitWorkspaceState } from "@/lib/git-workspace";
 import { GitDiffView } from "./GitDiffView";
+import { ImagePreview } from "./ImagePreview";
+import { getFileExt, isImagePath } from "@/lib/file-types";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
 import { filePathMenuItems } from "@/lib/context-menu/file-menu.js";
 
@@ -231,6 +233,251 @@ function diffEmptyLabel(
     default:
       return diff?.supported ? t("git.noTextDiff") : t("git.selectFileHint");
   }
+}
+
+const IMAGE_CHECKERBOARD = {
+  backgroundImage:
+    "linear-gradient(45deg, var(--bg) 25%, transparent 25%), linear-gradient(-45deg, var(--bg) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--bg) 75%), linear-gradient(-45deg, transparent 75%, var(--bg) 75%)",
+  backgroundSize: "16px 16px",
+  backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0px",
+} as const;
+
+function GitImagePane({
+  src,
+  label,
+  t,
+  compact = false,
+}: {
+  src: string;
+  label: string;
+  t: ReturnType<typeof useI18n>["t"];
+  compact?: boolean;
+}) {
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+    setDimensions(null);
+  }, [src]);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, maxWidth: "100%" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-muted)", fontSize: 10 }}>
+        <span>{label}</span>
+        {dimensions && (
+          <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
+            {dimensions.width} × {dimensions.height}
+          </span>
+        )}
+      </div>
+      <div
+        style={{
+          ...IMAGE_CHECKERBOARD,
+          border: "1px solid var(--border)",
+          borderRadius: 6,
+          padding: 8,
+          minHeight: 140,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {failed ? (
+          <span style={{ color: "#f87171", fontSize: 12 }}>{t("git.imageLoadFailed")}</span>
+        ) : (
+          <ImagePreview src={src} alt={label}>
+            <img
+              src={src}
+              alt={label}
+              onLoad={(event) => {
+                const image = event.currentTarget;
+                setDimensions({ width: image.naturalWidth, height: image.naturalHeight });
+              }}
+              onError={() => setFailed(true)}
+              style={{
+                display: "block",
+                maxWidth: "min(520px, 100%)",
+                maxHeight: compact ? "22vh" : "42vh",
+                objectFit: "contain",
+              }}
+            />
+          </ImagePreview>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Binary images still get a before/after preview instead of only "binary". */
+function GitImageDiff({
+  root,
+  filePath,
+  scope,
+  status,
+  t,
+  compact = false,
+}: {
+  root: string | null;
+  filePath: string;
+  scope: "staged" | "unstaged" | "all";
+  status?: string;
+  t: ReturnType<typeof useI18n>["t"];
+  compact?: boolean;
+}) {
+  const added = status === "added" || status === "untracked";
+  const deleted = status === "deleted";
+  const beforeRev = added ? null : scope === "unstaged" ? "index" : "head";
+  const afterRev = deleted ? null : scope === "staged" ? "index" : "worktree";
+  const url = (rev: string) => {
+    if (!root) return null;
+    const params = new URLSearchParams({ cwd: root, path: filePath, rev });
+    return `/api/git/blob?${params.toString()}`;
+  };
+  const before = beforeRev ? url(beforeRev) : null;
+  const after = afterRev ? url(afterRev) : null;
+  return (
+    <div
+      style={{
+        height: compact ? "auto" : "100%",
+        overflow: "auto",
+        background: "var(--bg)",
+        padding: compact ? 10 : 16,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: compact ? 10 : 16,
+          alignItems: "flex-start",
+          justifyContent: "center",
+        }}
+      >
+        {before && (
+          <GitImagePane
+            src={before}
+            label={deleted ? t("git.imageDeleted") : t("git.imageBefore")}
+            t={t}
+            compact={compact}
+          />
+        )}
+        {after && (
+          <GitImagePane
+            src={after}
+            label={added ? t("git.imageAdded") : t("git.imageAfter")}
+            t={t}
+            compact={compact}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** SVG diffs are text in Git but images in the browser; let the user keep
+ *  both the rendered before/after and the source diff in view. */
+function GitSvgDiff({
+  root,
+  filePath,
+  scope,
+  status,
+  patch,
+  truncated,
+  onExpandContext,
+  t,
+}: {
+  root: string | null;
+  filePath: string;
+  scope: "staged" | "unstaged" | "all";
+  status?: string;
+  patch: string | null;
+  truncated?: boolean;
+  onExpandContext?: () => void;
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  const [mode, setMode] = useState<"both" | "code" | "preview">("both");
+  useEffect(() => {
+    setMode("both");
+  }, [filePath]);
+  const modes: Array<{ id: typeof mode; label: string }> = [
+    { id: "both", label: t("git.diffBoth") },
+    { id: "code", label: t("git.diffCode") },
+    { id: "preview", label: t("git.diffPreview") },
+  ];
+  return (
+    <div style={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <div
+        role="group"
+        aria-label={t("git.diffPreview")}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 2,
+          padding: "4px 8px",
+          borderBottom: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+          flexShrink: 0,
+        }}
+      >
+        <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 10 }}>SVG</span>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
+          {modes.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={mode === item.id}
+              onClick={() => setMode(item.id)}
+              style={{
+                padding: "3px 7px",
+                border: "none",
+                borderRadius: 4,
+                background: mode === item.id ? "var(--bg-selected)" : "transparent",
+                color: mode === item.id ? "var(--text)" : "var(--text-muted)",
+                cursor: "pointer",
+                fontSize: 10,
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === "preview" ? (
+        <div style={{ flex: 1, minHeight: 0 }}>
+          <GitImageDiff root={root} filePath={filePath} scope={scope} status={status} t={t} />
+        </div>
+      ) : mode === "code" ? (
+        <div style={{ flex: 1, minHeight: 0 }}>
+          <GitDiffView
+            patch={patch}
+            emptyLabel={t("git.noTextDiff")}
+            onExpandContext={onExpandContext}
+            truncated={truncated}
+          />
+        </div>
+      ) : (
+        <>
+          <div style={{ flex: "0 0 auto", maxHeight: "44%", overflow: "auto", borderBottom: "1px solid var(--border)" }}>
+            <GitImageDiff
+              root={root}
+              filePath={filePath}
+              scope={scope}
+              status={status}
+              t={t}
+              compact
+            />
+          </div>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <GitDiffView
+              patch={patch}
+              emptyLabel={t("git.noTextDiff")}
+              onExpandContext={onExpandContext}
+              truncated={truncated}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function ChangesView({
@@ -461,13 +708,39 @@ function ChangesView({
       </div>
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
         {selectedFile ? (
-          <GitDiffView
-            patch={diff?.supported ? diff.patch ?? null : null}
-            emptyLabel={diffEmptyLabel(diff, t)}
-            onExpandContext={onExpandContext}
-            loading={diffLoading}
-            truncated={diff?.truncated}
-          />
+          !diffLoading
+            && getFileExt(selectedFile.path) === "svg"
+            && diff?.supported
+            && diff.kind === "text" ? (
+            <GitSvgDiff
+              root={root}
+              filePath={selectedFile.path}
+              scope={selectedFile.scope}
+              status={diff.status}
+              patch={diff.patch ?? null}
+              truncated={diff.truncated}
+              onExpandContext={onExpandContext}
+              t={t}
+            />
+          ) : !diffLoading
+            && isImagePath(selectedFile.path)
+            && (diff?.kind === "binary" || diff?.kind === "too_large") ? (
+            <GitImageDiff
+              root={root}
+              filePath={selectedFile.path}
+              scope={selectedFile.scope}
+              status={diff?.status}
+              t={t}
+            />
+          ) : (
+            <GitDiffView
+              patch={diff?.supported ? diff.patch ?? null : null}
+              emptyLabel={diffEmptyLabel(diff, t)}
+              onExpandContext={onExpandContext}
+              loading={diffLoading}
+              truncated={diff?.truncated}
+            />
+          )
         ) : (
           <EmptyState title={t("git.selectFile")} hint={t("git.selectFileHint")} />
         )}

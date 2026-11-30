@@ -62,7 +62,9 @@
 - [x] 6.4 patch `truncated` 时在 diff 底部提示“补丁过大，已截断”
 - [x] 6.5 三套 i18n 新增/修正：`git.changedFiles`、`git.showMore`、`git.expandDir`、
       `git.untrackedTruncated`、`git.diff*`、`git.filesTruncated`
-- [ ] 6.6 前端测试：分组 + 目录行、截断文案、缓存 key、`kind` 映射、选中项校验
+- [x] 6.6 二进制图片预览：按扩展名识别图片，新增 `/api/git/blob` 读取 HEAD/index/worktree
+      版本，并排显示修改前/后；SVG 文本 diff 额外提供“两者 / 代码 / 预览”切换
+- [ ] 6.7 前端测试：分组 + 目录行、截断文案、缓存 key、`kind` 映射、选中项校验
 
 ## 7. 验证
 

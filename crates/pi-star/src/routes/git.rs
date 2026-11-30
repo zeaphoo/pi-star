@@ -3,11 +3,14 @@ use std::process::Command;
 use std::sync::Arc;
 
 use axum::Json;
+use axum::body::Body;
 use axum::extract::{Query, State};
+use axum::http::{StatusCode, header};
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::json;
 
+use pi_star_core::files;
 use pi_star_core::git;
 use pi_star_core::process::output_with_timeout;
 use pi_star_core::project::ProjectInfo;
@@ -136,6 +139,75 @@ pub async fn untracked(
             "files": files,
             "truncated": truncated,
         })),
+        Ok(Err(response)) => response,
+        Err(response) => response,
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct BlobQuery {
+    cwd: Option<String>,
+    path: Option<String>,
+    rev: Option<String>,
+}
+
+/// Serve one image version for a binary diff: the working tree, the index, or
+/// HEAD. Only image MIME types are returned, so this route cannot be used as a
+/// general file/blob reader.
+pub async fn blob(State(state): State<Arc<AppState>>, Query(query): Query<BlobQuery>) -> Response {
+    let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("cwd must be an absolute path");
+    };
+    let Some(path) = query.path.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("path must be an absolute path");
+    };
+    let cwd = PathBuf::from(cwd);
+    let path = PathBuf::from(&path);
+    if !cwd.is_absolute() || !path.is_absolute() {
+        return bad_request("cwd and path must be absolute paths");
+    }
+    if !state.roots.is_allowed(&cwd) || !state.roots.is_allowed(&path) {
+        return forbidden("Access denied");
+    }
+    if !state.roots.is_allowed_existing(&cwd) {
+        return forbidden("Access denied");
+    }
+    let Some(mime) = files::media_mime_for(&path).filter(|mime| mime.starts_with("image/")) else {
+        return bad_request("Not an image");
+    };
+    let rev = query.rev.unwrap_or_else(|| "worktree".to_string());
+    let outcome = blocking(move || -> Result<Option<Vec<u8>>, Response> {
+        let Some(root) = git::repository_root(&cwd) else {
+            return Err(bad_request("Not a git repository"));
+        };
+        let root = std::fs::canonicalize(&root).map_err(|error| internal(error.to_string()))?;
+        // Resolve the parent so `..` and symlinks cannot leave the repository;
+        // the file itself may be deleted in the worktree and still live in
+        // HEAD or the index.
+        let Some(parent) = path.parent() else {
+            return Err(bad_request("path must name a file"));
+        };
+        let parent = std::fs::canonicalize(parent).map_err(|_| not_found("File not found"))?;
+        let Some(name) = path.file_name() else {
+            return Err(bad_request("path must name a file"));
+        };
+        let target = parent.join(name);
+        let Ok(relative) = target.strip_prefix(&root) else {
+            return Err(forbidden("Access denied"));
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        Ok(git::blob(&root, &relative, &rev))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(Some(bytes))) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::CACHE_CONTROL, "no-store")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(Body::from(bytes))
+            .unwrap_or_else(|error| internal(error.to_string())),
+        Ok(Ok(None)) => not_found("Blob not found"),
         Ok(Err(response)) => response,
         Err(response) => response,
     }
