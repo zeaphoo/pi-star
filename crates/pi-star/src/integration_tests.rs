@@ -3977,6 +3977,95 @@ async fn git_blob_serves_image_versions() {
 }
 
 #[tokio::test]
+async fn git_commit_blob_serves_image_history() {
+    let fixture = write_fixture();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&fixture.cwd)
+            .args(args)
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+    let image = fixture.cwd.join("logo.png");
+    std::fs::write(&image, b"old-bytes").unwrap();
+    git(&["add", "logo.png"]);
+    git(&["commit", "-qm", "seed"]);
+    let parent = git(&["rev-parse", "HEAD"]);
+    std::fs::write(&image, b"new-bytes").unwrap();
+    git(&["add", "logo.png"]);
+    git(&["commit", "-qm", "update"]);
+    let head = git(&["rev-parse", "HEAD"]);
+
+    let app = router(&fixture).await;
+    let get = |rev: &str, path: &str| {
+        Request::builder()
+            .uri(format!(
+                "/api/git/commit-blob?cwd={}&rev={rev}&path={path}",
+                urlencoding(&fixture.cwd)
+            ))
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    // The commit's own version, with the length the UI uses for its caption.
+    let response = app.clone().oneshot(get(&head, "logo.png")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/png"
+    );
+    assert_eq!(response.headers().get(header::CONTENT_LENGTH).unwrap(), "9");
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"new-bytes");
+
+    // The parent's version backs the "Deleted" side of the history diff.
+    let response = app.clone().oneshot(get(&parent, "logo.png")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"old-bytes");
+
+    // Paths are repository-relative and may not escape the repository.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/git/commit-blob?cwd={}&rev={head}&path=../outside.png",
+                urlencoding(&fixture.cwd)
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The route is for images only, not a general blob reader.
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .uri(format!(
+                "/api/git/commit-blob?cwd={}&rev={head}&path=hello.txt",
+                urlencoding(&fixture.cwd)
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn git_tab_scans_status_history_and_commit_detail() {
     let fixture = write_fixture();
     let run_git = |args: &[&str]| {

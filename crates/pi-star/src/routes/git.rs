@@ -200,13 +200,82 @@ pub async fn blob(State(state): State<Arc<AppState>>, Query(query): Query<BlobQu
     })
     .await;
     match outcome {
-        Ok(Ok(Some(bytes))) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, mime)
-            .header(header::CACHE_CONTROL, "no-store")
-            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-            .body(Body::from(bytes))
-            .unwrap_or_else(|error| internal(error.to_string())),
+        Ok(Ok(Some(bytes))) => image_bytes_response(bytes, mime),
+        Ok(Ok(None)) => not_found("Blob not found"),
+        Ok(Err(response)) => response,
+        Err(response) => response,
+    }
+}
+
+fn image_bytes_response(bytes: Vec<u8>, mime: &'static str) -> Response {
+    let length = bytes.len();
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CONTENT_LENGTH, length)
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(bytes))
+        .unwrap_or_else(|error| internal(error.to_string()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct CommitBlobQuery {
+    cwd: Option<String>,
+    /// A commit id (or `<sha>^` for its parent).
+    rev: Option<String>,
+    /// Repository-relative path, so a file that no longer exists in the
+    /// working tree still previews.
+    path: Option<String>,
+}
+
+/// Serve one image version from a commit for the history view's before/after
+/// diff. Only image MIME types are returned.
+pub async fn commit_blob(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<CommitBlobQuery>,
+) -> Response {
+    let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("cwd must be an absolute path");
+    };
+    let Some(rev) = query.rev.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("rev is required");
+    };
+    let Some(path) = query.path.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("path is required");
+    };
+    let cwd = PathBuf::from(cwd);
+    if !cwd.is_absolute() {
+        return bad_request("cwd must be an absolute path");
+    }
+    if !state.roots.is_allowed(&cwd) {
+        return forbidden("Access denied");
+    }
+    if !state.roots.is_allowed_existing(&cwd) {
+        return forbidden("Access denied");
+    }
+    if !cwd.is_dir() {
+        return not_found("Directory not found");
+    }
+    if !git::is_revision(&rev) {
+        return bad_request("rev must name a commit");
+    }
+    let relative = path.replace('\\', "/");
+    let Some(mime) =
+        files::media_mime_for(Path::new(&relative)).filter(|mime| mime.starts_with("image/"))
+    else {
+        return bad_request("Not an image");
+    };
+    let outcome = blocking(move || -> Result<Option<Vec<u8>>, Response> {
+        let Some(root) = git::repository_root(&cwd) else {
+            return Err(bad_request("Not a git repository"));
+        };
+        let root = std::fs::canonicalize(&root).map_err(|error| internal(error.to_string()))?;
+        Ok(git::blob(&root, &relative, &rev))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(Some(bytes))) => image_bytes_response(bytes, mime),
         Ok(Ok(None)) => not_found("Blob not found"),
         Ok(Err(response)) => response,
         Err(response) => response,

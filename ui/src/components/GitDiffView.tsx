@@ -19,6 +19,8 @@ interface Props {
   loading?: boolean;
   /** The server cut the patch at its byte cap. */
   truncated?: boolean;
+  /** Line totals for the single file this patch covers (shown in its header). */
+  stats?: { additions: number; deletions: number } | null;
 }
 
 const CODE_STYLE = {
@@ -183,7 +185,7 @@ function GitDiffFile({ file, onExpandContext }: { file: SplitDiffFile; onExpandC
 }
 
 /** A compact unified diff for the Git tab, using the same parser as the file viewer. */
-export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, truncated }: Props) {
+export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, truncated, stats }: Props) {
   const { t } = useI18n();
   const menu = useContextMenu();
   const files = patch ? parseUnifiedPatch(patch) : null;
@@ -256,18 +258,26 @@ export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, trunc
               position: "sticky",
               top: 0,
               zIndex: 1,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
               padding: "5px 12px",
               borderTop: fi ? "1px solid var(--border)" : undefined,
               borderBottom: "1px solid var(--border)",
               background: "var(--bg-panel)",
               color: "var(--text)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
             }}
             title={fileLabel(file.oldPath, file.newPath)}
           >
-            {fileLabel(file.oldPath, file.newPath)}
+            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {fileLabel(file.oldPath, file.newPath)}
+            </span>
+            {fi === 0 && stats && (
+              <span style={{ flexShrink: 0, marginLeft: "auto", fontFamily: "var(--font-mono)", fontSize: 10 }}>
+                <span style={{ color: "#3fb950" }}>+{stats.additions}</span>{" "}
+                <span style={{ color: "#f85149" }}>-{stats.deletions}</span>
+              </span>
+            )}
           </div>
           <GitDiffFile file={file} onExpandContext={onExpandContext} />
         </div>

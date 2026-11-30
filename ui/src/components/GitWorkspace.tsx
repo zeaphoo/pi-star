@@ -242,16 +242,55 @@ const IMAGE_CHECKERBOARD = {
   backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0px",
 } as const;
 
-function GitImagePane({
+/** GitHub Desktop captions image panes with pixel dimensions and the encoded
+ *  size, so read the size from the blob response's Content-Length. */
+function useImageBytes(src: string | null): number | null {
+  const [bytes, setBytes] = useState<number | null>(null);
+  useEffect(() => {
+    setBytes(null);
+    if (!src) return;
+    const controller = new AbortController();
+    apiFetch(src, { method: "HEAD", signal: controller.signal, lane: "background" })
+      .then((response) => {
+        const length = Number(response.headers.get("content-length"));
+        if (Number.isFinite(length) && length >= 0) setBytes(length);
+      })
+      .catch(() => {
+        // The image itself reports load failures; the size is optional.
+      });
+    return () => controller.abort();
+  }, [src]);
+  return bytes;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KiB", "MiB", "GiB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(2)} ${units[unit]}`;
+}
+
+function GitImageSide({
   src,
   label,
+  tone,
+  bytes,
   t,
-  compact = false,
+  compact,
+  wide,
 }: {
   src: string;
   label: string;
+  tone: "added" | "deleted";
+  bytes: number | null;
   t: ReturnType<typeof useI18n>["t"];
-  compact?: boolean;
+  compact: boolean;
+  wide: boolean;
 }) {
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -259,30 +298,37 @@ function GitImagePane({
     setFailed(false);
     setDimensions(null);
   }, [src]);
+  const parts: string[] = [];
+  if (dimensions) parts.push(`W: ${dimensions.width}px`, `H: ${dimensions.height}px`);
+  if (bytes !== null) parts.push(`${t("git.imageSize")}: ${formatBytes(bytes)}`);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, maxWidth: "100%" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-muted)", fontSize: 10 }}>
-        <span>{label}</span>
-        {dimensions && (
-          <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
-            {dimensions.width} × {dimensions.height}
-          </span>
-        )}
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        flex: "1 1 280px",
+        minWidth: 0,
+        maxWidth: compact || wide ? "100%" : "calc(50% - 8px)",
+      }}
+    >
+      <div style={{ textAlign: "center", color: tone === "added" ? "#3fb950" : "#f85149", fontSize: 11, fontWeight: 600 }}>
+        {label}
       </div>
       <div
         style={{
           ...IMAGE_CHECKERBOARD,
           border: "1px solid var(--border)",
           borderRadius: 6,
-          padding: 8,
-          minHeight: 140,
+          padding: compact ? 6 : 10,
+          minHeight: compact ? 80 : 160,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
         }}
       >
         {failed ? (
-          <span style={{ color: "#f87171", fontSize: 12 }}>{t("git.imageLoadFailed")}</span>
+          <span style={{ color: "#f85149", fontSize: 12 }}>{t("git.imageLoadFailed")}</span>
         ) : (
           <ImagePreview src={src} alt={label}>
             <img
@@ -295,16 +341,116 @@ function GitImagePane({
               onError={() => setFailed(true)}
               style={{
                 display: "block",
-                maxWidth: "min(520px, 100%)",
-                maxHeight: compact ? "22vh" : "42vh",
+                maxWidth: "100%",
+                maxHeight: compact ? "22vh" : "46vh",
                 objectFit: "contain",
               }}
             />
           </ImagePreview>
         )}
       </div>
+      <div
+        style={{
+          minHeight: 15,
+          textAlign: "center",
+          color: "var(--text-muted)",
+          fontFamily: "var(--font-mono)",
+          fontSize: 11,
+        }}
+      >
+        {parts.join(" | ")}
+      </div>
     </div>
   );
+}
+
+interface ImageDiffPane {
+  src: string;
+  label: string;
+}
+
+/** The shared before/after image layout: red "Deleted" over the left image,
+ *  green "Added" over the right one, dimensions and byte sizes beneath, and
+ *  the size delta centred at the bottom (GitHub Desktop's image diff). */
+function ImageDiff({
+  before,
+  after,
+  t,
+  compact = false,
+}: {
+  before: ImageDiffPane | null;
+  after: ImageDiffPane | null;
+  t: ReturnType<typeof useI18n>["t"];
+  compact?: boolean;
+}) {
+  const beforeBytes = useImageBytes(before?.src ?? null);
+  const afterBytes = useImageBytes(after?.src ?? null);
+  const single = !before || !after;
+  const delta =
+    beforeBytes !== null && afterBytes !== null ? afterBytes - beforeBytes : null;
+  const percent =
+    beforeBytes && afterBytes !== null ? Math.round((afterBytes / beforeBytes) * 100) : null;
+  return (
+    <div
+      style={{
+        height: compact ? "auto" : "100%",
+        overflow: "auto",
+        background: "var(--bg)",
+        padding: compact ? 10 : 16,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-start",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: compact ? 10 : 12,
+          margin: "auto 0",
+          width: "100%",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: compact ? 10 : 16,
+            alignItems: "flex-start",
+            justifyContent: "center",
+          }}
+        >
+          {before && (
+            <GitImageSide src={before.src} label={before.label} tone="deleted" bytes={beforeBytes} t={t} compact={compact} wide={single} />
+          )}
+          {after && (
+            <GitImageSide src={after.src} label={after.label} tone="added" bytes={afterBytes} t={t} compact={compact} wide={single} />
+          )}
+        </div>
+        {!compact && delta !== null && percent !== null && (
+          <div
+            style={{
+              textAlign: "center",
+              color: delta >= 0 ? "#3fb950" : "#f85149",
+              fontFamily: "var(--font-mono)",
+              fontSize: 11,
+            }}
+          >
+            {t("git.imageDiffStat", {
+              delta: `${delta >= 0 ? "+" : "-"}${formatBytes(Math.abs(delta))}`,
+              percent,
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GitBlobUrl(root: string | null, filePath: string, rev: string): string | null {
+  if (!root) return null;
+  const params = new URLSearchParams({ cwd: root, path: filePath, rev });
+  return `/api/git/blob?${params.toString()}`;
 }
 
 /** Binary images still get a before/after preview instead of only "binary". */
@@ -327,49 +473,56 @@ function GitImageDiff({
   const deleted = status === "deleted";
   const beforeRev = added ? null : scope === "unstaged" ? "index" : "head";
   const afterRev = deleted ? null : scope === "staged" ? "index" : "worktree";
-  const url = (rev: string) => {
-    if (!root) return null;
-    const params = new URLSearchParams({ cwd: root, path: filePath, rev });
-    return `/api/git/blob?${params.toString()}`;
-  };
-  const before = beforeRev ? url(beforeRev) : null;
-  const after = afterRev ? url(afterRev) : null;
+  const before = beforeRev ? GitBlobUrl(root, filePath, beforeRev) : null;
+  const after = afterRev ? GitBlobUrl(root, filePath, afterRev) : null;
   return (
-    <div
-      style={{
-        height: compact ? "auto" : "100%",
-        overflow: "auto",
-        background: "var(--bg)",
-        padding: compact ? 10 : 16,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: compact ? 10 : 16,
-          alignItems: "flex-start",
-          justifyContent: "center",
-        }}
-      >
-        {before && (
-          <GitImagePane
-            src={before}
-            label={deleted ? t("git.imageDeleted") : t("git.imageBefore")}
-            t={t}
-            compact={compact}
-          />
-        )}
-        {after && (
-          <GitImagePane
-            src={after}
-            label={added ? t("git.imageAdded") : t("git.imageAfter")}
-            t={t}
-            compact={compact}
-          />
-        )}
-      </div>
-    </div>
+    <ImageDiff
+      before={before ? { src: before, label: t("git.imageDeleted") } : null}
+      after={after ? { src: after, label: t("git.imageAdded") } : null}
+      t={t}
+      compact={compact}
+    />
+  );
+}
+
+/** An image file's before/after preview inside a commit: the parent's version
+ *  reads through `<sha>^:<path>` and the commit's own through `<sha>:<path>`. */
+function GitCommitImageDiff({
+  root,
+  sha,
+  parents,
+  filePath,
+  oldPath,
+  status,
+  t,
+  compact = false,
+}: {
+  root: string | null;
+  sha: string;
+  parents: string[];
+  filePath: string;
+  oldPath?: string | null;
+  status?: string;
+  t: ReturnType<typeof useI18n>["t"];
+  compact?: boolean;
+}) {
+  const beforeRev = status === "added" ? null : parents[0] ?? null;
+  const afterRev = status === "deleted" ? null : sha;
+  const beforePath = oldPath || filePath;
+  const url = (rev: string, path: string) => {
+    if (!root) return null;
+    const params = new URLSearchParams({ cwd: root, rev, path });
+    return `/api/git/commit-blob?${params.toString()}`;
+  };
+  const before = beforeRev ? url(beforeRev, beforePath) : null;
+  const after = afterRev ? url(afterRev, filePath) : null;
+  return (
+    <ImageDiff
+      before={before ? { src: before, label: t("git.imageDeleted") } : null}
+      after={after ? { src: after, label: t("git.imageAdded") } : null}
+      t={t}
+      compact={compact}
+    />
   );
 }
 
@@ -736,6 +889,7 @@ function ChangesView({
             <GitDiffView
               patch={diff?.supported ? diff.patch ?? null : null}
               emptyLabel={diffEmptyLabel(diff, t)}
+              stats={diff?.kind === "text" ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 } : null}
               onExpandContext={onExpandContext}
               loading={diffLoading}
               truncated={diff?.truncated}
@@ -1046,6 +1200,9 @@ function HistoryView({
                   flexShrink: 0,
                 }}
               >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
+                  {t("git.changedFiles", { count: detail.files.length })}
+                </div>
                 {detail.files.map((file) => {
                   const selected = selectedFile?.path === file.path;
                   return (
@@ -1086,17 +1243,35 @@ function HistoryView({
                     >
                       <StatusIcon status={file.status} />
                       <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{relativePath(root, file.path)}</span>
-                      <span style={{ flexShrink: 0, color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 9 }}>+{file.additions} -{file.deletions}</span>
+                      {!file.binary && (
+                        <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 9 }}>
+                          <span style={{ color: "#3fb950" }}>+{file.additions}</span>{" "}
+                          <span style={{ color: "#f85149" }}>-{file.deletions}</span>
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
-              <div style={{ flex: 1, minHeight: 0 }}>
-                <GitDiffView
-                  patch={commitDiff}
-                  emptyLabel={selectedFile?.binary ? t("git.binaryDiff") : t("git.noTextDiff")}
-                  onExpandContext={onExpandContext}
-                />
+              <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+                {selectedFile && selectedFile.binary && isImagePath(selectedFile.path) ? (
+                  <GitCommitImageDiff
+                    root={root}
+                    sha={detail.sha}
+                    parents={detail.parents}
+                    filePath={selectedFile.path}
+                    oldPath={selectedFile.oldPath}
+                    status={selectedFile.status}
+                    t={t}
+                  />
+                ) : (
+                  <GitDiffView
+                    patch={commitDiff}
+                    emptyLabel={selectedFile?.binary ? t("git.binaryDiff") : t("git.noTextDiff")}
+                    stats={selectedFile ? { additions: selectedFile.additions, deletions: selectedFile.deletions } : null}
+                    onExpandContext={onExpandContext}
+                  />
+                )}
               </div>
             </div>
           </>

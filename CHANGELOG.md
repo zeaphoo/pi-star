@@ -8,6 +8,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **历史提交的图片对比 / Image diffs in history**：历史标签中的二进制图片不再只显示“无法显示文本变更”，
+  而是像 GitHub Desktop 一样并排显示父提交与本次提交的图片，标注 Deleted / Added、像素尺寸、
+  文件大小，并在下方汇总体积差异；文件列表和 diff 标题同时以绿色/红色显示增删行数。
+  English: Binary images in the History tab no longer stop at "no text diff"; the parent and commit
+  versions appear side by side with Deleted / Added labels, pixel dimensions, byte sizes and a size
+  delta, and file lists and diff headers show green/red line stats.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

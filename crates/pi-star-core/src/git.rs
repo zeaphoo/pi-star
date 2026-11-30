@@ -365,9 +365,21 @@ fn patch_stats(patch: &str) -> (u64, u64) {
     (additions, deletions)
 }
 
+/// Is `value` safe to use as a revision prefix in `<rev>:<path>`? Commits and
+/// their parents (`<sha>^`) are what the image history needs, but branch and
+/// tag names are accepted too. A leading `-` is refused so `git show` cannot
+/// read the value as an option.
+pub fn is_revision(value: &str) -> bool {
+    !value.is_empty()
+        && !value.starts_with('-')
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '^' | '~' | '.' | '/' | '_' | '-'))
+}
+
 /// Read one version of a repository file for an image preview: the working
-/// tree, the index (`:<path>`), or `HEAD:<path>`. Binary only, and bounded so a
-/// huge asset cannot be copied into memory.
+/// tree, the index (`:<path>`), `HEAD:<path>`, or a commit (`<sha>:<path>`).
+/// Binary only, and bounded so a huge asset cannot be copied into memory.
 pub fn blob(root: &Path, relative: &str, rev: &str) -> Option<Vec<u8>> {
     if relative.is_empty()
         || Path::new(relative).components().any(|part| {
@@ -395,6 +407,7 @@ pub fn blob(root: &Path, relative: &str, rev: &str) -> Option<Vec<u8>> {
     let spec = match rev {
         "head" => format!("HEAD:{relative}"),
         "index" => format!(":{relative}"),
+        value if is_revision(value) => format!("{value}:{relative}"),
         _ => return None,
     };
     let mut command = Command::new("git");
