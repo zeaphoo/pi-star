@@ -8,6 +8,64 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
+### Added
+
+- **更完整的 Git 变更视图 / A richer Git changes view**：未跟踪目录逐文件列出（有界），过大的未跟踪
+  列表自动折叠为可展开目录，并在目录内继续分页；点击文件才请求 diff，diff 按当前分组取
+  HEAD / index / 工作区版本，不再每次全仓库扫描。列表显示完整仓库相对路径和 GitHub Desktop
+  风格状态图标；二进制图片显示修改前/后预览，SVG 同时提供渲染与源码 diff（两者 / 代码 / 预览）。
+  主视图切换标签在 WebKit 工具栏空间不足时自动进入图标模式，不再发生文字重叠。
+  English: Untracked directories are listed per file (bounded); oversized lists collapse into
+  expandable directories with pagination; a file's diff is fetched only when selected and scoped
+  to HEAD / index / worktree for its group. Rows show repo-relative paths and GitHub Desktop-style
+  status icons; binary images get before/after previews, and SVG shows rendering plus source diff
+  (Both / Code / Preview). The main view tabs switch to icons when WebKit toolbar space runs out,
+  instead of overlapping labels.
+
+- **工作区项目上下文 / Workspace project context**：聊天控制栏、Trace、Git、终端和右侧停靠面板共享
+  一行项目 / 工作树 / 分支信息；菜单可复制路径、在侧栏定位项目、切换工作树，窗口标题也显示当前
+  工作树。
+  English: A shared project context row now appears above chat, in Trace, Git and Terminal toolbars
+  and as the right dock header, showing project, linked worktree and branch; its menu copies the
+  path, locates the project in the sidebar and switches worktrees, and the window title names the
+  checkout.
+
+### Changed
+
+- **重试策略与 pi 对齐 / Retry policy aligned with pi**：解析 `retry.*` 设置（默认 3 次 agent 重试、
+  可配置 provider 重试预算与最大延迟），QuickPI 与 Node 引擎行为一致。
+  English: Retry policy now follows pi's `retry.*` settings (3 agent retries by default,
+  configurable provider retry budget and max delay), so QuickPI matches the Node engine.
+
+### Fixed
+
+- **桌面启动更可靠 / More reliable desktop startup**：Linux 上禁用 WebKitGTK DMABUF 渲染器，避免
+  NVIDIA/X11 下整页白屏；新增启动脚本兜底和 React 根错误边界，脚本未挂载或渲染出错时显示可复制
+  的错误信息而不是空白窗口；修正 WebKit 下项目名称与目录选择器文字被裁掉的下伸部分。
+  English: WebKitGTK's DMABUF renderer is disabled on Linux to avoid all-white pages on NVIDIA/X11;
+  a boot fallback and root error boundary show copyable details instead of a blank window when the
+  script never mounts or rendering throws; clipped descenders in project names and the directory
+  picker are fixed on WebKit.
+
+- **MCP 配置面板 / MCP configuration panel**：`/api/mcp` 不再返回 `null` 的可选字段，面板对空
+  URL / 命令 / 工作目录容错，并展示 SDK 的真实曝光值（如 `codemode`），不再出现 `unknown` /
+  `default`。
+  English: `/api/mcp` omits absent optional fields instead of sending null, the panel tolerates
+  nullish URLs, commands and cwds, and it reports the SDK's real exposure values (e.g. `codemode`)
+  instead of `unknown` / `default`.
+
+- **目录选择器与新会话模型 / Directory picker and new-session model**：目录选择器在无匹配结果时
+  给出明确提示；新会话返回的模型 id 统一归一化，模型选择器不再显示空标签。
+  English: The directory picker now reports when no folder matches, and new-session model ids are
+  normalized so the selector no longer shows an empty label.
+
+- **Linux deb 版本排序 / Linux deb ordering**：预发布版本继续用 `~` 排序，打包脚本改为通过变量
+  生成，避免 shell 展开问题。
+  English: Prerelease debs keep the `~` ordering; the packaging script now builds it through a
+  variable so shell expansion cannot break it.
+
 ## [0.1.0-rc.8] - 2026-11-29
 
 ### Fixed
@@ -499,7 +557,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.1.0-rc.8...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.2.0
 [0.1.0-rc.8]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.8
 [0.1.0-rc.7]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.7
 [0.1.0-rc.6]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.6
