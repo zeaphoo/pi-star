@@ -25,6 +25,11 @@
   `/dev/null → new`; the old path is used when reading the previous version, so image and SVG
   previews keep working for renamed files.
 
+- **可拖动的 Git 分栏 / Resizable Git panes**：变更文件列表、历史提交列表和提交内的文件列表都能像
+  GitHub Desktop 一样拖动分隔条调整宽度，宽度按面板分别记忆。
+  English: The changed-files rail, the history commit list and a commit's file list can be resized
+  by dragging their separators, as in GitHub Desktop; each pane remembers its own width.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

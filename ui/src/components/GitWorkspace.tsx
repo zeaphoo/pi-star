@@ -17,6 +17,7 @@ import { GitDiffView } from "./GitDiffView";
 import { ImagePreview } from "./ImagePreview";
 import { getFileExt, isImagePath } from "@/lib/file-types";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
+import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { filePathMenuItems } from "@/lib/context-menu/file-menu.js";
 
 interface Props {
@@ -31,7 +32,25 @@ interface Props {
 
 const BAR_HEIGHT = 34;
 const FILE_RAIL_WIDTH = 300;
+const FILE_RAIL_MIN = 180;
+const FILE_RAIL_MAX = 640;
 const COMMIT_RAIL_WIDTH = 300;
+const COMMIT_RAIL_MIN = 200;
+const COMMIT_RAIL_MAX = 520;
+const COMMIT_FILE_WIDTH = 260;
+const COMMIT_FILE_MIN = 180;
+const COMMIT_FILE_MAX = 520;
+
+/** A rail may grow until it would squeeze the diff pane below `reserved`. */
+function railMaxWidth(
+  container: HTMLElement | null,
+  reserved: number,
+  min: number,
+  max: number,
+): number {
+  const available = (container?.clientWidth ?? window.innerWidth) - reserved;
+  return Math.max(min, Math.min(max, available));
+}
 
 // `git diff` ships three context lines. Expanding a gap re-requests the patch
 // with more (`--unified=N`, applied to every hunk), stepping up to a cap so a
@@ -723,6 +742,20 @@ function ChangesView({
   const hasMore = [groups.conflicts, groups.staged, groups.unstaged, groups.untracked]
     .some((group) => group.length > visibleLimit);
 
+  const rowRef = useRef<HTMLDivElement>(null);
+  const fileRailWidthRef = useRef(FILE_RAIL_WIDTH);
+  const fileRailResizer = useResizablePanel({
+    ariaLabel: t("git.resizeFileList"),
+    cssVariable: "--git-file-rail-width",
+    defaultWidth: FILE_RAIL_WIDTH,
+    getMaxWidth: () => railMaxWidth(rowRef.current, 340, FILE_RAIL_MIN, FILE_RAIL_MAX),
+    growthDirection: "right",
+    maxWidth: FILE_RAIL_MAX,
+    minWidth: FILE_RAIL_MIN,
+    storageKey: "pi-star:git-file-rail-width",
+    widthRef: fileRailWidthRef,
+  });
+
   const renderUntracked = (file: GitFileStatus) => {
     if (file.kind !== "directory") {
       return (
@@ -828,12 +861,14 @@ function ChangesView({
   );
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
+    <div ref={rowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
       <div
+        ref={fileRailResizer.panelRef}
         className="git-file-rail"
         style={{
-          width: isMobile ? "100%" : FILE_RAIL_WIDTH,
-          minWidth: isMobile ? 0 : FILE_RAIL_WIDTH,
+          "--git-file-rail-width": `${fileRailResizer.width}px`,
+          width: isMobile ? "100%" : "var(--git-file-rail-width)",
+          minWidth: isMobile ? 0 : "var(--git-file-rail-width)",
           maxHeight: isMobile ? 220 : undefined,
           flexShrink: 0,
           overflow: "auto",
@@ -841,7 +876,7 @@ function ChangesView({
           borderBottom: isMobile ? "1px solid var(--border)" : undefined,
           background: "var(--bg-panel)",
           paddingBottom: 8,
-        }}
+        } as React.CSSProperties}
       >
         {!empty && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
@@ -887,6 +922,13 @@ function ChangesView({
           </>
         )}
       </div>
+      {!isMobile && (
+        <div
+          {...fileRailResizer.separatorProps}
+          className={`panel-resize-handle git-rail-resize-handle${fileRailResizer.isResizing ? " is-resizing" : ""}`}
+          data-resize-handle="git-file-rail"
+        />
+      )}
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
         {selectedFile ? (
           !diffLoading
@@ -1080,20 +1122,49 @@ function HistoryView({
     }
   };
 
+  const rowRef = useRef<HTMLDivElement>(null);
+  const commitRailWidthRef = useRef(COMMIT_RAIL_WIDTH);
+  const commitRailResizer = useResizablePanel({
+    ariaLabel: t("git.resizeCommitList"),
+    cssVariable: "--git-commit-rail-width",
+    defaultWidth: COMMIT_RAIL_WIDTH,
+    getMaxWidth: () => railMaxWidth(rowRef.current, 360, COMMIT_RAIL_MIN, COMMIT_RAIL_MAX),
+    growthDirection: "right",
+    maxWidth: COMMIT_RAIL_MAX,
+    minWidth: COMMIT_RAIL_MIN,
+    storageKey: "pi-star:git-commit-rail-width",
+    widthRef: commitRailWidthRef,
+  });
+  const filesRowRef = useRef<HTMLDivElement>(null);
+  const fileListWidthRef = useRef(COMMIT_FILE_WIDTH);
+  const fileListResizer = useResizablePanel({
+    ariaLabel: t("git.resizeCommitFiles"),
+    cssVariable: "--git-commit-file-width",
+    defaultWidth: COMMIT_FILE_WIDTH,
+    getMaxWidth: () => railMaxWidth(filesRowRef.current, 320, COMMIT_FILE_MIN, COMMIT_FILE_MAX),
+    growthDirection: "right",
+    maxWidth: COMMIT_FILE_MAX,
+    minWidth: COMMIT_FILE_MIN,
+    storageKey: "pi-star:git-commit-file-width",
+    widthRef: fileListWidthRef,
+  });
+
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
+    <div ref={rowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
       <div
+        ref={commitRailResizer.panelRef}
         className="git-commit-rail"
         style={{
-          width: isMobile ? "100%" : COMMIT_RAIL_WIDTH,
-          minWidth: isMobile ? 0 : COMMIT_RAIL_WIDTH,
+          "--git-commit-rail-width": `${commitRailResizer.width}px`,
+          width: isMobile ? "100%" : "var(--git-commit-rail-width)",
+          minWidth: isMobile ? 0 : "var(--git-commit-rail-width)",
           maxHeight: isMobile ? 220 : undefined,
           flexShrink: 0,
           overflow: "auto",
           borderRight: isMobile ? undefined : "1px solid var(--border)",
           borderBottom: isMobile ? "1px solid var(--border)" : undefined,
           background: "var(--bg-panel)",
-        }}
+        } as React.CSSProperties}
       >
         {loading && commits.length === 0 ? (
           <div style={{ padding: 12, color: "var(--text-dim)", fontSize: 11 }}>{t("git.loading")}</div>
@@ -1136,6 +1207,13 @@ function HistoryView({
           );
         })}
       </div>
+      {!isMobile && (
+        <div
+          {...commitRailResizer.separatorProps}
+          className={`panel-resize-handle git-rail-resize-handle${commitRailResizer.isResizing ? " is-resizing" : ""}`}
+          data-resize-handle="git-commit-rail"
+        />
+      )}
 
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
         {!selectedCommitSha ? (
@@ -1218,18 +1296,20 @@ function HistoryView({
                 }}
               />
             </div>
-            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
+            <div ref={filesRowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
               <div
+                ref={fileListResizer.panelRef}
                 style={{
-                  width: isMobile ? "100%" : 260,
-                  minWidth: isMobile ? 0 : 260,
+                  "--git-commit-file-width": `${fileListResizer.width}px`,
+                  width: isMobile ? "100%" : "var(--git-commit-file-width)",
+                  minWidth: isMobile ? 0 : "var(--git-commit-file-width)",
                   maxHeight: isMobile ? 160 : undefined,
                   overflow: "auto",
                   borderRight: isMobile ? undefined : "1px solid var(--border)",
                   borderBottom: isMobile ? "1px solid var(--border)" : undefined,
                   background: "var(--bg-panel)",
                   flexShrink: 0,
-                }}
+                } as React.CSSProperties}
               >
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
                   {t("git.changedFiles", { count: detail.files.length })}
@@ -1285,6 +1365,13 @@ function HistoryView({
                   );
                 })}
               </div>
+              {!isMobile && (
+                <div
+                  {...fileListResizer.separatorProps}
+                  className={`panel-resize-handle git-rail-resize-handle${fileListResizer.isResizing ? " is-resizing" : ""}`}
+                  data-resize-handle="git-commit-files"
+                />
+              )}
               <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
                 {selectedFile && selectedFile.binary && isImagePath(selectedFile.path) ? (
                   <GitCommitImageDiff
