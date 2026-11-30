@@ -4,7 +4,7 @@ import { type CSSProperties, type FormEvent, useCallback, useEffect, useMemo, us
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import { loadDirectorySort, loadShowHiddenFolders, saveDirectorySort, saveShowHiddenFolders } from "@/lib/sidebar-prefs";
-import { formatDirectoryModified, sortDirectoryEntries, type DirectorySort } from "@/lib/directory-picker";
+import { formatDirectoryModified, sortDirectoryEntries, filterDirectoryEntries, directoryFilterText, type DirectorySort } from "@/lib/directory-picker";
 
 interface DirectoryEntry {
   name: string;
@@ -212,6 +212,13 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     () => sortDirectoryEntries(directories, sortBy, locale),
     [directories, locale, sortBy],
   );
+  // While a folder name is being typed, the list narrows to it, so an existing
+  // folder can be opened without knowing the whole path.
+  const filterText = directoryFilterText(pathInput, currentPath);
+  const visibleDirectories = useMemo(
+    () => filterDirectoryEntries(sortedDirectories, filterText),
+    [sortedDirectories, filterText],
+  );
   const handleSortChange = (value: string) => {
     const next: DirectorySort = value === "modified" ? "modified" : "name";
     setSortBy(next);
@@ -285,6 +292,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             autoFocus
             autoComplete="off"
             spellCheck={false}
+            aria-invalid={Boolean(loadError || error)}
             onChange={(event) => {
               setPathInput(event.target.value);
               setLoadError(null);
@@ -301,6 +309,17 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             {t("directoryPicker.go")}
           </button>
         </form>
+
+        {/* Above the list, not at its end: a failed "Go" must be read without scrolling. */}
+        {(loadError || error) && (
+          <div
+            className="directory-picker-error"
+            role="alert"
+            style={{ flexShrink: 0, padding: "8px 14px", borderBottom: "1px solid var(--border)", background: "var(--bg-panel)", color: "#dc2626", fontSize: 11, lineHeight: 1.35, overflowWrap: "anywhere" }}
+          >
+            {loadError ?? error}
+          </div>
+        )}
 
         <div
           className="directory-picker-options"
@@ -322,7 +341,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
               <>
                 <span aria-hidden="true" style={{ color: "var(--text-dim)", fontSize: 11 }}>·</span>
                 <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: 11 }} aria-live="polite">
-                  {t("directoryPicker.folderCount", { count: directories.length })}
+                  {t("directoryPicker.folderCount", { count: visibleDirectories.length })}
                 </span>
               </>
             )}
@@ -382,8 +401,8 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
                 <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.noDrives")}</div>
               )}
             </>
-          ) : sortedDirectories.length > 0 ? (
-            sortedDirectories.map((entry) => {
+          ) : visibleDirectories.length > 0 ? (
+            visibleDirectories.map((entry) => {
               const modified = formatDirectoryModified(entry.modifiedMs, locale);
               const modifiedTitle = entry.modifiedMs
                 ? new Date(entry.modifiedMs).toLocaleString(locale)
@@ -411,9 +430,10 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
               );
             })
           ) : (
-            <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.noSubdirectories")}</div>
+            <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>
+              {filterText ? t("directoryPicker.noMatchingFolders") : t("directoryPicker.noSubdirectories")}
+            </div>
           )}
-          {(loadError || error) && <div style={{ padding: "8px", color: "#dc2626", fontSize: 11 }}>{loadError ?? error}</div>}
         </div>
 
         <div className="directory-picker-footer" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexShrink: 0, padding: "10px 18px", borderTop: "1px solid var(--border)" }}>

@@ -616,6 +616,7 @@ export const enLocale: LocalePlugin = {
     "directoryPicker.showHiddenFolders": "Show hidden folders",
     "directoryPicker.folderCount": "Folders: {count}",
     "directoryPicker.noSubdirectories": "No subdirectories",
+    "directoryPicker.noMatchingFolders": "No matching folders",
     "directoryPicker.openBeforeSelecting": "Open this path before selecting it",
     "directoryPicker.selectCurrentDirectory": "Select current directory",
     "directoryPicker.selectThisFolder": "Select this folder",

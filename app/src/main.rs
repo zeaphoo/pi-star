@@ -22,6 +22,16 @@ use prefs::{LoadState, Prefs};
 use supervisor::{Supervisor, TRAY_ID};
 
 fn main() {
+    // WebKitGTK 2.44's DMABUF renderer can leave a fully painted page white on
+    // NVIDIA/X11 sessions; the page and its JS keep running, so no error is
+    // logged and the renderer watchdog does not fire. Its fallback renderer
+    // paints the same page. An explicit user setting wins.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // Set before GTK/WebKit or any other thread starts.
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+
     supervisor::install_signal_handlers();
 
     tauri::Builder::default()

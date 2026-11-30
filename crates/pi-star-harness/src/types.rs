@@ -301,11 +301,12 @@ pub struct RetryPolicy {
 impl Default for RetryPolicy {
     fn default() -> Self {
         Self {
-            // Pi retries transient assistant failures by default. Provider
-            // SDK retries remain disabled separately in the agent stream
-            // options so one failure is not retried twice.
+            // Pi retries transient assistant failures by default (three
+            // retries, as its `retry.maxRetries` default). Provider SDK retries
+            // remain disabled separately in the agent stream options so one
+            // failure is not retried twice.
             enabled: true,
-            max_retries: 10,
+            max_retries: 3,
             base_delay_ms: 2000,
             max_agent_delay_ms: 60_000,
         }
@@ -527,10 +528,10 @@ mod tests {
     use super::RetryPolicy;
 
     #[test]
-    fn retry_policy_allows_ten_retries_by_default() {
+    fn retry_policy_allows_three_retries_by_default() {
         let retry = RetryPolicy::default();
         assert!(retry.enabled);
-        assert_eq!(retry.max_retries, 10);
+        assert_eq!(retry.max_retries, 3);
     }
 
     #[test]

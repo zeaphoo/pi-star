@@ -25,6 +25,50 @@
   </head>
   <body translate="no" class="notranslate">
     <div id="root"></div>
+    <script>
+      // If the module script never mounts React (a chunk that failed to load, a
+      // syntax/import error before the boundary exists), the window stays white
+      // with no console in the desktop shell. Record the errors and replace the
+      // empty root with a readable report and a reload.
+      (function () {
+        var errors = [];
+        window.__PI_STAR_BOOT_ERRORS__ = errors;
+        function record(text) { if (text) errors.push(String(text)); }
+        window.addEventListener("error", function (event) {
+          if (event.message) {
+            record(event.message + (event.filename ? " (" + event.filename + ":" + event.lineno + ":" + event.colno + ")" : ""));
+          } else if (event.target && event.target.src) {
+            record("Failed to load " + event.target.src);
+          }
+        }, true);
+        window.addEventListener("unhandledrejection", function (event) {
+          var reason = event.reason;
+          record("Unhandled rejection: " + ((reason && (reason.stack || reason.message)) || reason));
+        });
+        setTimeout(function () {
+          var root = document.getElementById("root");
+          if (!root || root.childElementCount > 0) return;
+          var box = document.createElement("div");
+          box.setAttribute("role", "alert");
+          box.setAttribute("data-pi-star-error", "boot");
+          box.style.cssText = "margin:10vh auto;max-width:760px;padding:24px;color:#111;background:#fff;font:13px/1.6 system-ui,sans-serif";
+          var title = document.createElement("h1");
+          title.textContent = "Pi Star 未能加载 · Pi Star failed to start";
+          title.style.cssText = "font-size:18px;margin:0 0 8px";
+          var hint = document.createElement("p");
+          hint.textContent = "页面脚本没有运行。重新加载一次；若仍然空白，请复制以下信息反馈。 / The page script did not run. Reload once; if it stays blank, copy these details.";
+          var details = document.createElement("pre");
+          details.textContent = (errors.length ? errors : ["No error was reported; the page script may not have loaded."]).join("\n\n");
+          details.style.cssText = "max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid #ddd;border-radius:8px;background:#f7f7f7;font-size:11px";
+          var button = document.createElement("button");
+          button.textContent = "重新加载 · Reload";
+          button.style.cssText = "margin-top:12px;padding:7px 16px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer";
+          button.onclick = function () { location.reload(); };
+          box.append(title, hint, details, button);
+          root.replaceChildren(box);
+        }, 15000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

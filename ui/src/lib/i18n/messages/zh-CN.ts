@@ -616,6 +616,7 @@ export const zhCNLocale: LocalePlugin = {
     "directoryPicker.showHiddenFolders": "显示隐藏文件夹",
     "directoryPicker.folderCount": "文件夹：{count}",
     "directoryPicker.noSubdirectories": "没有子目录",
+    "directoryPicker.noMatchingFolders": "没有匹配的文件夹",
     "directoryPicker.openBeforeSelecting": "选择前请先打开此路径",
     "directoryPicker.selectCurrentDirectory": "选择当前目录",
     "directoryPicker.selectThisFolder": "选择此文件夹",

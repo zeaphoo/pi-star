@@ -392,6 +392,24 @@ export interface AttachedImage {
 }
 
 type SelectedModel = { provider: string; modelId: string };
+
+/**
+ * A model as the agent reports it: state JSON names the model's id `id`,
+ * while a pick and the session context name it `modelId`. Reading both keeps
+ * the selector from holding a model it cannot label (`{ provider, modelId: undefined }`).
+ */
+function readSelectedModel(model: unknown): SelectedModel | null {
+  if (!model || typeof model !== "object") return null;
+  const value = model as { provider?: unknown; modelId?: unknown; id?: unknown };
+  const modelId = typeof value.modelId === "string"
+    ? value.modelId
+    : typeof value.id === "string"
+      ? value.id
+      : null;
+  return typeof value.provider === "string" && modelId
+    ? { provider: value.provider, modelId }
+    : null;
+}
 /**
  * A normal send whose prompt request failed without the server's refusal (#1432):
  * what to give back should the server turn out never to have got it.
@@ -748,9 +766,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const composerDraftKey = session?.id ?? newSessionDraftKey ?? undefined;
 
   const syncLiveModel = useCallback((state?: AgentStateResponse) => {
-    setLiveModel(state?.model
-      ? { provider: state.model.provider, modelId: state.model.id }
-      : null);
+    setLiveModel(readSelectedModel(state?.model));
     if (state?.thinkingLevel !== undefined) {
       setLiveThinkingLevel(asConcreteThinkingLevel(state.thinkingLevel));
     }
@@ -1146,15 +1162,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const result = await res.json() as {
         sessionId: string;
         backend?: string;
-        model?: SelectedModel | null;
+        model?: unknown;
         thinkingLevel?: ThinkingLevelOption;
       };
       const realId = result.sessionId;
       sessionIdRef.current = realId;
       selectBackend(result.backend);
-      if (result.model && newSessionModelOverrideRef.current === selectedModel) {
-        setPendingModel(result.model);
-        if (!selectedModel) setNewSessionDefaultModel(result.model);
+      const reportedModel = readSelectedModel(result.model);
+      if (reportedModel && newSessionModelOverrideRef.current === selectedModel) {
+        setPendingModel(reportedModel);
+        if (!selectedModel) setNewSessionDefaultModel(reportedModel);
       }
       if (
         result.thinkingLevel

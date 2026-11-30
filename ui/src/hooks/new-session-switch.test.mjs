@@ -89,3 +89,55 @@ test("a composer unmounted before its session exists opens no event stream for i
   assert.equal((await sendAndSwitch("creating")).opened, 0);
   assert.equal((await sendAndSwitch("mounted")).opened, 1);
 });
+
+test("a new session's reported model keeps its id as the selector's modelId", async () => {
+  const creation = Promise.withResolvers();
+  const acceptance = Promise.withResolvers();
+  const sources = [];
+  globalThis.EventSource = class {
+    readyState = 0;
+    onmessage = null;
+    onerror = null;
+    constructor(url) { this.url = url; sources.push(this); }
+    close() { this.readyState = 2; }
+    connect() {
+      this.readyState = 1;
+      this.onmessage?.({ data: JSON.stringify({ type: "connected", isStreaming: false }) });
+    }
+  };
+  globalThis.fetch = async (url, init = {}) => {
+    const command = init.body ? JSON.parse(init.body) : null;
+    if (url.startsWith("/api/models")) return json({ models: {}, modelList: [], defaultModel: null });
+    if (url === "/api/agent/new") return creation.promise;
+    if (url === "/api/agent/s1" && command) {
+      return command.type === "prompt" ? acceptance.promise : json({ success: true });
+    }
+    if (url === "/api/agent/s1") {
+      return json({ running: false, state: { isStreaming: false, isPromptRunning: false } });
+    }
+    throw new Error(`unexpected fetch ${url} ${init.body ?? ""}`);
+  };
+
+  const hook = renderHook(useAgentSession, {
+    session: null,
+    newSessionCwd: "/project",
+    newSessionDraftKey: "new:draft",
+  });
+  await settle();
+  hook.flush();
+  const sending = hook.result.handleSend("first message");
+  await settle();
+
+  // The agent's state names a model's id `id`; the selector needs `modelId`.
+  creation.resolve(json({ sessionId: "s1", model: { provider: "anthropic", id: "claude-sonnet-4" } }));
+  await settle();
+  sources.at(-1)?.connect();
+  await settle();
+  hook.flush();
+  assert.deepEqual(hook.result.displayModel, { provider: "anthropic", modelId: "claude-sonnet-4" });
+
+  acceptance.resolve(json({ success: true, data: null }));
+  await sending;
+  await settle();
+  hook.unmount();
+});

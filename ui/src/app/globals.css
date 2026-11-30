@@ -2605,6 +2605,9 @@ pre, code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* The chip sets line-height: 1; a clipped name needs room for g, p and y,
+     which WebKit's own line box may not give. */
+  line-height: 1.5;
 }
 .project-context-worktree {
   display: inline-flex;
@@ -2620,6 +2623,7 @@ pre, code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.5;
 }
 .project-context-chevron {
   flex: none;
@@ -2919,12 +2923,13 @@ pre, code {
 }
 
 /* Clipped text keeps its descenders: at the picker's line-height of 1 its
-   box would cut g, p and y. Centred in a fixed-height button, the taller box
-   moves no glyph. */
+   box would cut g, p and y. An explicit taller line box (WebKit's `normal`
+   can still be shorter than the font's descender) centred in a fixed-height
+   button moves no glyph. */
 .project-picker-label,
 .project-picker-path,
 .project-picker-name {
-  line-height: normal;
+  line-height: 1.5;
 }
 
 .project-picker-note {

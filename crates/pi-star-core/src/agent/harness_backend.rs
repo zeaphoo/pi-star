@@ -282,6 +282,10 @@ impl HarnessBackend {
         // pi's `steeringMode` / `followUpMode`, from the same settings file the
         // Node engine reads: a project's `.pi/settings.json` wins over global.
         let queue_modes = crate::settings::effective_queue_modes(config, &cwd);
+        // Retry budgets come from the same `retry.*` settings as the Node
+        // engine: agent-level retries (default 3) and provider-level retries
+        // (default 0), so QuickPI behaves like standard PI here.
+        let retry = crate::settings::effective_retry_settings(config, &cwd);
         let options = AgentHarnessOptions {
             model,
             thinking_level: parse_thinking(&thinking),
@@ -289,8 +293,19 @@ impl HarnessBackend {
             tools,
             system_prompt: Some(system_prompt),
             resources: AgentHarnessResources::default(),
-            stream_options: AgentHarnessStreamOptions::default(),
-            retry: RetryPolicy::default(),
+            stream_options: AgentHarnessStreamOptions {
+                max_retries: Some(retry.provider_max_retries),
+                max_retry_delay: Some(std::time::Duration::from_millis(
+                    retry.provider_max_retry_delay_ms,
+                )),
+                ..AgentHarnessStreamOptions::default()
+            },
+            retry: RetryPolicy {
+                enabled: retry.enabled,
+                max_retries: retry.max_retries,
+                base_delay_ms: retry.base_delay_ms,
+                max_agent_delay_ms: retry.max_agent_delay_ms,
+            },
             compaction: CompactionSettings::default(),
             steering_mode: queue_mode(queue_modes.steering_mode),
             follow_up_mode: queue_mode(queue_modes.follow_up_mode),

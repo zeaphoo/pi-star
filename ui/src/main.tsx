@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { PwaRegistration } from "@/components/PwaRegistration";
+import { RootErrorBoundary } from "@/components/RootErrorBoundary";
 import { installFetchPolicy } from "@/lib/api-fetch";
 import { installContextMenuPolicy } from "@/lib/context-menu/policy";
 import Home from "@/app/page";
@@ -27,7 +28,9 @@ const page = window.location.pathname === "/login" ? <LoginPage /> : <Home />;
 
 createRoot(root).render(
   <StrictMode>
-    {page}
-    <PwaRegistration />
+    <RootErrorBoundary>
+      {page}
+      <PwaRegistration />
+    </RootErrorBoundary>
   </StrictMode>,
 );

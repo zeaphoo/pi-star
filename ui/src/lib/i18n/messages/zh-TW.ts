@@ -616,6 +616,7 @@ export const zhTWLocale: LocalePlugin = {
     "directoryPicker.showHiddenFolders": "顯示隱藏資料夾",
     "directoryPicker.folderCount": "資料夾：{count}",
     "directoryPicker.noSubdirectories": "沒有子目錄",
+    "directoryPicker.noMatchingFolders": "沒有符合的資料夾",
     "directoryPicker.openBeforeSelecting": "選擇前請先開啟此路徑",
     "directoryPicker.selectCurrentDirectory": "選擇目前目錄",
     "directoryPicker.selectThisFolder": "選擇此資料夾",

@@ -301,6 +301,84 @@ pub fn update_queue_modes(config: &Config, body: &Value) -> Result<QueueModes> {
     Ok(queue_modes(config))
 }
 
+/// pi's `retry.*` settings: the agent-level retry budget and the provider's
+/// own request-retry budget. Defaults mirror pi's `settings-defaults.js`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetrySettings {
+    pub enabled: bool,
+    pub max_retries: u32,
+    pub base_delay_ms: u64,
+    pub max_agent_delay_ms: u64,
+    pub provider_max_retries: u32,
+    pub provider_max_retry_delay_ms: u64,
+}
+
+impl Default for RetrySettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_retries: 3,
+            base_delay_ms: 2_000,
+            max_agent_delay_ms: 60_000,
+            provider_max_retries: 0,
+            provider_max_retry_delay_ms: 60_000,
+        }
+    }
+}
+
+/// A numeric setting, accepting the whole numbers JSON carries and ignoring
+/// negative, non-finite values.
+fn retry_number(value: Option<&Value>) -> Option<u64> {
+    let number = value.and_then(Value::as_f64)?;
+    (number.is_finite() && number >= 0.0).then(|| number.round() as u64)
+}
+
+impl RetrySettings {
+    /// The keys `settings` sets, over this policy; absent keys keep the
+    /// defaults or the values an earlier layer gave them.
+    fn with_overrides(mut self, settings: &Value) -> Self {
+        let Some(retry) = settings.get("retry") else {
+            return self;
+        };
+        if let Some(enabled) = retry.get("enabled").and_then(Value::as_bool) {
+            self.enabled = enabled;
+        }
+        if let Some(value) = retry_number(retry.get("maxRetries")) {
+            self.max_retries = value.min(u32::MAX as u64) as u32;
+        }
+        if let Some(value) = retry_number(retry.get("baseDelayMs")) {
+            self.base_delay_ms = value;
+        }
+        if let Some(value) = retry_number(retry.get("maxAgentDelayMs")) {
+            self.max_agent_delay_ms = value;
+        }
+        if let Some(provider) = retry.get("provider") {
+            if let Some(value) = retry_number(provider.get("maxRetries")) {
+                self.provider_max_retries = value.min(u32::MAX as u64) as u32;
+            }
+            if let Some(value) = retry_number(provider.get("maxRetryDelayMs")) {
+                self.provider_max_retry_delay_ms = value;
+            }
+        }
+        self
+    }
+}
+
+/// The global `retry.*` settings.
+pub fn retry_settings(config: &Config) -> RetrySettings {
+    RetrySettings::default().with_overrides(&read_settings(config))
+}
+
+/// The global `retry.*`, with a project's `.pi/settings.json` overriding the
+/// keys it sets, as it does for pi.
+pub fn effective_retry_settings(config: &Config, cwd: &Path) -> RetrySettings {
+    let retry = retry_settings(config);
+    match read_json(&cwd.join(".pi").join("settings.json")) {
+        Some(project) => retry.with_overrides(&project),
+        None => retry,
+    }
+}
+
 pub fn tools_settings(config: &Config) -> ToolSettings {
     let settings = read_settings(config);
     let default_tools = settings
@@ -676,5 +754,78 @@ mod trust_tests {
         let own_skills = cwd.join(".agents").join("skills");
         fs::create_dir_all(&own_skills).unwrap();
         assert!(has_trust_requiring_project_resources(&cwd));
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    fn config(dir: &Path) -> Config {
+        Config::new(Some(dir.to_path_buf()), None).unwrap()
+    }
+
+    #[test]
+    fn retry_defaults_match_pi() {
+        let temp = tempfile::tempdir().unwrap();
+        let retry = retry_settings(&config(temp.path()));
+        assert!(retry.enabled);
+        assert_eq!(retry.max_retries, 3);
+        assert_eq!(retry.base_delay_ms, 2_000);
+        assert_eq!(retry.max_agent_delay_ms, 60_000);
+        // pi keeps provider retries off by default.
+        assert_eq!(retry.provider_max_retries, 0);
+        assert_eq!(retry.provider_max_retry_delay_ms, 60_000);
+    }
+
+    #[test]
+    fn a_project_overrides_only_the_retry_keys_it_sets() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(
+            temp.path().join("settings.json"),
+            json!({"retry": {
+                "maxRetries": 5,
+                "baseDelayMs": 1_000,
+                "provider": {"maxRetries": 2}
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let cwd = temp.path().join("project");
+        fs::create_dir_all(cwd.join(".pi")).unwrap();
+        fs::write(
+            cwd.join(".pi").join("settings.json"),
+            json!({"retry": {"enabled": false, "maxAgentDelayMs": 5_000}}).to_string(),
+        )
+        .unwrap();
+
+        let retry = effective_retry_settings(&config(temp.path()), &cwd);
+        assert!(!retry.enabled);
+        assert_eq!(retry.max_retries, 5);
+        assert_eq!(retry.base_delay_ms, 1_000);
+        assert_eq!(retry.max_agent_delay_ms, 5_000);
+        assert_eq!(retry.provider_max_retries, 2);
+        assert_eq!(retry.provider_max_retry_delay_ms, 60_000);
+    }
+
+    #[test]
+    fn invalid_retry_numbers_keep_the_default() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(
+            temp.path().join("settings.json"),
+            json!({"retry": {
+                "enabled": "yes",
+                "maxRetries": -1,
+                "baseDelayMs": "soon",
+                "provider": {"maxRetries": 1.6}
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let retry = retry_settings(&config(temp.path()));
+        assert!(retry.enabled);
+        assert_eq!(retry.max_retries, 3);
+        assert_eq!(retry.base_delay_ms, 2_000);
+        assert_eq!(retry.provider_max_retries, 2, "1.6 rounds to 2");
     }
 }
