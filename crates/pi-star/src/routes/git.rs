@@ -421,6 +421,8 @@ pub async fn add_worktree(
         Ok(path) => path,
         Err(response) => return response,
     };
+    // The new worktree changes how its cwd resolves: drop cached identities.
+    pi_star_core::project::invalidate_project_cache();
     state.roots.add(&worktree_path);
     no_store(json!({ "path": worktree_path.to_string_lossy(), "branch": branch }))
 }
@@ -491,7 +493,11 @@ pub async fn remove_worktree(
         Err(response) => return response,
     };
     match outcome {
-        Ok(()) => no_store(json!({ "success": true })),
+        Ok(()) => {
+            // The removed worktree's cwd now resolves elsewhere: drop caches.
+            pi_star_core::project::invalidate_project_cache();
+            no_store(json!({ "success": true }))
+        }
         Err(response) => response,
     }
 }

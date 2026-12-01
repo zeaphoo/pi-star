@@ -113,10 +113,8 @@ declare global {
   }
 }
 
-function sessionListUrl(summary: boolean, force: boolean): string {
-  if (summary) return "/api/sessions?summary=1";
-  if (force) return "/api/sessions?force=1";
-  return "/api/sessions";
+function sessionListUrl(summary: boolean): string {
+  return summary ? "/api/sessions?summary=1" : "/api/sessions?details=1";
 }
 
 /** How a pick in the sidebar opens a session. */
@@ -544,11 +542,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     forgetRetiredSidebarKeys();
   }, []);
 
-  const loadSessions = useCallback(async (showLoading = false, force = false, summary = false) => {
+  const loadSessions = useCallback(async (showLoading = false, summary = false) => {
     const loadId = ++sessionLoadIdRef.current;
     try {
       if (showLoading) setLoading(true);
-      const res = await fetch(sessionListUrl(summary, force), {
+      const res = await fetch(sessionListUrl(summary), {
         cache: "no-store",
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -603,18 +601,18 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       // Header/stat metadata is enough to select the URL session and paint the
       // sidebar. Hydrate exact counts, names, and first messages once the
       // selected chat has had a chance to start loading.
-      void loadSessions(true, false, true).then(() => {
+      void loadSessions(true, true).then(() => {
         if (!active) return;
         detailsHydrationTimerRef.current = setTimeout(() => {
           detailsHydrationTimerRef.current = null;
-          if (active) void loadSessions(false, true);
+          if (active) void loadSessions();
         }, SESSION_DETAILS_HYDRATION_DELAY_MS);
       });
     } else {
       // Every refreshKey bump follows a change the server already invalidated
       // the list for (a run's agent_end, a fork, a delete, a name, a new
-      // session). Forcing would rescan again and bump the version, so every
-      // other open tab would reload the list once more.
+      // session). The details read is incremental: unchanged transcripts reuse
+      // the index, so this does not re-parse their contents.
       void loadSessions();
     }
 

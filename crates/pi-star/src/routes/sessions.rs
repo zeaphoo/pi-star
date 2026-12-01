@@ -27,13 +27,18 @@ use crate::state::AppState;
 
 #[derive(Debug, Deserialize, Default)]
 pub struct ListQuery {
-    #[serde(rename = "force")]
-    _force: Option<String>,
+    /// Full sidebar details (`messageCount`, `firstMessage`, relation).
+    /// The list is summary-only unless a client explicitly asks for them.
+    details: Option<String>,
+    /// Kept for older clients: `summary=0` asks for details, `summary=1` for
+    /// the header-only listing.
     summary: Option<String>,
 }
 
 pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQuery>) -> Response {
-    let summary = query.summary.as_deref() == Some("1");
+    // Default to the cheap listing: a naked `/api/sessions` must not parse
+    // every transcript. The sidebar hydrates details once it has painted.
+    let summary = query.details.as_deref() != Some("1") && query.summary.as_deref() != Some("0");
     let index = state.session_index.clone();
     let config = state.config.clone();
     let sessions = match blocking(move || index.scan(&config, summary)).await {
@@ -126,7 +131,10 @@ pub async fn get_session(
         // `/entries`, `/stats`) already reads it. A wrapper used to shadow the
         // file here, which made this one route disagree with the rest and left
         // `?force=1` with nothing to rebuild.
-        let entries = session.entries.clone();
+        //
+        // Borrow the entries: cloning the whole transcript here doubled the
+        // peak heap of opening a large session. Every builder below only reads.
+        let entries = &session.entries;
         let info = session.info();
         let leaf_id = session.leaf_id();
         let tail = tail_query
@@ -134,7 +142,7 @@ pub async fn get_session(
             .clamp(1, session::MAX_TAIL);
         let mut context = build_context(
             &build_id,
-            &entries,
+            entries,
             leaf_id.as_deref(),
             tail,
             before.as_deref(),
@@ -143,13 +151,13 @@ pub async fn get_session(
         );
         attach_transcript_notices(
             &mut context,
-            &entries,
+            entries,
             leaf_id.as_deref(),
             &notices_config,
             &session.header.cwd,
         );
-        let tree = build_tree(&entries);
-        let stats = compute_stats(&entries);
+        let tree = build_tree(entries);
+        let stats = compute_stats(entries);
         let tool_names = entries
             .iter()
             .find(|entry| {
@@ -160,7 +168,7 @@ pub async fn get_session(
             .and_then(|entry| entry.pointer("/data/tools").cloned());
         let latest = entries.last().and_then(entry_id).unwrap_or_default();
         let revision = format!("{}:{}:{}", info.modified, entries.len(), latest);
-        let total_ms = total_active_ms(&entries);
+        let total_ms = total_active_ms(entries);
         Ok((
             info, leaf_id, context, tree, stats, tool_names, revision, total_ms,
         ))

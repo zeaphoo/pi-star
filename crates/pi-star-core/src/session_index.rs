@@ -65,7 +65,12 @@ impl SessionIndex {
                         && cached.info.details_pending != Some(true)
                 };
                 if reusable {
-                    next.insert(key, cached.clone());
+                    let mut entry = cached.clone();
+                    // Project identity is derived from the cwd, not from this
+                    // file: never reuse it from the index, or a `git init` or a
+                    // new worktree would leave the row in its old group.
+                    entry.info.clear_project();
+                    next.insert(key, entry);
                     continue;
                 }
             }
@@ -91,11 +96,13 @@ impl SessionIndex {
                         let info = if summary {
                             session::read_header_only_info(&path)
                         } else {
-                            session::read_session(&path)
-                                .ok()
-                                .map(|session| session.info())
+                            // Streaming row read: a transcript must not be
+                            // materialized just to refresh the sidebar.
+                            session::read_session_info(&path)
                         };
                         if let (Some(info), Some((size, mtime_ms))) = (info, fingerprint) {
+                            let mut info = info;
+                            info.clear_project();
                             parsed.lock().push((
                                 key.clone(),
                                 CachedInfo {
@@ -125,8 +132,15 @@ impl SessionIndex {
             changed = true;
         }
 
-        let mut sessions: Vec<SessionInfo> =
-            next.values().map(|entry| entry.info.clone()).collect();
+        let mut sessions: Vec<SessionInfo> = next
+            .values()
+            .map(|entry| {
+                let mut info = entry.info.clone();
+                let cwd = info.cwd.clone();
+                info.attach_project(&cwd);
+                info
+            })
+            .collect();
         sessions.sort_by(|a, b| b.modified.cmp(&a.modified));
         *self.entries.lock() = next;
         if changed {
@@ -159,7 +173,8 @@ impl SessionIndex {
         *last = SystemTime::now();
         let file = IndexFile {
             // Bump when `SessionInfo` gains fields/relations the cache must not keep stale.
-            version: 2,
+            // v3 stores rows without the derived project identity.
+            version: 3,
             entries: self.entries.lock().clone(),
         };
         if let Ok(bytes) = serde_json::to_vec(&file) {
@@ -188,7 +203,7 @@ fn load_index(path: &Path) -> HashMap<String, CachedInfo> {
     let Ok(file) = serde_json::from_str::<IndexFile>(&text) else {
         return HashMap::new();
     };
-    if file.version != 2 {
+    if file.version != 3 {
         return HashMap::new();
     }
     file.entries

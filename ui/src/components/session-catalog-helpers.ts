@@ -11,12 +11,22 @@ import type { SessionInfo } from "@/lib/types";
  * title still survive until the next listing carries them.
  */
 export function mergeCatalogRow(current: SessionInfo, refreshed: SessionInfo): SessionInfo {
-  return {
+  const merged: SessionInfo = {
     ...current,
     ...refreshed,
     detailsPending: refreshed.detailsPending,
-    relation: refreshed.relation,
+    relation: refreshed.detailsPending
+      ? (refreshed.relation ?? current.relation)
+      : refreshed.relation,
     branch: refreshed.branch,
     isWorktree: refreshed.isWorktree,
   };
+  if (refreshed.detailsPending) {
+    // A summary row carries empty placeholders, not a request to clear what a
+    // full listing already loaded. Details will replace these once hydrated.
+    merged.name = refreshed.name ?? current.name;
+    merged.messageCount = current.messageCount;
+    merged.firstMessage = current.firstMessage;
+  }
+  return merged;
 }

@@ -1022,7 +1022,7 @@ export function AppShell() {
       adopt({ sessions: sessionCatalog });
       return;
     }
-    void fetch("/api/sessions")
+    void fetch("/api/sessions?summary=1")
       .then((r) => (r.ok ? (r.json() as Promise<{ sessions: SessionInfo[] }>) : null))
       .then(adopt)
       .catch(() => {
@@ -1226,14 +1226,25 @@ export function AppShell() {
   // handleCwdChange relies on. Hydrate it from the session list so switching
   // worktrees right after creating a session doesn't close the chat.
   const hydrateSelectedSession = useCallback((sessionId: string) => {
-    void fetch("/api/sessions", { cache: "no-store" })
+    // Only the project identity is needed here. A summary listing must not
+    // overwrite the selected session's already loaded counts and title.
+    void fetch("/api/sessions?summary=1", { cache: "no-store" })
       .then((r) => (r.ok ? (r.json() as Promise<{ sessions: SessionInfo[] }>) : null))
       .then((d) => {
         const full = d?.sessions.find((s) => s.id === sessionId);
         if (!full) return;
         setSelectedSession((prev) => (
           prev?.id === sessionId
-            ? { ...prev, ...full, transient: full.transient ?? false }
+            ? {
+                ...prev,
+                path: full.path || prev.path,
+                cwd: full.cwd || prev.cwd,
+                projectRoot: full.projectRoot,
+                projectKey: full.projectKey,
+                branch: full.branch,
+                isWorktree: full.isWorktree,
+                transient: full.transient ?? false,
+              }
             : prev
         ));
       })

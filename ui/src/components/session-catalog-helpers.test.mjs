@@ -23,6 +23,22 @@ test("a hydrated row clears the pending marker the first paint set", () => {
   assert.equal(merged.firstMessage, "real first message");
 });
 
+test("a summary refresh keeps the details a full listing already loaded", () => {
+  const hydrated = row({
+    name: "Named",
+    messageCount: 12,
+    firstMessage: "real first message",
+    relation: { kind: "subagent", parentSessionId: "p1" },
+  });
+  const summary = row({ detailsPending: true, messageCount: 0, firstMessage: "" });
+  const merged = mergeCatalogRow(hydrated, summary);
+  assert.equal(merged.detailsPending, true);
+  assert.equal(merged.name, "Named");
+  assert.equal(merged.messageCount, 12);
+  assert.equal(merged.firstMessage, "real first message");
+  assert.deepEqual(merged.relation, hydrated.relation);
+});
+
 test("dropped optional keys are cleared, not inherited", () => {
   const current = row({
     relation: { kind: "fork" },

@@ -428,10 +428,27 @@ async fn sessions_list_read_and_pagination() {
     let fixture = write_fixture();
     let app = router(&fixture).await;
 
+    // The bare list is the cheap sidebar listing and carries no transcript
+    // details; only an explicit details request parses the file.
     let (status, body) = call(
         app.clone(),
         Request::builder()
             .uri("/api/sessions")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let sessions = body["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["id"], fixture.session_id);
+    assert_eq!(sessions[0]["detailsPending"], true);
+    assert_eq!(sessions[0]["messageCount"], 0);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri("/api/sessions?details=1")
             .body(Body::empty())
             .unwrap(),
     )
@@ -4512,7 +4529,7 @@ async fn quickpi_subagent_runs_end_to_end_with_fake_model() {
     let (status, list) = call(
         app,
         Request::builder()
-            .uri("/api/sessions")
+            .uri("/api/sessions?details=1")
             .body(Body::empty())
             .unwrap(),
     )

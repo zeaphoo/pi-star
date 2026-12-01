@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::config::{Config, session_file_for_id};
-use crate::project::{ProjectInfo, project_key};
+use crate::project::{project_key, resolve_project};
 
 pub const DEFAULT_TAIL: usize = 50;
 pub const MAX_TAIL: usize = 1000;
@@ -58,6 +58,28 @@ pub struct SessionInfo {
     pub is_worktree: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transient: Option<bool>,
+}
+
+impl SessionInfo {
+    /// Project identity is derived from the cwd and the filesystem, not from
+    /// the session file. Drop it before a row is cached on disk, so a `git`
+    /// change (a new repo, a new worktree) regroups the row on the next list.
+    pub fn clear_project(&mut self) {
+        self.project_root = None;
+        self.project_key = None;
+        self.branch = None;
+        self.is_worktree = None;
+    }
+
+    /// Resolve the project identity of `cwd` onto this row (cached per cwd
+    /// for a short TTL; see `project::resolve_project`).
+    pub fn attach_project(&mut self, cwd: &str) {
+        let project = resolve_project(Path::new(cwd));
+        self.project_root = Some(project.project_root.clone());
+        self.project_key = Some(project_key(Path::new(&project.project_root)));
+        self.branch = project.branch;
+        self.is_worktree = Some(project.is_worktree);
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,7 +151,6 @@ impl SessionFile {
             .ok()
             .map(format_time)
             .unwrap_or_else(|| self.header.timestamp.clone());
-        let project = ProjectInfo::for_cwd(Path::new(&self.header.cwd));
         let parent_path = self.header.parent_session.clone();
         let parent_session_id = parent_path.as_deref().and_then(|path| {
             read_header(Path::new(path))
@@ -201,7 +222,7 @@ impl SessionFile {
                 })
         });
         let first = self.first_user_text();
-        SessionInfo {
+        let mut info = SessionInfo {
             path: self.path.to_string_lossy().into_owned(),
             id: self.header.id.clone(),
             cwd: self.header.cwd.clone(),
@@ -217,12 +238,14 @@ impl SessionFile {
             details_pending: None,
             parent_session_id,
             relation,
-            project_root: Some(project.project_root.clone()),
-            project_key: Some(project_key(Path::new(&project.project_root))),
-            branch: project.branch,
-            is_worktree: Some(project.is_worktree),
+            project_root: None,
+            project_key: None,
+            branch: None,
+            is_worktree: None,
             transient: Some(false),
-        }
+        };
+        info.attach_project(&self.header.cwd);
+        info
     }
 }
 
@@ -323,6 +346,156 @@ pub fn read_session(path: &Path) -> Result<SessionFile> {
     })
 }
 
+/// Read one session's list row without materializing its transcript.
+///
+/// `read_session(path)?.info()` parses every line into `serde_json::Value` and
+/// keeps the whole vector, so a large transcript costs hundreds of megabytes
+/// just to learn its message count and title. This walks the file once and
+/// keeps the same fields `SessionFile::info()` reports.
+pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
+    let file = fs::File::open(path).ok()?;
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let header: SessionHeader = serde_json::from_str(line.trim()).ok()?;
+    if header.kind != "session" {
+        return None;
+    }
+
+    let mut message_count = 0usize;
+    let mut first_message: Option<String> = None;
+    let mut name: Option<String> = None;
+    let mut subagent_status: Option<String> = None;
+    let mut subagent: Option<(String, String, String, Option<String>)> = None;
+    let mut subagent_seen = false;
+
+    for line in reader.lines() {
+        let Ok(line) = line else {
+            break;
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let value: Value = match serde_json::from_str(&line) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
+                continue;
+            }
+        };
+        if entry_type(&value) == Some("session") {
+            continue;
+        }
+        match entry_type(&value) {
+            Some("message") => {
+                message_count += 1;
+                if first_message.is_none()
+                    && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
+                {
+                    first_message = Some(message_text(&value));
+                }
+            }
+            Some("session_info") => {
+                name = value.get("name").and_then(Value::as_str).map(str::to_owned);
+            }
+            Some("custom") => match value.get("customType").and_then(Value::as_str) {
+                Some("pi-star:subagent-status") => {
+                    subagent_status = value
+                        .pointer("/data/status")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                }
+                Some("pi-star:subagent") if !subagent_seen => {
+                    subagent_seen = true;
+                    if let Some(data) = value.get("data") {
+                        subagent = Some((
+                            data.get("parentSessionId")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                            data.get("profile")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                            data.get("description")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                            data.get("status")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned),
+                        ));
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    let parent_session_id = header.parent_session.as_deref().and_then(|path| {
+        read_header(Path::new(path))
+            .ok()
+            .map(|header| header.id)
+            .or_else(|| {
+                Path::new(path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.rsplit('_').next().unwrap_or(s).to_string())
+            })
+    });
+    let relation = subagent
+        .map(
+            |(parent_session_id, profile, description, inline_status)| SessionRelation::Subagent {
+                parent_session_id,
+                profile,
+                description,
+                status: subagent_status
+                    .or(inline_status)
+                    .unwrap_or_else(|| "completed".to_string()),
+            },
+        )
+        .or_else(|| {
+            header
+                .parent_session
+                .as_ref()
+                .map(|_| SessionRelation::Fork {
+                    origin_session_id: parent_session_id.clone(),
+                })
+        });
+    let modified = fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .map(format_time)
+        .unwrap_or_else(|| header.timestamp.clone());
+    let cwd = header.cwd.clone();
+    let first = first_message.unwrap_or_default();
+    let mut info = SessionInfo {
+        path: path.to_string_lossy().into_owned(),
+        id: header.id,
+        cwd: header.cwd,
+        name,
+        created: header.timestamp,
+        modified,
+        message_count,
+        first_message: if first.is_empty() {
+            "(no messages)".to_string()
+        } else {
+            first
+        },
+        details_pending: None,
+        parent_session_id,
+        relation,
+        project_root: None,
+        project_key: None,
+        branch: None,
+        is_worktree: None,
+        transient: Some(false),
+    };
+    info.attach_project(&cwd);
+    Some(info)
+}
+
 pub fn resolve_session_path(config: &Config, id: &str) -> Option<PathBuf> {
     session_file_for_id(&config.sessions_dir, id).or_else(|| {
         let path = PathBuf::from(id);
@@ -393,8 +566,7 @@ pub fn read_header_only_info(path: &Path) -> Option<SessionInfo> {
         .ok()
         .map(format_time)
         .unwrap_or_else(|| header.timestamp.clone());
-    let project = ProjectInfo::for_cwd(Path::new(&header.cwd));
-    Some(SessionInfo {
+    let mut info = SessionInfo {
         path: path.to_string_lossy().into_owned(),
         id: header.id.clone(),
         cwd: header.cwd.clone(),
@@ -411,12 +583,14 @@ pub fn read_header_only_info(path: &Path) -> Option<SessionInfo> {
             .map(|_| SessionRelation::Fork {
                 origin_session_id: None,
             }),
-        project_root: Some(project.project_root.clone()),
-        project_key: Some(project_key(Path::new(&project.project_root))),
-        branch: project.branch,
-        is_worktree: Some(project.is_worktree),
+        project_root: None,
+        project_key: None,
+        branch: None,
+        is_worktree: None,
         transient: Some(false),
-    })
+    };
+    info.attach_project(&header.cwd);
+    Some(info)
 }
 
 pub fn append_lines(path: &Path, values: &[Value]) -> Result<()> {
@@ -1256,6 +1430,48 @@ mod tests {
         assert!(read_entry(&path, "nope").unwrap().is_none());
         // The session header is not an entry.
         assert!(read_entry(&path, "s1").unwrap().is_none());
+    }
+
+    #[test]
+    fn streaming_info_matches_full_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("s.jsonl");
+        let parent = temp.path().join("parent_1234.jsonl");
+        let header = json!({
+            "type": "session",
+            "id": "s1",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "cwd": "/tmp/repo",
+            "parentSession": parent,
+        });
+        let lines = vec![
+            header.to_string(),
+            json!({"type":"message","id":"e1","message":{"role":"user","content":"hello"}})
+                .to_string(),
+            json!({"type":"message","id":"e2","message":{"role":"assistant","content":"hi"}})
+                .to_string(),
+            json!({"type":"session_info","id":"e3","name":"Named"}).to_string(),
+            json!({
+                "type":"custom",
+                "id":"e4",
+                "customType":"pi-star:subagent",
+                "data":{"parentSessionId":"p1","profile":"explore","description":"look"},
+            })
+            .to_string(),
+            json!({
+                "type":"custom",
+                "id":"e5",
+                "customType":"pi-star:subagent-status",
+                "data":{"status":"completed"},
+            })
+            .to_string(),
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+
+        let streamed =
+            serde_json::to_value(read_session_info(&path).expect("streamed info")).unwrap();
+        let full = serde_json::to_value(read_session(&path).unwrap().info()).unwrap();
+        assert_eq!(streamed, full);
     }
 
     #[test]
