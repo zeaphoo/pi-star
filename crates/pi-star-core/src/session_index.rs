@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
@@ -30,6 +30,9 @@ pub struct SessionIndex {
     entries: Mutex<HashMap<String, CachedInfo>>,
     dirty: AtomicBool,
     last_persist: Mutex<SystemTime>,
+    /// Bumped whenever the listing's contents change. The sidebar's light poll
+    /// reads it without scanning, so an unchanged catalogue costs no reload.
+    version: AtomicU64,
 }
 
 impl SessionIndex {
@@ -41,7 +44,18 @@ impl SessionIndex {
             entries: Mutex::new(entries),
             dirty: AtomicBool::new(false),
             last_persist: Mutex::new(UNIX_EPOCH),
+            version: AtomicU64::new(0),
         }
+    }
+
+    /// The current listing generation. A list scan that changed something, a
+    /// delete or a clear bumps it; an unchanged scan leaves it alone.
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Relaxed)
+    }
+
+    fn bump_version(&self) {
+        self.version.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn scan(&self, config: &Config, summary: bool) -> Vec<SessionInfo> {
@@ -145,6 +159,7 @@ impl SessionIndex {
         *self.entries.lock() = next;
         if changed {
             self.dirty.store(true, Ordering::Relaxed);
+            self.bump_version();
         }
         self.maybe_persist();
         sessions
@@ -153,12 +168,14 @@ impl SessionIndex {
     pub fn invalidate(&self, path: &Path) {
         self.entries.lock().remove(path.to_string_lossy().as_ref());
         self.dirty.store(true, Ordering::Relaxed);
+        self.bump_version();
         self.maybe_persist();
     }
 
     pub fn clear(&self) {
         self.entries.lock().clear();
         self.dirty.store(true, Ordering::Relaxed);
+        self.bump_version();
         self.maybe_persist();
     }
 
@@ -257,15 +274,27 @@ mod tests {
         let first = json!({"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"first"}});
         std::fs::write(&path, format!("{}\n{}\n", header, first)).unwrap();
         let index = SessionIndex::new(&config);
+        assert_eq!(index.version(), 0);
         let sessions = index.scan(&config, false);
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].message_count, 1);
         assert_eq!(sessions[0].first_message, "first");
+        let first_version = index.version();
+        assert_eq!(first_version, 1, "the first scan changed the catalogue");
+
+        // Nothing changed: the running poll must not think the list moved.
+        let sessions = index.scan(&config, false);
+        assert_eq!(sessions[0].message_count, 1);
+        assert_eq!(index.version(), first_version);
 
         let second = json!({"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"assistant","content":"second"}});
         std::fs::write(&path, format!("{}\n{}\n{}\n", header, first, second)).unwrap();
         let sessions = index.scan(&config, false);
         assert_eq!(sessions[0].message_count, 2);
+        assert!(
+            index.version() > first_version,
+            "a changed file bumps the version"
+        );
         assert!(config.agent_dir.join("pi-star-session-index.json").exists());
     }
 }

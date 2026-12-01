@@ -45,11 +45,9 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
         Ok(sessions) => sessions,
         Err(response) => return response,
     };
-    let version = sessions
-        .iter()
-        .map(|session| session.modified.clone())
-        .max()
-        .unwrap_or_default();
+    // Same numeric generation the running poll returns. A timestamp or an
+    // uptime here never matches it, so every poll looked like a list change.
+    let version = state.session_index.version();
     let mut running = state.agents.running_ids();
     let mut awaiting = state.agents.awaiting_input_ids();
     running.extend(state.pi_rpc.running_ids());

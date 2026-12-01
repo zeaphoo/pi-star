@@ -444,6 +444,10 @@ async fn sessions_list_read_and_pagination() {
     assert_eq!(sessions[0]["id"], fixture.session_id);
     assert_eq!(sessions[0]["detailsPending"], true);
     assert_eq!(sessions[0]["messageCount"], 0);
+    assert!(
+        body["sessionListVersion"].is_u64(),
+        "the running poll's numeric version must match the list's"
+    );
 
     let (status, body) = call(
         app.clone(),
@@ -3529,6 +3533,8 @@ for line in sys.stdin:
         }}), flush=True)
     elif kind == "prompt":
         print(json.dumps({"id": request_id, "type": "response", "command": "prompt", "success": True, "data": {"disposition": "started"}}), flush=True)
+        # Fire-and-forget extension UI: no response and no close ever follows.
+        print(json.dumps({"type": "extension_ui_request", "id": "status-1", "method": "setStatus", "statusKey": "fake", "statusText": "working"}), flush=True)
         print(json.dumps({"type": "agent_start"}), flush=True)
         print(json.dumps({"type": "message_start", "message": {"role": "assistant", "content": []}}), flush=True)
         print(json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "hello"}]}}), flush=True)
@@ -3588,6 +3594,10 @@ for line in sys.stdin:
             .unwrap()
             .unwrap();
         match event.get("type").and_then(Value::as_str) {
+            Some("agent_start") => assert!(
+                session.pending_extension_ui_ids().is_empty(),
+                "a fire-and-forget UI request must not look like awaiting input"
+            ),
             Some("message_end") => saw_message_end = true,
             Some("prompt_done") => {
                 saw_prompt_done = true;
@@ -3598,6 +3608,8 @@ for line in sys.stdin:
     }
     assert!(saw_message_end);
     assert!(saw_prompt_done);
+    assert!(session.pending_extension_ui_ids().is_empty());
+    assert!(!session.is_awaiting_input());
     assert!(completed.load(std::sync::atomic::Ordering::SeqCst));
     let tools = session.send(&json!({"type": "get_tools"})).await.unwrap();
     assert_eq!(tools[0]["name"], "read");

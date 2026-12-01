@@ -533,7 +533,7 @@ pub async fn running(State(state): State<Arc<AppState>>) -> Response {
         }
     }
     no_store(json!({
-        "sessionListVersion": state.started.elapsed().as_millis() as u64,
+        "sessionListVersion": state.session_index.version(),
         "runningSessionIds": running,
         "awaitingInputSessionIds": awaiting,
         "completionNotificationSuppressedSessionIds": [],
@@ -548,7 +548,7 @@ pub async fn lease(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<St
         session.touch();
         return no_store(json!({
             "running": session.is_running(),
-            "awaitingInput": !session.pending_extension_ui_ids().is_empty(),
+            "awaitingInput": session.is_awaiting_input(),
             "subagentsActive": false,
             "backend": backend.id(),
             "state": with_backend(session.state_json(), backend),

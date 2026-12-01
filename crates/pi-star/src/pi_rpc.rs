@@ -138,6 +138,19 @@ impl PiControl {
     }
 }
 
+/// Whether an extension UI request parks the run until a person answers it.
+///
+/// `notify`, `setStatus`, `setWidget` and `setTitle` are fire-and-forget: pi
+/// never waits for a response and never sends a close for them. Counting
+/// them as pending left every session that used one marked awaiting forever.
+fn is_blocking_extension_ui_request(event: &Value) -> bool {
+    match event.get("method").and_then(Value::as_str) {
+        Some("select" | "confirm" | "input" | "editor") => true,
+        Some("custom") => event.get("closed").and_then(Value::as_bool) != Some(true),
+        _ => false,
+    }
+}
+
 pub struct PiRpcSession {
     identity: Mutex<PiIdentity>,
     pub cwd: PathBuf,
@@ -230,7 +243,9 @@ impl PiRpcSession {
             match record.get("type").and_then(Value::as_str) {
                 Some("response") => self.handle_response(record),
                 Some("extension_ui_request") => {
-                    if let Some(id) = record.get("id").and_then(Value::as_str) {
+                    if is_blocking_extension_ui_request(&record)
+                        && let Some(id) = record.get("id").and_then(Value::as_str)
+                    {
                         self.state.lock().pending_ui.insert(id.to_string());
                     }
                     let _ = self.events.send(record);
@@ -245,7 +260,11 @@ impl PiRpcSession {
             }
         }
         self.fail_all("pi rpc process exited");
-        self.state.lock().running = false;
+        {
+            let mut state = self.state.lock();
+            state.running = false;
+            state.pending_ui.clear();
+        }
         let _ = self.events.send(json!({"type":"session_shutdown"}));
     }
 
@@ -259,6 +278,14 @@ impl PiRpcSession {
             let data = record.get("data").cloned().unwrap_or(Value::Null);
             if pending.command == "get_state" {
                 self.set_state(data.clone());
+            }
+            // A `prompt` answered as `handled` was a command, not an agent
+            // run: its handler is done, so any dialog it opened is gone even
+            // when pi resolved it internally on a timeout and sent no close.
+            if pending.command == "prompt"
+                && data.get("disposition").and_then(Value::as_str) == Some("handled")
+            {
+                self.state.lock().pending_ui.clear();
             }
             let _ = pending.sender.send(Ok(data));
         } else {
@@ -290,6 +317,10 @@ impl PiRpcSession {
                 {
                     let mut state = self.state.lock();
                     state.running = false;
+                    // A settled run cannot still be parked on a dialog. This
+                    // also drops a blocking request pi resolved on its own
+                    // timeout without emitting `extension_ui_closed`.
+                    state.pending_ui.clear();
                     if let Some(object) = state.state.as_object_mut() {
                         object.insert("isStreaming".into(), Value::Bool(false));
                         object.insert("isPromptRunning".into(), Value::Bool(false));
@@ -508,6 +539,12 @@ impl PiRpcSession {
 
     pub fn pending_extension_ui_ids(&self) -> Vec<String> {
         self.state.lock().pending_ui.iter().cloned().collect()
+    }
+
+    /// A blocking dialog is open. Non-blocking extension UI requests never
+    /// reach `pending_ui`; see [`is_blocking_extension_ui_request`].
+    pub fn is_awaiting_input(&self) -> bool {
+        !self.state.lock().pending_ui.is_empty()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Value> {
@@ -895,7 +932,7 @@ impl PiRpcRegistry {
         self.sessions
             .lock()
             .values()
-            .filter(|session| !session.pending_extension_ui_ids().is_empty())
+            .filter(|session| session.is_awaiting_input())
             .map(|session| session.id())
             .collect()
     }
@@ -1139,5 +1176,38 @@ impl PiRpcRegistry {
         let id = session.id();
         self.sessions.lock().insert(id, session.clone());
         Ok(session)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_dialogs_that_wait_for_a_person_are_blocking() {
+        for method in ["select", "confirm", "input", "editor"] {
+            assert!(
+                is_blocking_extension_ui_request(&json!({"method": method})),
+                "{method} waits for an answer"
+            );
+        }
+        assert!(is_blocking_extension_ui_request(
+            &json!({"method": "custom"})
+        ));
+        assert!(!is_blocking_extension_ui_request(
+            &json!({"method": "custom", "closed": true})
+        ));
+        for method in [
+            "notify",
+            "setStatus",
+            "setWidget",
+            "setTitle",
+            "set_editor_text",
+        ] {
+            assert!(
+                !is_blocking_extension_ui_request(&json!({"method": method})),
+                "{method} is fire-and-forget"
+            );
+        }
     }
 }
