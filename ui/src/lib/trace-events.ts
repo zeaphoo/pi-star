@@ -15,6 +15,8 @@
  * entries, and those are exactly the events a trace is for.
  */
 
+import { stripAnsi } from "./ansi";
+
 /** Rail column a row belongs to. */
 export type TraceLane = "input" | "model" | "tool" | "meta";
 
@@ -156,14 +158,15 @@ export function traceFirstLine(text: string): string {
  * carries no text.
  */
 export function traceText(content: unknown): string {
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return stripAnsi(content);
   if (!Array.isArray(content)) return "";
   const parts: string[] = [];
   for (const raw of content) {
     const block = asRecord(raw);
     if (!block || block.type !== "text") continue;
     const text = asString(block.text);
-    if (text) parts.push(text);
+    // Tool output keeps the ANSI its command printed; a row and the detail panel are HTML text.
+    if (text) parts.push(stripAnsi(text));
   }
   return parts.join("\n");
 }
@@ -523,12 +526,12 @@ export function buildTraceEvents(
       const block = asRecord(content[blockIndex]);
       if (!block) continue;
       if (block.type === "text") {
-        const text = asString(block.text);
+        const text = stripAnsi(asString(block.text));
         if (text) textParts.push(text);
         continue;
       }
       if (block.type === "thinking") {
-        const thinking = traceFirstLine(asString(block.thinking));
+        const thinking = traceFirstLine(stripAnsi(asString(block.thinking)));
         if (!thinking) continue;
         thinkingRows.push({
           ...base,

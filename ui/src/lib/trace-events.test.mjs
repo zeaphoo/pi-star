@@ -362,3 +362,15 @@ test("summarizeTraceEvents counts turns, calls, errors and tool time", () => {
   assert.equal(counts.totalDurationMs, 42);
   assert.equal(counts.subcalls, 0);
 });
+test("a tool result's ANSI escapes do not reach a row or the detail panel", () => {
+  const events = buildTraceEvents([
+    user("u1", "go"),
+    assistant("a1", [call("c1", "bash", { command: "./verify.sh" })]),
+    toolResult("r1", "c1", "syntax OK\n\x1b[33m== 目标\x1b[0m\n\x1b[31m  ✘ failed\x1b[0m"),
+  ]);
+  const row = events.find((event) => event.kind === "toolCall");
+  assert.equal(row?.result, "syntax OK");
+  assert.equal(row?.toolResult?.text, "syntax OK\n== 目标\n  ✘ failed");
+  assert.ok(!row?.toolResult?.text.includes("\x1b"));
+  assert.equal(traceText([{ type: "text", text: "\x1b[2m  curl 失败\x1b[0m" }]), "  curl 失败");
+});

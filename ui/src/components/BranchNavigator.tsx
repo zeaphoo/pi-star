@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import type { BranchPreview, SessionEntry, SessionTreeNode } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
+import { stripAnsi } from "@/lib/ansi";
 
 interface Props {
   tree: SessionTreeNode[];
@@ -132,7 +133,9 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
   const { node: rep, skipped, branchPreview, labelEntry } = compressChain(node);
   const isActive = activePathIds.has(rep.entry.id);
   const isOnPath = activePathIds.has(node.entry.id) || activePathIds.has(rep.entry.id);
-  const label = branchPreview?.text ?? getLabel(labelEntry);
+  // A label can be a tool result's text, which keeps the ANSI its command printed; a browser
+  // draws the escape byte as a missing glyph and the rest of the sequence as text.
+  const label = stripAnsi(branchPreview?.text ?? getLabel(labelEntry));
   const role = branchPreview
     ? branchPreview.role ?? null
     : isMessageEntry(labelEntry)

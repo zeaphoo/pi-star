@@ -1,3 +1,5 @@
+import { stripAnsi } from "./ansi";
+
 const MAX_PROGRESS_LENGTH = 500;
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -10,10 +12,13 @@ export function getToolExecutionProgress(partialResult: unknown): string | null 
   const content = partialResult.content;
   if (!Array.isArray(content)) return null;
 
-  const text = content
-    .filter((block) => isObject(block) && block.type === "text" && typeof block.text === "string")
-    .map((block) => block.text as string)
-    .join("\n");
+  // A bash tool's partial output keeps the ANSI its command printed; the phase label is HTML text.
+  const text = stripAnsi(
+    content
+      .filter((block) => isObject(block) && block.type === "text" && typeof block.text === "string")
+      .map((block) => block.text as string)
+      .join("\n"),
+  );
   const lines = text.split(/\r?\n/);
   let latest = "";
   for (let index = lines.length - 1; index >= 0; index -= 1) {

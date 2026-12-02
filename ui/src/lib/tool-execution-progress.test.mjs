@@ -30,3 +30,9 @@ test("bounds long progress lines while preserving the latest text", () => {
   assert.match(progress, /^\.\.\./);
   assert.match(progress, /-latest$/);
 });
+
+test("drops the ANSI a command printed, so the phase label shows its text and not `[33m`", () => {
+  assert.equal(getToolExecutionProgress({
+    content: [{ type: "text", text: "step 1\n\x1b[33m== 目标\x1b[0m" }],
+  }), "== 目标");
+});

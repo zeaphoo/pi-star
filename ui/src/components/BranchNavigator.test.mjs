@@ -209,3 +209,35 @@ test("a locked navigator keeps the tree readable but offers no branch to switch 
   assert.equal((locked.match(/cursor:pointer/g) ?? []).length, 1);
   assert.equal((locked.match(/cursor:default/g) ?? []).length, 2);
 });
+
+test("branch labels drop the ANSI a tool result carried, from either preview", () => {
+  const toolResult = {
+    type: "message",
+    id: "r1",
+    parentId: "u1",
+    timestamp: "t",
+    message: { role: "toolResult", content: "\x1b[33m== 目标\x1b[0m" },
+  };
+  const render = (child) => renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(BranchNavigator, {
+      tree: [node(msg("u1", "user", "go"), [child, node(msg("a2", "assistant", "other"))])],
+      activeLeafId: "r1",
+      onLeafChange() {},
+      open: true,
+      hasSession: true,
+      locked: false,
+    }),
+  ));
+
+  // The label from the entry's own text...
+  const fromEntry = render(node(toolResult));
+  assert.match(fromEntry, /== 目标/);
+  assert.ok(!fromEntry.includes("\x1b[33m"), "no escape sequence as text");
+
+  // ...and the bounded preview pi-core computes on the Rust side.
+  const fromPreview = render({ ...node(toolResult), branchPreview: { role: null, text: "\x1b[2m  curl 失败\x1b[0m" } });
+  assert.match(fromPreview, /curl 失败/);
+  assert.ok(!fromPreview.includes("\x1b[2m"), "no escape sequence as text");
+});

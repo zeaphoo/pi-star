@@ -1144,3 +1144,28 @@ test("one column names a deleted file's section by its old path", () => {
   assert.ok(!html.includes("/dev/null"));
   assert.ok(!html.includes("a/gone.ts"));
 });
+
+test("a tool result's ANSI escapes are stripped instead of drawn as `[33m` text", (t) => {
+  const block = { type: "toolCall", toolCallId: "call-ansi-1", toolName: "bash", input: { command: "./verify.sh" } };
+  setToolCallExpanded(block.toolCallId, true);
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+  const html = renderMessage({
+    role: "assistant",
+    provider: "anthropic",
+    model: "claude-test",
+    content: [block],
+  }, {
+    toolResults: new Map([[block.toolCallId, {
+      role: "toolResult",
+      toolCallId: block.toolCallId,
+      toolName: "bash",
+      content: [{ type: "text", text: "\x1b[33m== 目标 http://127.0.0.1:9020\x1b[0m\n\x1b[31m  ✘ 无响应\x1b[0m" }],
+      isError: false,
+    }]]),
+  });
+  const text = textOf(html);
+  assert.match(text, /== 目标 http:\/\/127\.0\.0\.1:9020/);
+  assert.match(text, /✘ 无响应/);
+  assert.ok(!html.includes("\x1b"), "no escape byte reaches the DOM");
+  assert.ok(!text.includes("[33m") && !text.includes("[0m"), "no SGR body left behind as text");
+});

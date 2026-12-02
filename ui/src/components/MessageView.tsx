@@ -1313,8 +1313,11 @@ function ToolCallBlock({ block, result, duration, onOpenSubagent }: { block: Too
 
   // Result display
   const resultContent = result ? (codemode ? stripCodemodeHeader(result.content) : result.content) : [];
+  // Tool output keeps the ANSI its command printed (pi's bash tool passes the raw stream through),
+  // and a browser draws the escape byte as a missing glyph with the rest of the sequence as text
+  // (`[33m...`). Same reason `TextBlock` strips it (#1753): this is terminal text, not markup.
   const joinedResultText = result
-    ? resultContent.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n")
+    ? stripAnsi(resultContent.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n"))
     : null;
   const resultText = mcpLabel && joinedResultText !== null ? prettyMcpResultText(joinedResultText) : joinedResultText;
   const resultImages = getMessageImages(resultContent);
