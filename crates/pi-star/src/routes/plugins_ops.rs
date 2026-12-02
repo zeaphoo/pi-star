@@ -25,82 +25,20 @@ pub enum SourceKind {
 }
 
 pub fn parse_source(source: &str) -> Result<ParsedSource> {
-    let trimmed = source.trim();
-    if trimmed.is_empty() {
-        return Err(anyhow!("source is required"));
-    }
-    if let Some(value) = trimmed.strip_prefix("npm:") {
-        return Ok(ParsedSource {
-            original: format!("npm:{value}"),
-            kind: SourceKind::Npm(value.to_string()),
-        });
-    }
-    if let Some(value) = trimmed.strip_prefix("git:") {
-        let url = if let Some(rest) = value.strip_prefix("github:") {
-            format!("https://github.com/{rest}")
-        } else {
-            value.to_string()
-        };
-        let (host, path) = git_host_path(&url)?;
-        return Ok(ParsedSource {
-            original: format!("git:{value}"),
-            kind: SourceKind::Git { url, host, path },
-        });
-    }
-    if trimmed.starts_with("https://")
-        || trimmed.starts_with("http://")
-        || trimmed.starts_with("git@")
-    {
-        let (host, path) = git_host_path(trimmed)?;
-        return Ok(ParsedSource {
-            original: trimmed.to_string(),
-            kind: SourceKind::Git {
-                url: trimmed.to_string(),
-                host,
-                path,
-            },
-        });
-    }
-    if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("~/") {
-        let path = if let Some(rest) = trimmed.strip_prefix("~/") {
-            pi_star_core::settings::home_dir()
-                .unwrap_or_default()
-                .join(rest)
-        } else {
-            PathBuf::from(trimmed)
-        };
-        return Ok(ParsedSource {
-            original: trimmed.to_string(),
-            kind: SourceKind::Local(path),
-        });
-    }
+    let parsed = pi_star_core::resources::parse_package_source(source)?;
+    let kind = match parsed.kind {
+        pi_star_core::resources::PackageSourceKind::Npm { name, spec } => {
+            SourceKind::Npm(spec.map_or(name.clone(), |spec| format!("{name}@{spec}")))
+        }
+        pi_star_core::resources::PackageSourceKind::Git { url, host, path } => {
+            SourceKind::Git { url, host, path }
+        }
+        pi_star_core::resources::PackageSourceKind::Local(path) => SourceKind::Local(path),
+    };
     Ok(ParsedSource {
-        original: format!("npm:{trimmed}"),
-        kind: SourceKind::Npm(trimmed.to_string()),
+        original: parsed.original,
+        kind,
     })
-}
-
-fn git_host_path(url: &str) -> Result<(String, String)> {
-    let normalized = url
-        .trim_start_matches("git+")
-        .trim_end_matches(".git")
-        .trim_end_matches('/');
-    if let Some(rest) = normalized.strip_prefix("git@") {
-        let (host, path) = rest
-            .split_once(':')
-            .ok_or_else(|| anyhow!("invalid git source"))?;
-        return Ok((host.to_string(), path.to_string()));
-    }
-    let parsed = reqwest::Url::parse(normalized).map_err(|_| anyhow!("invalid git source"))?;
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| anyhow!("invalid git source"))?
-        .to_string();
-    let path = parsed.path().trim_start_matches('/').to_string();
-    if path.is_empty() {
-        return Err(anyhow!("invalid git source"));
-    }
-    Ok((host, path))
 }
 
 pub fn install_path(
@@ -341,4 +279,34 @@ fn package_source(entry: &Value) -> Option<&str> {
     entry
         .as_str()
         .or_else(|| entry.get("source").and_then(Value::as_str))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The installer and the resolver share one parser: the settings shorthand
+    /// pi writes must also be installable/updatable from the same entry.
+    #[test]
+    fn git_shorthand_source_is_parsed_like_pi() {
+        let parsed = parse_source("git:github.com/obra/superpowers").unwrap();
+        assert_eq!(parsed.original, "git:github.com/obra/superpowers");
+        match parsed.kind {
+            SourceKind::Git { url, host, path } => {
+                assert_eq!(url, "https://github.com/obra/superpowers");
+                assert_eq!(host, "github.com");
+                assert_eq!(path, "obra/superpowers");
+            }
+            other => panic!("expected a git source, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn npm_sources_keep_their_spec_for_the_installer() {
+        let parsed = parse_source("npm:demo-package@1.2.3").unwrap();
+        match parsed.kind {
+            SourceKind::Npm(spec) => assert_eq!(spec, "demo-package@1.2.3"),
+            other => panic!("expected an npm source, got {other:?}"),
+        }
+    }
 }
