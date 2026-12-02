@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Added
 
 - **历史提交的图片对比 / Image diffs in history**：历史标签中的二进制图片不再只显示“无法显示文本变更”，
@@ -29,6 +31,28 @@
   GitHub Desktop 一样拖动分隔条调整宽度，宽度按面板分别记忆。
   English: The changed-files rail, the history commit list and a commit's file list can be resized
   by dragging their separators, as in GitHub Desktop; each pane remembers its own width.
+
+- **技能发现与 pi 对齐（pi-star 修复）/ Skill discovery aligned with pi (fixed in pi-star)**：
+  pi-star 之前无法解析 pi 写入 `settings.json` 的 `git:github.com/owner/repo` 简写，导致通过 git
+  安装的包（例如 superpowers）里的技能全部消失；现在按 pi 的规则解析该简写（以及 `ssh://`、
+  `git://` 与 `@ref`），安装、更新与资源解析共用同一个解析器。技能收集也按 pi 的
+  `collectSkillEntries` 实现：`.pi` 根目录的散装 `.md` 算技能、`.agents` 根目录只认子目录里的
+  `.md`，并遵守根目录以下的 `.gitignore` / `.ignore` / `.fdignore`。这是 pi-star 侧的修复，
+  上游 pi 本身行为正确。
+  English: pi-star could not parse the `git:github.com/owner/repo` shorthand pi writes into
+  `settings.json`, so every skill inside a git-installed package (superpowers, for example)
+  disappeared; the shorthand (plus `ssh://`, `git://` and `@ref`) now parses the way pi does, and
+  install, update and resource resolution share one parser. Skill collection now follows pi's
+  `collectSkillEntries`: loose `.md` files in a `.pi` root are skills, `.agents` roots only take
+  markdown nested in subdirectories, and `.gitignore` / `.ignore` / `.fdignore` below the root are
+  honoured. This is a pi-star-side fix; upstream pi already behaves correctly.
+
+- **作用域与路径修正（pi-star 修复）/ Scope and path fixes (fixed in pi-star)**：
+  用户自己的 `~/.agents/skills` 不再被祖先扫描当成项目技能，保持「全局」作用域，也不再受项目
+  信任门控；包内技能的路径不再出现 `/./`（`./skills` 这类 manifest 条目），与 pi 报告的路径一致。
+  English: The user's own `~/.agents/skills` is no longer picked up by the ancestor walk as a
+  project skill, so it stays global and is not gated by project trust, and package skill paths no
+  longer contain `/./` for manifest entries like `./skills`, matching the paths pi reports.
 
 ## [0.2.0] - 2026-11-30
 
@@ -579,7 +603,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.3.0
 [0.2.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.2.0
 [0.1.0-rc.8]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.8
 [0.1.0-rc.7]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.7
