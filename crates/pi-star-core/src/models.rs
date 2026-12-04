@@ -870,6 +870,24 @@ pub fn provider_endpoint(config: &Config, provider: &str) -> Option<ProviderEndp
     Some(ProviderEndpoint { api, base_url, key })
 }
 
+/// The key a request for `provider` uses right now: models.json's `apiKey` for
+/// a custom provider, else the stored credential in auth.json, else an
+/// environment variable pi accepts. Read at request time so a key saved while a
+/// session is open applies to its next message.
+pub fn provider_api_key(config: &Config, provider: &str) -> Option<String> {
+    let configured = read_json(&config.models_path())
+        .and_then(|models| {
+            models
+                .get("providers")
+                .and_then(|providers| providers.get(provider))
+                .and_then(|entry| entry.get("apiKey"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .and_then(|key| resolve_config_value(&key));
+    configured.or_else(|| credential_key(config, provider))
+}
+
 /// A provider's key, as a request can use it: the stored key or OAuth access
 /// token, else an environment variable pi accepts for that provider. A key that
 /// is a `!command` or a `$VAR` template is not resolved here — the request would
@@ -1476,6 +1494,43 @@ mod tests {
             Some(true)
         );
         assert_eq!(stored_key_resolves(&json!({"type": "api_key"})), None);
+    }
+
+    #[test]
+    fn the_request_key_comes_from_config_before_anything_ambient() {
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: the test owns this variable's name while it runs.
+        unsafe { std::env::set_var("PI_STAR_TEST_CFG_KEY", "sk-from-env") };
+        std::fs::write(
+            dir.path().join("auth.json"),
+            json!({ "mock": { "type": "api_key", "key": "sk-stored" } }).to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None).unwrap();
+        // A stored credential is the value, with no environment involved.
+        assert_eq!(
+            provider_api_key(&config, "mock").as_deref(),
+            Some("sk-stored")
+        );
+        // A models.json entry is the user's explicit configuration, and its
+        // template reads the environment the user named.
+        std::fs::write(
+            dir.path().join("models.json"),
+            json!({ "providers": { "mock": { "apiKey": "$PI_STAR_TEST_CFG_KEY" } } }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            provider_api_key(&config, "mock").as_deref(),
+            Some("sk-from-env")
+        );
+        // Nothing stored or configured, but pi accepts an env key: pi parity.
+        unsafe { std::env::set_var("DEEPSEEK_API_KEY", "sk-ambient") };
+        assert_eq!(
+            provider_api_key(&config, "deepseek").as_deref(),
+            Some("sk-ambient")
+        );
+        unsafe { std::env::remove_var("DEEPSEEK_API_KEY") };
+        assert_eq!(provider_api_key(&config, "deepseek"), None);
     }
 
     #[test]

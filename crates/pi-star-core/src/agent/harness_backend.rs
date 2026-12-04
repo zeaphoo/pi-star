@@ -1088,10 +1088,15 @@ fn model_from_def(def: &ModelDef) -> Model {
 
 /// Provider wrapper that reports the pi-star provider id instead of the wire
 /// implementation's fixed id (AnthropicProvider always reports "anthropic").
+///
+/// It also hands each request the key its provider has *now*: a session outlives
+/// the key it was opened with, and pi reads the credential per request rather
+/// than pinning it at startup.
 struct NamedProvider {
     id: String,
     models: Vec<Model>,
     inner: Arc<dyn Provider>,
+    config: Config,
 }
 
 #[async_trait::async_trait]
@@ -1108,7 +1113,12 @@ impl Provider for NamedProvider {
         ctx: &pi_star_ai::types::Context,
         opts: &pi_star_ai::provider::SimpleStreamOptions,
     ) -> pi_star_ai::event_stream::AssistantMessageEventStream {
-        self.inner.stream_simple(model, ctx, opts).await
+        // Nothing configured now keeps what the provider was opened with.
+        let mut opts = opts.clone();
+        if let Some(key) = crate::models::provider_api_key(&self.config, &self.id) {
+            opts.api_key = Some(key);
+        }
+        self.inner.stream_simple(model, ctx, &opts).await
     }
 }
 
@@ -1165,6 +1175,7 @@ fn build_providers(config: &Config, _cwd: &Path) -> Result<Vec<Arc<dyn Provider>
             id: provider,
             models: model_list,
             inner,
+            config: config.clone(),
         }));
     }
     Ok(out)
