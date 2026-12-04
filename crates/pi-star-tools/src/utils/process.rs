@@ -217,12 +217,11 @@ pub fn output_with_timeout_capped(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::io::ErrorKind;
 
-    #[cfg(unix)]
     #[test]
     fn kills_a_command_that_exceeds_the_deadline() {
         let started = Instant::now();
