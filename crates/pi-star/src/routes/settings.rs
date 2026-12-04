@@ -706,7 +706,10 @@ pub async fn discover(
         .get("api")
         .and_then(Value::as_str)
         .unwrap_or("openai-completions");
-    let api_key = provider.get("apiKey").and_then(Value::as_str);
+    let api_key = provider
+        .get("apiKey")
+        .and_then(Value::as_str)
+        .and_then(models::resolve_config_value);
     let url = if base_url.trim_end_matches('/').ends_with("/v1") {
         format!("{}/models", base_url.trim_end_matches('/'))
     } else {
@@ -803,7 +806,11 @@ pub async fn test_model(
         .get("baseUrl")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let api_key = provider.get("apiKey").and_then(Value::as_str);
+    // A template or `!command` key is resolved before the request, as pi does.
+    let api_key = provider
+        .get("apiKey")
+        .and_then(Value::as_str)
+        .and_then(models::resolve_config_value);
     if base_url.is_empty() {
         return bad_request("Base URL is required");
     }

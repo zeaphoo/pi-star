@@ -328,28 +328,38 @@ pub fn stored_key_resolves(entry: &Value) -> Option<bool> {
         return Some(true);
     }
     let key = entry.get("key").and_then(Value::as_str)?;
-    if let Some(command) = key.strip_prefix('!') {
-        return Some(resolve_key_command_cached(command));
-    }
-    Some(!missing_env_names(key).into_iter().next().is_some())
+    Some(resolve_config_value(key).is_some())
 }
 
-static KEY_COMMAND_CACHE: Lazy<parking_lot::Mutex<HashMap<String, bool>>> =
+/// A stored credential as a request needs it: `!command` runs and its stdout is
+/// the key, `$VAR`/`${VAR}` are read from the environment (`$$` and `$!` escape
+/// a literal), anything else is the key itself. This is pi's
+/// `resolveConfigValue`, and the Rust engine has to do it too — sending the
+/// template itself gets the provider's 401.
+pub fn resolve_config_value(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if let Some(command) = raw.strip_prefix('!') {
+        return key_command_output_cached(command);
+    }
+    expand_env_template(raw)
+}
+
+static KEY_COMMAND_CACHE: Lazy<parking_lot::Mutex<HashMap<String, Option<String>>>> =
     Lazy::new(|| parking_lot::Mutex::new(HashMap::new()));
 
-fn resolve_key_command_cached(command: &str) -> bool {
+fn key_command_output_cached(command: &str) -> Option<String> {
     if let Some(cached) = KEY_COMMAND_CACHE.lock().get(command) {
-        return *cached;
+        return cached.clone();
     }
-    let resolved = resolve_key_command(command);
+    let resolved = key_command_output(command);
     KEY_COMMAND_CACHE
         .lock()
-        .insert(command.to_string(), resolved);
+        .insert(command.to_string(), resolved.clone());
     resolved
 }
 
 /// `sh -c command`, or `cmd /C` on Windows, with pi's 10 second deadline.
-fn resolve_key_command(command: &str) -> bool {
+fn key_command_output(command: &str) -> Option<String> {
     let mut process = if cfg!(windows) {
         let mut process = std::process::Command::new("cmd");
         process.arg("/C").arg(command);
@@ -361,65 +371,69 @@ fn resolve_key_command(command: &str) -> bool {
     };
     process.env("LC_ALL", "C");
     crate::sanitize_std_command(&mut process);
-    let Ok(output) = pi_star_tools::utils::process::output_with_timeout(
+    let output = pi_star_tools::utils::process::output_with_timeout(
         &mut process,
         std::time::Duration::from_secs(10),
-    ) else {
-        return false;
-    };
-    output.status.success() && !String::from_utf8_lossy(&output.stdout).trim().is_empty()
+    )
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!value.is_empty()).then_some(value)
 }
 
-/// The `$VAR` / `${VAR}` names a literal key reads, as pi's template parser
-/// finds them (`$$` and `$!` are escapes, not references).
-fn missing_env_names(value: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut chars = value.char_indices().peekable();
-    while let Some((index, ch)) = chars.next() {
+/// `$VAR` / `${VAR}` interpolation, as pi's `parseConfigValueTemplate` reads it.
+fn expand_env_template(raw: &str) -> Option<String> {
+    let chars = raw.chars().collect::<Vec<_>>();
+    let mut out = String::with_capacity(raw.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let ch = chars[index];
         if ch != '$' {
+            out.push(ch);
+            index += 1;
             continue;
         }
-        let Some(&(next_index, next)) = chars.peek() else {
-            break;
-        };
-        match next {
-            '$' | '!' => {
-                chars.next();
+        match chars.get(index + 1) {
+            Some('$') | Some('!') => {
+                out.push(chars[index + 1]);
+                index += 2;
             }
-            '{' => {
-                let rest = &value[next_index + 1..];
-                let Some(end) = rest.find('}') else { continue };
-                let name = &rest[..end];
-                if is_env_name(name) {
-                    names.push(name.to_string());
+            Some('{') => {
+                let Some(end) = chars[index + 2..].iter().position(|ch| *ch == '}') else {
+                    out.push('$');
+                    index += 1;
+                    continue;
+                };
+                let end = index + 2 + end;
+                let name = chars[index + 2..end].iter().collect::<String>();
+                if is_env_name(&name) {
+                    out.push_str(&std::env::var(&name).ok()?);
+                } else {
+                    out.extend(&chars[index..=end]);
                 }
-                while let Some((at, _)) = chars.peek() {
-                    if *at <= next_index + 1 + end {
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                }
+                index = end + 1;
             }
             _ => {
-                let rest = &value[next_index..];
-                let len = rest
-                    .chars()
-                    .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-                    .map(char::len_utf8)
-                    .sum::<usize>();
-                let name = &rest[..len];
-                if is_env_name(name) {
-                    names.push(name.to_string());
+                // The longest name pi accepts: a letter or `_`, then word chars.
+                let mut end = index + 1;
+                while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_')
+                {
+                    end += 1;
                 }
-                let _ = index;
+                let name = chars[index + 1..end].iter().collect::<String>();
+                if is_env_name(&name) {
+                    out.push_str(&std::env::var(&name).ok()?);
+                    index = end;
+                } else {
+                    out.push('$');
+                    index += 1;
+                }
             }
         }
     }
-    names
-        .into_iter()
-        .filter(|name| std::env::var_os(name).is_none())
-        .collect()
+    Some(out)
 }
 
 fn is_env_name(name: &str) -> bool {
@@ -832,10 +846,7 @@ pub fn provider_endpoint(config: &Config, provider: &str) -> Option<ProviderEndp
             .and_then(Value::as_str)
     };
     let key = from_config("apiKey")
-        // A `!command` or `$VAR` template needs pi's own resolver; the catalog
-        // still answers for the provider without a live list.
-        .filter(|key| !key.starts_with('!') && !key.contains('$'))
-        .map(str::to_owned)
+        .and_then(resolve_config_value)
         .or_else(|| credential_key(config, provider))?;
     // A custom provider names its own api and baseUrl; otherwise the catalog's
     // definition of one of its models says how it is spoken to.
@@ -866,22 +877,31 @@ pub fn provider_endpoint(config: &Config, provider: &str) -> Option<ProviderEndp
 fn credential_key(config: &Config, provider: &str) -> Option<String> {
     let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
     if let Some(entry) = auth.get(provider) {
-        let literal = |value: Option<&Value>| {
+        let raw = |value: Option<&Value>| {
             value
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                .filter(|value| !value.starts_with('!') && !value.contains('$'))
                 .map(str::to_owned)
         };
-        if let Some(key) = literal(entry.get("key")).or_else(|| literal(entry.get("access"))) {
+        // An OAuth access token is already the value; a stored key may be a
+        // template or a command.
+        if let Some(token) = raw(entry.get("access"))
+            && entry.get("type").and_then(Value::as_str) == Some("oauth")
+        {
+            return Some(token);
+        }
+        if let Some(key) = raw(entry.get("key")).and_then(|key| resolve_config_value(&key)) {
             return Some(key);
         }
     }
+    // An environment variable already holds the value; resolving it again would
+    // misread a key that contains a `$`.
     provider_env_api_key_vars(provider)
         .iter()
         .find_map(|name| std::env::var(name).ok())
-        .filter(|value| !value.trim().is_empty())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 /// One model a provider listed, with the display name it gave.
@@ -1459,33 +1479,42 @@ mod tests {
     }
 
     #[test]
-    fn a_key_template_needs_its_environment_variables() {
-        assert!(missing_env_names("sk-literal").is_empty());
-        assert!(missing_env_names("$$escaped $!also").is_empty());
+    fn a_stored_key_resolves_templates_and_commands() {
+        // SAFETY: the test owns these variable names while it runs.
+        unsafe {
+            std::env::set_var("PI_STAR_TEST_KEY", "sk-from-env");
+            std::env::remove_var("PI_STAR_TEST_UNSET");
+        }
         assert_eq!(
-            missing_env_names("${PI_STAR_TEST_UNSET_VAR}"),
-            vec!["PI_STAR_TEST_UNSET_VAR".to_string()]
+            resolve_config_value("sk-literal").as_deref(),
+            Some("sk-literal")
         );
         assert_eq!(
-            missing_env_names("prefix-$PI_STAR_TEST_UNSET_VAR-suffix"),
-            vec!["PI_STAR_TEST_UNSET_VAR".to_string()]
+            resolve_config_value("$PI_STAR_TEST_KEY").as_deref(),
+            Some("sk-from-env")
         );
-        // Several references, and one set next to one unset.
         assert_eq!(
-            missing_env_names("${PI_STAR_TEST_UNSET_VAR}-$PI_STAR_TEST_UNSET_VAR"),
-            vec![
-                "PI_STAR_TEST_UNSET_VAR".to_string(),
-                "PI_STAR_TEST_UNSET_VAR".to_string()
-            ]
+            resolve_config_value("${PI_STAR_TEST_KEY}").as_deref(),
+            Some("sk-from-env")
         );
-        // SAFETY: the test owns this variable's name while it runs.
-        unsafe { std::env::set_var("PI_STAR_TEST_SET_VAR", "value") };
-        assert!(missing_env_names("${PI_STAR_TEST_SET_VAR}").is_empty());
         assert_eq!(
-            missing_env_names("${PI_STAR_TEST_SET_VAR}$PI_STAR_TEST_UNSET_VAR"),
-            vec!["PI_STAR_TEST_UNSET_VAR".to_string()]
+            resolve_config_value("prefix-$PI_STAR_TEST_KEY-suffix").as_deref(),
+            Some("prefix-sk-from-env-suffix")
         );
-        unsafe { std::env::remove_var("PI_STAR_TEST_SET_VAR") };
+        // Escapes are literals; an unset reference resolves to nothing, and
+        // sending the template itself is what earns a provider's 401.
+        assert_eq!(
+            resolve_config_value("$$escaped $!also").as_deref(),
+            Some("$escaped !also")
+        );
+        assert_eq!(resolve_config_value("$PI_STAR_TEST_UNSET"), None);
+        assert_eq!(resolve_config_value("${PI_STAR_TEST_UNSET}"), None);
+        // pi runs a `!command` and takes its stdout.
+        assert_eq!(
+            resolve_config_value("!echo sk-from-command").as_deref(),
+            Some("sk-from-command")
+        );
+        assert_eq!(resolve_config_value("!echo"), None);
     }
 
     #[test]

@@ -1126,7 +1126,12 @@ fn build_providers(config: &Config, _cwd: &Path) -> Result<Vec<Arc<dyn Provider>
     }
     let mut out: Vec<Arc<dyn Provider>> = Vec::new();
     for (provider, models) in grouped {
-        let api_key = models.iter().find_map(|def| def.api_key.clone());
+        // A stored key may be a `$VAR` template or a `!command`; the provider
+        // sends the resolved value, as pi does.
+        let api_key = models
+            .iter()
+            .filter_map(|def| def.api_key.as_deref())
+            .find_map(crate::models::resolve_config_value);
         let api = models
             .iter()
             .find(|def| def.api != "faux")
