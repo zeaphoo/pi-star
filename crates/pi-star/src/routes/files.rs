@@ -29,9 +29,15 @@ pub struct FileQuery {
 
 /// Whether `target` is one of the directories the server admits (a project/
 /// session cwd). Those may be browsed but never renamed or deleted wholesale.
+///
+/// `same_path` resolves both sides: roots keep the plain spelling, while this
+/// target may arrive in either one.
 fn is_allowed_root(state: &AppState, target: &Path) -> bool {
-    let resolved = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
-    state.roots.snapshot().iter().any(|root| root == &resolved)
+    state
+        .roots
+        .snapshot()
+        .iter()
+        .any(|root| pi_star_core::project::same_path(root, target))
 }
 
 /// `DELETE /api/files/{*path}`: remove a file, a symlink or a directory tree.

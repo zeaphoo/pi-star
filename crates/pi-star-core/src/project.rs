@@ -225,6 +225,21 @@ fn git_output(cwd: &Path, args: &[&str]) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Roots are stored in the plain spelling while resolved targets come back
+    /// as `\\?\C:\repo`: `same_path` has to see through the difference, or the
+    /// "never delete a project root" guard stops matching on Windows.
+    #[cfg(windows)]
+    #[test]
+    fn the_verbatim_spelling_names_the_same_path() {
+        let dir = std::env::temp_dir().join("pistar-same-path");
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = crate::config::simplify_path(&dir);
+        let verbatim = canonical(&dir);
+        assert_eq!(same_path(&plain, &verbatim), true);
+        assert_eq!(same_path(&verbatim, &dir), true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn git(dir: &Path, args: &[&str]) {
         let output = Command::new("git")
             .arg("-C")
