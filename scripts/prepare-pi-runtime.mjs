@@ -30,6 +30,8 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { launcherFiles } from "./pi-launcher.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pins = JSON.parse(readFileSync(join(root, "packaging/pi-runtime.json"), "utf8"));
 
@@ -293,34 +295,14 @@ function installTools(toolsDir, work) {
   writeFileSync(join(outDir, "TOOLS-NOTICE.txt"), notices.join("\n"));
 }
 
-// A `pi` command in the runtime's own bin directory: pi-star prepends that
-// directory to PATH, so a shell in the terminal panel runs the same pi the
-// standard backend does. npm's global install writes the same pair of shims;
-// both `pi` (POSIX shells, Git Bash included) and `pi.cmd` (cmd.exe,
-// PowerShell) exist so no shell has to guess.
+// A `pi` command in the runtime's own bin directory, next to fd and rg;
+// pi-star prepends that directory to PATH. See pi-launcher.mjs.
 function installLaunchers(binDir) {
-  const node = platform === "win32" ? "node.exe" : "node";
-  const script = [
-    "#!/bin/sh",
-    "# pi from the runtime this directory belongs to.",
-    'here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
-    `exec "$here/../${node}" "$here/../pi/dist/bundle/cli.js" "$@"`,
-    "",
-  ].join("\n");
-  const piSh = join(binDir, "pi");
-  writeFileSync(piSh, script);
-  if (platform !== "win32") chmodSync(piSh, 0o755);
-
-  if (platform !== "win32") return;
-  writeFileSync(
-    join(binDir, "pi.cmd"),
-    [
-      "@echo off",
-      'setlocal',
-      `"%~dp0..\\${node}" "%~dp0..\\pi\\dist\\bundle\\cli.js" %*`,
-      "",
-    ].join("\r\n"),
-  );
+  for (const file of launcherFiles(platform)) {
+    const path = join(binDir, file.name);
+    writeFileSync(path, file.content);
+    if (file.mode !== null) chmodSync(path, file.mode);
+  }
 }
 
 async function stage() {

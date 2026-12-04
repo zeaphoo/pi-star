@@ -67,7 +67,8 @@ jobs:
           PI_STAR_VERSION="$version" npm run build
       - name: Check packaging scripts
         run: |
-          node --check scripts/prepare-pi-runtime.mjs
+          node --check scripts/*.mjs
+          node --test scripts/*.test.mjs
           bash -n scripts/*.sh
 
   desktop-check:
