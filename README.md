@@ -49,8 +49,8 @@ conversation.
 ## Download
 
 Installers are published on [GitHub Releases](https://github.com/zeaphoo/pi-star/releases). Only the
-desktop app is published; every package bundles Node, the pi CLI, and (on Windows) MinGit. You do not
-need to install Node, pi, or Git first.
+desktop app is published; every package bundles Node, the pi CLI, fd/ripgrep, and (on Windows)
+MinGit. You do not need to install Node, pi, fd, ripgrep, or Git first.
 
 | Platform | Package |
 | --- | --- |

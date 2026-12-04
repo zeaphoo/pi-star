@@ -47,7 +47,7 @@ fi
 if [[ "${SKIP_PI_RUNTIME:-0}" != "1" ]]; then
     node "$ROOT/scripts/prepare-pi-runtime.mjs" --out "$RUNTIME_DIR" --platform darwin --arch "$NODE_ARCH"
 fi
-for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js"; do
+for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg" "$RUNTIME_DIR/bin/fd"; do
     [[ -e "$path" ]] || { echo "pi 运行时缺少 $path" >&2; exit 1; }
 done
 
@@ -68,13 +68,15 @@ const resources = {
   [`${runtime}/node`]: "pi-runtime/node",
   [`${runtime}/pi`]: "pi-runtime/pi",
   [`${runtime}/agent-extension`]: "pi-runtime/agent-extension",
+  [`${runtime}/bin`]: "pi-runtime/bin",
   [`${runtime}/pi-runtime.json`]: "pi-runtime/pi-runtime.json",
   [`${runtime}/NODE-LICENSE`]: "pi-runtime/NODE-LICENSE",
   [`${runtime}/PI-NOTICE`]: "pi-runtime/PI-NOTICE",
+  [`${runtime}/TOOLS-NOTICE.txt`]: "pi-runtime/TOOLS-NOTICE.txt",
   [`${root}/LICENSE`]: "LICENSE",
   [`${root}/NOTICE`]: "NOTICE",
 }
-for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt"]) {
+for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt", "tool-licenses"]) {
   if (fsExists(`${runtime}/${extra}`)) resources[`${runtime}/${extra}`] = `pi-runtime/${extra}`
 }
 fs.writeFileSync(out, JSON.stringify({ bundle: { resources } }))
@@ -92,7 +94,9 @@ for path in \
     "Contents/Resources/pi-runtime/node" \
     "Contents/Resources/pi-runtime/pi/package.json" \
     "Contents/Resources/pi-runtime/agent-extension/index.js" \
-    "Contents/Resources/pi-runtime/agent-extension/subagent-child.js"; do
+    "Contents/Resources/pi-runtime/agent-extension/subagent-child.js" \
+    "Contents/Resources/pi-runtime/bin/rg" \
+    "Contents/Resources/pi-runtime/bin/fd"; do
     [[ -e "$APP_SRC/$path" ]] || { echo "app 缺少 $path" >&2; exit 1; }
 done
 

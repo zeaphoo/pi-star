@@ -7,8 +7,10 @@
  *     node(.exe)             official Node.js runtime
  *     pi/                    @earendil-works/pi-coding-agent + prod deps
  *     agent-extension/       pi-star's host extension (index.js, subagent.js)
+ *     bin/                   fd + ripgrep, used by pi's grep/find tools
+ *     tool-licenses/         fd/ripgrep license files
  *     pi-runtime.json        pinned versions / target
- *     NODE-LICENSE, PI-NOTICE
+ *     NODE-LICENSE, PI-NOTICE, TOOLS-NOTICE.txt
  *
  * The result is gitignored and consumed by scripts/package-*.sh through
  * Tauri's `bundle.resources` injection.
@@ -16,6 +18,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -41,6 +44,8 @@ const arch = arg("arch", process.arch);
 const force = process.argv.includes("--force");
 const nodeVersion = arg("node-version", pins.node);
 const piVersion = arg("pi-version", pins.pi);
+const fdVersion = arg("fd-version", pins.fd);
+const ripgrepVersion = arg("ripgrep-version", pins.ripgrep);
 const minGit = arg("min-git", pins.minGit || "");
 const minGitTag = arg("min-git-tag", pins.minGitTag || `v${minGit}.windows.1`);
 const localNode = arg("node", process.env.PI_RUNTIME_NODE || "");
@@ -61,6 +66,9 @@ const required = [
   join(outDir, "agent-extension/index.js"),
   join(outDir, "agent-extension/subagent.js"),
   join(outDir, "agent-extension/subagent-child.js"),
+  join(outDir, "bin", binName("fd")),
+  join(outDir, "bin", binName("rg")),
+  join(outDir, "TOOLS-NOTICE.txt"),
 ];
 if (platform === "win32") {
   required.push(join(outDir, "git/usr/bin/bash.exe"));
@@ -80,6 +88,8 @@ const fresh =
   meta &&
   meta.node === nodeVersion &&
   meta.pi === piVersion &&
+  meta.fd === fdVersion &&
+  meta.rg === ripgrepVersion &&
   meta.platform === platform &&
   meta.arch === arch &&
   (platform === "win32" ? meta.git === minGit : !meta.git);
@@ -152,6 +162,39 @@ function findFile(dir, name) {
   return null;
 }
 
+function binName(name) {
+  return platform === "win32" ? `${name}.exe` : name;
+}
+
+// Shared by fd and ripgrep; mirrors pi's tools-manager release targets.
+function toolTarget() {
+  const archStr = arch === "arm64" ? "aarch64" : "x86_64";
+  if (platform === "darwin") return `${archStr}-apple-darwin.tar.gz`;
+  if (platform === "linux") return `${archStr}-unknown-linux-musl.tar.gz`;
+  return `${archStr}-pc-windows-msvc.zip`;
+}
+
+const TOOLS = [
+  {
+    name: "fd",
+    binary: "fd",
+    repo: "sharkdp/fd",
+    tagPrefix: "v",
+    version: fdVersion,
+    license: "MIT OR Apache-2.0",
+    assetName: (target) => `fd-v${fdVersion}-${target}`,
+  },
+  {
+    name: "ripgrep",
+    binary: "rg",
+    repo: "BurntSushi/ripgrep",
+    tagPrefix: "",
+    version: ripgrepVersion,
+    license: "MIT OR Unlicense",
+    assetName: (target) => `ripgrep-${ripgrepVersion}-${target}`,
+  },
+];
+
 function nodeArchiveName() {
   const suffix =
     platform === "win32"
@@ -194,6 +237,58 @@ function downloadSync(url, dest) {
   execFileSync("curl", ["-fL", "--retry", "3", "--connect-timeout", "30", "-o", dest, url], {
     stdio: "inherit",
   });
+}
+
+function copyLicenseFiles(dir, dest) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      copyLicenseFiles(path, dest);
+      continue;
+    }
+    if (!/^(LICENSE|UNLICENSE|COPYING|NOTICE)/i.test(entry.name)) continue;
+    mkdirSync(dest, { recursive: true });
+    cpSync(path, join(dest, entry.name));
+  }
+}
+
+// pi's grep/find tools look for rg/fd on PATH and otherwise download them on
+// first use. Shipping the pinned binaries keeps packaged installs working
+// offline (and behind firewalls that block GitHub releases).
+function installTools(toolsDir, work) {
+  rmSync(toolsDir, { recursive: true, force: true });
+  rmSync(join(outDir, "tool-licenses"), { recursive: true, force: true });
+  mkdirSync(toolsDir, { recursive: true });
+
+  const target = toolTarget();
+  const notices = [];
+  for (const tool of TOOLS) {
+    const asset = tool.assetName(target);
+    const url = `https://github.com/${tool.repo}/releases/download/${tool.tagPrefix}${tool.version}/${asset}`;
+    const archive = join(work, asset);
+    downloadSync(url, archive);
+
+    const extracted = join(work, `tool-${tool.name}`);
+    rmSync(extracted, { recursive: true, force: true });
+    if (asset.endsWith(".zip")) {
+      extractZip(archive, extracted);
+    } else {
+      extract(archive, extracted);
+    }
+
+    const fileName = binName(tool.binary);
+    const found = findFile(extracted, fileName);
+    if (!found) throw new Error(`${fileName} not found in ${asset}`);
+    const dest = join(toolsDir, fileName);
+    cpSync(found, dest);
+    if (platform !== "win32") chmodSync(dest, 0o755);
+
+    copyLicenseFiles(extracted, join(outDir, "tool-licenses", tool.name));
+    notices.push(
+      `${tool.name} ${tool.version}\nhttps://github.com/${tool.repo}\nLicense: ${tool.license} (see tool-licenses/${tool.name})\n`,
+    );
+  }
+  writeFileSync(join(outDir, "TOOLS-NOTICE.txt"), notices.join("\n"));
 }
 
 async function stage() {
@@ -280,6 +375,8 @@ async function stage() {
     installMinGit(gitDir, work);
   }
 
+  installTools(join(outDir, "bin"), work);
+
   const piLicense = ["LICENSE", "LICENSE.md", "NOTICE"]
     .map((name) => join(outDir, "pi", name))
     .find(existsSync);
@@ -292,7 +389,15 @@ async function stage() {
   writeFileSync(
     metaPath,
     `${JSON.stringify(
-      { node: nodeVersion, pi: piVersion, git: platform === "win32" ? minGit : null, platform, arch },
+      {
+        node: nodeVersion,
+        pi: piVersion,
+        fd: fdVersion,
+        rg: ripgrepVersion,
+        git: platform === "win32" ? minGit : null,
+        platform,
+        arch,
+      },
       null,
       2,
     )}\n`,
@@ -311,6 +416,16 @@ async function stage() {
     throw new Error(`bundled pi failed to start: ${result.stderr || result.stdout}`);
   }
   const version = (result.stdout || "").trim().split(/\s+/).pop();
+  if (platform === process.platform && arch === process.arch) {
+    for (const tool of TOOLS) {
+      const bin = join(outDir, "bin", binName(tool.binary));
+      const toolResult = spawnSync(bin, ["--version"], { encoding: "utf8" });
+      if (toolResult.status !== 0) {
+        throw new Error(`bundled ${tool.name} failed: ${toolResult.stderr || toolResult.stdout}`);
+      }
+      console.log(`bundled ${tool.name} ready: ${(toolResult.stdout || "").trim().split(/\r?\n/)[0]}`);
+    }
+  }
   if (platform === "win32") {
     const bash = join(outDir, "git/usr/bin/bash.exe");
     const git = join(outDir, "git/cmd/git.exe");

@@ -45,7 +45,8 @@ UI 参考并学习了 [pi-web](https://github.com/agegr/pi-web)（MIT），但�
 ## 下载
 
 安装包发布在 [GitHub Releases](https://github.com/zeaphoo/pi-star/releases)。只发布桌面应用，
-每个安装包都自带 Node、pi CLI 和（Windows）MinGit，无需预装 Node、pi 或 Git。
+每个安装包都自带 Node、pi CLI、fd/ripgrep 和（Windows）MinGit，无需预装 Node、pi、fd、ripgrep
+或 Git。
 
 | 平台 | 安装包 |
 | --- | --- |

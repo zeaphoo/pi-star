@@ -11,6 +11,7 @@ Pi Star 只发布**桌面应用**，不再提供单独的 Linux 服务包。每�
 | Node 运行时 | `pi-runtime/node`（Windows `node.exe`） |
 | pi CLI | `pi-runtime/pi/`（`@earendil-works/pi-coding-agent` + 生产依赖） |
 | pi-star 扩展 | `pi-runtime/agent-extension/`（`index.js`、`subagent.js`、`subagent-child.js`、`package.json`） |
+| fd + ripgrep（全平台） | `pi-runtime/bin/`（`fd`、`rg`） |
 | MinGit（仅 Windows） | `pi-runtime/git/`（Git Bash、git、coreutils） |
 
 Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Windows 为安装目录。
@@ -24,13 +25,15 @@ Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Win
 {
   "node": "22.20.0",
   "pi": "1.7.0",
+  "fd": "10.5.2",
+  "ripgrep": "16.0.0",
   "minGit": "2.56.0.4",
   "minGitTag": "v2.56.0.windows.4"
 }
 ```
 
-升级 pi/Node/MinGit 时同时更新此文件并重新打包。Windows 目标机器不需要预装 Git for
-Windows；`pi-star` 会使用 `pi-runtime/git/bin/bash.exe`，并把 `git`/`cmd`/`usr/bin` 等目录
+升级 pi/Node/fd/ripgrep/MinGit 时同时更新此文件并重新打包。Windows 目标机器不需要预装
+Git for Windows；`pi-star` 会使用 `pi-runtime/git/bin/bash.exe`，并把 `git`/`cmd`/`usr/bin` 等目录
 加入子进程 PATH。`scripts/check-desktop-version.sh` 校验
 `app/Cargo.toml`、`app/tauri.conf.json` 与 workspace 版本；发布 tag 必须是 `v<version>`。
 
@@ -67,11 +70,14 @@ node scripts/prepare-pi-runtime.mjs --out app/pi-runtime --platform darwin --arc
 ```
 
 它从 nodejs.org 下载固定版本 Node，`npm pack` 固定版本 pi，`npm install --omit=dev`
-安装生产依赖，复制 `agent-extension/`；Windows 上还会解压 MinGit。已准备且元数据一致时
+安装生产依赖，复制 `agent-extension/`，并下载固定版本的 fd/ripgrep 放进 `bin/`；Windows 上
+还会解压 MinGit。`pi-star` 会把 `pi-runtime/bin` 前置到子进程 PATH，pi 的 `grep`/`find` 直接
+使用内置二进制，不再在首次调用时联网下载（离线或防火墙环境会失败）。已准备且元数据一致时
 自动跳过。MinGit 采用 GPL-2.0，安装包内附带 `GIT-LICENSE.txt`/`GIT-NOTICE.txt`，源码地址
-为 <https://github.com/git-for-windows/git>。安装包同时带上项目的 `LICENSE`（Apache-2.0）与
-`NOTICE`（含 pi-web、pi-rust 的 MIT 署名和字体许可），落在资源目录（Linux
-`/usr/lib/PiStar/`、macOS `Contents/Resources/`、Windows 与主程序同目录）。
+为 <https://github.com/git-for-windows/git>。fd/ripgrep 的许可证位于
+`pi-runtime/tool-licenses/`，版本与上游地址记录在 `TOOLS-NOTICE.txt`。安装包同时带上项目的
+`LICENSE`（Apache-2.0）与 `NOTICE`（含 pi-web、pi-rust 的 MIT 署名和字体许可），落在资源目录
+（Linux `/usr/lib/PiStar/`、macOS `Contents/Resources/`、Windows 与主程序同目录）。
 
 ## 产物命名
 

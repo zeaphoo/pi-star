@@ -8,6 +8,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **内置 fd / ripgrep / Bundled fd and ripgrep**：安装包在 `pi-runtime/bin` 内置固定版本的
+  `fd` 与 `rg`，`pi-star` 会把该目录前置到子进程 PATH；pi 的 `grep`/`find` 不再需要首次调用时
+  从 GitHub 下载，离线或防火墙环境也能用。版本固定在 `packaging/pi-runtime.json`，许可证与
+  上游地址随包附带。
+  English: Installers now ship pinned `fd` and `rg` binaries in `pi-runtime/bin`, which `pi-star`
+  prepends to the child PATH; pi's `grep`/`find` tools no longer download a binary on first use,
+  so they also work offline or behind a firewall. Versions are pinned in
+  `packaging/pi-runtime.json`, and the licenses and upstream URLs ship with the package.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

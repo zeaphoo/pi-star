@@ -250,9 +250,10 @@ Packaging (current platform):
 ./scripts/package-mac.sh              # .app + dmg
 ```
 
-The script order is: prepare `pi-runtime` (Node + pi + agent-extension + Windows MinGit) → build the
-UI → build the release `pi-star` with embedded UI → Tauri installers. Before releasing, add the
-changes under `## [<version>]` in `CHANGELOG.md`; the release body is generated from that section.
+The script order is: prepare `pi-runtime` (Node + pi + agent-extension + fd/ripgrep + Windows
+MinGit) → build the UI → build the release `pi-star` with embedded UI → Tauri installers. Before
+releasing, add the changes under `## [<version>]` in `CHANGELOG.md`; the release body is generated
+from that section.
 `pi-star` and `pi-runtime/` are injected through a temporary `bundle.resources`: on Linux they land
 in `/usr/lib/PiStar/`, on macOS in `Contents/Resources/`, and on Windows next to `PiStarApp.exe`.
 Artifacts go to `dist/<os>/`. Linux **only ships the desktop app**; there is no separate server

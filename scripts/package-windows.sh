@@ -53,7 +53,7 @@ if [[ "${SKIP_PI_RUNTIME:-0}" != "1" ]]; then
     # path against the current drive.
     node "$ROOT/scripts/prepare-pi-runtime.mjs" --out "$RUNTIME_WIN" --platform win32 --arch "$WIN_ARCH"
 fi
-for path in "$RUNTIME_DIR/node.exe" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js"; do
+for path in "$RUNTIME_DIR/node.exe" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg.exe" "$RUNTIME_DIR/bin/fd.exe"; do
     [[ -e "$path" ]] || { echo "pi 运行时缺少 $path" >&2; exit 1; }
 done
 
@@ -93,13 +93,15 @@ const resources = {
   [source(runtime, "node.exe")]: "pi-runtime/node.exe",
   [source(runtime, "pi")]: "pi-runtime/pi",
   [source(runtime, "agent-extension")]: "pi-runtime/agent-extension",
+  [source(runtime, "bin")]: "pi-runtime/bin",
   [source(runtime, "pi-runtime.json")]: "pi-runtime/pi-runtime.json",
   [source(runtime, "NODE-LICENSE")]: "pi-runtime/NODE-LICENSE",
   [source(runtime, "PI-NOTICE")]: "pi-runtime/PI-NOTICE",
+  [source(runtime, "TOOLS-NOTICE.txt")]: "pi-runtime/TOOLS-NOTICE.txt",
   [source(root, "LICENSE")]: "LICENSE",
   [source(root, "NOTICE")]: "NOTICE",
 }
-for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt"]) {
+for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt", "tool-licenses"]) {
   const candidate = source(runtime, extra)
   if (fs.existsSync(candidate)) resources[candidate] = `pi-runtime/${extra}`
 }
@@ -154,7 +156,7 @@ Pi Star ${VERSION} portable (${WIN_ARCH})
 目录 / Layout
   PiStarApp.exe        桌面应用
   pi-star.exe          本地服务（必须与 PiStarApp.exe 同目录）
-  pi-runtime/          内置 Node、pi CLI 与 pi-star 扩展
+  pi-runtime/          内置 Node、pi CLI、pi-star 扩展与 fd/ripgrep
   README.txt
 
 数据 / Data
@@ -167,6 +169,9 @@ Pi Star ${VERSION} portable (${WIN_ARCH})
   The package bundles MinGit under pi-runtime\git; no separate Git install is needed.
   仍可用 PI_STAR_BASH 指向其他 bash.exe。
 
+搜索工具 / Search tools
+  fd 与 ripgrep 已内置在 pi-runtime\bin，pi 的 grep/find 无需联网下载。
+  fd and ripgrep ship in pi-runtime\bin, so pi's grep/find never need a download.
 
 WebView2
   Windows 10 1803+ 通常已随 Edge 安装；缺失时请安装 Evergreen Bootstrapper。
@@ -183,7 +188,7 @@ ZIP_WIN="$(cygpath -w "$DIST_DIR/pi-star-app_${VERSION}_windows_${WIN_ARCH}_port
 powershell.exe -NoProfile -NonInteractive -Command \
     "Compress-Archive -Path '$PORTABLE_WIN\\*' -DestinationPath '$ZIP_WIN' -Force" >/dev/null
 
-for name in PiStarApp.exe pi-star.exe pi-runtime/node.exe pi-runtime/pi/package.json pi-runtime/agent-extension/index.js pi-runtime/agent-extension/subagent-child.js; do
+for name in PiStarApp.exe pi-star.exe pi-runtime/node.exe pi-runtime/pi/package.json pi-runtime/agent-extension/index.js pi-runtime/agent-extension/subagent-child.js pi-runtime/bin/rg.exe pi-runtime/bin/fd.exe; do
     [[ -e "$PORTABLE_DIR/$name" ]] || { echo "便携包缺少 $name" >&2; exit 1; }
 done
 rm -rf "$PORTABLE_DIR"
@@ -203,7 +208,7 @@ for file in "$DIST_DIR"/*-setup.exe; do
     fi
     # 7-Zip prints native separators inside NSIS; normalize before matching.
     listing="$("$SEVEN_ZIP" l "$file" 2>/dev/null | tr '\\' '/' || true)"
-    for name in PiStarApp.exe pi-star.exe pi-runtime/node.exe pi-runtime/pi/package.json pi-runtime/agent-extension/index.js pi-runtime/agent-extension/subagent-child.js; do
+    for name in PiStarApp.exe pi-star.exe pi-runtime/node.exe pi-runtime/pi/package.json pi-runtime/agent-extension/index.js pi-runtime/agent-extension/subagent-child.js pi-runtime/bin/rg.exe pi-runtime/bin/fd.exe; do
         grep -qi "$name" <<<"$listing" || { echo "安装包 ${file##*/} 缺少 $name" >&2; exit 1; }
     done
 done

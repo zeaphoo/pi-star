@@ -7,6 +7,7 @@
 //!   node(.exe)
 //!   pi/                    @earendil-works/pi-coding-agent + node_modules
 //!   agent-extension/       pi-star's host extension
+//!   bin/                   fd + rg for pi's grep/find tools
 //! ```
 //!
 //! `PI_STAR_PI_CLI` remains the explicit escape hatch for a user-installed
@@ -25,6 +26,8 @@ pub struct PiRuntime {
     pub cli_js: PathBuf,
     pub package_dir: PathBuf,
     pub extension: Option<PathBuf>,
+    /// Bundled `fd`/`rg` binaries used by pi's `find`/`grep` tools.
+    pub bin: Option<PathBuf>,
     /// Bundled PortableGit root (Windows only).
     pub git: Option<PathBuf>,
     /// `git/bin/bash.exe` or `git/usr/bin/bash.exe`.
@@ -81,6 +84,8 @@ fn from_dir(dir: &Path) -> Option<PiRuntime> {
         .iter()
         .map(|relative| dir.join(relative))
         .find(|path| path.is_file());
+    let bin_dir = dir.join("bin");
+    let bin = bin_dir.is_dir().then_some(bin_dir);
     let git_dir = dir.join("git");
     let git_bash = ["bin/bash.exe", "usr/bin/bash.exe"]
         .iter()
@@ -92,6 +97,7 @@ fn from_dir(dir: &Path) -> Option<PiRuntime> {
         cli_js,
         package_dir,
         extension,
+        bin,
         git: git_bash.as_ref().map(|_| git_dir),
         git_bash,
     })
@@ -146,6 +152,11 @@ pub fn apply_env() {
         if let Some(bash) = &runtime.git_bash {
             set_if_absent("PI_STAR_BASH", bash);
         }
+    }
+    // pi finds fd/rg on PATH before downloading them; prepending the bundled
+    // directory keeps grep/find working without network access.
+    if let Some(bin) = &runtime.bin {
+        prepend_paths(std::slice::from_ref(bin));
     }
     #[cfg(windows)]
     if let Some(git) = &runtime.git {
@@ -266,27 +277,31 @@ fn set_if_absent(name: &str, value: &Path) {
     }
 }
 
-#[cfg(windows)]
-fn prepend_git_path(git: &Path) {
-    let mut dirs = Vec::new();
-    for relative in ["cmd", "ucrt64/bin", "mingw64/bin", "usr/bin", "bin"] {
-        let dir = git.join(relative);
-        if dir.is_dir() {
-            dirs.push(dir);
+/// Prepend `dirs` to PATH, preserving the existing entries and dropping
+/// duplicates.
+fn prepend_paths(dirs: &[PathBuf]) {
+    let mut all = dirs.to_vec();
+    if let Some(existing) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&existing) {
+            if !all.iter().any(|candidate| candidate == &dir) {
+                all.push(dir);
+            }
         }
     }
-    let Some(existing) = std::env::var_os("PATH") else {
-        return;
-    };
-    for dir in std::env::split_paths(&existing) {
-        if !dirs.iter().any(|candidate| candidate == &dir) {
-            dirs.push(dir);
-        }
-    }
-    if let Ok(path) = std::env::join_paths(dirs) {
+    if let Ok(path) = std::env::join_paths(all) {
         // SAFETY: called once from `main` before any worker thread is started.
         unsafe { std::env::set_var("PATH", path) };
     }
+}
+
+#[cfg(windows)]
+fn prepend_git_path(git: &Path) {
+    let dirs: Vec<PathBuf> = ["cmd", "ucrt64/bin", "mingw64/bin", "usr/bin", "bin"]
+        .iter()
+        .map(|relative| git.join(relative))
+        .filter(|dir| dir.is_dir())
+        .collect();
+    prepend_paths(&dirs);
 }
 
 #[cfg(test)]
@@ -309,11 +324,15 @@ mod tests {
         std::fs::write(root.join("agent-extension/index.js"), "").unwrap();
         std::fs::create_dir_all(root.join("git/bin")).unwrap();
         std::fs::write(root.join("git/bin/bash.exe"), b"").unwrap();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let rg = if cfg!(windows) { "rg.exe" } else { "rg" };
+        std::fs::write(root.join("bin").join(rg), b"").unwrap();
 
         let runtime = from_dir(&root).expect("runtime");
         assert_eq!(runtime.node, root.join(node_name()));
         assert_eq!(runtime.cli_js, root.join("pi/dist/bundle/cli.js"));
         assert!(runtime.extension.is_some());
+        assert_eq!(runtime.bin, Some(root.join("bin")));
         assert!(runtime.git.is_some());
         assert_eq!(runtime.git_bash.unwrap(), root.join("git/bin/bash.exe"));
         let _ = std::fs::remove_dir_all(root);
