@@ -1317,8 +1317,16 @@ fn matches_pattern(pattern: &str, key: &str) -> bool {
 
 pub fn read_json(path: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
+    parse_json_text(&text)
+}
+
+/// pi parses its JSON through `stripBom` + JSONC: a Windows editor that saves
+/// "UTF-8 with BOM" is as ordinary as a trailing comma, and a plain `from_str`
+/// rejects both.
+pub fn parse_json_text(text: &str) -> Option<Value> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // models/settings are JSONC in practice.
-    serde_json::from_str(&strip_json_comments(&text)).ok()
+    serde_json::from_str(&strip_json_comments(text)).ok()
 }
 
 pub fn strip_json_comments(text: &str) -> String {
@@ -1873,6 +1881,18 @@ mod tests {
         let mut few = all.clone();
         few.remove("a/y");
         assert_eq!(patterns_for(&few, &refs, &BTreeMap::new()), vec!["a/x"]);
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_break_the_json() {
+        // What a Windows editor writes for "UTF-8 with BOM".
+        let text = "\u{feff}{\"a\": 1}";
+        assert_eq!(parse_json_text(text), Some(json!({ "a": 1 })));
+        assert_eq!(
+            parse_json_text("\u{feff}{\"a\": 1, // note\n}"),
+            Some(json!({ "a": 1 }))
+        );
+        assert_eq!(parse_json_text("not json"), None);
     }
 
     #[test]

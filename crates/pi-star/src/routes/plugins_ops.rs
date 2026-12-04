@@ -237,7 +237,7 @@ fn add_setting_package(
     let path = settings_path(config, scope, cwd)?;
     let mut settings = std::fs::read_to_string(&path)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|text| pi_star_core::models::parse_json_text(&text))
         .unwrap_or_else(|| json!({}));
     let packages = settings
         .as_object_mut()
@@ -266,7 +266,7 @@ fn remove_setting_package(
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(());
     };
-    let Ok(mut settings) = serde_json::from_str::<Value>(&text) else {
+    let Some(mut settings) = pi_star_core::models::parse_json_text(&text) else {
         return Ok(());
     };
     if let Some(packages) = settings.get_mut("packages").and_then(Value::as_array_mut) {

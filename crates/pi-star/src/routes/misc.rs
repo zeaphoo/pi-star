@@ -244,17 +244,16 @@ pub async fn validate_cwd(
 }
 
 fn normalize_cwd(cwd: &str) -> PathBuf {
-    let path = if cwd == "~" {
-        settings::home_dir().unwrap_or_default()
-    } else if let Some(rest) = cwd.strip_prefix("~/") {
-        settings::home_dir().unwrap_or_default().join(rest)
+    // pi normalizes what a user types or a shell hands over: `~`/`~/`/`~\` and,
+    // on Windows, Git Bash/MSYS/WSL drive paths (`/c/Users/me`).
+    let expanded = pi_star_core::config::expand_tilde(cwd);
+    let path = PathBuf::from(pi_star_core::config::windows_shell_path(
+        &expanded.to_string_lossy(),
+    ));
+    let path = if path.is_absolute() {
+        path
     } else {
-        let path = PathBuf::from(cwd);
-        if path.is_absolute() {
-            path
-        } else {
-            std::env::current_dir().unwrap_or_default().join(path)
-        }
+        std::env::current_dir().unwrap_or_default().join(path)
     };
     // Windows spells an absolute path `\\?\C:\...` after canonicalize; the
     // picker shows this, and the picker's choice becomes a session folder name.

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use pi_star_core::agent::backend::BackendKind;
-use pi_star_core::models::{self, model_defs, read_json, strip_json_comments};
+use pi_star_core::models::{self, model_defs, read_json};
 use pi_star_core::settings;
 
 use crate::routes::{bad_request, blocking, forbidden, internal, no_store, not_found};
@@ -563,9 +563,7 @@ pub async fn refresh_models(
     let path = state.config.agent_dir.join("models-store.json");
     let read_path = path.clone();
     let mut store = match blocking(move || std::fs::read_to_string(&read_path)).await {
-        Ok(Ok(text)) => {
-            serde_json::from_str::<Value>(&strip_json_comments(&text)).unwrap_or_else(|_| json!({}))
-        }
+        Ok(Ok(text)) => models::parse_json_text(&text).unwrap_or_else(|| json!({})),
         Ok(Err(_)) => json!({}),
         Err(response) => return response,
     };
@@ -588,11 +586,11 @@ pub async fn refresh_models(
 pub async fn models_config(State(state): State<Arc<AppState>>) -> Response {
     let models_path = state.config.models_path();
     match blocking(move || std::fs::read_to_string(&models_path)).await {
-        Ok(Ok(text)) => match serde_json::from_str::<Value>(&strip_json_comments(&text)) {
-            Ok(value) => no_store(value),
-            Err(error) => crate::routes::json_error(
+        Ok(Ok(text)) => match models::parse_json_text(&text) {
+            Some(value) => no_store(value),
+            None => crate::routes::json_error(
                 axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-                error.to_string(),
+                "models.json is not valid JSON",
             ),
         },
         Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {

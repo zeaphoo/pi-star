@@ -87,7 +87,7 @@ pub(crate) fn install_info(state: &AppState, cwd: &Path, scope: &str, name: &str
     let lock_path = lock_path(state, cwd, scope);
     let lock = std::fs::read_to_string(lock_path)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())?;
+        .and_then(|text| pi_star_core::models::parse_json_text(&text))?;
     let entry = lock
         .get("skills")?
         .as_object()?
@@ -201,7 +201,7 @@ fn install_skill(
     };
     let mut lock = std::fs::read_to_string(&lock_path)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|text| pi_star_core::models::parse_json_text(&text))
         .unwrap_or_else(|| json!({"version": 1, "skills": {}}));
     if lock.get("skills").and_then(Value::as_object).is_none() {
         lock["skills"] = json!({});

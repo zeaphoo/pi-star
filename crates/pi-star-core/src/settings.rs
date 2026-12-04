@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::config::Config;
-use crate::models::{read_json, strip_json_comments};
+use crate::models::read_json;
 
 static SETTINGS_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
@@ -695,7 +695,8 @@ pub fn write_json_atomic(path: &Path, value: &Value, mode: u32) -> Result<()> {
 }
 
 pub fn parse_jsonc(text: &str) -> Result<Value> {
-    Ok(serde_json::from_str(&strip_json_comments(text))?)
+    // Same entry as `read_json`: a BOM from a Windows editor parses too.
+    crate::models::parse_json_text(text).ok_or_else(|| anyhow::anyhow!("invalid JSON"))
 }
 
 pub fn read_text(path: &Path) -> Result<String> {
