@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
@@ -6,6 +7,17 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+
+/**
+ * A package entry that only this config names. Resolved through the package
+ * manager rather than spelled as `node_modules/<name>/index.js`: pnpm links
+ * only declared dependencies into `node_modules`, so a hard path there breaks
+ * the build for everyone who does not use npm.
+ */
+function packageEntry(name: string): string {
+  return require.resolve(name);
+}
 
 // The desktop installer pins the bundled pi version. Keep the UI's displayed
 // version in sync with that pin instead of a hard-coded compatibility string.
@@ -41,10 +53,7 @@ export default defineConfig({
       // The package's "browser" build decodes entities with
       // document.createElement at module scope, which throws in the highlight
       // worker. Its worker condition is the DOM-free implementation.
-      "decode-named-character-reference": path.resolve(
-        root,
-        "node_modules/decode-named-character-reference/index.js",
-      ),
+      "decode-named-character-reference": packageEntry("decode-named-character-reference"),
     },
   },
   build: {
