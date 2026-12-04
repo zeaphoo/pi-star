@@ -1882,7 +1882,7 @@ export const zhCNLocale: LocalePlugin = {
     "models.enabledPinHint": "由 enabledModels 固定的思考等级，需在 settings.json 中修改。",
     "models.enabledLastModel": "至少需要保留一个启用的模型。",
     "models.enabledProjectScope": "当前项目的 .pi/settings.json 设置了 enabledModels 并覆盖全局配置，因此这些开关为只读。请直接修改该文件。",
-    "models.enabledUnavailable": "登录该 provider 后即可选择模型。",
+    "models.enabledNoCatalog": "还没有取到这个 provider 的模型目录。刷新模型目录后即可选择模型。",
     "models.refreshCatalog": "刷新模型目录",
     "models.refreshingCatalog": "刷新中…",
     "models.refreshCatalogHint": "立即获取该 provider 当前发布的模型列表。pi 内置的列表固定在 pi-web 附带的 pi 版本上，新发布的模型需要刷新后才会出现。",

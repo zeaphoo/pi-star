@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
+const jiti = createJiti(import.meta.url, {
+  jsx: { runtime: "automatic" },
+  tsconfigPaths: true,
+});
 const {
   enabledModelsBulkActions,
   enabledModelsProviderToggle,
@@ -10,6 +13,11 @@ const {
   isLastEnabledModel,
   providerBadgeLabel,
 } = await jiti.import("./enabled-models-helpers.ts");
+const { EnabledModelsSection } = await jiti.import("./EnabledModelsSection.tsx");
+const React = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+const { enLocale } = await jiti.import("@/lib/i18n/messages/en.ts");
 
 const entry = (id, enabled, extra = {}) => ({
   id,
@@ -130,4 +138,31 @@ test("the provider switch is locked when it would empty the scope or the file is
     enabledModelsProviderToggle(readOnly, { ...readOnly.providers[0], kind: "custom" }),
     { checked: false, blocked: true, reason: "project-scope" },
   );
+});
+
+test("a signed-in provider with no known models still offers the refresh button", () => {
+  // A fresh install has no models-store.json: pi-star knows no models for a
+  // provider until its catalog is fetched, and this button is the only way to
+  // fetch it. Hiding it would leave the provider permanently empty.
+  const controller = {
+    view: view([], { providers: [] }),
+    loading: false,
+    pending: null,
+    failure: null,
+    setModels() {},
+    setProvider() {},
+    refresh() {},
+    resync() {},
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(EnabledModelsSection, { providerId: "deepseek", controller }),
+    ),
+  );
+  assert.ok(html.includes(enLocale.messages["models.refreshCatalog"]), "the catalog button is the only way out");
+  assert.ok(html.includes(enLocale.messages["models.enabledNoCatalog"]));
+  const stale = enLocale.messages["models.enabledUnavailable"];
+  assert.ok(!html.includes(stale), `already signed in, so not: ${stale}`);
 });

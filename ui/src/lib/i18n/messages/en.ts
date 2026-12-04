@@ -1882,7 +1882,7 @@ export const enLocale: LocalePlugin = {
     "models.enabledPinHint": "Thinking level pinned by enabledModels. Edit settings.json to change it.",
     "models.enabledLastModel": "At least one model has to stay enabled.",
     "models.enabledProjectScope": "This project's .pi/settings.json sets enabledModels and overrides the global value, so these switches are read-only. Edit that file to change the list.",
-    "models.enabledUnavailable": "Sign in to this provider to choose its models.",
+    "models.enabledNoCatalog": "No models are known for this provider yet: its catalog has not been fetched. Refresh the catalog, then choose its models.",
     "models.refreshCatalog": "Refresh catalog",
     "models.refreshingCatalog": "Refreshing…",
     "models.refreshCatalogHint": "Fetch the model list this provider publishes now. pi's built-in list is fixed at the pi version pi-web ships with, so a newly released model only shows up after a refresh.",

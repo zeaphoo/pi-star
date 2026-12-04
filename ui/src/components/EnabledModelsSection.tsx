@@ -301,6 +301,24 @@ function useCatalogRefresh(providerId: string, onChanged: () => void) {
   return { refreshing, note, refresh };
 }
 
+/** The one control that fills `models-store.json`; reachable with or without known models. */
+function RefreshCatalogButton({ catalog, disabled = false }: {
+  catalog: ReturnType<typeof useCatalogRefresh>;
+  disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <ConfigButton
+      size="small"
+      disabled={disabled || catalog.refreshing}
+      title={t("models.refreshCatalogHint")}
+      onClick={catalog.refresh}
+    >
+      {catalog.refreshing ? t("models.refreshingCatalog") : t("models.refreshCatalog")}
+    </ConfigButton>
+  );
+}
+
 export function EnabledModelsSection({
   providerId,
   controller,
@@ -323,9 +341,23 @@ export function EnabledModelsSection({
     return <div className="enabled-models-empty">{t("agents.modelsLoading")}</div>;
   }
   if (!provider) {
-    return failure?.message
-      ? <div className="enabled-models-error">{failure.message}</div>
-      : <div className="enabled-models-empty">{t("models.enabledUnavailable")}</div>;
+    if (failure?.message) {
+      return <div className="enabled-models-error">{failure.message}</div>;
+    }
+    // Signed in, but the catalog knows no models for this provider yet: nothing
+    // has fetched it (a fresh install starts with an empty models-store.json).
+    // The refresh button must stay reachable here — it is the only way to fill
+    // the catalog, so hiding it would leave the provider permanently empty.
+    return (
+      <div className="enabled-models-section">
+        <div className="enabled-models-header">
+          <span className="enabled-models-title">{t("models.enabledSection")}</span>
+          <RefreshCatalogButton catalog={catalog} />
+        </div>
+        {catalog.note && <div className="enabled-models-note">{t(catalog.note)}</div>}
+        <div className="enabled-models-empty">{t("models.enabledNoCatalog")}</div>
+      </div>
+    );
   }
 
   const shown = filterEnabledModels(provider.models, query);
@@ -370,14 +402,7 @@ export function EnabledModelsSection({
         >
           {filtered ? t("models.disableShown") : t("models.disableAll")}
         </ConfigButton>
-        <ConfigButton
-          size="small"
-          disabled={busy || catalog.refreshing}
-          title={t("models.refreshCatalogHint")}
-          onClick={catalog.refresh}
-        >
-          {catalog.refreshing ? t("models.refreshingCatalog") : t("models.refreshCatalog")}
-        </ConfigButton>
+        <RefreshCatalogButton catalog={catalog} disabled={busy} />
       </div>
 
       {catalog.note && <div className="enabled-models-note">{t(catalog.note)}</div>}

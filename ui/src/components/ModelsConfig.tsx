@@ -1998,6 +1998,14 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
       .finally(() => setAuthListed(true));
   }, []);
 
+  // pi lists a provider's models only once it can authenticate them, so a
+  // login, an API key or a disconnect changes this view too — reloading the
+  // auth list alone would leave the panel saying "sign in to this provider".
+  const reloadAfterAuthChange = useCallback(() => {
+    refreshAuthProviders();
+    enabledModels.refresh();
+  }, [refreshAuthProviders, enabledModels.refresh]);
+
   useEffect(() => {
     fetch("/api/models-config")
       .then(async (r) => {
@@ -2349,12 +2357,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <OAuthDetail key={p.id} provider={p} onRefresh={reloadAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <ApiKeyDetail key={p.id} provider={p} onRefresh={reloadAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];

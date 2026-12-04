@@ -890,7 +890,11 @@ pub async fn logout(
     }
     let write_path = path.clone();
     match blocking(move || settings::write_json_atomic(&write_path, &auth, 0o600)).await {
-        Ok(Ok(())) => no_store(json!({"ok": true})),
+        Ok(Ok(())) => {
+            // A provider's models only enter the list once it can authenticate.
+            state.invalidate_models();
+            no_store(json!({"ok": true}))
+        }
         Ok(Err(error)) => internal(error),
         Err(response) => response,
     }
@@ -927,7 +931,11 @@ pub async fn set_api_key(
     object.insert(provider, json!({"type": "api_key", "key": key}));
     let write_path = path.clone();
     match blocking(move || settings::write_json_atomic(&write_path, &auth, 0o600)).await {
-        Ok(Ok(())) => no_store(json!({"ok": true})),
+        Ok(Ok(())) => {
+            // A provider's models only enter the list once it can authenticate.
+            state.invalidate_models();
+            no_store(json!({"ok": true}))
+        }
         Ok(Err(error)) => internal(error),
         Err(response) => response,
     }
@@ -948,7 +956,11 @@ pub async fn delete_api_key(
     }
     let write_path = path.clone();
     match blocking(move || settings::write_json_atomic(&write_path, &auth, 0o600)).await {
-        Ok(Ok(())) => no_store(json!({"ok": true})),
+        Ok(Ok(())) => {
+            // A provider's models only enter the list once it can authenticate.
+            state.invalidate_models();
+            no_store(json!({"ok": true}))
+        }
         Ok(Err(error)) => internal(error),
         Err(response) => response,
     }

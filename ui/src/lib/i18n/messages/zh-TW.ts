@@ -1882,7 +1882,7 @@ export const zhTWLocale: LocalePlugin = {
     "models.enabledPinHint": "由 enabledModels 固定的思考等級，需在 settings.json 中修改。",
     "models.enabledLastModel": "至少需要保留一個啟用的模型。",
     "models.enabledProjectScope": "目前專案的 .pi/settings.json 設定了 enabledModels 並覆寫全域設定，因此這些開關為唯讀。請直接修改該檔案。",
-    "models.enabledUnavailable": "登入該 provider 後即可選擇模型。",
+    "models.enabledNoCatalog": "還沒有取得這個 provider 的模型目錄。重新整理模型目錄後即可選擇模型。",
     "models.refreshCatalog": "重新整理模型目錄",
     "models.refreshingCatalog": "重新整理中…",
     "models.refreshCatalogHint": "立即取得該 provider 目前發布的模型列表。pi 內建的列表固定在 pi-web 附帶的 pi 版本上，新發布的模型需要重新整理後才會出現。",
