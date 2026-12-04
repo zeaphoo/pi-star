@@ -137,6 +137,12 @@ pub fn apply_env() {
         return;
     }
     let Some(runtime) = resolve() else {
+        // `cargo run` from a checkout has no staged runtime: say so once, on
+        // stderr, instead of leaving the PATH fallback to fail unexplained.
+        tracing::warn!(
+            "no bundled pi runtime found; the standard backend will use the \
+             system pi (prepare one with scripts/prepare-pi-runtime.mjs)"
+        );
         return;
     };
     set_if_absent("PI_STAR_PI_RUNTIME", &runtime.dir);
@@ -190,10 +196,16 @@ pub fn command() -> PiCommand {
             prefix: vec![runtime.cli_js.into_os_string()],
         };
     }
-    // npm installs `pi` as a shell shim on Windows (`pi.cmd`), which
-    // CreateProcess cannot start on its own: the PATH fallback has to go through
-    // the shell, exactly as `which` already knows when it looks one up.
+    // A global npm install: run the package's CLI with node. Its `pi` is a
+    // shell script and its `pi.cmd` a batch file, and Windows starts neither
+    // without a shell in between (os error 193 on the script).
     if let Some(cli) = which("pi") {
+        if let (Some(node), Some(js)) = (node_command(), npm_package_cli(&cli)) {
+            return PiCommand {
+                program: node,
+                prefix: vec![js.into_os_string()],
+            };
+        }
         return command_for_path(cli);
     }
     PiCommand {
@@ -202,22 +214,49 @@ pub fn command() -> PiCommand {
     }
 }
 
-/// Run a resolved `pi` path the way a shell would. On Windows a `.cmd`/`.bat`
-/// shim is not an executable, so it runs through `cmd.exe`.
+/// `dist/.../cli.js` of the package a global npm `pi` belongs to: npm links the
+/// package under the same prefix as the shim (`<prefix>/node_modules/...`).
+fn npm_package_cli(shim: &Path) -> Option<PathBuf> {
+    let package = shim.parent()?.join(package_node_modules_path());
+    ["dist/bundle/cli.js", "dist/cli.js"]
+        .iter()
+        .map(|relative| package.join(relative))
+        .find(|path| path.is_file())
+}
+
+fn package_node_modules_path() -> PathBuf {
+    Path::new("node_modules")
+        .join("@earendil-works")
+        .join("pi-coding-agent")
+}
+
+/// Run a resolved `pi` path the way a shell would.
+///
+/// Windows starts neither an extension-less npm shim nor a `.cmd`/`.bat` file on
+/// its own: the batch file runs through `cmd.exe`, and a bare shim defers to the
+/// `pi.cmd` beside it.
 fn command_for_path(cli: PathBuf) -> PiCommand {
     #[cfg(windows)]
     {
-        let shim = cli
+        let batch = cli
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| {
                 extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
             });
-        if shim {
+        let shim = if batch {
+            Some(cli)
+        } else if cli.extension().is_none() {
+            let batch = cli.with_extension("cmd");
+            batch.is_file().then_some(batch)
+        } else {
+            None
+        };
+        if let Some(shim) = shim {
             let shell = std::env::var_os("ComSpec").unwrap_or_else(|| OsString::from("cmd.exe"));
             return PiCommand {
                 program: PathBuf::from(shell),
-                prefix: vec![OsString::from("/c"), cli.into_os_string()],
+                prefix: vec![OsString::from("/c"), shim.into_os_string()],
             };
         }
     }
@@ -268,6 +307,15 @@ pub fn package_dir() -> Option<PathBuf> {
         return Some(runtime.package_dir);
     }
     let cli = which("pi")?;
+    // A global npm install links the package under the prefix that holds the
+    // shim; the shim itself is a script with no package above it.
+    if let Some(dir) = cli
+        .parent()
+        .map(|prefix| prefix.join(package_node_modules_path()))
+        && dir.join("package.json").is_file()
+    {
+        return Some(dir);
+    }
     let resolved = std::fs::canonicalize(cli).ok()?;
     package_dir_from_cli(&resolved)
 }
@@ -285,11 +333,19 @@ fn package_dir_from_cli(cli: &Path) -> Option<PathBuf> {
 
 fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
+    // Windows runs what PATHEXT names, and npm writes an extension-less shell
+    // script next to its `.cmd`: the executable names come first so a lookup
+    // never lands on the script. Unix has no such suffixes.
+    #[cfg(windows)]
     let candidates = [
-        name.to_string(),
-        format!("{name}.cmd"),
         format!("{name}.exe"),
+        format!("{name}.cmd"),
+        format!("{name}.bat"),
+        format!("{name}.com"),
+        name.to_string(),
     ];
+    #[cfg(not(windows))]
+    let candidates = [name.to_string()];
     std::env::split_paths(&path).find_map(|dir| {
         candidates
             .iter()
@@ -391,6 +447,27 @@ mod tests {
                 OsString::from(r"C:\Users\me\AppData\Roaming\npm\pi.cmd")
             ]
         );
+    }
+
+    #[test]
+    fn an_npm_prefix_resolves_the_package_cli() {
+        let root = std::env::temp_dir().join(format!(
+            "pistar-npm-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let cli = root
+            .join(package_node_modules_path())
+            .join("dist/bundle/cli.js");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(&cli, "").unwrap();
+        std::fs::write(root.join("pi"), "").unwrap();
+        std::fs::write(root.join("pi.cmd"), "").unwrap();
+
+        assert_eq!(npm_package_cli(&root.join("pi")), Some(cli.clone()));
+        assert_eq!(npm_package_cli(&root.join("pi.cmd")), Some(cli));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
