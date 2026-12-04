@@ -653,7 +653,8 @@ pub fn create_session_file_with_parent(
     parent_session: Option<&Path>,
 ) -> Result<PathBuf> {
     let dir = session_dir_for_cwd(config, cwd);
-    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(&dir)
+        .with_context(|| format!("create the session folder {}", dir.display()))?;
     let id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now();
     // pi's `sessionFileName`: ISO timestamp with `:` and `.` replaced by `-`.

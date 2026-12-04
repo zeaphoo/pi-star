@@ -85,15 +85,23 @@ pub fn simplify_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// Encode a cwd the way pi names a session directory:
-/// `/home/me/repo` -> `--home-me-repo--`.
+/// Encode a cwd the way pi names a session directory. pi's
+/// `getDefaultSessionDirPath` is the reference — one leading separator dropped,
+/// then `/`, `\` and `:` replaced by `-`:
+///
+/// `/home/me/repo`            -> `--home-me-repo--`
+/// `C:\Users\me\repo`       -> `--C--Users-me-repo--`
+///
+/// The colon matters on Windows: kept, it names an alternate data stream
+/// instead of a folder, and creating the session directory fails with "the
+/// directory name is invalid".
 pub fn encode_cwd(cwd: &Path) -> String {
-    let text = simplify_path(cwd).to_string_lossy().replace('\\', "/");
-    let trimmed = text.trim_matches('/');
-    let mut encoded = String::from("--");
-    encoded.push_str(&trimmed.replace('/', "-"));
-    encoded.push_str("--");
-    encoded
+    let text = simplify_path(cwd).to_string_lossy().into_owned();
+    let rest = text
+        .strip_prefix(['/', '\\'])
+        .unwrap_or(text.as_str())
+        .replace(['/', '\\', ':'], "-");
+    format!("--{rest}--")
 }
 
 /// Find a session file by id without trusting the caller's path.
@@ -159,6 +167,29 @@ mod tests {
         let name = encode_cwd(Path::new("/home/me/repo"));
         assert_eq!(name, "--home-me-repo--");
         assert!(!name.contains('?'));
+    }
+
+    #[test]
+    fn session_folder_names_match_pis_encoding_on_windows() {
+        // pi's `getDefaultSessionDirPath`: drop one leading separator, then
+        // replace `/`, `\` and `:` with `-`. A kept colon names an NTFS stream,
+        // not a folder.
+        assert_eq!(
+            encode_cwd(Path::new("C:\\Users\\zeaphoo\\workspace\\pi-star")),
+            "--C--Users-zeaphoo-workspace-pi-star--"
+        );
+        assert_eq!(encode_cwd(Path::new("D:\\")), "--D----");
+        assert_eq!(
+            encode_cwd(Path::new("\\\\server\\share\\repo")),
+            "---server-share-repo--"
+        );
+        for name in [
+            encode_cwd(Path::new("C:\\a:b")),
+            encode_cwd(Path::new("\\\\server\\share")),
+        ] {
+            assert!(!name.contains(':'), "{name} must be a legal folder name");
+            assert!(!name.contains('\\'), "{name} must be a legal folder name");
+        }
     }
 
     #[test]
