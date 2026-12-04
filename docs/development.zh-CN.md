@@ -145,6 +145,18 @@ cd ui && npm run dev
 
 ### 验证
 
+`#[cfg(windows)]` 的代码在 Linux/macOS 开发机上根本不参与编译，所以只在 Windows 上出现的
+编译错误会直接落到用户手里。推送前用 Windows 目标检查一遍整个 workspace（只需
+`gcc-mingw-w64`；`msvc` 目标需要真正的 MSVC 工具链）：
+
+```bash
+rustup target add i686-pc-windows-gnu
+CC_i686_pc_windows_gnu=i686-w64-mingw32-gcc \
+  cargo check --workspace --target i686-pc-windows-gnu
+```
+
+测试套件，以及 CI 能跑的离线检查：
+
 ```bash
 cargo test --offline -p pi-star-core
 cargo test --offline -p pi-star

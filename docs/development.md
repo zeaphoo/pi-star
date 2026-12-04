@@ -162,6 +162,19 @@ cd ui && npm run dev
 
 ### Verification
 
+`#[cfg(windows)]` code never compiles on a Linux or macOS dev machine, so a
+Windows-only error reaches the user instead of the test run. Check the workspace
+against a Windows target before pushing (it only needs `gcc-mingw-w64`; the
+`msvc` target wants a real MSVC toolchain):
+
+```bash
+rustup target add i686-pc-windows-gnu
+CC_i686_pc_windows_gnu=i686-w64-mingw32-gcc \
+  cargo check --workspace --target i686-pc-windows-gnu
+```
+
+The test suite, and the offline runs CI can do:
+
 ```bash
 cargo test --offline -p pi-star-core
 cargo test --offline -p pi-star

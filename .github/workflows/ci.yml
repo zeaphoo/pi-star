@@ -101,6 +101,10 @@ jobs:
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             libgtk-3-dev libxdo-dev patchelf file
       - name: Check and test
+        # `run` defaults to pwsh on the Windows runner, which continues after a
+        # failed command: a Windows-only compile error turned the step green
+        # because `cargo test` in app/ ran next and passed.
+        shell: bash
         run: |
           cargo check -p pi-star
           cd app
