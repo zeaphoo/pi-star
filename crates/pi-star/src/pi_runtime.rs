@@ -173,10 +173,7 @@ pub fn apply_env() {
 /// The `pi` invocation used by RPC, export and other CLI helpers.
 pub fn command() -> PiCommand {
     if let Some(cli) = std::env::var_os("PI_STAR_PI_CLI") {
-        return PiCommand {
-            program: PathBuf::from(cli),
-            prefix: Vec::new(),
-        };
+        return command_for_path(PathBuf::from(cli));
     }
     if let (Some(node), Some(js)) = (
         std::env::var_os("PI_STAR_PI_NODE"),
@@ -193,8 +190,39 @@ pub fn command() -> PiCommand {
             prefix: vec![runtime.cli_js.into_os_string()],
         };
     }
+    // npm installs `pi` as a shell shim on Windows (`pi.cmd`), which
+    // CreateProcess cannot start on its own: the PATH fallback has to go through
+    // the shell, exactly as `which` already knows when it looks one up.
+    if let Some(cli) = which("pi") {
+        return command_for_path(cli);
+    }
     PiCommand {
         program: PathBuf::from("pi"),
+        prefix: Vec::new(),
+    }
+}
+
+/// Run a resolved `pi` path the way a shell would. On Windows a `.cmd`/`.bat`
+/// shim is not an executable, so it runs through `cmd.exe`.
+fn command_for_path(cli: PathBuf) -> PiCommand {
+    #[cfg(windows)]
+    {
+        let shim = cli
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
+            });
+        if shim {
+            let shell = std::env::var_os("ComSpec").unwrap_or_else(|| OsString::from("cmd.exe"));
+            return PiCommand {
+                program: PathBuf::from(shell),
+                prefix: vec![OsString::from("/c"), cli.into_os_string()],
+            };
+        }
+    }
+    PiCommand {
+        program: cli,
         prefix: Vec::new(),
     }
 }
@@ -336,6 +364,33 @@ mod tests {
         assert!(runtime.git.is_some());
         assert_eq!(runtime.git_bash.unwrap(), root.join("git/bin/bash.exe"));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_plain_cli_path_runs_directly() {
+        let command = command_for_path(PathBuf::from("/usr/local/bin/pi"));
+        assert_eq!(command.program, PathBuf::from("/usr/local/bin/pi"));
+        assert!(command.prefix.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_npm_shim_runs_through_the_command_shell() {
+        let command = command_for_path(PathBuf::from(r"C:\Users\me\AppData\Roaming\npm\pi.cmd"));
+        assert!(
+            command
+                .program
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("cmd.exe"))
+        );
+        assert_eq!(
+            command.prefix,
+            vec![
+                OsString::from("/c"),
+                OsString::from(r"C:\Users\me\AppData\Roaming\npm\pi.cmd")
+            ]
+        );
     }
 
     #[test]
