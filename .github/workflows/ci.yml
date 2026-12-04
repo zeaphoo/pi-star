@@ -109,3 +109,8 @@ jobs:
           cargo check -p pi-star
           cd app
           cargo test
+      - name: Windows-only unit tests
+        # `#[cfg(windows)]` tests never run on the Linux workspace job.
+        if: runner.os == 'Windows'
+        shell: bash
+        run: cargo test -p pi-star-core

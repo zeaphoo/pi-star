@@ -2,6 +2,7 @@ use std::path::{Component, Path, PathBuf};
 
 use parking_lot::RwLock;
 
+use crate::config::simplify_path;
 use crate::project::canonical;
 
 /// The set of directories the file, Git and terminal APIs may touch.
@@ -21,7 +22,10 @@ impl AllowedRoots {
     }
 
     pub fn add(&self, root: impl AsRef<Path>) {
-        let root = canonical(root.as_ref());
+        // `canonicalize` answers in Windows' extended-length form; requests
+        // arrive in the plain one, and comparing the two spellings never
+        // matches. Roots keep the plain spelling too.
+        let root = simplify_path(&canonical(root.as_ref()));
         if root.as_os_str().is_empty() {
             return;
         }
@@ -47,7 +51,7 @@ impl AllowedRoots {
 
     /// Lexical containment that tolerates `..` and separator differences.
     pub fn is_allowed(&self, target: &Path) -> bool {
-        let target = normalize_lexical(target);
+        let target = simplify_path(&normalize_lexical(target));
         self.roots
             .read()
             .iter()
@@ -56,7 +60,7 @@ impl AllowedRoots {
 
     /// Containment after resolving every existing symlink in `target`.
     pub fn is_allowed_existing(&self, target: &Path) -> bool {
-        let target = resolve_existing(target);
+        let target = simplify_path(&resolve_existing(target));
         self.roots
             .read()
             .iter()
@@ -157,6 +161,28 @@ fn is_within(target: &Path, root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `canonicalize` stores roots as `\\?\C:\repo` while the UI asks for
+    /// `C:\repo`; both name the same directory.
+    #[cfg(windows)]
+    #[test]
+    fn the_verbatim_spelling_of_a_root_is_the_root() {
+        let dir = std::env::temp_dir().join("pistar-roots-verbatim");
+        std::fs::create_dir_all(&dir).unwrap();
+        let roots = AllowedRoots::new();
+        roots.add(&dir);
+        let plain = crate::config::simplify_path(&dir);
+        assert!(
+            roots
+                .snapshot()
+                .iter()
+                .all(|root| !root.starts_with("\\\\?\\"))
+        );
+        assert!(roots.is_allowed(&plain));
+        assert!(roots.is_allowed_existing(&plain));
+        assert!(roots.is_allowed(&PathBuf::from(format!("\\\\?\\{}", plain.display()))));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn rejects_parent_traversal() {
