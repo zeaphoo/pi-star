@@ -4,14 +4,24 @@ import type { DebugEventConnectionSnapshot, DebugStreamCloseReason } from "./deb
 export interface AgentEventSourceLike {
   readonly readyState: number;
   onmessage: ((event: MessageEvent<string>) => void) | null;
-  onerror: ((event: Event) => void) | null;
+  /**
+   * `detail` is the transport's own reason, when it has one: the stream bus
+   * reports why the server refused the channel (a session that would not open),
+   * which is the only useful thing to show instead of "failed to connect".
+   */
+  onerror: ((event: Event, detail?: string) => void) | null;
   close(): void;
 }
 
 export type AgentEventConnectionStatus = "ready_timeout" | "startup_error" | "closed";
 
 export class AgentEventConnectionError extends Error {
-  constructor(public readonly status: AgentEventConnectionStatus, message?: string) {
+  constructor(
+    public readonly status: AgentEventConnectionStatus,
+    message?: string,
+    /** The transport's own reason for the failure, when it has one. */
+    public readonly detail: string | null = null,
+  ) {
     super(message ?? (
       status === "ready_timeout"
         ? "Timed out starting the agent session. Please try again."
@@ -238,8 +248,13 @@ export class AgentEventConnection {
       connection.events += 1;
       this.options.onEvent(event);
     };
-    source.onerror = () => {
-      this.fail(connection, new AgentEventConnectionError("closed"), "error");
+    source.onerror = (_event, detail) => {
+      const reason = detail || undefined;
+      this.fail(
+        connection,
+        new AgentEventConnectionError("closed", reason, reason ?? null),
+        "error",
+      );
     };
 
     return connection;
@@ -247,7 +262,11 @@ export class AgentEventConnection {
 
   private fail(connection: Connection, error: AgentEventConnectionError, reason: FailReason): void {
     if (this.current !== connection) return;
-    this.lastError = { reason, message: reason === "startup_error" ? error.message : null, at: Date.now() };
+    this.lastError = {
+      reason,
+      message: error.detail ?? (reason === "startup_error" ? error.message : null),
+      at: Date.now(),
+    };
     this.discard(connection, error);
     if (error.status === "startup_error") this.stopRetrying();
     else this.scheduleRetry(connection.sessionId);

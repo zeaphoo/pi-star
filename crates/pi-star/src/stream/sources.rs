@@ -181,13 +181,21 @@ fn connected(streaming: bool, pending: Vec<String>) -> Arc<str> {
     .into()
 }
 
+/// Why a session could not be opened is the only useful thing in a failed
+/// subscribe: the client turns `unavailable` into the reason it shows instead of
+/// "failed to connect". A generic message here hid a pi spawn failure.
+fn session_open_failure(id: &str, error: anyhow::Error) -> SubError {
+    tracing::warn!(session = %id, %error, "agent event channel could not open the session");
+    SubError::Unavailable(error.to_string())
+}
+
 async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>, SubError> {
     if state.route_backend_async(id).await == BackendKind::Rpc {
         let session = state
             .pi_rpc
             .open_or_create(id)
             .await
-            .map_err(|_| SubError::Unavailable("Session not found".into()))?;
+            .map_err(|error| session_open_failure(id, error))?;
         let streaming = session
             .state_json()
             .get("isStreaming")
@@ -207,10 +215,17 @@ async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>
                 let open_id = id.to_string();
                 blocking(move || state_for.agents.open_or_create(&open_id))
                     .await
-                    .map_err(|_| SubError::Unavailable("Session not found".into()))?
+                    .map_err(|response| {
+                        tracing::warn!(
+                            session = %id,
+                            status = %response.status(),
+                            "agent event channel could not run the session open"
+                        );
+                        SubError::Unavailable("opening the session failed".into())
+                    })?
             }
         }
-        .map_err(|_| SubError::Unavailable("Session not found".into()))?;
+        .map_err(|error| session_open_failure(id, error))?;
         let receiver = runtime
             .subscribe()
             .await

@@ -680,7 +680,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             return readyState;
           },
           onmessage: null as ((event: MessageEvent<string>) => void) | null,
-          onerror: null as ((event: Event) => void) | null,
+          onerror: null as ((event: Event, detail?: string) => void) | null,
           close() {
             readyState = 2;
             unsubscribe();
@@ -695,8 +695,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             if (readyState === 2) return;
             if (error.code === "unknown_channel") readyState = 2;
             // The connection state machine owns reconnects; report every
-            // failure and let it decide whether to retry.
-            source.onerror?.(new Event("error"));
+            // failure and let it decide whether to retry. `unavailable` is the
+            // server saying why the session would not open (a pi spawn failure,
+            // a missing runtime), so it travels with the failure.
+            const detail = error.code === "unavailable" ? error.message?.trim() || undefined : undefined;
+            source.onerror?.(new Event("error"), detail);
           },
         });
         return source;

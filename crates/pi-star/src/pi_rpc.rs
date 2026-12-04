@@ -1095,9 +1095,16 @@ impl PiRpcRegistry {
                 command.arg("--tools").arg(tools.join(","));
             }
         }
-        let mut child = command
-            .spawn()
-            .map_err(|error| anyhow!("start pi rpc: {error}"))?;
+        let mut child = command.spawn().map_err(|error| {
+            // The program, its arguments and the working directory are the whole
+            // diagnosis on Windows (a missing runtime, an npm `.cmd` shim, a
+            // folder that no longer exists); the OS error alone does not say.
+            anyhow!(
+                "start pi rpc: {error} (program {}, cwd {})",
+                self.command.program.display(),
+                cwd.display()
+            )
+        })?;
         let stdin = child
             .stdin
             .take()

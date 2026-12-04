@@ -17,9 +17,9 @@ class FakeEventSource {
 
   open() { this.readyState = OPEN; }
   message(event) { this.onmessage?.({ data: JSON.stringify(event) }); }
-  error() {
+  error(detail) {
     this.readyState = CLOSED;
-    this.onerror?.(new Event("error"));
+    this.onerror?.(new Event("error"), detail);
   }
   close() {
     this.readyState = CLOSED;
@@ -115,6 +115,30 @@ test("surfaces startup errors without retrying or dispatching them", async () =>
   await wait(10);
   assert.equal(sources.length, 1);
   assert.deepEqual(events, []);
+});
+
+test("carries the transport's own reason into the failure and the snapshot", async () => {
+  const { connection, sources } = createHarness();
+  const ready = connection.ensureConnected("session-a");
+  sources[0].error("start pi rpc: program not found");
+
+  await assert.rejects(ready, (error) => (
+    error.status === "closed"
+    && error.message === "start pi rpc: program not found"
+    && error.detail === "start pi rpc: program not found"
+  ));
+  assert.equal(connection.snapshot().lastError.message, "start pi rpc: program not found");
+});
+
+test("an error without a reason keeps the generic message", async () => {
+  const { connection, sources } = createHarness();
+  const ready = connection.ensureConnected("session-a");
+  sources[0].error();
+
+  await assert.rejects(ready, (error) => (
+    error.status === "closed" && error.detail === null && /Failed to connect/.test(error.message)
+  ));
+  assert.equal(connection.snapshot().lastError.message, null);
 });
 
 test("replaces a previously connected CONNECTING source only once", async () => {
