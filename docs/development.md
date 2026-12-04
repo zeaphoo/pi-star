@@ -216,7 +216,9 @@ responsible for:
 
 Installers bundle Node, the pi CLI (`@earendil-works/pi-coding-agent`), and `agent-extension/`;
 Windows also bundles MinGit, so users do not need Node, pi, or Git for Windows. Versions are pinned
-in `packaging/pi-runtime.json`.
+in `packaging/pi-runtime.json`. After bumping that pin, regenerate the model catalog pi-star carries
+(`crates/pi-star-core/assets/pi-model-catalog.json`) with
+`node scripts/generate-model-catalog.mjs`; `--check` fails when the committed copy is stale.
 
 The main window loads `http://127.0.0.1:<port>/`; the port defaults to `30151` and is persisted in
 the desktop preferences. Keeping the port stable matters because webview localStorage, cookies, and

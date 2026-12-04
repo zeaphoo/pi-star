@@ -106,8 +106,7 @@ impl AppState {
         password: Option<String>,
     ) -> Result<Arc<Self>> {
         let web_assets = WebAssets::resolve(ui_dir.as_deref()).map_err(anyhow::Error::msg)?;
-        let config = Config::new(agent_dir, ui_dir)?
-            .with_builtin_catalog_dir(crate::pi_runtime::catalog_dir());
+        let config = Config::new(agent_dir, ui_dir)?;
         std::fs::create_dir_all(&config.agent_dir).ok();
         let roots = Arc::new(AllowedRoots::new());
         let session_index = Arc::new(SessionIndex::new(&config));

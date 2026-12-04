@@ -97,22 +97,6 @@ fn from_dir(dir: &Path) -> Option<PiRuntime> {
     })
 }
 
-/// pi-ai's bundled model catalog, beside the runtime's `pi` package:
-/// every provider's chat models, so the models panel needs no network call to
-/// list a provider that has a key.
-pub fn catalog_dir() -> Option<PathBuf> {
-    let runtime = resolve()?;
-    let dir = runtime
-        .package_dir
-        .join("node_modules")
-        .join("@earendil-works")
-        .join("pi-ai")
-        .join("dist")
-        .join("providers")
-        .join("data");
-    dir.is_dir().then_some(dir)
-}
-
 fn node_name() -> &'static str {
     if cfg!(windows) { "node.exe" } else { "node" }
 }

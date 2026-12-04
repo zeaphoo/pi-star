@@ -14,10 +14,6 @@ pub struct Config {
     /// `None` means "use the build default": embedded assets in release, the
     /// repository `ui/dist` in debug.
     pub ui_dir: Option<PathBuf>,
-    /// pi-ai's bundled model catalog (`.../pi-ai/dist/providers/data`), so the
-    /// models panel lists a provider's models the moment it has a key, with no
-    /// network call. `None` leaves only models.json and a refreshed store.
-    pub builtin_catalog_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -31,14 +27,7 @@ impl Config {
             agent_dir,
             sessions_dir,
             ui_dir,
-            builtin_catalog_dir: None,
         })
-    }
-
-    /// The bundled catalog pi ships, when the caller found the runtime.
-    pub fn with_builtin_catalog_dir(mut self, dir: Option<PathBuf>) -> Self {
-        self.builtin_catalog_dir = dir.filter(|dir| dir.is_dir());
-        self
     }
 
     /// `pi-star-session-state.json` beside pi's own files.

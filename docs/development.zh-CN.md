@@ -194,7 +194,9 @@ PI_WEB_DIR=/path/to/pi-web node scripts/sync-ui-from-pi-web.mjs
 
 安装包同时内置 Node、pi CLI（`@earendil-works/pi-coding-agent`）和 `agent-extension/`；
 Windows 还内置 MinGit，安装后不需要单独安装 Node、pi 或 Git for Windows。版本固定在
-`packaging/pi-runtime.json`。
+`packaging/pi-runtime.json`。升级该版本后，用 `node scripts/generate-model-catalog.mjs` 重新
+生成 pi-star 自带的模型目录（`crates/pi-star-core/assets/pi-model-catalog.json`）；`--check`
+会在提交的副本过期时报错。
 
 主窗口加载 `http://127.0.0.1:<port>/`，端口默认 `30151` 并持久化在桌面偏好中。端口保持稳定是
 因为 webview 的 localStorage、cookie 和缓存都以 origin 为键；冲突时桌面壳会显示错误，不会静默
