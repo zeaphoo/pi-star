@@ -274,32 +274,34 @@ fn package_node_modules_path() -> PathBuf {
 /// `pi.cmd` beside it.
 fn command_for_path(cli: PathBuf) -> PiCommand {
     #[cfg(windows)]
-    {
-        let batch = cli
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| {
-                extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
-            });
-        let shim = if batch {
-            Some(cli)
-        } else if cli.extension().is_none() {
-            let batch = cli.with_extension("cmd");
-            batch.is_file().then_some(batch)
-        } else {
-            None
+    if let Some(shim) = windows_shim(&cli) {
+        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| OsString::from("cmd.exe"));
+        return PiCommand {
+            program: PathBuf::from(shell),
+            prefix: vec![OsString::from("/c"), shim.into_os_string()],
         };
-        if let Some(shim) = shim {
-            let shell = std::env::var_os("ComSpec").unwrap_or_else(|| OsString::from("cmd.exe"));
-            return PiCommand {
-                program: PathBuf::from(shell),
-                prefix: vec![OsString::from("/c"), shim.into_os_string()],
-            };
-        }
     }
     PiCommand {
         program: cli,
         prefix: Vec::new(),
+    }
+}
+
+/// The batch file Windows can start for `cli`: a `.cmd`/`.bat` path itself, or
+/// the `pi.cmd` npm writes beside its extension-less shell script.
+#[cfg(windows)]
+fn windows_shim(cli: &Path) -> Option<PathBuf> {
+    match cli.extension().and_then(|extension| extension.to_str()) {
+        Some(extension)
+            if extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat") =>
+        {
+            Some(cli.to_path_buf())
+        }
+        Some(_) => None,
+        None => {
+            let batch = cli.with_extension("cmd");
+            batch.is_file().then_some(batch)
+        }
     }
 }
 

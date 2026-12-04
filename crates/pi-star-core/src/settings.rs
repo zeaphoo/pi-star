@@ -665,6 +665,9 @@ pub fn set_project_trust(config: &Config, cwd: &Path, trusted: bool) -> Result<P
 }
 
 pub fn write_json_atomic(path: &Path, value: &Value, mode: u32) -> Result<()> {
+    // Windows has no POSIX mode: the new file inherits the directory's ACL.
+    #[cfg(not(unix))]
+    let _ = mode;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
