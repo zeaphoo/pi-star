@@ -341,24 +341,31 @@ pub async fn events(
     if state.route_backend_async(&id).await == BackendKind::Rpc {
         let session = match state.pi_rpc.open_or_create(&id).await {
             Ok(session) => session,
-            Err(_) => return not_found("Session not found"),
+            Err(error) => {
+                return startup_error_stream(&state, &id, query.holder, headers, error.to_string());
+            }
         };
         return pi_events(&state, session, query.holder, headers);
     }
     let runtime = match state.agents.get(&id) {
-        Some(runtime) => Ok(runtime),
+        Some(runtime) => runtime,
         None => {
             let state_for = state.clone();
             let open_id = id.clone();
             match blocking(move || state_for.agents.open_or_create(&open_id)).await {
-                Ok(runtime) => runtime,
+                Ok(Ok(runtime)) => runtime,
+                Ok(Err(error)) => {
+                    return startup_error_stream(
+                        &state,
+                        &id,
+                        query.holder,
+                        headers,
+                        error.to_string(),
+                    );
+                }
                 Err(response) => return response,
             }
         }
-    };
-    let runtime = match runtime {
-        Ok(runtime) => runtime,
-        Err(_) => return not_found("Session not found"),
     };
     let mut receiver = match runtime.subscribe().await {
         Ok(receiver) => receiver,
@@ -414,6 +421,33 @@ pub async fn events(
     axum::response::sse::Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
         .into_response()
+}
+
+/// Why a session could not be opened, delivered as an event rather than as an
+/// HTTP status: `EventSource` hides the status, so a 404 reached the browser as
+/// "failed to connect" and nothing else. The client turns `startup_error` into
+/// the send failure's message.
+fn startup_error_stream(
+    state: &Arc<AppState>,
+    id: &str,
+    holder: Option<String>,
+    headers: HeaderMap,
+    message: String,
+) -> Response {
+    tracing::warn!(session = %id, %message, "agent event stream could not open the session");
+    let stream_handle =
+        state
+            .debug_streams
+            .register(StreamKind::Agent, Some(id.to_string()), holder, &headers);
+    let stream = async_stream::stream! {
+        stream_handle.write();
+        yield Ok::<_, std::convert::Infallible>(
+            axum::response::sse::Event::default().data(
+                json!({"type": "startup_error", "errorMessage": message}).to_string(),
+            )
+        );
+    };
+    axum::response::sse::Sse::new(stream).into_response()
 }
 
 fn pi_events(
