@@ -248,6 +248,10 @@ pub fn provider_env_api_key_vars(id: &str) -> &'static [&'static str] {
         "ant-ling" => &["ANT_LING_API_KEY"],
         "qwen-token-plan" | "qwen-token-plan-individual" => &["QWEN_TOKEN_PLAN_API_KEY"],
         "qwen-token-plan-cn" => &["QWEN_TOKEN_PLAN_CN_API_KEY"],
+        "qwen-token-plan-individual-cn" => &[
+            "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY",
+            "QWEN_TOKEN_PLAN_CN_API_KEY",
+        ],
         "openai" => &["OPENAI_API_KEY"],
         "azure" => &["AZURE_OPENAI_API_KEY"],
         "nvidia" => &["NVIDIA_API_KEY"],
@@ -685,6 +689,13 @@ pub const BUILTIN_PROVIDERS: &[BuiltinProvider] = &[
         model_count: 9,
     },
     BuiltinProvider {
+        id: "qwen-token-plan-individual-cn",
+        name: "Qwen Token Plan Individual CN",
+        api_key_login: true,
+        oauth_name: None,
+        model_count: 13,
+    },
+    BuiltinProvider {
         id: "radius",
         name: "Radius",
         api_key_login: true,
@@ -775,15 +786,69 @@ pub fn provider_display_name(id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+/// pi-ai's bundled catalog: `providers/data/<provider>.json`, grouped by API and
+/// carrying `chat:`/`image:`/`classifier:` entries. Parsed once per directory:
+/// it is part of the installed runtime and never changes while it runs.
+fn builtin_catalog(dir: &Path) -> Vec<ModelDef> {
+    static CACHE: Lazy<parking_lot::Mutex<HashMap<std::path::PathBuf, Vec<ModelDef>>>> =
+        Lazy::new(|| parking_lot::Mutex::new(HashMap::new()));
+    if let Some(cached) = CACHE.lock().get(dir) {
+        return cached.clone();
+    }
+    let mut defs = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return defs;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(provider) = path.file_stem().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        let Some(groups) = read_json(&path) else {
+            continue;
+        };
+        let Some(groups) = groups.as_object() else {
+            continue;
+        };
+        for models in groups.values().filter_map(Value::as_object) {
+            for model in models.values() {
+                // Only chat models belong in the picker.
+                if model.get("type").and_then(Value::as_str) != Some("chat") {
+                    continue;
+                }
+                if let Some(def) = model_from_catalog(provider, model, &Value::Null) {
+                    defs.push(def);
+                }
+            }
+        }
+    }
+    CACHE.lock().insert(dir.to_path_buf(), defs.clone());
+    defs
+}
+
 pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
     let mut defs: HashMap<String, ModelDef> = HashMap::new();
     let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
+    // pi ships a catalog of every provider it supports, so entering a key lists
+    // that provider's models without any network call. `models-store.json` (a
+    // refresh) and models.json override it below.
+    if let Some(dir) = &config.builtin_catalog_dir {
+        for def in builtin_catalog(dir) {
+            defs.insert(format!("{}/{}", def.provider, def.id), def);
+        }
+    }
     if let Some(store) = read_json(&config.agent_dir.join("models-store.json")) {
         if let Some(providers) = store.as_object() {
             for (provider, value) in providers {
                 let Some(models) = value.get("models").and_then(Value::as_array) else {
                     continue;
                 };
+                // A store entry is that provider's whole refreshed catalog, so it
+                // replaces the bundled list instead of adding to it.
+                defs.retain(|_, def| def.provider != *provider);
                 for model in models {
                     if let Some(def) = model_from_catalog(provider, model, &auth) {
                         defs.insert(format!("{}/{}", def.provider, def.id), def);
@@ -1221,6 +1286,116 @@ mod tests {
             providers,
             ["configured-one", "custom-one"].into_iter().collect()
         );
+    }
+
+    /// Write pi-ai's bundled shape: `data/<provider>.json`, grouped by API.
+    fn write_builtin_catalog(dir: &std::path::Path, provider: &str, models: serde_json::Value) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{provider}.json")),
+            json!({ "openai-completions": models }).to_string(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_bundled_catalog_lists_a_provider_once_it_has_a_key() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("auth.json"),
+            json!({ "deepseek": { "type": "api_key", "key": "test-key" } }).to_string(),
+        )
+        .unwrap();
+        let catalog = dir.path().join("data");
+        write_builtin_catalog(
+            &catalog,
+            "deepseek",
+            json!({
+                "chat:deepseek-flash": {
+                    "type": "chat",
+                    "id": "deepseek-flash",
+                    "name": "DeepSeek Flash",
+                    "api": "openai-completions",
+                    "baseUrl": "https://api.deepseek.com",
+                    "provider": "deepseek",
+                    "reasoning": true,
+                    "input": ["text"],
+                    "contextWindow": 1000000
+                },
+                // Not a chat model: the picker has no use for it.
+                "image:deepseek-image": { "type": "image", "id": "deepseek-image", "provider": "deepseek" }
+            }),
+        );
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None)
+            .unwrap()
+            .with_builtin_catalog_dir(Some(catalog));
+        let data = load_models(&config, false).unwrap();
+        assert_eq!(
+            data.models
+                .get("deepseek/deepseek-flash")
+                .map(String::as_str),
+            Some("DeepSeek Flash")
+        );
+        assert!(!data.models.contains_key("deepseek/deepseek-image"));
+        // The key reaches the model without models.json naming it.
+        assert_eq!(
+            data.model_list
+                .iter()
+                .find(|model| model.id == "deepseek-flash")
+                .and_then(|model| model.context_window),
+            Some(1_000_000)
+        );
+    }
+
+    #[test]
+    fn a_refreshed_store_overrides_the_bundled_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("auth.json"),
+            json!({ "deepseek": { "type": "api_key", "key": "test-key" } }).to_string(),
+        )
+        .unwrap();
+        // The runtime's catalog knows one model; a refresh learned two.
+        write_builtin_catalog(
+            &dir.path().join("data"),
+            "deepseek",
+            json!({ "chat:old": { "type": "chat", "id": "old", "name": "Old", "provider": "deepseek" } }),
+        );
+        std::fs::write(
+            dir.path().join("models-store.json"),
+            json!({ "deepseek": { "models": [
+                { "id": "flash", "name": "Flash", "provider": "deepseek" },
+                { "id": "pro", "name": "Pro", "provider": "deepseek" }
+            ] } })
+            .to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None)
+            .unwrap()
+            .with_builtin_catalog_dir(Some(dir.path().join("data")));
+        let data = load_models(&config, false).unwrap();
+        let ids = data
+            .model_list
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids, ["flash", "pro"].into_iter().collect());
+    }
+
+    #[test]
+    fn a_missing_catalog_directory_leaves_only_what_the_files_say() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("auth.json"),
+            json!({ "deepseek": { "type": "api_key", "key": "test-key" } }).to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None)
+            .unwrap()
+            .with_builtin_catalog_dir(Some(dir.path().join("absent")));
+        assert!(config.builtin_catalog_dir.is_none());
+        let data = load_models(&config, true).unwrap();
+        assert!(data.model_list.is_empty());
     }
 
     #[test]
