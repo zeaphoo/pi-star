@@ -7,7 +7,7 @@
  *     node(.exe)             official Node.js runtime
  *     pi/                    @earendil-works/pi-coding-agent + prod deps
  *     agent-extension/       pi-star's host extension (index.js, subagent.js)
- *     bin/                   fd + ripgrep, used by pi's grep/find tools
+ *     bin/                   pi launcher + fd + ripgrep (on PATH for pi-star)
  *     tool-licenses/         fd/ripgrep license files
  *     pi-runtime.json        pinned versions / target
  *     NODE-LICENSE, PI-NOTICE, TOOLS-NOTICE.txt
@@ -68,9 +68,11 @@ const required = [
   join(outDir, "agent-extension/subagent-child.js"),
   join(outDir, "bin", binName("fd")),
   join(outDir, "bin", binName("rg")),
+  join(outDir, "bin", "pi"),
   join(outDir, "TOOLS-NOTICE.txt"),
 ];
 if (platform === "win32") {
+  required.push(join(outDir, "bin", "pi.cmd"));
   required.push(join(outDir, "git/usr/bin/bash.exe"));
   required.push(join(outDir, "git/cmd/git.exe"));
 }
@@ -291,6 +293,36 @@ function installTools(toolsDir, work) {
   writeFileSync(join(outDir, "TOOLS-NOTICE.txt"), notices.join("\n"));
 }
 
+// A `pi` command in the runtime's own bin directory: pi-star prepends that
+// directory to PATH, so a shell in the terminal panel runs the same pi the
+// standard backend does. npm's global install writes the same pair of shims;
+// both `pi` (POSIX shells, Git Bash included) and `pi.cmd` (cmd.exe,
+// PowerShell) exist so no shell has to guess.
+function installLaunchers(binDir) {
+  const node = platform === "win32" ? "node.exe" : "node";
+  const script = [
+    "#!/bin/sh",
+    "# pi from the runtime this directory belongs to.",
+    'here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
+    `exec "$here/../${node}" "$here/../pi/dist/bundle/cli.js" "$@"`,
+    "",
+  ].join("\n");
+  const piSh = join(binDir, "pi");
+  writeFileSync(piSh, script);
+  if (platform !== "win32") chmodSync(piSh, 0o755);
+
+  if (platform !== "win32") return;
+  writeFileSync(
+    join(binDir, "pi.cmd"),
+    [
+      "@echo off",
+      'setlocal',
+      `"%~dp0..\\${node}" "%~dp0..\\pi\\dist\\bundle\\cli.js" %*`,
+      "",
+    ].join("\r\n"),
+  );
+}
+
 async function stage() {
   const work = join(root, "target/pi-runtime-work");
   rmSync(work, { recursive: true, force: true });
@@ -376,6 +408,7 @@ async function stage() {
   }
 
   installTools(join(outDir, "bin"), work);
+  installLaunchers(join(outDir, "bin"));
 
   const piLicense = ["LICENSE", "LICENSE.md", "NOTICE"]
     .map((name) => join(outDir, "pi", name))
@@ -424,6 +457,24 @@ async function stage() {
         throw new Error(`bundled ${tool.name} failed: ${toolResult.stderr || toolResult.stdout}`);
       }
       console.log(`bundled ${tool.name} ready: ${(toolResult.stdout || "").trim().split(/\r?\n/)[0]}`);
+    }
+  }
+  if (platform === process.platform && arch === process.arch) {
+    for (const name of platform === "win32" ? ["pi.cmd", "pi"] : ["pi"]) {
+      // `pi` is a shell script: run it through the shell the shim targets.
+      const [program, args] =
+        name.endsWith(".cmd")
+          ? [process.env.ComSpec || "cmd.exe", ["/c", join(outDir, "bin", name), "--version"]]
+          : ["/bin/sh", [join(outDir, "bin", name), "--version"]];
+      const launcher = spawnSync(program, args, {
+        env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
+        encoding: "utf8",
+      });
+      if (launcher.status !== 0) {
+        throw new Error(`bundled bin/${name} failed: ${launcher.stderr || launcher.stdout}`);
+      }
+      const launcherVersion = (launcher.stdout || "").trim().split(/\r?\n/)[0];
+      console.log(`bundled bin/${name} ready: ${launcherVersion}`);
     }
   }
   if (platform === "win32") {

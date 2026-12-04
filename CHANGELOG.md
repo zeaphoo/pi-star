@@ -19,6 +19,17 @@
   so they also work offline or behind a firewall. Versions are pinned in
   `packaging/pi-runtime.json`, and the licenses and upstream URLs ship with the package.
 
+- **内置 pi 启动器 / Bundled `pi` launcher**：`pi-runtime/bin` 现在同时带有 `pi`（POSIX 与 Git
+  Bash）和 `pi.cmd`（cmd.exe / PowerShell），两者都启动同一份内置 Node + pi，因此 pi-star 内建终端里
+  直接敲 `pi` 运行的就是「标准 PI」后端用的那个版本，无需再单独安装 Node 或 pi。手工安装的全局
+  `pi` 也不再被误当成可执行文件：Windows 上会改用它的 `node_modules` 里真正的 `dist/bundle/cli.js`，
+  不再出现 `os error 193`。
+  English: `pi-runtime/bin` now ships a `pi` launcher (POSIX shells and Git Bash) and `pi.cmd`
+  (cmd.exe / PowerShell), both starting the bundled Node + pi, so typing `pi` in pi-star's own
+  terminal runs the same version the standard backend uses, with no separate Node or pi install.
+  A globally installed `pi` is no longer mistaken for an executable: on Windows it resolves to the
+  real `dist/bundle/cli.js` inside its `node_modules` instead of failing with `os error 193`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

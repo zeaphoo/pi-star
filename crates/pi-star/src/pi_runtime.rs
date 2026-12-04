@@ -7,7 +7,7 @@
 //!   node(.exe)
 //!   pi/                    @earendil-works/pi-coding-agent + node_modules
 //!   agent-extension/       pi-star's host extension
-//!   bin/                   fd + rg for pi's grep/find tools
+//!   bin/                   pi launcher, fd + rg (on PATH for pi-star)
 //! ```
 //!
 //! `PI_STAR_PI_CLI` remains the explicit escape hatch for a user-installed

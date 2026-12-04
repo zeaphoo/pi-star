@@ -12,7 +12,7 @@ installer contains:
 | Node runtime | `pi-runtime/node` (`node.exe` on Windows) |
 | pi CLI | `pi-runtime/pi/` (`@earendil-works/pi-coding-agent` + production dependencies) |
 | pi-star extension | `pi-runtime/agent-extension/` (`index.js`, `subagent.js`, `subagent-child.js`, `package.json`) |
-| fd + ripgrep (all platforms) | `pi-runtime/bin/` (`fd`, `rg`) |
+| `pi` launcher (`pi`, `pi.cmd` on Windows) + fd + ripgrep | `pi-runtime/bin/` (prepended to PATH) |
 | MinGit (Windows only) | `pi-runtime/git/` (Git Bash, git, coreutils) |
 
 Linux installs to `/usr/lib/PiStar/`, macOS to `Contents/Resources/`, and Windows to the install
@@ -77,7 +77,8 @@ node scripts/prepare-pi-runtime.mjs --out app/pi-runtime --platform darwin --arc
 
 It downloads the pinned Node version from nodejs.org, runs `npm pack` for the pinned pi version,
 installs production dependencies with `npm install --omit=dev`, copies `agent-extension/`, and
-downloads the pinned fd/ripgrep release binaries into `bin/`; on Windows it also extracts MinGit.
+downloads the pinned fd/ripgrep release binaries into `bin/` and writes the `pi`/`pi.cmd`
+launchers next to them; on Windows it also extracts MinGit.
 `pi-star` prepends `pi-runtime/bin` to the child PATH, so pi's `grep`/`find` tools use the bundled
 binaries instead of downloading them on first use (which fails offline or behind firewalls). It
 skips automatically when the staging directory is already prepared with matching metadata. MinGit

@@ -36,7 +36,7 @@ fi
 if [[ "${SKIP_PI_RUNTIME:-0}" != "1" ]]; then
     node "$ROOT/scripts/prepare-pi-runtime.mjs" --out "$RUNTIME_DIR" --platform linux --arch "$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')"
 fi
-for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg" "$RUNTIME_DIR/bin/fd"; do
+for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg" "$RUNTIME_DIR/bin/fd" "$RUNTIME_DIR/bin/pi"; do
     [[ -e "$path" ]] || { echo "pi 运行时缺少 $path；先执行 scripts/prepare-pi-runtime.mjs" >&2; exit 1; }
 done
 

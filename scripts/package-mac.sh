@@ -47,7 +47,7 @@ fi
 if [[ "${SKIP_PI_RUNTIME:-0}" != "1" ]]; then
     node "$ROOT/scripts/prepare-pi-runtime.mjs" --out "$RUNTIME_DIR" --platform darwin --arch "$NODE_ARCH"
 fi
-for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg" "$RUNTIME_DIR/bin/fd"; do
+for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg" "$RUNTIME_DIR/bin/fd" "$RUNTIME_DIR/bin/pi"; do
     [[ -e "$path" ]] || { echo "pi 运行时缺少 $path" >&2; exit 1; }
 done
 
@@ -96,7 +96,8 @@ for path in \
     "Contents/Resources/pi-runtime/agent-extension/index.js" \
     "Contents/Resources/pi-runtime/agent-extension/subagent-child.js" \
     "Contents/Resources/pi-runtime/bin/rg" \
-    "Contents/Resources/pi-runtime/bin/fd"; do
+    "Contents/Resources/pi-runtime/bin/fd" \
+    "Contents/Resources/pi-runtime/bin/pi"; do
     [[ -e "$APP_SRC/$path" ]] || { echo "app 缺少 $path" >&2; exit 1; }
 done
 

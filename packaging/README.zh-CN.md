@@ -11,7 +11,7 @@ Pi Star 只发布**桌面应用**，不再提供单独的 Linux 服务包。每�
 | Node 运行时 | `pi-runtime/node`（Windows `node.exe`） |
 | pi CLI | `pi-runtime/pi/`（`@earendil-works/pi-coding-agent` + 生产依赖） |
 | pi-star 扩展 | `pi-runtime/agent-extension/`（`index.js`、`subagent.js`、`subagent-child.js`、`package.json`） |
-| fd + ripgrep（全平台） | `pi-runtime/bin/`（`fd`、`rg`） |
+| `pi` 启动器（Windows 另有 `pi.cmd`）与 fd + ripgrep | `pi-runtime/bin/`（前置到 PATH） |
 | MinGit（仅 Windows） | `pi-runtime/git/`（Git Bash、git、coreutils） |
 
 Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Windows 为安装目录。
@@ -70,7 +70,8 @@ node scripts/prepare-pi-runtime.mjs --out app/pi-runtime --platform darwin --arc
 ```
 
 它从 nodejs.org 下载固定版本 Node，`npm pack` 固定版本 pi，`npm install --omit=dev`
-安装生产依赖，复制 `agent-extension/`，并下载固定版本的 fd/ripgrep 放进 `bin/`；Windows 上
+安装生产依赖，复制 `agent-extension/`，下载固定版本的 fd/ripgrep 放进 `bin/`，并在同目录生成
+`pi` / `pi.cmd` 启动器；Windows 上
 还会解压 MinGit。`pi-star` 会把 `pi-runtime/bin` 前置到子进程 PATH，pi 的 `grep`/`find` 直接
 使用内置二进制，不再在首次调用时联网下载（离线或防火墙环境会失败）。已准备且元数据一致时
 自动跳过。MinGit 采用 GPL-2.0，安装包内附带 `GIT-LICENSE.txt`/`GIT-NOTICE.txt`，源码地址

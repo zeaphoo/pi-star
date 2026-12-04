@@ -250,7 +250,7 @@ Packaging (current platform):
 ./scripts/package-mac.sh              # .app + dmg
 ```
 
-The script order is: prepare `pi-runtime` (Node + pi + agent-extension + fd/ripgrep + Windows
+The script order is: prepare `pi-runtime` (Node + pi + agent-extension + fd/ripgrep + the `pi` launcher + Windows
 MinGit) → build the UI → build the release `pi-star` with embedded UI → Tauri installers. Before
 releasing, add the changes under `## [<version>]` in `CHANGELOG.md`; the release body is generated
 from that section.
