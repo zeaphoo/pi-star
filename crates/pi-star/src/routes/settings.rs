@@ -341,6 +341,25 @@ fn models_dev_url() -> String {
         .unwrap_or_else(|| "https://models.dev/api.json".to_string())
 }
 
+/// What arrived when the catalog body is not JSON. A proxy or a blocked
+/// network answers 200 with a page, and the parser's own message ("expected
+/// value at line 1 column 1") names neither the size nor the content.
+fn catalog_decode_error(
+    url: &str,
+    content_type: &str,
+    body: &[u8],
+    error: &serde_json::Error,
+) -> String {
+    let start = String::from_utf8_lossy(&body[..body.len().min(120)])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "{url} sent {} bytes of {content_type} that are not JSON: {error} (starts with {start:?})",
+        body.len()
+    )
+}
+
 async fn load_model_catalog(
     state: &AppState,
 ) -> Result<Vec<pi_star_core::model_catalog::CatalogEntry>, String> {
@@ -352,22 +371,42 @@ async fn load_model_catalog(
             }
         }
     }
+    let url = models_dev_url();
+    // The catalog is ~6.7 MB (gzip brings it under 1 MB), and a slow link needs
+    // longer than a request-wide deadline: an aborted body read surfaces as
+    // "error decoding response body", which says nothing about the cause. Guard
+    // the connect and each read instead, with a generous cap for the whole call.
     let response = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .timeout(std::time::Duration::from_secs(300))
         .build()
         .unwrap_or_default()
-        .get(models_dev_url())
+        .get(&url)
         .header("Accept", "application/json")
+        .header("User-Agent", concat!("pi-star/", env!("CARGO_PKG_VERSION")))
         .send()
         .await
-        .map_err(|error| error.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("models.dev returned HTTP {}", response.status()));
+        .map_err(|error| format!("cannot reach {url}: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("{url} returned HTTP {status}"));
     }
-    let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("unknown")
+        .to_string();
+    let body = response
+        .bytes()
+        .await
+        .map_err(|error| format!("cannot read {url}: {error}"))?;
+    let payload: Value = serde_json::from_slice(&body)
+        .map_err(|error| catalog_decode_error(&url, &content_type, &body, &error))?;
     let entries = pi_star_core::model_catalog::flatten_models_dev(&payload);
     if entries.is_empty() {
-        return Err("models.dev returned an empty catalog".to_string());
+        return Err(format!("{url} returned an empty catalog"));
     }
     *state.catalog_cache.lock() = Some((std::time::Instant::now(), entries.clone()));
     Ok(entries)
@@ -3613,6 +3652,39 @@ fn skill_slug(name: &str) -> String {
         }
     }
     slug.trim_matches('-').to_string()
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn a_body_that_is_not_json_names_what_arrived() {
+        // What a proxy or a blocked network answers with: a page, not a catalog.
+        let body = b"<html><body>Blocked</body></html>";
+        let error = serde_json::from_slice::<Value>(body).unwrap_err();
+        let message =
+            catalog_decode_error("https://models.dev/api.json", "text/html", body, &error);
+        assert!(message.contains("https://models.dev/api.json"), "{message}");
+        assert!(
+            message.contains(&format!("{} bytes", body.len())),
+            "{message}"
+        );
+        assert!(message.contains("text/html"), "{message}");
+        assert!(message.contains("Blocked"), "{message}");
+    }
+
+    #[test]
+    fn a_truncated_body_says_how_much_arrived() {
+        let body = br#"{"deepseek":{"models":[{"id":"deepseek-flash""#;
+        let error = serde_json::from_slice::<Value>(body).unwrap_err();
+        let message = catalog_decode_error("https://x/api.json", "application/json", body, &error);
+        assert!(
+            message.contains(&format!("{} bytes", body.len())),
+            "{message}"
+        );
+        assert!(message.contains("deepseek-flash"), "{message}");
+    }
 }
 
 #[cfg(test)]
