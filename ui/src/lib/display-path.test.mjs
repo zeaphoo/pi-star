@@ -28,3 +28,10 @@ test("a missing path reads as empty rather than throwing", () => {
   assert.equal(displayPathWithin(null, "/Users/alex/repo"), "");
   assert.equal(displayPathWithin("/Users/alex/repo/x", null), "~/repo/x");
 });
+
+test("drops Windows' extended-length prefix, which is a filesystem detail", () => {
+  assert.equal(shortenPath("\\\\?\\C:\\Users\\alex\\repo"), "C:\\Users\\alex\\repo");
+  assert.equal(shortenPath("\\\\?\\UNC\\server\\share\\repo"), "\\\\server\\share\\repo");
+  // A path that happens to start with a single backslash pair stays as it is.
+  assert.equal(shortenPath("\\\\server\\share"), "\\\\server\\share");
+});

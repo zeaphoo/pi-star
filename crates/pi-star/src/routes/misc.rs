@@ -244,18 +244,21 @@ pub async fn validate_cwd(
 }
 
 fn normalize_cwd(cwd: &str) -> PathBuf {
-    if cwd == "~" {
-        return settings::home_dir().unwrap_or_default();
-    }
-    if let Some(rest) = cwd.strip_prefix("~/") {
-        return settings::home_dir().unwrap_or_default().join(rest);
-    }
-    let path = PathBuf::from(cwd);
-    if path.is_absolute() {
-        path
+    let path = if cwd == "~" {
+        settings::home_dir().unwrap_or_default()
+    } else if let Some(rest) = cwd.strip_prefix("~/") {
+        settings::home_dir().unwrap_or_default().join(rest)
     } else {
-        std::env::current_dir().unwrap_or_default().join(path)
-    }
+        let path = PathBuf::from(cwd);
+        if path.is_absolute() {
+            path
+        } else {
+            std::env::current_dir().unwrap_or_default().join(path)
+        }
+    };
+    // Windows spells an absolute path `\\?\C:\...` after canonicalize; the
+    // picker shows this, and the picker's choice becomes a session folder name.
+    pi_star_core::config::simplify_path(&path)
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -297,7 +300,7 @@ pub async fn browse_cwd(Query(query): Query<BrowseQuery>) -> Response {
         .as_deref()
         .map(|value| matches!(value, "1" | "true"))
         .unwrap_or(true);
-    let resolved = start.canonicalize().unwrap_or(start);
+    let resolved = pi_star_core::config::simplify_path(&start.canonicalize().unwrap_or(start));
     let home_path = settings::home_dir();
     let browse_path = resolved.clone();
     let prepared = match blocking(move || -> Option<Vec<Value>> {

@@ -43,7 +43,9 @@ pub async fn new_session(
     let Some(cwd) = body.cwd else {
         return bad_request("cwd is required");
     };
-    let cwd = PathBuf::from(cwd);
+    // A remembered folder can still carry Windows' `\\?\` form from a picker
+    // that canonicalized it; the session folder is named after this path.
+    let cwd = pi_star_core::config::simplify_path(&PathBuf::from(cwd));
     if !cwd.is_dir() {
         return (
             axum::http::StatusCode::BAD_REQUEST,

@@ -42,7 +42,7 @@ impl ProjectInfo {
             // Not a git checkout: the folder is its own project. Only a
             // checkout has a top level, so the worktree switcher stays hidden.
             return Self {
-                project_root: root.to_string_lossy().into_owned(),
+                project_root: plain(&root),
                 branch,
                 is_worktree: false,
                 is_top_level: false,
@@ -75,7 +75,7 @@ impl ProjectInfo {
         };
 
         Self {
-            project_root: project_root.to_string_lossy().into_owned(),
+            project_root: plain(&project_root),
             branch,
             is_worktree,
             is_top_level,
@@ -112,7 +112,7 @@ fn project_cache() -> &'static Mutex<HashMap<PathBuf, (Instant, ProjectInfo)>> {
 }
 
 pub fn project_key(cwd: &Path) -> String {
-    let text = canonical(cwd).to_string_lossy().replace('\\', "/");
+    let text = plain(&canonical(cwd)).replace('\\', "/");
     if cfg!(windows) {
         text.to_lowercase()
     } else {
@@ -122,6 +122,15 @@ pub fn project_key(cwd: &Path) -> String {
 
 pub fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// A path as the UI and the sidebar keys spell it: `canonicalize` returns
+/// Windows' extended-length form (`\\?\C:\repo`), which is right for the
+/// filesystem and wrong for anything a window shows or groups by.
+fn plain(path: &Path) -> String {
+    crate::config::simplify_path(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 pub fn same_path(a: &Path, b: &Path) -> bool {

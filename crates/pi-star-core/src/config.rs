@@ -61,10 +61,34 @@ pub fn home_dir() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
 }
 
+/// `\\?\C:\repo` is Windows' extended-length spelling of `C:\repo`, and
+/// `\\?\UNC\server\share` of `\\server\share`. `Path::canonicalize`
+/// returns that form, but a path that also becomes a *name* cannot keep it:
+/// `encode_cwd` would spell the session folder `--?-C:-repo--`, and NTFS
+/// rejects `?` and `:` with "The filename, directory name, or volume label
+/// syntax is incorrect".
+fn without_verbatim_prefix(text: &str) -> Option<String> {
+    if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
+        return Some(format!("\\\\{rest}"));
+    }
+    text.strip_prefix("\\\\?\\").map(str::to_owned)
+}
+
+/// The plain spelling of a path whose filesystem form is extended-length.
+/// Only Windows produces the prefix; elsewhere this is the path itself.
+pub fn simplify_path(path: &Path) -> PathBuf {
+    if cfg!(windows)
+        && let Some(text) = without_verbatim_prefix(&path.to_string_lossy())
+    {
+        return PathBuf::from(text);
+    }
+    path.to_path_buf()
+}
+
 /// Encode a cwd the way pi names a session directory:
 /// `/home/me/repo` -> `--home-me-repo--`.
 pub fn encode_cwd(cwd: &Path) -> String {
-    let text = cwd.to_string_lossy().replace('\\', "/");
+    let text = simplify_path(cwd).to_string_lossy().replace('\\', "/");
     let trimmed = text.trim_matches('/');
     let mut encoded = String::from("--");
     encoded.push_str(&trimmed.replace('/', "-"));
@@ -101,4 +125,45 @@ pub fn session_file_for_id(sessions_dir: &Path, id: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_windows_verbatim_prefix() {
+        assert_eq!(
+            without_verbatim_prefix("\\\\?\\C:\\Users\\me\\repo"),
+            Some("C:\\Users\\me\\repo".to_string())
+        );
+        // A share is `\\server\share`, not `UNC\server\share`.
+        assert_eq!(
+            without_verbatim_prefix("\\\\?\\UNC\\server\\share"),
+            Some("\\\\server\\share".to_string())
+        );
+    }
+
+    #[test]
+    fn leaves_every_other_path_alone() {
+        assert_eq!(without_verbatim_prefix("C:\\Users\\me\\repo"), None);
+        assert_eq!(without_verbatim_prefix("/home/me/repo"), None);
+        assert_eq!(without_verbatim_prefix("\\\\server\\share"), None);
+        assert_eq!(without_verbatim_prefix(""), None);
+    }
+
+    #[test]
+    fn a_session_folder_name_never_holds_a_verbatim_prefix() {
+        // What the folder picker used to hand over: `encode_cwd` spelled it
+        // `--?-C:-Users-me-repo--`, which NTFS rejects with error 123.
+        let name = encode_cwd(Path::new("/home/me/repo"));
+        assert_eq!(name, "--home-me-repo--");
+        assert!(!name.contains('?'));
+    }
+
+    #[test]
+    fn simplify_path_is_the_identity_off_windows() {
+        let path = Path::new("/home/me/repo");
+        assert_eq!(simplify_path(path), path);
+    }
 }

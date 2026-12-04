@@ -3,9 +3,18 @@
  * strings back: authorization and API calls always use the full path.
  */
 
+/**
+ * Windows spells an absolute path `\\?\C:\…` (and a share
+ * `\\?\UNC\server\share`) once it has been canonicalized. The prefix is a
+ * filesystem detail, never something to show: strip it before display.
+ */
+function withoutVerbatimPrefix(path: string): string {
+  return path.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, "");
+}
+
 /** A path with a macOS or Linux home folder shown as `~`. */
 export function shortenPath(path: string | null | undefined): string {
-  return (path ?? "").replace(/^\/(?:Users|home)\/[^/]+/, "~");
+  return withoutVerbatimPrefix(path ?? "").replace(/^\/(?:Users|home)\/[^/]+/, "~");
 }
 
 /**

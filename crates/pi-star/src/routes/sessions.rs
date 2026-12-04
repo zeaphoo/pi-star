@@ -454,7 +454,8 @@ fn fork_refusal(status: StatusCode, code: &str, error: impl Into<String>) -> Res
 /// branch into a new session filed under `target`, whose header points at the
 /// source. The source stays untouched, so the old project keeps its history.
 async fn fork_session_into_cwd(state: &Arc<AppState>, source_id: &str, target: &str) -> Response {
-    let target_path = PathBuf::from(target);
+    // The chosen folder becomes the new session's cwd and its folder name.
+    let target_path = pi_star_core::config::simplify_path(&PathBuf::from(target));
     if target.trim().is_empty() || !target_path.is_absolute() {
         return fork_refusal(
             StatusCode::BAD_REQUEST,
