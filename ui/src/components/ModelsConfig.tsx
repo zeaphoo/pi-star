@@ -1380,8 +1380,9 @@ function ModelDetail({
 
 // ── OAuth detail ──────────────────────────────────────────────────────────────
 
-function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
-  provider: OAuthProvider; onRefresh: () => void; enabledModels: EnabledModelsController;
+function OAuthDetail({ provider, onRefresh, onConnected, enabledModels, contextSettings }: {
+  provider: OAuthProvider; onRefresh: () => void; onConnected: () => void;
+  enabledModels: EnabledModelsController;
   contextSettings: ModelContextSettings;
 }) {
   const [loginState, setLoginState] = useState<OAuthLoginState>({ phase: "idle" });
@@ -1442,7 +1443,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
       } else if (data.type === "success") {
         stopLogin();
         setLoginState({ phase: "success" });
-        onRefresh();
+        onConnected();
       } else if (data.type === "error") {
         stopLogin();
         setLoginState({ phase: "error", message: data.message! });
@@ -1637,8 +1638,9 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
 
 // ── API Key detail ────────────────────────────────────────────────────────────
 
-function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
-  provider: ApiKeyProvider; onRefresh: () => void; enabledModels: EnabledModelsController;
+function ApiKeyDetail({ provider, onRefresh, onConnected, enabledModels, contextSettings }: {
+  provider: ApiKeyProvider; onRefresh: () => void; onConnected: () => void;
+  enabledModels: EnabledModelsController;
   contextSettings: ModelContextSettings;
 }) {
   const [apiKey, setApiKey] = useState("");
@@ -1673,7 +1675,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
         setApiKey("");
         setSavedOk(true);
         setTimeout(() => setSavedOk(false), 2000);
-        onRefresh();
+        onConnected();
       }
     } catch (e) {
       setError(String(e));
@@ -2005,6 +2007,20 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     refreshAuthProviders();
     enabledModels.refresh();
   }, [refreshAuthProviders, enabledModels.refresh]);
+
+  // A credential just arrived: the embedded catalog answers at once, and the
+  // provider's own `/models` list — the models that key can actually use —
+  // replaces it a moment later. No button press, as pi does on login.
+  const syncProviderCatalog = useCallback((providerId: string) => {
+    reloadAfterAuthChange();
+    void fetch("/api/models/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: providerId }),
+    })
+      .catch(() => {})
+      .finally(() => reloadAfterAuthChange());
+  }, [reloadAfterAuthChange]);
 
   useEffect(() => {
     fetch("/api/models-config")
@@ -2357,12 +2373,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <OAuthDetail key={p.id} provider={p} onRefresh={reloadAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <OAuthDetail key={p.id} provider={p} onRefresh={reloadAfterAuthChange} onConnected={() => syncProviderCatalog(p.id)} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <ApiKeyDetail key={p.id} provider={p} onRefresh={reloadAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <ApiKeyDetail key={p.id} provider={p} onRefresh={reloadAfterAuthChange} onConnected={() => syncProviderCatalog(p.id)} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];

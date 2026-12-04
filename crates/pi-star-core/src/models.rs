@@ -810,12 +810,239 @@ static BUILTIN_CATALOG: Lazy<HashMap<String, ModelDef>> = Lazy::new(|| {
     defs
 });
 
-pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
-    let mut defs: HashMap<String, ModelDef> = HashMap::new();
+/// How to ask a provider which models its credential can use. Only APIs whose
+/// list endpoint pi-star can speak are described: Bedrock and Vertex sign their
+/// requests, and Azure lists deployments rather than models.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderEndpoint {
+    pub api: String,
+    pub base_url: String,
+    pub key: String,
+}
+
+/// The models endpoint a provider answers for a stored credential, if any.
+pub fn provider_endpoint(config: &Config, provider: &str) -> Option<ProviderEndpoint> {
+    let models_config = read_json(&config.models_path()).unwrap_or(Value::Null);
+    let entry = models_config
+        .get("providers")
+        .and_then(|providers| providers.get(provider));
+    let from_config = |name: &str| {
+        entry
+            .and_then(|entry| entry.get(name))
+            .and_then(Value::as_str)
+    };
+    let key = from_config("apiKey")
+        // A `!command` or `$VAR` template needs pi's own resolver; the catalog
+        // still answers for the provider without a live list.
+        .filter(|key| !key.starts_with('!') && !key.contains('$'))
+        .map(str::to_owned)
+        .or_else(|| credential_key(config, provider))?;
+    // A custom provider names its own api and baseUrl; otherwise the catalog's
+    // definition of one of its models says how it is spoken to.
+    let (api, base_url) = match (from_config("api"), from_config("baseUrl")) {
+        (Some(api), Some(base_url)) => (api.to_string(), base_url.to_string()),
+        _ => {
+            let defs = model_defs(config).ok()?;
+            defs.values()
+                .find(|def| def.provider == provider && !def.base_url.is_empty())
+                .map(|def| (def.api.clone(), def.base_url.clone()))?
+        }
+    };
+    // Only APIs with a list endpoint pi-star can call; Bedrock and Vertex sign
+    // their requests, and Azure lists deployments rather than models.
+    if !matches!(
+        api.as_str(),
+        "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai"
+    ) {
+        return None;
+    }
+    Some(ProviderEndpoint { api, base_url, key })
+}
+
+/// A provider's key, as a request can use it: the stored key or OAuth access
+/// token, else an environment variable pi accepts for that provider. A key that
+/// is a `!command` or a `$VAR` template is not resolved here — the request would
+/// need the same machinery pi's own runtime has, and the catalog still answers.
+fn credential_key(config: &Config, provider: &str) -> Option<String> {
     let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
+    if let Some(entry) = auth.get(provider) {
+        let literal = |value: Option<&Value>| {
+            value
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .filter(|value| !value.starts_with('!') && !value.contains('$'))
+                .map(str::to_owned)
+        };
+        if let Some(key) = literal(entry.get("key")).or_else(|| literal(entry.get("access"))) {
+            return Some(key);
+        }
+    }
+    provider_env_api_key_vars(provider)
+        .iter()
+        .find_map(|name| std::env::var(name).ok())
+        .filter(|value| !value.trim().is_empty())
+}
+
+/// One model a provider listed, with the display name it gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FetchedModel {
+    pub id: String,
+    pub name: Option<String>,
+}
+
+/// Ids from a provider's `/models` body. OpenAI and Anthropic answer with
+/// `data[]`, Gemini with `models[]` whose names carry a `models/` prefix.
+pub fn parse_models_response(api: &str, payload: &Value) -> Vec<FetchedModel> {
+    let mut models = Vec::new();
+    if api == "google-generative-ai" {
+        for model in payload
+            .get("models")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(name) = model.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let id = name.strip_prefix("models/").unwrap_or(name);
+            if id.is_empty() {
+                continue;
+            }
+            models.push(FetchedModel {
+                id: id.to_string(),
+                name: model
+                    .get("displayName")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            });
+        }
+        return models;
+    }
+    for model in payload
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(id) = model
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        models.push(FetchedModel {
+            id: id.to_string(),
+            name: model
+                .get("display_name")
+                .or_else(|| model.get("displayName"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        });
+    }
+    models
+}
+
+/// Whether a listed id is clearly not a chat model. Only applied to ids the
+/// catalog does not know, so a provider's own naming decides when we have its
+/// metadata.
+fn looks_non_chat(id: &str) -> bool {
+    const NON_CHAT: [&str; 14] = [
+        "embedding",
+        "embed-",
+        "tts",
+        "whisper",
+        "dall-e",
+        "moderation",
+        "rerank",
+        "transcribe",
+        "realtime",
+        "-image",
+        "image-",
+        "audio",
+        "sora",
+        "veo",
+    ];
+    let id = id.to_ascii_lowercase();
+    NON_CHAT.iter().any(|marker| id.contains(marker))
+}
+
+/// Write a provider's fetched list into `models-store.json`, which then answers
+/// for that provider instead of the embedded catalog. A model the catalog knows
+/// keeps its metadata (context window, thinking map, cost); one it does not is
+/// kept when it looks like a chat model and named after its id.
+pub fn store_provider_models(
+    store: &mut Value,
+    provider: &str,
+    endpoint: &ProviderEndpoint,
+    fetched: &[FetchedModel],
+    known: &HashMap<String, ModelDef>,
+) -> bool {
+    if fetched.is_empty() {
+        return false;
+    }
+    let mut models = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for model in fetched {
+        if !seen.insert(model.id.as_str()) {
+            continue;
+        }
+        if let Some(def) = known.get(&format!("{provider}/{}", model.id)) {
+            if let Ok(mut value) = serde_json::to_value(def) {
+                // The store is world-readable to pi; keys are not its business.
+                if let Some(object) = value.as_object_mut() {
+                    object.remove("apiKey");
+                }
+                models.push(value);
+            }
+            continue;
+        }
+        if looks_non_chat(&model.id) {
+            continue;
+        }
+        let mut entry = json!({
+            "id": model.id,
+            "name": model.name.clone().unwrap_or_else(|| model.id.clone()),
+            "provider": provider,
+            "api": endpoint.api,
+        });
+        if !endpoint.base_url.is_empty() {
+            entry["baseUrl"] = Value::String(endpoint.base_url.clone());
+        }
+        models.push(entry);
+    }
+    if models.is_empty() {
+        return false;
+    }
+    if !store.is_object() {
+        *store = json!({});
+    }
+    let object = store.as_object_mut().expect("store is an object");
+    let next = json!({ "models": models });
+    let changed = object.get(provider) != Some(&next);
+    object.insert(provider.to_string(), next);
+    changed
+}
+
+/// The models pi-star knows without reading a refresh: the catalog it ships
+/// plus models.json's providers, with the credentials and endpoints each needs.
+/// A fetched list is enriched from this, never from the store, so storing the
+/// same list twice changes nothing.
+pub fn base_model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
+    let mut defs: HashMap<String, ModelDef> = HashMap::new();
     for (key, def) in BUILTIN_CATALOG.iter() {
         defs.insert(key.clone(), def.clone());
     }
+    let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
+    apply_models_config(&mut defs, config, &auth);
+    apply_auth_keys(&mut defs, &auth);
+    Ok(defs)
+}
+
+pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
+    let mut defs = base_model_defs(config)?;
+    let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
     if let Some(store) = read_json(&config.agent_dir.join("models-store.json")) {
         if let Some(providers) = store.as_object() {
             for (provider, value) in providers {
@@ -833,30 +1060,63 @@ pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
             }
         }
     }
-    if let Some(models_config) = read_json(&config.models_path()) {
-        if let Some(providers) = models_config.get("providers").and_then(Value::as_object) {
-            for (provider, value) in providers {
-                let Some(models) = value.get("models").and_then(Value::as_array) else {
-                    continue;
-                };
-                for model in models {
-                    if let Some(mut def) = model_from_catalog(provider, model, &auth) {
-                        if let Some(api) = value.get("api").and_then(Value::as_str) {
-                            def.api = api.to_string();
-                        }
-                        if let Some(base_url) = value.get("baseUrl").and_then(Value::as_str) {
-                            def.base_url = base_url.to_string();
-                        }
-                        if let Some(api_key) = value.get("apiKey").and_then(Value::as_str) {
-                            def.api_key = Some(api_key.to_string());
-                        }
-                        defs.insert(format!("{}/{}", def.provider, def.id), def);
-                    }
+    // A models.json entry wins over the refreshed list, and store entries need
+    // the provider's credentials too or they stay unlisted.
+    apply_models_config(&mut defs, config, &auth);
+    apply_auth_keys(&mut defs, &auth);
+    Ok(defs)
+}
+
+/// models.json: its providers' models, then the provider's own api, base URL
+/// and key for models a refresh added under the same id.
+fn apply_models_config(defs: &mut HashMap<String, ModelDef>, config: &Config, auth: &Value) {
+    let models_config = read_json(&config.models_path()).unwrap_or(Value::Null);
+    let Some(providers) = models_config.get("providers").and_then(Value::as_object) else {
+        return;
+    };
+    for (provider, value) in providers {
+        let Some(models) = value.get("models").and_then(Value::as_array) else {
+            continue;
+        };
+        for model in models {
+            if let Some(mut def) = model_from_catalog(provider, model, auth) {
+                if let Some(api) = value.get("api").and_then(Value::as_str) {
+                    def.api = api.to_string();
                 }
+                if let Some(base_url) = value.get("baseUrl").and_then(Value::as_str) {
+                    def.base_url = base_url.to_string();
+                }
+                if let Some(api_key) = value.get("apiKey").and_then(Value::as_str) {
+                    def.api_key = Some(api_key.to_string());
+                }
+                defs.insert(format!("{}/{}", def.provider, def.id), def);
             }
         }
     }
-    // A provider's auth key applies to catalog models that did not name one.
+    for (provider, entry) in providers {
+        let api = entry.get("api").and_then(Value::as_str);
+        let base_url = entry.get("baseUrl").and_then(Value::as_str);
+        let api_key = entry.get("apiKey").and_then(Value::as_str);
+        for def in defs.values_mut().filter(|def| def.provider == *provider) {
+            if def.api_key.is_none()
+                && let Some(api_key) = api_key
+            {
+                def.api_key = Some(api_key.to_string());
+            }
+            if def.base_url.is_empty()
+                && let Some(base_url) = base_url
+            {
+                def.base_url = base_url.to_string();
+            }
+            if let Some(api) = api {
+                def.api = api.to_string();
+            }
+        }
+    }
+}
+
+/// A provider's auth key applies to its models that did not name one.
+fn apply_auth_keys(defs: &mut HashMap<String, ModelDef>, auth: &Value) {
     for def in defs.values_mut() {
         if def.api_key.is_none() {
             def.api_key = auth
@@ -871,7 +1131,6 @@ pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
                 .map(str::to_owned);
         }
     }
-    Ok(defs)
 }
 
 fn model_from_catalog(provider: &str, model: &Value, _auth: &Value) -> Option<ModelDef> {
@@ -1341,6 +1600,169 @@ mod tests {
                 model.provider
             );
         }
+    }
+
+    #[test]
+    fn a_custom_provider_names_the_endpoint_its_models_come_from() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("models.json"),
+            json!({ "providers": { "mock": {
+                "api": "openai-completions",
+                "baseUrl": "http://127.0.0.1:9/v1",
+                "apiKey": "literal-key",
+                "models": [{ "id": "chat", "name": "Chat" }]
+            } } })
+            .to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None).unwrap();
+        let endpoint = provider_endpoint(&config, "mock").expect("endpoint");
+        assert_eq!(endpoint.api, "openai-completions");
+        assert_eq!(endpoint.base_url, "http://127.0.0.1:9/v1");
+        assert_eq!(endpoint.key, "literal-key");
+        // No credential and no endpoint: the catalog still answers the panel.
+        assert_eq!(provider_endpoint(&config, "mock-two"), None);
+    }
+
+    #[test]
+    fn a_builtin_provider_takes_its_endpoint_from_the_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("auth.json"),
+            json!({ "deepseek": { "type": "api_key", "key": "sk-literal" } }).to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None).unwrap();
+        let endpoint = provider_endpoint(&config, "deepseek").expect("endpoint");
+        assert_eq!(endpoint.api, "openai-completions");
+        assert!(endpoint.base_url.starts_with("https://api.deepseek.com"));
+        assert_eq!(endpoint.key, "sk-literal");
+        // AWS signs its requests; there is no URL pi-star could list.
+        std::fs::write(
+            dir.path().join("auth.json"),
+            json!({ "amazon-bedrock": { "type": "api_key", "key": "literal" } }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(provider_endpoint(&config, "amazon-bedrock"), None);
+    }
+
+    #[test]
+    fn each_api_shape_yields_its_model_ids() {
+        let openai = json!({ "data": [{ "id": "gpt-5" }, { "id": "gpt-5-mini" }] });
+        assert_eq!(
+            parse_models_response("openai-completions", &openai),
+            vec![
+                FetchedModel {
+                    id: "gpt-5".into(),
+                    name: None
+                },
+                FetchedModel {
+                    id: "gpt-5-mini".into(),
+                    name: None
+                },
+            ]
+        );
+        let anthropic =
+            json!({ "data": [{ "id": "claude-sonnet-4-5", "display_name": "Claude Sonnet 4.5" }] });
+        assert_eq!(
+            parse_models_response("anthropic-messages", &anthropic),
+            vec![FetchedModel {
+                id: "claude-sonnet-4-5".into(),
+                name: Some("Claude Sonnet 4.5".into()),
+            }]
+        );
+        let google = json!({ "models": [{ "name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro" }] });
+        assert_eq!(
+            parse_models_response("google-generative-ai", &google),
+            vec![FetchedModel {
+                id: "gemini-2.5-pro".into(),
+                name: Some("Gemini 2.5 Pro".into()),
+            }]
+        );
+        assert!(parse_models_response("openai-completions", &json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_fetched_list_keeps_catalog_metadata_and_drops_non_chat_models() {
+        let endpoint = ProviderEndpoint {
+            api: "openai-completions".to_string(),
+            base_url: "https://api.deepseek.com".to_string(),
+            key: "sk-literal".to_string(),
+        };
+        let mut known = HashMap::new();
+        let mut def = ModelDef {
+            id: "deepseek-flash".to_string(),
+            name: "DeepSeek Flash".to_string(),
+            provider: "deepseek".to_string(),
+            api: "openai-completions".to_string(),
+            base_url: "https://api.deepseek.com".to_string(),
+            context_window: Some(1_000_000),
+            api_key: Some("sk-secret".to_string()),
+            ..ModelDef::default()
+        };
+        def.input = vec!["text".to_string()];
+        known.insert("deepseek/deepseek-flash".to_string(), def);
+
+        let mut store = json!({});
+        let changed = store_provider_models(
+            &mut store,
+            "deepseek",
+            &endpoint,
+            &[
+                FetchedModel {
+                    id: "deepseek-flash".into(),
+                    name: None,
+                },
+                FetchedModel {
+                    id: "deepseek-v9".into(),
+                    name: Some("DeepSeek V9".into()),
+                },
+                FetchedModel {
+                    id: "text-embedding-3".into(),
+                    name: None,
+                },
+            ],
+            &known,
+        );
+        assert!(changed);
+        let models = store["deepseek"]["models"].as_array().unwrap();
+        assert_eq!(models.len(), 2, "the embedding id is dropped");
+        assert_eq!(
+            models[0]["contextWindow"], 1_000_000,
+            "catalog metadata wins"
+        );
+        assert_eq!(models[1]["name"], "DeepSeek V9");
+        assert!(
+            models[0].get("apiKey").is_none(),
+            "no credential in the store"
+        );
+
+        // An identical list is not a change; an empty one is not written.
+        let mut same = store.clone();
+        assert!(!store_provider_models(
+            &mut same,
+            "deepseek",
+            &endpoint,
+            &[
+                FetchedModel {
+                    id: "deepseek-flash".into(),
+                    name: None
+                },
+                FetchedModel {
+                    id: "deepseek-v9".into(),
+                    name: Some("DeepSeek V9".into())
+                },
+            ],
+            &known,
+        ));
+        assert!(!store_provider_models(
+            &mut store,
+            "deepseek",
+            &endpoint,
+            &[],
+            &known
+        ));
     }
 
     #[test]
