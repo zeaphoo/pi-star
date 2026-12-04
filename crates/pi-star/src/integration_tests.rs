@@ -1277,6 +1277,53 @@ async fn forbidden_path_is_rejected() {
     assert_eq!(body["error"], "Access denied");
 }
 
+/// A session that appears after startup (created by the CLI, or by another
+/// window) makes its folder a place the trust and worktree panels may inspect.
+/// The startup scan cannot know it, so the listing has to register it.
+#[tokio::test]
+async fn a_session_created_while_running_allows_its_folder() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let later = fixture.cwd.parent().unwrap().join("later");
+    std::fs::create_dir_all(&later).unwrap();
+    let sessions = fixture
+        .agent_dir
+        .join("sessions")
+        .join(pi_star_core::config::encode_cwd(&later));
+    std::fs::create_dir_all(&sessions).unwrap();
+    let now = "2026-01-02T00:00:00.000Z";
+    std::fs::write(
+        sessions.join(format!("{now}_later-session.jsonl")),
+        json!({"type":"session","version":3,"id":"later-session","timestamp":now,"cwd":later.to_string_lossy()})
+            .to_string()
+            + "\n",
+    )
+    .unwrap();
+    let trust = || {
+        Request::builder()
+            .uri(format!("/api/project-trust?cwd={}", urlencoding(&later)))
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let (status, body) = call(app.clone(), trust()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"], "Access denied");
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri("/api/sessions")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = call(app.clone(), trust()).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 fn urlencoding(path: &Path) -> String {
     path.to_string_lossy()
         .bytes()

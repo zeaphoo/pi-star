@@ -45,6 +45,20 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
         Ok(sessions) => sessions,
         Err(response) => return response,
     };
+    // A session's folder is a place the UI may inspect. The startup scan only
+    // saw the sessions that existed then, and a session created from the CLI
+    // arrives here first. The containment check is a string compare, so a poll
+    // over hundreds of known sessions adds nothing.
+    for session in &sessions {
+        if !state.roots.is_allowed(Path::new(&session.cwd)) {
+            state.roots.add(&session.cwd);
+        }
+        if let Some(root) = &session.project_root
+            && !state.roots.is_allowed(Path::new(root))
+        {
+            state.roots.add(root);
+        }
+    }
     // Same numeric generation the running poll returns. A timestamp or an
     // uptime here never matches it, so every poll looked like a list change.
     let version = state.session_index.version();
