@@ -214,14 +214,51 @@ pub fn command() -> PiCommand {
     }
 }
 
-/// `dist/.../cli.js` of the package a global npm `pi` belongs to: npm links the
-/// package under the same prefix as the shim (`<prefix>/node_modules/...`).
+/// `dist/.../cli.js` of the package a shim'd `pi` belongs to.
+///
+/// npm links the package under the prefix that holds the shim
+/// (`<prefix>/node_modules/...`). Other installers (pnpm, yarn) keep it
+/// elsewhere, so the shim itself is the second source: every one of them names
+/// the CLI it starts.
 fn npm_package_cli(shim: &Path) -> Option<PathBuf> {
     let package = shim.parent()?.join(package_node_modules_path());
-    ["dist/bundle/cli.js", "dist/cli.js"]
+    let from_prefix = ["dist/bundle/cli.js", "dist/cli.js"]
         .iter()
         .map(|relative| package.join(relative))
-        .find(|path| path.is_file())
+        .find(|path| path.is_file());
+    from_prefix.or_else(|| cli_from_shim(shim))
+}
+
+/// The `cli.js` a launcher script starts, resolved against the script's own
+/// directory. Both the POSIX and the batch form name it; `%~dp0` (the batch
+/// equivalent of `$(dirname "$0")`) stands for that directory.
+fn cli_from_shim(shim: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(shim).ok()?;
+    let dir = shim.parent()?;
+    for token in text.split(|ch: char| ch.is_whitespace() || ch == '"' || ch == '\'' || ch == '=') {
+        // A shim wraps the path in quotes, `${...}/`, `$(dirname "$0")/` or
+        // `%~dp0`: keep only the characters a path can be made of.
+        let token =
+            token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && !"/\\._-@~%".contains(ch));
+        if !token.ends_with("cli.js") {
+            continue;
+        }
+        let relative = token
+            .strip_prefix("%~dp0")
+            .unwrap_or(token)
+            .replace('\\', "/");
+        let absolute = PathBuf::from(&relative);
+        if absolute.is_file() {
+            return Some(absolute);
+        }
+        // `$(dirname "$0")` leaves the separator that followed it: the rest is
+        // relative to the shim, not a path from the root.
+        let joined = dir.join(relative.trim_start_matches('/'));
+        if joined.is_file() {
+            return Some(joined);
+        }
+    }
+    None
 }
 
 fn package_node_modules_path() -> PathBuf {
@@ -420,6 +457,51 @@ mod tests {
         assert!(runtime.git.is_some());
         assert_eq!(runtime.git_bash.unwrap(), root.join("git/bin/bash.exe"));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_launcher_script_names_the_cli_it_starts() {
+        let root = std::env::temp_dir().join(format!(
+            "pistar-shim-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let cli = root.join("lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(&cli, "").unwrap();
+        let shim = root.join("pi");
+        std::fs::write(
+            &shim,
+            "#!/bin/sh\nexec node \"$(dirname \"$0\")/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js\" \"$@\"\n",
+        )
+        .unwrap();
+        assert_eq!(cli_from_shim(&shim), Some(cli.clone()));
+
+        // npm's batch shim spells the same path relative to `%~dp0`.
+        let batch = root.join("pi.cmd");
+        std::fs::write(
+            &batch,
+            "@echo off\r\nnode \"%~dp0lib\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js\" %*\r\n",
+        )
+        .unwrap();
+        assert_eq!(cli_from_shim(&batch), Some(cli));
+
+        // pnpm writes the real path: it is used as it stands.
+        let store = root.join("store/5/node_modules/@earendil-works/pi-coding-agent/dist/bundle");
+        std::fs::create_dir_all(&store).unwrap();
+        let absolute = store.join("cli.js");
+        std::fs::write(&absolute, "").unwrap();
+        std::fs::write(
+            &shim,
+            format!("#!/bin/sh\nexec node \"{}\" \"$@\"\n", absolute.display()),
+        )
+        .unwrap();
+        assert_eq!(cli_from_shim(&shim), Some(absolute));
+
+        std::fs::write(&shim, "#!/bin/sh\nexec pi-real \"$@\"\n").unwrap();
+        assert_eq!(cli_from_shim(&shim), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
