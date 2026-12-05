@@ -85,11 +85,8 @@ impl TerminalManager {
             .map_err(|error| anyhow!("open pty: {error}"))?;
         let shell = terminal_shell();
         let mut command = CommandBuilder::new(&shell);
-        #[cfg(unix)]
-        {
-            for arg in shell_arguments(&shell) {
-                command.arg(arg);
-            }
+        for arg in shell_arguments(&shell) {
+            command.arg(arg);
         }
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
@@ -316,25 +313,48 @@ impl TerminalManager {
 /// never arrive. Load the login environment first, then `exec` an interactive
 /// non-login bash so `.bashrc` is read too. Zsh and fish read their interactive
 /// rc in login mode already, so they keep the plain `-l`.
-#[cfg(unix)]
+///
+/// PowerShell prints its banner before the first prompt, which a terminal panel
+/// has no room for; `-NoLogo` drops it. `cmd.exe` takes no arguments at all.
 fn shell_arguments(shell: &str) -> Vec<&'static str> {
-    let name = Path::new(shell)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("");
-    if name.eq_ignore_ascii_case("bash") {
-        vec!["-l", "-c", "exec \"${BASH:-bash}\" -i"]
-    } else {
-        vec!["-l"]
+    match shell_name(shell).as_str() {
+        "pwsh" | "powershell" => vec!["-NoLogo"],
+        "bash" => vec!["-l", "-c", "exec \"${BASH:-bash}\" -i"],
+        _ if cfg!(windows) => Vec::new(),
+        _ => vec!["-l"],
     }
 }
 
-/// A new terminal's shell. Windows: PowerShell as pi's `powershell` tool resolves
-/// it (PowerShell 7, then Windows PowerShell, keeping a Store install's alias),
-/// else ComSpec / cmd. Elsewhere: the login shell, or `/bin/sh`.
+/// A shell path's program name, without directory or `.exe`, lowercased. Both
+/// separators are stripped so the Windows list is testable off Windows.
+fn shell_name(shell: &str) -> String {
+    let file = shell.rsplit(['/', '\\']).next().unwrap_or(shell);
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    stem.to_ascii_lowercase()
+}
+
+/// A new terminal's shell.
+///
+/// `PI_STAR_TERMINAL_SHELL` wins everywhere. On Windows the terminal starts in
+/// Git Bash — the bundled one, else the installed Git for Windows — because that
+/// is the shell pi's own `bash` tool runs in on Windows, and it reaches a prompt
+/// in a fraction of the time PowerShell needs for its banner and profile. The
+/// same search pi does, so a shell that works for the agent works for the panel.
+/// PowerShell 7 and Windows PowerShell stay as fallbacks (without the banner),
+/// then `ComSpec`. Elsewhere: the login shell, or `/bin/sh`.
 fn terminal_shell() -> String {
+    if let Some(shell) = std::env::var("PI_STAR_TERMINAL_SHELL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        return shell;
+    }
     if !cfg!(windows) {
         return std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+    }
+    if let Some(bash) = git_bash() {
+        return bash;
     }
     for name in ["pwsh.exe", "powershell.exe"] {
         if let Some(found) = find_in_path(name) {
@@ -353,6 +373,50 @@ fn terminal_shell() -> String {
     std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".to_string())
 }
 
+/// The Git Bash pi's `bash` tool would use, in pi's order: the runtime pi-star
+/// ships (`pi_runtime::apply_env` publishes it), then Git for Windows, then a
+/// `bash.exe` the PATH carries.
+#[cfg(windows)]
+fn git_bash() -> Option<String> {
+    if let Some(bash) = bundled_bash() {
+        return Some(bash);
+    }
+    for key in ["ProgramFiles", "ProgramFiles(x86)"] {
+        let Some(root) = std::env::var_os(key) else {
+            continue;
+        };
+        let bash = std::path::PathBuf::from(root)
+            .join("Git")
+            .join("bin")
+            .join("bash.exe");
+        if bash.is_file() {
+            return Some(bash.to_string_lossy().into_owned());
+        }
+    }
+    find_in_path("bash.exe").map(|path| path.to_string_lossy().into_owned())
+}
+
+/// The Git Bash the packaged runtime ships. `pi-star-core` cannot see the
+/// runtime itself, so this is env only: the exact binary when known, else the
+/// MinGit root that holds it.
+#[cfg(windows)]
+fn bundled_bash() -> Option<String> {
+    if let Some(bash) = std::env::var_os("PI_STAR_BASH") {
+        let bash = std::path::PathBuf::from(bash);
+        if bash.is_file() {
+            return Some(bash.to_string_lossy().into_owned());
+        }
+    }
+    let home = std::env::var_os("PI_STAR_GIT_HOME")?;
+    let bash = std::path::PathBuf::from(home).join("bin").join("bash.exe");
+    bash.is_file().then(|| bash.to_string_lossy().into_owned())
+}
+
+#[cfg(not(windows))]
+fn git_bash() -> Option<String> {
+    None
+}
+
 fn find_in_path(name: &str) -> Option<std::path::PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
@@ -360,9 +424,9 @@ fn find_in_path(name: &str) -> Option<std::path::PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use super::shell_arguments;
+    use super::{shell_arguments, shell_name};
 
     #[test]
     fn bash_loads_login_environment_then_bashrc() {
@@ -370,12 +434,45 @@ mod tests {
             shell_arguments("/bin/bash"),
             vec!["-l", "-c", "exec \"${BASH:-bash}\" -i"]
         );
+        // The Windows spelling reaches the same branch.
+        assert_eq!(
+            shell_arguments("C:\\Program Files\\Git\\bin\\bash.exe"),
+            vec!["-l", "-c", "exec \"${BASH:-bash}\" -i"]
+        );
     }
 
+    /// A terminal panel has no room for the banner PowerShell prints first.
+    #[test]
+    fn powershell_starts_without_its_banner() {
+        assert_eq!(
+            shell_arguments("C:\\Program Files\\PowerShell\\7\\pwsh.exe"),
+            vec!["-NoLogo"]
+        );
+        assert_eq!(
+            shell_arguments("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
+            vec!["-NoLogo"]
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn other_shells_keep_their_login_shell() {
         assert_eq!(shell_arguments("/usr/bin/zsh"), vec!["-l"]);
         assert_eq!(shell_arguments("/usr/bin/fish"), vec!["-l"]);
         assert_eq!(shell_arguments("/bin/sh"), vec!["-l"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_takes_no_arguments() {
+        assert!(shell_arguments("C:\\Windows\\System32\\cmd.exe").is_empty());
+    }
+
+    #[test]
+    fn a_program_name_ignores_directories_extension_and_case() {
+        assert_eq!(shell_name("/opt/homebrew/bin/pwsh"), "pwsh");
+        assert_eq!(shell_name("C:\\Windows\\System32\\CMD.EXE"), "cmd");
+        assert_eq!(shell_name("powershell.exe"), "powershell");
+        assert_eq!(shell_name("bash"), "bash");
     }
 }

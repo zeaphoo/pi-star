@@ -169,10 +169,13 @@ pass, it can be enabled without a new endpoint.
 
 `fff941a` #1508. On Windows, pi-web prefers the PowerShell resolved by pi's `getPowerShellConfig()`
 (PowerShell 7 → Windows PowerShell, preserving the Store WindowsApps alias) and falls back to
-`ComSpec`/cmd only on failure. pi-star's `crates/pi-star-core/src/terminal.rs` currently does "`SHELL`
-env var → `powershell.exe` on Windows → `/bin/sh`": no PowerShell 7 preference, no `where` probe, no
-cmd fallback (a `SHELL` pointing at Git Bash is used directly). It can be rewritten to follow the
-upstream order without depending on pi's JS API.
+`ComSpec`/cmd only on failure.
+
+pi-star diverges on purpose: the panel starts Git Bash first — the runtime's own, then Git for
+Windows, the same search pi's `bash` tool does — and only falls back to PowerShell (7, then Windows
+PowerShell, both with `-NoLogo`) and then `ComSpec`. pi runs its tools in bash on Windows, and
+PowerShell needs seconds for its banner and profile before the first prompt in a panel that has no
+room for it. `PI_STAR_TERMINAL_SHELL` overrides the choice.
 
 ### 4. Subagents
 

@@ -8,6 +8,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **终端面板在 Windows 上改用 Git Bash / The Windows terminal starts in Git Bash**：面板优先使用内置的
+  Git Bash（没有内置时用已安装的 Git for Windows），与 pi 在 Windows 上跑 `bash` 工具用的是同一个
+  shell，几百毫秒就能出现提示符；PowerShell 7 / Windows PowerShell 退为后备，并且带 `-NoLogo`，
+  不再先打印横幅（此前是无参数启动，横幅加用户 profile 会让面板好几秒都无法输入）。
+  `PI_STAR_TERMINAL_SHELL` 可指定任意 shell。
+  English: the panel now starts in the bundled Git Bash (or the installed Git for Windows), the same
+  shell pi's `bash` tool uses on Windows, and reaches a prompt in a fraction of a second. PowerShell
+  7 / Windows PowerShell became the fallback and start with `-NoLogo`, so the banner no longer comes
+  before the prompt (they were started with no arguments at all, where the banner plus the user's
+  profile could keep a panel unusable for seconds). `PI_STAR_TERMINAL_SHELL` picks any shell.
+
 ### Fixed
 
 - **与 pi 共享的配置文件加跨进程锁 / Shared config files are locked across processes**：`auth.json`、
