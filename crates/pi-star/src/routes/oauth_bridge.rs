@@ -205,34 +205,38 @@ fn write_credential(
         return Err("The OAuth provider returned no credential".into());
     };
     credential.insert("type".into(), json!("oauth"));
-    let path = config.agent_dir.join("auth.json");
-    let mut auth = pi_star_core::models::read_json(&path).unwrap_or_else(|| json!({}));
-    let Some(object) = auth.as_object_mut() else {
-        return Err("auth.json is not an object".into());
-    };
-    object.insert(provider.to_string(), Value::Object(credential));
-    pi_star_core::settings::write_json_atomic(&path, &auth, 0o600)
-        .map_err(|error| error.to_string())
+    pi_star_core::models::update_auth(config, |object| {
+        object.insert(provider.to_string(), Value::Object(credential));
+        Ok(())
+    })
+    .map(|_| ())
+    .map_err(|error| error.to_string())
 }
 
 /// pi's OAuth flows use the installation device ID for OpenAI; keep it in the
 /// same settings file pi uses so both apps authenticate as one host.
 fn ensure_device_id(config: &pi_star_core::Config) -> Option<String> {
-    let path = config.settings_path();
-    let mut settings = pi_star_core::models::read_json(&path).unwrap_or_else(|| json!({}));
-    if let Some(device_id) = settings
-        .get("deviceId")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|device_id| !device_id.is_empty())
-    {
-        return Some(device_id.to_string());
-    }
-    if !settings.is_object() {
-        settings = json!({});
+    let existing = pi_star_core::models::read_json(&config.settings_path()).and_then(|settings| {
+        settings
+            .get("deviceId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|device_id| !device_id.is_empty())
+            .map(str::to_owned)
+    });
+    if existing.is_some() {
+        return existing;
     }
     let device_id = uuid::Uuid::new_v4().to_string();
-    settings["deviceId"] = Value::String(device_id.clone());
-    let _ = pi_star_core::settings::write_json_atomic(&path, &settings, 0o600);
+    // A read-modify-write of settings.json: pi may be writing it too.
+    let stored = pi_star_core::settings::update_settings(config, |settings| {
+        if settings.get("deviceId").is_none() {
+            settings.insert("deviceId".into(), Value::String(device_id.clone()));
+        }
+        Ok(())
+    });
+    if stored.is_err() {
+        return None;
+    }
     Some(device_id)
 }

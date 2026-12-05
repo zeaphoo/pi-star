@@ -8,6 +8,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **与 pi 共享的配置文件加跨进程锁 / Shared config files are locked across processes**：`auth.json`、
+  `settings.json`、`trust.json`、`models-store.json` 与 `agents/settings.json` 的读-改-写现在持有 pi
+  用的那把 proper-lockfile 锁（`<文件>.lock` 目录、10 s 失效规则），因此 pi-star 与 CLI 同时写同一份
+  文件不再互相覆盖（例如保存 key 的同时在 CLI 里 `/login`）。进程内的互斥仍然保留。
+  English: read-modify-write on `auth.json`, `settings.json`, `trust.json`, `models-store.json` and
+  `agents/settings.json` now holds the same proper-lockfile lock pi uses (a `<file>.lock` directory,
+  10 s staleness), so pi-star and the CLI writing the same file no longer overwrite each other's
+  edit — saving a key while `/login` runs in the CLI, for instance. The in-process mutex stays.
+
 ### Added
 
 - **内置 fd / ripgrep / Bundled fd and ripgrep**：安装包在 `pi-runtime/bin` 内置固定版本的

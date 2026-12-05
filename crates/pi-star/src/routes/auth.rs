@@ -262,10 +262,7 @@ fn copilot_flow(state: Arc<AppState>) -> Flow {
             if let Some(token) = value.get("access_token").and_then(Value::as_str) {
                 match exchange_copilot_token(&client, token).await {
                     Ok((access, expires)) => {
-                        let path = state.config.agent_dir.join("auth.json");
-                        let mut auth =
-                            pi_star_core::models::read_json(&path).unwrap_or_else(|| json!({}));
-                        if let Some(object) = auth.as_object_mut() {
+                        let stored = pi_star_core::models::update_auth(&state.config, |object| {
                             object.insert(
                                 "github-copilot".into(),
                                 json!({
@@ -275,10 +272,9 @@ fn copilot_flow(state: Arc<AppState>) -> Flow {
                                     "expires": expires,
                                 }),
                             );
-                        }
-                        if let Err(error) =
-                            pi_star_core::settings::write_json_atomic(&path, &auth, 0o600)
-                        {
+                            Ok(())
+                        });
+                        if let Err(error) = stored {
                             let _ = tx
                                 .send(json!({"type": "error", "message": error.to_string()}))
                                 .await;
@@ -421,22 +417,20 @@ async fn exchange_code(state: &AppState, input: &str, verifier: &str) -> Result<
         .get("expires_in")
         .and_then(Value::as_i64)
         .unwrap_or(3600);
-    let path = state.config.agent_dir.join("auth.json");
-    let mut auth = pi_star_core::models::read_json(&path).unwrap_or_else(|| json!({}));
-    let Some(object) = auth.as_object_mut() else {
-        return Err("auth.json is not an object".into());
-    };
-    object.insert(
-        "anthropic".into(),
-        json!({
-            "type": "oauth",
-            "refresh": refresh,
-            "access": access,
-            "expires": chrono::Utc::now().timestamp_millis() + expires_in * 1000 - 5 * 60 * 1000,
-        }),
-    );
-    pi_star_core::settings::write_json_atomic(&path, &auth, 0o600)
-        .map_err(|error| error.to_string())
+    pi_star_core::models::update_auth(&state.config, |object| {
+        object.insert(
+            "anthropic".into(),
+            json!({
+                "type": "oauth",
+                "refresh": refresh,
+                "access": access,
+                "expires": chrono::Utc::now().timestamp_millis() + expires_in * 1000 - 5 * 60 * 1000,
+            }),
+        );
+        Ok(())
+    })
+    .map(|_| ())
+    .map_err(|error| error.to_string())
 }
 
 fn parse_code(input: &str) -> Option<(String, Option<String>)> {

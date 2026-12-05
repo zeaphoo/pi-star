@@ -117,14 +117,31 @@ fn write_settings(config: &Config, value: &Value, mode: u32) -> Result<()> {
     settings::write_json_atomic(&settings_path(config), value, mode)
 }
 
+/// Read-modify-write `agents/settings.json` under pi's file lock, so a second
+/// pi-star instance cannot interleave with this edit.
+fn update_settings<F>(config: &Config, edit: F) -> Result<()>
+where
+    F: FnOnce(&mut Map<String, Value>) -> Result<bool>,
+{
+    let path = settings_path(config);
+    crate::file_lock::with_lock(&path, false, || {
+        let mut stored = read_settings_raw(config);
+        let object = stored
+            .as_object_mut()
+            .ok_or_else(|| anyhow!("agents/settings.json is not an object"))?;
+        object.insert("version".into(), json!(1));
+        if edit(object)? {
+            write_settings(config, &stored, 0o600)?;
+        }
+        Ok(())
+    })
+}
+
 pub fn set_builtin_enabled(config: &Config, enabled: bool) -> Result<()> {
-    let mut stored = read_settings_raw(config);
-    let object = stored
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("agents/settings.json is not an object"))?;
-    object.insert("version".into(), json!(1));
-    object.insert("builtInEnabled".into(), Value::Bool(enabled));
-    write_settings(config, &stored, 0o600)
+    update_settings(config, |object| {
+        object.insert("builtInEnabled".into(), Value::Bool(enabled));
+        Ok(true)
+    })
 }
 
 pub fn set_builtin_disabled(config: &Config, name: &str, disabled: bool) -> Result<()> {
@@ -132,48 +149,42 @@ pub fn set_builtin_disabled(config: &Config, name: &str, disabled: bool) -> Resu
     if trimmed.is_empty() {
         return Err(anyhow!("Sub-agent name is required"));
     }
-    let mut stored = read_settings_raw(config);
-    let object = stored
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("agents/settings.json is not an object"))?;
-    let mut list: Vec<String> = object
-        .get("disabledBuiltIns")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .collect();
-    let key = trimmed.to_lowercase();
-    let already = list.iter().any(|entry| entry.to_lowercase() == key);
-    if disabled != already {
+    update_settings(config, |object| {
+        let mut list: Vec<String> = object
+            .get("disabledBuiltIns")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect();
+        let key = trimmed.to_lowercase();
+        let already = list.iter().any(|entry| entry.to_lowercase() == key);
+        if disabled == already {
+            return Ok(false);
+        }
         if disabled {
             list.push(trimmed.to_string());
         } else {
             list.retain(|entry| entry.to_lowercase() != key);
         }
-        object.insert("version".into(), json!(1));
         object.insert(
             "disabledBuiltIns".into(),
             Value::Array(list.into_iter().map(Value::String).collect()),
         );
-        write_settings(config, &stored, 0o600)?;
-    }
-    Ok(())
+        Ok(true)
+    })
 }
 
 pub fn set_max_concurrent(config: &Config, value: u32) -> Result<()> {
     if !(1..=32).contains(&value) {
         return Err(anyhow!("maxConcurrent must be an integer between 1 and 32"));
     }
-    let mut stored = read_settings_raw(config);
-    let object = stored
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("agents/settings.json is not an object"))?;
-    object.insert("version".into(), json!(1));
-    object.insert("maxConcurrent".into(), json!(value));
-    write_settings(config, &stored, 0o600)
+    update_settings(config, |object| {
+        object.insert("maxConcurrent".into(), json!(value));
+        Ok(true)
+    })
 }
 
 fn profile_dirs(

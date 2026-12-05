@@ -1277,6 +1277,42 @@ async fn forbidden_path_is_rejected() {
     assert_eq!(body["error"], "Access denied");
 }
 
+/// An API key saved while pi is rewriting `auth.json` waits for pi's lock
+/// instead of overwriting its edit; the lock is released afterwards.
+#[tokio::test]
+async fn saving_a_credential_waits_for_the_lock_pi_holds() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let lock = fixture.agent_dir.join("auth.json.lock");
+    std::fs::create_dir_all(&lock).unwrap();
+    let locked = lock.clone();
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        std::fs::remove_dir(&locked).unwrap();
+    });
+
+    let started = std::time::Instant::now();
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/auth/api-key/demo")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"apiKey": "sk-from-pi-star"}).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        started.elapsed() >= std::time::Duration::from_millis(60),
+        "the save waited for pi's lock"
+    );
+    release.await.unwrap();
+    assert!(!lock.exists(), "the write releases the lock");
+    let auth = std::fs::read_to_string(fixture.agent_dir.join("auth.json")).unwrap();
+    assert!(auth.contains("sk-from-pi-star"));
+}
+
 /// A session that appears after startup (created by the CLI, or by another
 /// window) makes its folder a place the trust and worktree panels may inspect.
 /// The startup scan cannot know it, so the listing has to register it.

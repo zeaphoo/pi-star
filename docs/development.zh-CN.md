@@ -95,21 +95,19 @@ pi-star 与 pi CLI / pi-web 可以读取同一批会话；停止 pi-star 后可�
 
 #### 并发写同一批文件
 
-pi-star 和 pi CLI 会读改写同四个文件：`settings.json`、`models.json`、`auth.json`、`trust.json`
-（以及 `models-store.json`）。每次写都是整份文档的读-改-写，两个写入方交错就会丢掉一次修改——
-例如 pi-star 在保存 API key 的同时 CLI 里跑了 `/login`，或者两边各做了一次项目信任决定。
+pi-star 和 pi CLI 会读改写同一批文件：`settings.json`、`models.json`、`auth.json`、`trust.json`、
+`models-store.json` 和 `agents/settings.json`。每次写都是整份文档的读-改-写，两个写入方交错就会
+丢掉一次修改——例如 pi-star 在保存 API key 的同时 CLI 里跑了 `/login`。
 
-pi 用 [proper-lockfile](https://github.com/moxystudio/node-proper-lockfile) 给这些文件加锁：
-在目标旁边建 `<file>.lock`，`ELOCKED` 时重试，超过 30 s 的锁视为失效（`auth.json`）。
-pi-star 目前只串行化自己进程内的请求（`crates/pi-star-core/src/settings.rs` 的
-`settings_lock()`），对另一个进程没有任何作用。
+pi 用 [proper-lockfile](https://github.com/moxystudio/node-proper-lockfile) 给 `settings.json`、
+`trust.json`、`auth.json`、`models-store.json` 加锁：以 `mkdir` 创建 `<file>.lock` **目录**，用它的
+mtime 判定是否失效（默认 10 s）。`pi-star-core` 的 `file_lock` 模块拿的是同一把锁——同样的目录名、
+同样的失效规则、同样的释放方式——并在整个读-改-写期间持有，因此两边都不会覆盖对方。
+`auth.json` 与 `models-store.json` 按解析后的路径加锁（与 pi 的 `realpath` 行为一致），设置与信任
+文件按原样的路径。进程内的 `settings_lock()` 保留：它让自己的请求排队，且不需要每次写都进一次系统调用。
 
-这不是 Windows 独有的问题：Linux / macOS 一样会丢更新。Windows 只是多一个症状——目标文件正被
-别的进程打开时，`fs::rename` 会失败而不是原子替换，于是写入报错，并在目标旁边留下
-`.<name>-<uuid>.tmp`。
-
-修法是一个两条路径共用的辅助函数：先拿到同样的 `<file>.lock`（mkdir、已存在则重试、按 mtime
-判定失效），再读、改、写临时文件、rename、释放。所有走 `write_json_atomic` 的地方都改用它。
+刻意不做的部分：只由 pi-star 写的文件（会话索引、UI 状态、skills 锁、`mcp.json`）——`write_json_atomic`
+已经保证写入原子；以及 `models.json`——UI 通过 HTTP 整份替换，没有可以跨住的读-改-写窗口。
 
 ## 构建与运行
 

@@ -109,23 +109,23 @@ any of them.
 
 #### Concurrent writers
 
-pi-star and the pi CLI read and rewrite the same four files: `settings.json`, `models.json`,
-`auth.json`, `trust.json` (plus `models-store.json`). Each write is a read-modify-write of the whole
-document, so two writers interleaving lose one edit — an API key saved in pi-star while `/login`
-runs in the CLI, or a trust decision made in each.
+pi-star and the pi CLI read and rewrite the same files: `settings.json`, `models.json`,
+`auth.json`, `trust.json`, `models-store.json` and `agents/settings.json`. A write is a
+read-modify-write of the whole document, so two writers interleaving lose one edit — an API key
+saved in pi-star while `/login` runs in the CLI, for instance.
 
-pi locks these files with [proper-lockfile](https://github.com/moxystudio/node-proper-lockfile):
-it creates `<file>.lock` next to the target, retries on `ELOCKED`, and treats a lock older than
-30 s as stale (`auth.json`). pi-star only serializes its own requests (`settings_lock()` in
-`crates/pi-star-core/src/settings.rs`), which does nothing against another process.
+pi holds a [proper-lockfile](https://github.com/moxystudio/node-proper-lockfile) lock for
+`settings.json`, `trust.json`, `auth.json` and `models-store.json`: a `<file>.lock` **directory**
+created with `mkdir`, whose mtime decides staleness (10 s by default). `pi-star-core`'s `file_lock`
+module takes that same lock — same directory name, same staleness rule, same release — and holds it
+across the whole read-modify-write, so neither side overwrites the other. `auth.json` and
+`models-store.json` are locked at their resolved path, the way pi resolves them; the settings and
+trust files as given. The in-process `settings_lock()` stays, because it lines our own requests up
+without a syscall per write.
 
-This is not Windows-specific: Linux and macOS lose updates the same way. Windows adds a second
-symptom — `fs::rename` over a file another process has open fails instead of replacing it, so the
-write errors out and leaves a `.<name>-<uuid>.tmp` beside the target.
-
-The fix is one helper both paths use: take the same `<file>.lock` (mkdir, retry on exists, break a
-stale one by mtime), read, apply the edit, write the temp file, rename, release. Everything that
-calls `write_json_atomic` would go through it.
+Deliberately out of scope: files only pi-star writes (the session index, UI state, the skills lock,
+`mcp.json`) — `write_json_atomic` already makes those writes atomic — and `models.json`, which the UI
+replaces whole over HTTP, so there is no read-modify-write to hold a lock across.
 
 ## Build and run
 

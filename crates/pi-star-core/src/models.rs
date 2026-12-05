@@ -1353,6 +1353,48 @@ fn matches_pattern(pattern: &str, key: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// `auth.json`, shared with pi: it reads and writes it through a credential
+/// store that holds the file's lock.
+pub fn auth_path(config: &Config) -> std::path::PathBuf {
+    config.agent_dir.join("auth.json")
+}
+
+/// Read-modify-write `auth.json` while holding the lock pi takes on it.
+pub fn update_auth<F>(config: &Config, edit: F) -> anyhow::Result<Value>
+where
+    F: FnOnce(&mut serde_json::Map<String, Value>) -> anyhow::Result<()>,
+{
+    let path = auth_path(config);
+    crate::file_lock::with_lock(&path, true, || {
+        let mut auth = read_json(&path).unwrap_or_else(|| serde_json::json!({}));
+        let object = auth
+            .as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("auth.json is not an object"))?;
+        edit(object)?;
+        crate::settings::write_json_atomic(&path, &auth, 0o600)?;
+        Ok(auth)
+    })
+}
+
+/// `models-store.json`, which pi writes through proper-lockfile as well.
+pub fn models_store_path(config: &Config) -> std::path::PathBuf {
+    config.agent_dir.join("models-store.json")
+}
+
+/// Read-modify-write the model store while holding pi's lock on it.
+pub fn update_models_store<F>(config: &Config, edit: F) -> anyhow::Result<Value>
+where
+    F: FnOnce(&mut Value) -> anyhow::Result<()>,
+{
+    let path = models_store_path(config);
+    crate::file_lock::with_lock(&path, true, || {
+        let mut store = read_json(&path).unwrap_or_else(|| serde_json::json!({}));
+        edit(&mut store)?;
+        crate::settings::write_json_atomic(&path, &store, 0o600)?;
+        Ok(store)
+    })
+}
+
 pub fn read_json(path: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
     parse_json_text(&text)

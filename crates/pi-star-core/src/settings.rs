@@ -11,13 +11,12 @@ use serde_json::{Map, Value, json};
 use crate::config::Config;
 use crate::models::read_json;
 
-/// Serializes this process's read-modify-write cycles on `settings.json`,
-/// `models.json`, `auth.json`, `trust.json` and the model store.
+/// Serializes this process's read-modify-write cycles on `settings.json` and
+/// the files beside it.
 ///
-/// It is process-local: pi, run beside pi-star, locks the same files with
-/// proper-lockfile (`<file>.lock` next to the target). A write from both at the
-/// same moment still loses one of the two edits; see "Concurrent writers" in
-/// `docs/development.md` for the shape of the fix.
+/// It is process-local; the other process (pi, or a second pi-star) is held off
+/// by [`crate::file_lock`], which takes the same `<file>.lock` pi takes. This
+/// lock stays because ordering our own requests costs no syscall.
 static SETTINGS_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,13 +83,16 @@ where
     F: FnOnce(&mut Map<String, Value>) -> Result<()>,
 {
     let _guard = settings_lock();
-    let mut value = read_settings(config);
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("settings.json is not an object"))?;
-    edit(object)?;
-    write_settings(config, &value)?;
-    Ok(value)
+    // pi edits the same file, and takes this lock around its own edit.
+    crate::file_lock::with_lock(&config.settings_path(), false, || {
+        let mut value = read_settings(config);
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| anyhow!("settings.json is not an object"))?;
+        edit(object)?;
+        write_settings(config, &value)?;
+        Ok(value)
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -539,21 +541,23 @@ pub fn subagent_settings(config: &Config) -> SubagentSettings {
 
 pub fn set_subagent_settings(config: &Config, body: &Value) -> Result<SubagentSettings> {
     let path = config.agent_dir.join("agents").join("settings.json");
-    let mut current = read_json(&path).unwrap_or_else(|| json!({"version": 1}));
-    let object = current
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("agents/settings.json is not an object"))?;
-    if let Some(enabled) = body.get("builtInEnabled").and_then(Value::as_bool) {
-        object.insert("builtInEnabled".into(), Value::Bool(enabled));
-    }
-    if let Some(max) = body.get("maxConcurrent").and_then(Value::as_u64) {
-        object.insert(
-            "maxConcurrent".into(),
-            Value::Number(max.clamp(1, 32).into()),
-        );
-    }
-    write_json_atomic(&path, &current, 0o600)?;
-    Ok(subagent_settings(config))
+    crate::file_lock::with_lock(&path, false, || {
+        let mut current = read_json(&path).unwrap_or_else(|| json!({"version": 1}));
+        let object = current
+            .as_object_mut()
+            .ok_or_else(|| anyhow!("agents/settings.json is not an object"))?;
+        if let Some(enabled) = body.get("builtInEnabled").and_then(Value::as_bool) {
+            object.insert("builtInEnabled".into(), Value::Bool(enabled));
+        }
+        if let Some(max) = body.get("maxConcurrent").and_then(Value::as_u64) {
+            object.insert(
+                "maxConcurrent".into(),
+                Value::Number(max.clamp(1, 32).into()),
+            );
+        }
+        write_json_atomic(&path, &current, 0o600)?;
+        Ok(subagent_settings(config))
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -685,22 +689,25 @@ pub fn project_trust(config: &Config, cwd: &Path) -> ProjectTrustStatus {
 pub fn set_project_trust(config: &Config, cwd: &Path, trusted: bool) -> Result<ProjectTrustStatus> {
     let path = config.agent_dir.join("trust.json");
     let _guard = settings_lock();
-    let mut trust = read_json(&path).unwrap_or_else(|| json!({}));
-    let object = trust
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("trust.json is not an object"))?;
-    // One entry per folder: reuse the key that is already there, in whatever
-    // spelling it was written, instead of adding a second one for the same path.
-    let canonical = crate::project::canonical(cwd);
-    let wanted = trust_comparison_key(&canonical);
-    let key = object
-        .keys()
-        .find(|key| trust_comparison_key(Path::new(key)) == wanted)
-        .cloned()
-        .unwrap_or_else(|| trust_key(&canonical));
-    object.insert(key, Value::Bool(trusted));
-    write_json_atomic(&path, &trust, 0o600)?;
-    Ok(project_trust(config, cwd))
+    // pi writes this file under the same lock.
+    crate::file_lock::with_lock(&path, false, || {
+        let mut trust = read_json(&path).unwrap_or_else(|| json!({}));
+        let object = trust
+            .as_object_mut()
+            .ok_or_else(|| anyhow!("trust.json is not an object"))?;
+        // One entry per folder: reuse the key that is already there, in whatever
+        // spelling it was written, instead of adding a second one for the same path.
+        let canonical = crate::project::canonical(cwd);
+        let wanted = trust_comparison_key(&canonical);
+        let key = object
+            .keys()
+            .find(|key| trust_comparison_key(Path::new(key)) == wanted)
+            .cloned()
+            .unwrap_or_else(|| trust_key(&canonical));
+        object.insert(key, Value::Bool(trusted));
+        write_json_atomic(&path, &trust, 0o600)?;
+        Ok(project_trust(config, cwd))
+    })
 }
 
 pub fn write_json_atomic(path: &Path, value: &Value, mode: u32) -> Result<()> {

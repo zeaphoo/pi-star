@@ -5,6 +5,7 @@
 pub mod agent;
 pub mod config;
 pub mod file_access;
+pub mod file_lock;
 pub mod files;
 pub mod git;
 pub mod mcp_runtime;

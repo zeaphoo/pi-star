@@ -512,18 +512,17 @@ pub async fn refresh_models(
         let model_count = fetched.len();
         match blocking(move || -> anyhow::Result<bool> {
             let known = models::base_model_defs(&config)?;
-            let path = config.agent_dir.join("models-store.json");
-            let mut store = read_json(&path).unwrap_or_else(|| json!({}));
-            let changed = models::store_provider_models(
-                &mut store,
-                &provider_owned,
-                &endpoint,
-                &fetched,
-                &known,
-            );
-            if changed {
-                settings::write_json_atomic(&path, &store, 0o600)?;
-            }
+            let mut changed = false;
+            models::update_models_store(&config, |store| {
+                changed = models::store_provider_models(
+                    store,
+                    &provider_owned,
+                    &endpoint,
+                    &fetched,
+                    &known,
+                );
+                Ok(())
+            })?;
             Ok(changed)
         })
         .await
@@ -560,22 +559,22 @@ pub async fn refresh_models(
             }));
         }
     };
-    let path = state.config.agent_dir.join("models-store.json");
-    let read_path = path.clone();
-    let mut store = match blocking(move || std::fs::read_to_string(&read_path)).await {
-        Ok(Ok(text)) => models::parse_json_text(&text).unwrap_or_else(|| json!({})),
-        Ok(Err(_)) => json!({}),
-        Err(response) => return response,
-    };
-    let changed =
-        pi_star_core::models::apply_catalog_to_store(&mut store, &entries, provider.as_deref());
-    let write_path = path.clone();
-    let write_store = store.clone();
-    match blocking(move || settings::write_json_atomic(&write_path, &write_store, 0o600)).await {
-        Ok(Ok(())) => {}
+    let config = state.config.clone();
+    let outcome = blocking(move || -> anyhow::Result<bool> {
+        let mut changed = false;
+        pi_star_core::models::update_models_store(&config, |store| {
+            changed =
+                pi_star_core::models::apply_catalog_to_store(store, &entries, provider.as_deref());
+            Ok(())
+        })?;
+        Ok(changed)
+    })
+    .await;
+    let changed = match outcome {
+        Ok(Ok(changed)) => changed,
         Ok(Err(error)) => return internal(error),
         Err(response) => return response,
-    }
+    };
     state.invalidate_models();
     no_store(json!({
         "completed": true,
@@ -1046,18 +1045,17 @@ pub async fn logout(
     State(state): State<Arc<AppState>>,
     AxumPath(provider): AxumPath<String>,
 ) -> Response {
-    let path = state.config.agent_dir.join("auth.json");
-    let read_path = path.clone();
-    let mut auth = match blocking(move || read_json(&read_path)).await {
-        Ok(auth) => auth.unwrap_or_else(|| json!({})),
-        Err(response) => return response,
-    };
-    if let Some(object) = auth.as_object_mut() {
-        object.remove(&provider);
-    }
-    let write_path = path.clone();
-    match blocking(move || settings::write_json_atomic(&write_path, &auth, 0o600)).await {
-        Ok(Ok(())) => {
+    let config = state.config.clone();
+    let removed = provider.clone();
+    match blocking(move || {
+        pi_star_core::models::update_auth(&config, |auth| {
+            auth.remove(&removed);
+            Ok(())
+        })
+    })
+    .await
+    {
+        Ok(Ok(_)) => {
             // A provider's models only enter the list once it can authenticate.
             state.invalidate_models();
             no_store(json!({"ok": true}))
@@ -1086,19 +1084,16 @@ pub async fn set_api_key(
     else {
         return bad_request("apiKey is required");
     };
-    let path = state.config.agent_dir.join("auth.json");
-    let read_path = path.clone();
-    let mut auth = match blocking(move || read_json(&read_path)).await {
-        Ok(auth) => auth.unwrap_or_else(|| json!({})),
-        Err(response) => return response,
-    };
-    let Some(object) = auth.as_object_mut() else {
-        return internal("auth.json is not an object");
-    };
-    object.insert(provider, json!({"type": "api_key", "key": key}));
-    let write_path = path.clone();
-    match blocking(move || settings::write_json_atomic(&write_path, &auth, 0o600)).await {
-        Ok(Ok(())) => {
+    let config = state.config.clone();
+    match blocking(move || {
+        pi_star_core::models::update_auth(&config, |auth| {
+            auth.insert(provider, json!({"type": "api_key", "key": key}));
+            Ok(())
+        })
+    })
+    .await
+    {
+        Ok(Ok(_)) => {
             // A provider's models only enter the list once it can authenticate.
             state.invalidate_models();
             no_store(json!({"ok": true}))
@@ -1112,18 +1107,17 @@ pub async fn delete_api_key(
     State(state): State<Arc<AppState>>,
     AxumPath(provider): AxumPath<String>,
 ) -> Response {
-    let path = state.config.agent_dir.join("auth.json");
-    let read_path = path.clone();
-    let mut auth = match blocking(move || read_json(&read_path)).await {
-        Ok(auth) => auth.unwrap_or_else(|| json!({})),
-        Err(response) => return response,
-    };
-    if let Some(object) = auth.as_object_mut() {
-        object.remove(&provider);
-    }
-    let write_path = path.clone();
-    match blocking(move || settings::write_json_atomic(&write_path, &auth, 0o600)).await {
-        Ok(Ok(())) => {
+    let config = state.config.clone();
+    let removed = provider.clone();
+    match blocking(move || {
+        pi_star_core::models::update_auth(&config, |auth| {
+            auth.remove(&removed);
+            Ok(())
+        })
+    })
+    .await
+    {
+        Ok(Ok(_)) => {
             // A provider's models only enter the list once it can authenticate.
             state.invalidate_models();
             no_store(json!({"ok": true}))
