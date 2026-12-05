@@ -609,11 +609,14 @@ pub async fn file_index(
 }
 
 fn api_path_to_path(path: &str) -> PathBuf {
-    let path = path.trim_start_matches('/');
-    if cfg!(windows) && path.len() >= 2 && path.as_bytes()[1] == b':' {
-        PathBuf::from(path)
+    // A caller may send either spelling of a Windows folder; the
+    // extended-length one would otherwise be read as a relative POSIX path.
+    let plain = pi_star_core::config::simplify_path(Path::new(path.trim_start_matches('/')));
+    let text = plain.to_string_lossy();
+    if cfg!(windows) && text.len() >= 2 && text.as_bytes()[1] == b':' {
+        PathBuf::from(text.into_owned())
     } else {
-        PathBuf::from(format!("/{path}"))
+        PathBuf::from(format!("/{text}"))
     }
 }
 

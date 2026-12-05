@@ -610,21 +610,49 @@ pub fn has_trust_requiring_project_resources(cwd: &Path) -> bool {
     }
 }
 
+/// The spelling `trust.json` keys are written in.
+///
+/// pi keys the file by what Node's `realpathSync` answers, which on Windows is
+/// the plain drive-letter form; `canonicalize` answers `\\?\C:\...`. Writing
+/// that made pi-star's decisions invisible to pi in the same agent directory.
+fn trust_key(path: &Path) -> String {
+    crate::config::simplify_path(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// `trust_key` after the comparison rules pi applies: Windows paths ignore case.
+fn trust_comparison_key(path: &Path) -> String {
+    let key = trust_key(path);
+    if cfg!(windows) {
+        key.to_lowercase()
+    } else {
+        key
+    }
+}
+
+/// The entry that decides `candidate`, in whatever spelling it was written:
+/// an older pi-star wrote the verbatim form.
+fn trust_entry(trust: &Value, candidate: &Path) -> Option<(String, bool)> {
+    let wanted = trust_comparison_key(candidate);
+    trust.as_object()?.iter().find_map(|(key, value)| {
+        let decision = value.as_bool()?;
+        (trust_comparison_key(Path::new(key)) == wanted).then(|| (key.clone(), decision))
+    })
+}
+
 pub fn project_trust(config: &Config, cwd: &Path) -> ProjectTrustStatus {
     let requires_trust = has_trust_requiring_project_resources(cwd);
     let trust = read_json(&config.agent_dir.join("trust.json")).unwrap_or_else(|| json!({}));
     let canonical = crate::project::canonical(cwd);
     let mut candidate = canonical.as_path();
     loop {
-        if let Some(value) = trust
-            .get(candidate.to_string_lossy().as_ref())
-            .and_then(Value::as_bool)
-        {
+        if let Some((key, value)) = trust_entry(&trust, candidate) {
             return ProjectTrustStatus {
                 requires_trust,
                 trusted: value,
                 decision: Some(value),
-                decision_path: Some(candidate.to_string_lossy().into_owned()),
+                decision_path: Some(key),
                 inherited: candidate != canonical.as_path(),
                 decision_error: None,
             };
@@ -654,12 +682,16 @@ pub fn set_project_trust(config: &Config, cwd: &Path, trusted: bool) -> Result<P
     let object = trust
         .as_object_mut()
         .ok_or_else(|| anyhow!("trust.json is not an object"))?;
-    object.insert(
-        crate::project::canonical(cwd)
-            .to_string_lossy()
-            .into_owned(),
-        Value::Bool(trusted),
-    );
+    // One entry per folder: reuse the key that is already there, in whatever
+    // spelling it was written, instead of adding a second one for the same path.
+    let canonical = crate::project::canonical(cwd);
+    let wanted = trust_comparison_key(&canonical);
+    let key = object
+        .keys()
+        .find(|key| trust_comparison_key(Path::new(key)) == wanted)
+        .cloned()
+        .unwrap_or_else(|| trust_key(&canonical));
+    object.insert(key, Value::Bool(trusted));
     write_json_atomic(&path, &trust, 0o600)?;
     Ok(project_trust(config, cwd))
 }
@@ -713,6 +745,59 @@ pub fn home_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod trust_tests {
     use super::*;
+
+    fn trust_config(temp: &tempfile::TempDir) -> Config {
+        Config::new(Some(temp.path().join("agent")), None).unwrap()
+    }
+
+    #[test]
+    fn a_decision_is_keyed_the_way_pi_keys_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path().join("project");
+        fs::create_dir_all(&cwd).unwrap();
+        let config = trust_config(&temp);
+
+        let status = set_project_trust(&config, &cwd, true).unwrap();
+        assert!(status.trusted);
+        let trust = read_json(&config.agent_dir.join("trust.json")).unwrap();
+        let keys: Vec<&String> = trust.as_object().unwrap().keys().collect();
+        assert_eq!(keys, vec![&trust_key(&crate::project::canonical(&cwd))]);
+
+        // The same folder again replaces the entry, it does not add one.
+        set_project_trust(&config, &cwd, false).unwrap();
+        let trust = read_json(&config.agent_dir.join("trust.json")).unwrap();
+        assert_eq!(trust.as_object().unwrap().len(), 1);
+        assert_eq!(project_trust(&config, &cwd).trusted, false);
+    }
+
+    /// An entry an older pi-star wrote in the extended-length form still decides.
+    #[cfg(windows)]
+    #[test]
+    fn a_verbatim_entry_still_decides_and_is_replaced() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path().join("project");
+        fs::create_dir_all(&cwd).unwrap();
+        let config = trust_config(&temp);
+        fs::create_dir_all(&config.agent_dir).unwrap();
+        let verbatim = crate::project::canonical(&cwd)
+            .to_string_lossy()
+            .into_owned();
+        assert!(verbatim.starts_with("\\\\?\\"));
+        fs::write(
+            config.agent_dir.join("trust.json"),
+            json!({ verbatim.clone(): true }).to_string(),
+        )
+        .unwrap();
+
+        let status = project_trust(&config, &cwd);
+        assert_eq!(status.trusted, true);
+        assert_eq!(status.decision_path.as_deref(), Some(verbatim.as_str()));
+
+        set_project_trust(&config, &cwd, false).unwrap();
+        let trust = read_json(&config.agent_dir.join("trust.json")).unwrap();
+        assert_eq!(trust.as_object().unwrap().len(), 1);
+        assert_eq!(trust[verbatim], json!(false));
+    }
 
     #[test]
     fn every_pi_resource_requires_trust() {

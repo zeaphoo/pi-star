@@ -18,8 +18,10 @@ pub struct Config {
 
 impl Config {
     pub fn new(agent_dir: Option<PathBuf>, ui_dir: Option<PathBuf>) -> Result<Self> {
+        // The extended-length spelling names the same folder with a `?` in it,
+        // and every path built from the agent directory inherits it.
         let agent_dir = match agent_dir {
-            Some(path) => path,
+            Some(path) => simplify_path(&path),
             None => default_agent_dir()?,
         };
         let sessions_dir = agent_dir.join("sessions");
@@ -48,9 +50,9 @@ pub fn default_agent_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("PI_CODING_AGENT_DIR").filter(|dir| !dir.is_empty()) {
         // pi expands `~` and converts a shell's drive spelling here too.
         let expanded = expand_tilde(&dir.to_string_lossy());
-        return Ok(PathBuf::from(windows_shell_path(
+        return Ok(simplify_path(&PathBuf::from(windows_shell_path(
             &expanded.to_string_lossy(),
-        )));
+        ))));
     }
     let home = home_dir().context("cannot determine the home directory")?;
     Ok(home.join(".pi").join("agent"))

@@ -117,10 +117,13 @@ impl AgentRegistry {
             return Ok(runtime);
         }
         self.roots.add(Path::new(session.cwd()));
+        // pi records the cwd it was given; on Windows that may be the
+        // extended-length spelling, which no shell or child process accepts.
+        let cwd = crate::config::simplify_path(&PathBuf::from(session.cwd()));
         let runtime = Arc::new(SessionRuntime {
             id: id.clone(),
             path: path.to_path_buf(),
-            cwd: PathBuf::from(session.cwd()),
+            cwd,
             config: self.config.clone(),
             roots: self.roots.clone(),
             client: self.client.clone(),

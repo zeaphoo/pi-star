@@ -1054,7 +1054,9 @@ impl PiRpcRegistry {
         if let Some(existing) = self.get(&id) {
             return Ok(existing);
         }
-        let cwd = PathBuf::from(session.cwd());
+        // A session recorded on Windows may spell its folder `\\?\C:\...`,
+        // and CreateProcess refuses that as a working directory.
+        let cwd = pi_star_core::config::simplify_path(&PathBuf::from(session.cwd()));
         let control_token = uuid::Uuid::new_v4().to_string();
         let (control, control_addr) = PiControl::start(control_token.clone())
             .await
