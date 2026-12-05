@@ -43,9 +43,16 @@ pub async fn create(
     let cols = body.cols.unwrap_or(80);
     let rows = body.rows.unwrap_or(24);
     let id = body.id;
+    let logged_cwd = cwd.display().to_string();
     match blocking(move || terminals.create(&cwd, cols, rows, id)).await {
-        Ok(Ok(id)) => no_store(json!({ "id": id })),
-        Ok(Err(error)) => internal(error),
+        Ok(Ok(id)) => {
+            tracing::debug!(terminal = %id, cwd = %logged_cwd, "terminal started");
+            no_store(json!({ "id": id }))
+        }
+        Ok(Err(error)) => {
+            tracing::warn!(cwd = %logged_cwd, %error, "terminal could not start");
+            internal(error)
+        }
         Err(response) => response,
     }
 }

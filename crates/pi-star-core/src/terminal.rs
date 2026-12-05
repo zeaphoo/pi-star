@@ -99,10 +99,10 @@ impl TerminalManager {
         if let Some(path) = terminal_path() {
             command.env("PATH", path);
         }
-        let child = pair
-            .slave
-            .spawn_command(command)
-            .map_err(|error| anyhow!("spawn shell: {error}"))?;
+        let child = pair.slave.spawn_command(command).map_err(|error| {
+            // Which shell in which folder is the whole diagnosis on Windows.
+            anyhow!("spawn shell ({shell}, cwd {}): {error}", cwd.display())
+        })?;
         let pid = child.process_id();
         drop(pair.slave);
         let mut reader = pair
