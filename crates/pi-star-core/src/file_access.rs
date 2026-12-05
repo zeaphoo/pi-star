@@ -171,7 +171,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let roots = AllowedRoots::new();
         roots.add(&dir);
-        let plain = crate::config::simplify_path(&dir);
+        let plain = simplify_path(&crate::project::canonical(&dir));
         assert!(
             roots
                 .snapshot()

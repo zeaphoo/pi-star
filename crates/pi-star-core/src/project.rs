@@ -178,7 +178,9 @@ fn repo_root_from_common_dir(common_dir: &Path) -> PathBuf {
 /// says, so it counts only when the candidate's `.git` file names this git
 /// dir.
 fn configured_checkout(common_dir: &Path) -> Option<PathBuf> {
-    let config = common_dir.join("config");
+    // git.exe does not accept the extended-length spelling on Windows; the
+    // config file is read through git, so hand it the plain path.
+    let config = crate::config::simplify_path(&common_dir.join("config"));
     if !config.is_file() {
         return None;
     }
@@ -282,7 +284,7 @@ mod tests {
         std::fs::create_dir_all(&nested).unwrap();
 
         let info = ProjectInfo::for_cwd(&nested);
-        assert_eq!(PathBuf::from(&info.project_root), canonical(&nested));
+        assert_eq!(info.project_root, plain(&canonical(&nested)));
         assert!(!info.is_top_level);
         assert!(!info.is_worktree);
     }
@@ -303,7 +305,7 @@ mod tests {
         );
 
         let info = ProjectInfo::for_cwd(&worktree);
-        assert_eq!(PathBuf::from(&info.project_root), canonical(&repo));
+        assert_eq!(info.project_root, plain(&canonical(&repo)));
         assert!(info.is_top_level);
         assert!(info.is_worktree);
     }

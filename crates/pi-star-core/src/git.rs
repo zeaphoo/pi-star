@@ -262,10 +262,16 @@ pub fn diff_scoped_with_origin(
     else {
         return GitDiffResponse::empty("unsupported", None);
     };
-    if file_path.is_dir() {
+    // `git` answers in its own spelling (long path, forward slashes) while a
+    // caller may hold a short 8.3 or backslash spelling. Resolve both before
+    // asking whether the target is inside the repository.
+    let root = crate::config::simplify_path(&root);
+    let resolved_root = crate::file_access::resolve_existing(&root);
+    let resolved_file = crate::file_access::resolve_existing(file_path);
+    if resolved_file.is_dir() {
         return GitDiffResponse::empty("directory", None);
     }
-    let Ok(relative) = file_path.strip_prefix(&root) else {
+    let Ok(relative) = resolved_file.strip_prefix(&resolved_root) else {
         return GitDiffResponse::empty("unsupported", None);
     };
     let relative = relative.to_string_lossy().replace('\\', "/");
@@ -285,7 +291,7 @@ pub fn diff_scoped_with_origin(
     // whole-repository `git status` on every file click just to find this row.
     let Some(entry) = read_porcelain_scoped(&root, &relative) else {
         return GitDiffResponse::empty(
-            if file_path.exists() {
+            if resolved_file.exists() {
                 "no_changes"
             } else {
                 "unsupported"
@@ -300,13 +306,13 @@ pub fn diff_scoped_with_origin(
         }
         // A new file's diff is its whole content, so the read is bounded: a
         // multi-gigabyte log would otherwise be read and copied into a patch.
-        let too_large = std::fs::metadata(file_path)
+        let too_large = std::fs::metadata(&resolved_file)
             .map(|metadata| metadata.len() > MAX_UNTRACKED_DIFF_BYTES)
             .unwrap_or(false);
         if too_large {
             return GitDiffResponse::empty("too_large", Some(status));
         }
-        let Ok(bytes) = std::fs::read(file_path) else {
+        let Ok(bytes) = std::fs::read(&resolved_file) else {
             return GitDiffResponse::empty("unsupported", Some(status));
         };
         let Ok(content) = String::from_utf8(bytes) else {
@@ -653,6 +659,7 @@ fn read_porcelain_scoped(root: &Path, relative: &str) -> Option<PorcelainEntry> 
         .args([
             "status",
             "--porcelain=v2",
+            "--find-renames",
             "--untracked-files=normal",
             "-z",
             "--",
@@ -975,6 +982,7 @@ fn read_porcelain_v2(root: &Path) -> PorcelainV2 {
         .args([
             "status",
             "--porcelain=v2",
+            "--find-renames",
             "--branch",
             // Untracked files are enumerated separately by `ls-files`, with
             // byte and row caps. `normal` here would collapse a directory into

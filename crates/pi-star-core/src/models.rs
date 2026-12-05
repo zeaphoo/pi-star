@@ -1611,7 +1611,11 @@ mod tests {
             resolve_config_value("!echo sk-from-command").as_deref(),
             Some("sk-from-command")
         );
+        // A bare `echo` prints "ECHO is on." in cmd, not an empty key.
+        #[cfg(not(windows))]
         assert_eq!(resolve_config_value("!echo"), None);
+        #[cfg(windows)]
+        assert_eq!(resolve_config_value("!rem"), None);
     }
 
     #[test]

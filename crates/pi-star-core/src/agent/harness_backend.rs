@@ -36,6 +36,8 @@ use pi_star_harness::types::{
     AgentHarnessOptions, AgentHarnessResources, AgentHarnessStreamOptions, CompactionSettings,
     DrivingMode, HarnessTool, HarnessToolExecution, RetryPolicy,
 };
+use pi_star_tools::env::{Shell, ShellExecOptions};
+use pi_star_tools::os_env::OsExecutionEnv;
 use pi_star_tools::tools::ExecutionToolContext;
 
 use crate::agent::harness_env::AllowedEnv;
@@ -957,16 +959,23 @@ impl HarnessBackend {
                 if script.is_empty() {
                     return Err(anyhow!("command is required"));
                 }
-                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-                let output = tokio::process::Command::new(shell)
-                    .arg("-lc")
-                    .arg(&script)
-                    .current_dir(&self.cwd)
-                    .output()
-                    .await?;
-                let text = String::from_utf8_lossy(&output.stdout).into_owned()
-                    + &String::from_utf8_lossy(&output.stderr);
-                let exit_code = output.status.code();
+                // Resolve the host shell the same way the bash tool does:
+                // cmd/PowerShell cannot parse the POSIX command, and a
+                // hard-coded `/bin/sh` does not exist on Windows.
+                let shell = OsExecutionEnv::with_cwd(self.cwd.clone());
+                let output = shell
+                    .exec(
+                        &script,
+                        ShellExecOptions {
+                            cwd: Some(self.cwd.clone()),
+                            timeout: Some(10.0),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .map_err(|error| anyhow!("{error}"))?;
+                let text = output.stdout + &output.stderr;
+                let exit_code = Some(output.exit_code);
                 let message = AgentMessage::Custom(CustomMessage {
                     role: "bashExecution".into(),
                     content: Vec::new(),

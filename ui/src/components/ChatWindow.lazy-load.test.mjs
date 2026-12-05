@@ -27,6 +27,7 @@ function mount({ hasEarlierMessages, landed = true }) {
   const calls = { visibleCount: 50, loads: [] };
   let observed = null;
   const context = createContext({
+    active: true,
     sentinel: {}, scrollContainerRef: { current: { scrollHeight: 4000, scrollTop: 0 } },
     loadingOlderRef: { current: false }, prevScrollDistanceRef: { current: null }, requestedCursorRef: { current: null },
     hasEarlierMessages, historyCursor: "older", session: { id: "a" }, sessionIdRef: { current: "a" }, activeLeafId: "leaf",

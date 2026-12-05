@@ -444,10 +444,13 @@ async function stage() {
   if (platform === process.platform && arch === process.arch) {
     for (const name of platform === "win32" ? ["pi.cmd", "pi"] : ["pi"]) {
       // `pi` is a shell script: run it through the shell the shim targets.
+      // On Windows `/bin/sh` does not exist; use the bundled Git Bash so the
+      // POSIX launcher is tested through the shell it actually targets.
       const [program, args] =
         name.endsWith(".cmd")
           ? [process.env.ComSpec || "cmd.exe", ["/c", join(outDir, "bin", name), "--version"]]
-          : ["/bin/sh", [join(outDir, "bin", name), "--version"]];
+          : [platform === "win32" ? join(outDir, "git/usr/bin/bash.exe") : "/bin/sh",
+            [join(outDir, "bin", name), "--version"]];
       const launcher = spawnSync(program, args, {
         env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
         encoding: "utf8",
