@@ -552,8 +552,20 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, projectContextNode,
   // The server lost this PTY (usually an app restart). Keep the pane and its
   // layout, but create a fresh shell in the last known directory instead of
   // painting a dead "Terminal expired or closed" error.
+  //
+  // Recovery spawns a shell, so a pane that keeps reporting the PTY as gone
+  // would spawn one per round: a stack of console hosts and a busy CPU. One
+  // recovery per pane per few seconds; the console says why it stopped.
+  const recoveries = useRef(new Map<string, number>());
   const recoverPane = (paneId: string) => {
     if (!activeTab) return;
+    const now = Date.now();
+    const last = recoveries.current.get(paneId) ?? 0;
+    if (now - last < 5000) {
+      console.warn("terminal pane keeps expiring; not replacing the shell again", { paneId });
+      return;
+    }
+    recoveries.current.set(paneId, now);
     updateTab(activeTab.id, (tab) => replaceTerminalPaneId(tab, paneId));
   };
 

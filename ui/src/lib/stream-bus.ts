@@ -323,6 +323,12 @@ export function subscribe(channel: string, handler: BusHandler, options: Subscri
     entries.delete(entry);
     if (entries.size > 0) return;
     channels.delete(channel);
+    // A terminal channel's only listener is an xterm, and every mount starts
+    // with an empty one: resuming after a cursor would skip the output it never
+    // drew and leave a blank pane. Forget the offset so the next subscriber
+    // asks for the snapshot. Agent and file channels keep theirs: a chat pane
+    // resumes where it stopped instead of replaying the conversation.
+    if (channel.startsWith("terminal:")) cursors.delete(channel);
     link?.send({ type: "unsub", channel });
   };
 }

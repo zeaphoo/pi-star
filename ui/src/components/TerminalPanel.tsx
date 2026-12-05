@@ -256,10 +256,39 @@ export function TerminalPanel({
     const resizeObserver = new ResizeObserver(fitAndResize);
     resizeObserver.observe(container);
 
+    /**
+     * The pane is usable: the server holds a live PTY for it. The channel's
+     * `ack` used to be the only trigger, so a lost or late ack left a black pane
+     * that never accepted a keystroke — a split pane, with its own channel,
+     * worked beside it. The PTY the server just confirmed is enough.
+     */
+    const markAttached = () => {
+      if (disposed || exited) return;
+      connected = true;
+      if (!inputFailed) terminal.options.disableStdin = false;
+      setStatus("ready");
+      fitAndResize();
+      writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
+      if (container.offsetWidth && container.offsetHeight) terminal.focus();
+    };
+
+    // A pane that never attaches is a black rectangle with no error anywhere.
+    // Say what it was waiting for, once, so the report can be read.
+    let frames = 0;
+    const watchdog = setTimeout(() => {
+      if (disposed || exited || connected) return;
+      console.warn("terminal pane did not attach", {
+        id,
+        frames,
+        bus: (window as unknown as { __piStarBus?: () => unknown }).__piStarBus?.(),
+      });
+    }, 8000);
+
     const connect = () => {
       if (disposed || exited) return;
       unsubscribe?.();
       unsubscribe = subscribe(`terminal:${id}`, (data) => {
+        frames += 1;
         if ((data as { type?: string }).type === "resync") return; // The bus resubscribes; a reset baseline follows.
         const event = data as TerminalEvent;
         if (event.type === "cwd") {
@@ -293,14 +322,8 @@ export function TerminalPanel({
         // The bus's `ack` (and the terminal channel's first snapshot) is the
         // old EventSource `open`.
         onOpen: () => {
-          if (disposed || exited) return;
-          connected = true;
           if (inputFailed) return;
-          terminal.options.disableStdin = false;
-          setStatus("ready");
-          fitAndResize();
-          writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
-          if (container.offsetWidth && container.offsetHeight) terminal.focus();
+          markAttached();
         },
         onError: (error) => {
           if (disposed || exited) return;
@@ -349,6 +372,7 @@ export function TerminalPanel({
           throw reason;
         }
       }
+      markAttached();
       connect();
     })().catch((reason: Error) => {
       if (disposed) return;
@@ -358,6 +382,7 @@ export function TerminalPanel({
 
     return () => {
       disposed = true;
+      clearTimeout(watchdog);
       unsubscribe?.();
       osc7.dispose();
       void writer.stop();
