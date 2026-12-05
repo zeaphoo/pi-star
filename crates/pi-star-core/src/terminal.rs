@@ -95,6 +95,10 @@ impl TerminalManager {
             "LANG",
             std::env::var("LANG").unwrap_or_else(|_| "C.UTF-8".into()),
         );
+        // A cmd or PowerShell panel still gets Git Bash's tools by name.
+        if let Some(path) = terminal_path() {
+            command.env("PATH", path);
+        }
         let child = pair
             .slave
             .spawn_command(command)
@@ -335,13 +339,13 @@ fn shell_name(shell: &str) -> String {
 
 /// A new terminal's shell.
 ///
-/// `PI_STAR_TERMINAL_SHELL` wins on every platform. Windows: PowerShell 7, then
-/// Windows PowerShell, then `ComSpec` — the shells pi's `powershell` tool
-/// resolves, and the only ones that live quietly inside the ConPTY pi-star
-/// creates. Git Bash is deliberately not the default there: MSYS programs under
-/// this ConPTY allocate consoles of their own, and the visible `conhost`
-/// processes pile up until the panel stops opening. Point
-/// `PI_STAR_TERMINAL_SHELL` at `bash.exe` to use it anyway.
+/// `PI_STAR_TERMINAL_SHELL` wins on every platform. Windows: `ComSpec`, i.e.
+/// `cmd.exe` — it reaches a prompt in milliseconds and prints nothing first,
+/// which is what a panel wants. PowerShell 7 and Windows PowerShell stay as
+/// fallbacks (with `-NoLogo`). Git Bash is not a default there: MSYS programs
+/// allocate their own consoles under the ConPTY a GUI server creates, and the
+/// visible `conhost` processes pile up until the panel stops opening. Its tools
+/// are still on the panel's PATH instead (see [`terminal_path`]).
 /// Elsewhere: the login shell, or `/bin/sh`.
 fn terminal_shell() -> String {
     if let Some(shell) = std::env::var("PI_STAR_TERMINAL_SHELL")
@@ -353,6 +357,12 @@ fn terminal_shell() -> String {
     }
     if !cfg!(windows) {
         return std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+    }
+    if let Some(command) = std::env::var_os("ComSpec") {
+        let command = std::path::PathBuf::from(command);
+        if command.is_file() {
+            return command.to_string_lossy().into_owned();
+        }
     }
     for name in ["pwsh.exe", "powershell.exe"] {
         if let Some(found) = find_in_path(name) {
@@ -368,7 +378,88 @@ fn terminal_shell() -> String {
     if legacy.is_file() {
         return legacy.to_string_lossy().into_owned();
     }
-    std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".to_string())
+    "cmd.exe".to_string()
+}
+
+/// The panel's PATH: Git's own directories in front of the inherited one, so
+/// `git`, `bash`, `ls`, `grep`, `sed`, `rg` and `fd` work by name inside a `cmd`
+/// session. Git comes from the runtime pi-star ships (`pi_runtime::apply_env`
+/// publishes `PI_STAR_GIT_HOME`), else from an installed Git for Windows, the
+/// same places pi's `bash` tool looks.
+fn terminal_path() -> Option<std::ffi::OsString> {
+    let dirs = git_tool_dirs();
+    if dirs.is_empty() {
+        return None;
+    }
+    prepend_to_path(&dirs, std::env::var_os("PATH"))
+}
+
+/// Git's directories inside `root`, in the order a shell would want them.
+fn git_tool_dirs_for(root: &Path) -> Vec<std::path::PathBuf> {
+    ["cmd", "bin", "usr/bin", "mingw64/bin", "ucrt64/bin"]
+        .iter()
+        .map(|relative| root.join(relative))
+        .filter(|dir| dir.is_dir())
+        .collect()
+}
+
+/// The Git installation behind a `bash.exe` or `git.exe`: the first ancestor
+/// that holds either. `usr/bin/bash.exe` sits two levels below the root.
+fn git_root_of(exe: &Path) -> Option<std::path::PathBuf> {
+    exe.ancestors()
+        .take(4)
+        .find(|candidate| {
+            candidate.join("bin").join("bash.exe").is_file()
+                || candidate.join("cmd").join("git.exe").is_file()
+        })
+        .map(Path::to_path_buf)
+}
+
+fn git_tool_dirs() -> Vec<std::path::PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(home) = std::env::var_os("PI_STAR_GIT_HOME") {
+        roots.push(std::path::PathBuf::from(home));
+    }
+    for key in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(root) = std::env::var_os(key) {
+            roots.push(std::path::PathBuf::from(root).join("Git"));
+        }
+    }
+    for name in ["bash.exe", "git.exe"] {
+        if let Some(found) = find_in_path(name)
+            && let Some(root) = git_root_of(&found)
+        {
+            roots.push(root);
+        }
+    }
+    for root in roots {
+        let dirs = git_tool_dirs_for(&root);
+        if !dirs.is_empty() {
+            return dirs;
+        }
+    }
+    Vec::new()
+}
+
+/// `dirs` ahead of `inherited`, duplicates dropped. `None` when the result
+/// cannot be spelled as a PATH.
+fn prepend_to_path(
+    dirs: &[std::path::PathBuf],
+    inherited: Option<std::ffi::OsString>,
+) -> Option<std::ffi::OsString> {
+    let mut all = dirs.to_vec();
+    for dir in inherited
+        .iter()
+        .flat_map(|value| std::env::split_paths(value))
+    {
+        if !all.iter().any(|existing| existing == &dir) {
+            all.push(dir);
+        }
+    }
+    std::env::join_paths(all).ok()
 }
 
 fn find_in_path(name: &str) -> Option<std::path::PathBuf> {
@@ -420,6 +511,61 @@ mod tests {
     #[test]
     fn cmd_takes_no_arguments() {
         assert!(shell_arguments("C:\\Windows\\System32\\cmd.exe").is_empty());
+    }
+
+    /// A `cmd` panel still has to reach Git Bash's tools by name.
+    #[test]
+    fn the_panel_path_carries_gits_directories() {
+        let root = std::env::temp_dir().join(format!(
+            "pistar-terminal-git-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["cmd", "bin", "usr/bin"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::create_dir_all(root.join("mingw64/bin")).unwrap();
+        std::fs::write(root.join("bin/bash.exe"), "").unwrap();
+        std::fs::write(root.join("cmd/git.exe"), "").unwrap();
+
+        let mut dirs = super::git_tool_dirs_for(&root);
+        dirs.retain(|dir| !dir.to_string_lossy().contains("mingw64"));
+        assert_eq!(
+            dirs,
+            vec![root.join("cmd"), root.join("bin"), root.join("usr/bin")]
+        );
+
+        let inherited =
+            std::env::join_paths([root.join("cmd"), std::path::PathBuf::from("/elsewhere")])
+                .unwrap();
+        let path = super::prepend_to_path(&dirs, Some(inherited)).unwrap();
+        let entries: Vec<std::path::PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(
+            entries,
+            vec![
+                root.join("cmd"),
+                root.join("bin"),
+                root.join("usr/bin"),
+                std::path::PathBuf::from("/elsewhere"),
+            ],
+            "Git first, the inherited PATH after it, no duplicate of cmd"
+        );
+
+        // `usr/bin/bash.exe` is two levels below the root: walking up finds it.
+        assert_eq!(
+            super::git_root_of(&root.join("usr/bin/bash.exe")),
+            Some(root.clone())
+        );
+        assert_eq!(
+            super::git_root_of(&root.join("cmd/git.exe")),
+            Some(root.clone())
+        );
+        assert_eq!(
+            super::git_root_of(std::path::Path::new("/nowhere/bash.exe")),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

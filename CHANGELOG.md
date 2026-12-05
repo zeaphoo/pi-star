@@ -10,15 +10,20 @@
 
 ### Changed
 
-- **终端面板的 PowerShell 不再先打印横幅 / PowerShell starts without its banner**：Windows 上面板启动
-  PowerShell 7 / Windows PowerShell 时补上 `-NoLogo`，提示符不再排在一屏横幅和版本信息之后；此前是
-  无参数启动。面板仍然优先 PowerShell 而不是 Git Bash：在这套 ConPTY 下 MSYS 程序会各自分配控制台，
-  可见的 `conhost` 会不断堆积直到面板再也开不出终端。`PI_STAR_TERMINAL_SHELL` 可以指定任意 shell。
-  English: on Windows the panel now starts PowerShell 7 / Windows PowerShell with `-NoLogo`, so the
-  prompt no longer waits behind the banner and version block (it was started with no arguments at
-  all). PowerShell stays ahead of Git Bash: under the ConPTY a GUI server creates, MSYS programs
-  allocate consoles of their own, and the visible `conhost` processes pile up until the panel stops
-  opening terminals. `PI_STAR_TERMINAL_SHELL` picks any shell.
+- **Windows 终端面板默认用 cmd，并把 Git Bash 的工具放进 PATH / The Windows panel runs `cmd` with Git's tools on PATH**：
+  面板在 Windows 上改为默认启动 `cmd.exe`（毫秒级出现提示符，不打印横幅），PowerShell 7 /
+  Windows PowerShell 退为后备并带 `-NoLogo`；Git Bash 不再作为默认 shell（MSYS 程序在这套 ConPTY 下会各自
+  分配控制台，`conhost` 堆积到面板开不出终端）。取而代之的是把 Git 的 `cmd`、`bin`、`usr/bin`、
+  `mingw64/bin` 前置到面板的 PATH，所以 cmd 会话里 `git`、`bash`、`ls`、`grep`、`sed`、`rg`、`fd` 以及内置
+  的 `pi` 启动器都能直接用——Git 优先取内置 runtime 的那份，没有则用已安装的 Git for Windows。
+  `PI_STAR_TERMINAL_SHELL` 可指定任意 shell。
+  English: the Windows panel now starts `cmd.exe` (a prompt in milliseconds, nothing printed first),
+  with PowerShell 7 / Windows PowerShell as fallbacks that start `-NoLogo`. Git Bash is no longer the
+  default shell — MSYS programs allocate their own consoles under this ConPTY and the `conhost`
+  processes pile up until the panel stops opening terminals — but its directories now lead the
+  panel's PATH, so a `cmd` session reaches `git`, `bash`, `ls`, `grep`, `sed`, `rg`, `fd` and the
+  bundled `pi` launcher by name, from the runtime's Git when it ships one and from an installed Git
+  for Windows otherwise. `PI_STAR_TERMINAL_SHELL` picks any shell.
 
 ### Fixed
 

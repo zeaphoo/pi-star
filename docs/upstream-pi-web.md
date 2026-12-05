@@ -169,13 +169,15 @@ pass, it can be enabled without a new endpoint.
 
 `fff941a` #1508. On Windows, pi-web prefers the PowerShell resolved by pi's `getPowerShellConfig()`
 (PowerShell 7 → Windows PowerShell, preserving the Store WindowsApps alias) and falls back to
-`ComSpec`/cmd only on failure. `crates/pi-star-core/src/terminal.rs` follows that order and starts
-PowerShell with `-NoLogo`, so the banner no longer comes before the first prompt.
+`ComSpec`/cmd only on failure.
 
-Git Bash is not the default, although pi runs its `bash` tool in it: MSYS programs allocated their
-own consoles under the ConPTY a GUI server creates, and the visible `conhost` processes piled up
-until the panel stopped opening terminals. `PI_STAR_TERMINAL_SHELL` picks any shell for a user who
-wants it anyway.
+pi-star diverges: `cmd.exe` comes first. It reaches a prompt in milliseconds and prints nothing
+before it, which is what a panel wants; PowerShell 7 and Windows PowerShell are the fallbacks and now
+start with `-NoLogo`. Git Bash is deliberately not a default — MSYS programs allocate their own
+consoles under the ConPTY a GUI server creates, and the visible `conhost` processes pile up until the
+panel stops opening terminals — so its directories are put on the panel's PATH instead. A `cmd`
+session there has `git`, `bash`, `ls`, `grep`, `sed`, `rg`, `fd` and the bundled `pi` launcher by
+name, from the runtime's Git when it ships one, else from an installed Git for Windows.
 
 ### 4. Subagents
 
