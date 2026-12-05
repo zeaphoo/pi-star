@@ -6,6 +6,28 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
+## [0.4.1] - 2026-12-05
+
+### Fixed
+
+- **Windows CI and releases** — the Windows jobs now pass their path, Git and
+  shell tests, and the release pipeline can stage and smoke-test the bundled
+  `pi` launcher, so a Windows build no longer stops before publishing.
+- **Windows paths** — file, project and Git results no longer depend on short,
+  long or extended-length spellings; renames and untracked diffs list
+  consistently.
+- **Rust backend `bash`** — the QuickPI engine runs the `bash` command through
+  the same detected shell as the bash tool, so it works on Windows instead of
+  failing with a missing path.
+
+### 中文
+
+**修复**
+
+- **Windows CI 与发布**：Windows 任务现在能通过路径、Git 和 shell 测试，发布流水线也能在 Windows 上准备并冒烟测试内置 `pi` 启动器，不再在发布前中断。
+- **Windows 路径**：文件、项目和 Git 结果不再受短路径、长路径或扩展长度写法影响，改名与未跟踪文件的 diff 能稳定列出。
+- **Rust 引擎的 `bash` 命令**：QuickPI 引擎改用与 bash 工具相同的 shell 探测，Windows 上不再因找不到路径而失败。
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
@@ -661,7 +683,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.1
 [0.4.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.0
 [0.3.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.3.0
 [0.2.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.2.0
