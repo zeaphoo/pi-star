@@ -6,72 +6,65 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
-## [Unreleased]
-
-### Changed
-
-- **Windows 终端面板默认用 cmd，并把 Git Bash 的工具放进 PATH / The Windows panel runs `cmd` with Git's tools on PATH**：
-  面板在 Windows 上改为默认启动 `cmd.exe`（毫秒级出现提示符，不打印横幅），PowerShell 7 /
-  Windows PowerShell 退为后备并带 `-NoLogo`；Git Bash 不再作为默认 shell（MSYS 程序在这套 ConPTY 下会各自
-  分配控制台，`conhost` 堆积到面板开不出终端）。取而代之的是把 Git 的 `cmd`、`bin`、`usr/bin`、
-  `mingw64/bin` 前置到面板的 PATH，所以 cmd 会话里 `git`、`bash`、`ls`、`grep`、`sed`、`rg`、`fd` 以及内置
-  的 `pi` 启动器都能直接用——Git 优先取内置 runtime 的那份，没有则用已安装的 Git for Windows。
-  `PI_STAR_TERMINAL_SHELL` 可指定任意 shell。
-  English: the Windows panel now starts `cmd.exe` (a prompt in milliseconds, nothing printed first),
-  with PowerShell 7 / Windows PowerShell as fallbacks that start `-NoLogo`. Git Bash is no longer the
-  default shell — MSYS programs allocate their own consoles under this ConPTY and the `conhost`
-  processes pile up until the panel stops opening terminals — but its directories now lead the
-  panel's PATH, so a `cmd` session reaches `git`, `bash`, `ls`, `grep`, `sed`, `rg`, `fd` and the
-  bundled `pi` launcher by name, from the runtime's Git when it ships one and from an installed Git
-  for Windows otherwise. `PI_STAR_TERMINAL_SHELL` picks any shell.
-
-### Fixed
-
-- **轨迹页不改变对话的滚动位置 / The Trace tab leaves the chat scroll alone**：切换到轨迹（或其他主视图）时，
-  对话不再用 `display: none` 隐藏，而是保留布局后隐藏；点开轨迹中的一行再切回对话，阅读位置保持不变，隐藏期间
-  也不再触发对话的分页加载。
-  English: switching to Trace (or another main view) no longer hides the chat with `display: none`, so
-  its layout and scroll offset survive. Opening a trace row and coming back leaves the chat where it
-  was, and the hidden list no longer lazy-loads older pages in the background.
-
-- **Git 侧边栏是一个整体，宽度在变更/历史之间保持 / The Git sidebar is one column, shared by Changes and History**：
-  `变更 / 历史` 现在是左侧边栏自己的表头，下面直接跟当前页的文件/提交列表；整列使用同一个分隔线。
-  在变更页拖宽后切到历史页，宽度不会再跳回原来的值。仓库选择等控件保留在右侧面板自己的表头里。
-  English: the Changes/History tabs are now the header of the Git sidebar itself, with the active
-  file/commit rail directly below and a single separator for the whole column. A width dragged on the
-  Changes tab stays when switching to History instead of snapping back. The repository controls stay
-  in the right pane's own header.
-
-- **与 pi 共享的配置文件加跨进程锁 / Shared config files are locked across processes**：`auth.json`、
-  `settings.json`、`trust.json`、`models-store.json` 与 `agents/settings.json` 的读-改-写现在持有 pi
-  用的那把 proper-lockfile 锁（`<文件>.lock` 目录、10 s 失效规则），因此 pi-star 与 CLI 同时写同一份
-  文件不再互相覆盖（例如保存 key 的同时在 CLI 里 `/login`）。进程内的互斥仍然保留。
-  English: read-modify-write on `auth.json`, `settings.json`, `trust.json`, `models-store.json` and
-  `agents/settings.json` now holds the same proper-lockfile lock pi uses (a `<file>.lock` directory,
-  10 s staleness), so pi-star and the CLI writing the same file no longer overwrite each other's
-  edit — saving a key while `/login` runs in the CLI, for instance. The in-process mutex stays.
+## [0.4.0] - 2026-12-05
 
 ### Added
 
-- **内置 fd / ripgrep / Bundled fd and ripgrep**：安装包在 `pi-runtime/bin` 内置固定版本的
-  `fd` 与 `rg`，`pi-star` 会把该目录前置到子进程 PATH；pi 的 `grep`/`find` 不再需要首次调用时
-  从 GitHub 下载，离线或防火墙环境也能用。版本固定在 `packaging/pi-runtime.json`，许可证与
-  上游地址随包附带。
-  English: Installers now ship pinned `fd` and `rg` binaries in `pi-runtime/bin`, which `pi-star`
-  prepends to the child PATH; pi's `grep`/`find` tools no longer download a binary on first use,
-  so they also work offline or behind a firewall. Versions are pinned in
-  `packaging/pi-runtime.json`, and the licenses and upstream URLs ship with the package.
+- **Bundled model catalog** — a fresh install can list a provider's models as soon as it has a
+  key, without a catalog download. A provider can refresh its own list from its `/models`, with
+  the bundled catalog and `models.json` as fallbacks.
+- **Bundled pi, Node, fd and ripgrep** — installers now ship the runtime's `pi` and Node plus
+  `fd` and `rg`, so `pi`, `grep` and `find` work in the built-in terminal offline, with no
+  first-use download or separate install.
 
-- **内置 pi 启动器 / Bundled `pi` launcher**：`pi-runtime/bin` 现在同时带有 `pi`（POSIX 与 Git
-  Bash）和 `pi.cmd`（cmd.exe / PowerShell），两者都启动同一份内置 Node + pi，因此 pi-star 内建终端里
-  直接敲 `pi` 运行的就是「标准 PI」后端用的那个版本，无需再单独安装 Node 或 pi。手工安装的全局
-  `pi` 也不再被误当成可执行文件：Windows 上会改用它的 `node_modules` 里真正的 `dist/bundle/cli.js`，
-  不再出现 `os error 193`。
-  English: `pi-runtime/bin` now ships a `pi` launcher (POSIX shells and Git Bash) and `pi.cmd`
-  (cmd.exe / PowerShell), both starting the bundled Node + pi, so typing `pi` in pi-star's own
-  terminal runs the same version the standard backend uses, with no separate Node or pi install.
-  A globally installed `pi` is no longer mistaken for an executable: on Windows it resolves to the
-  real `dist/bundle/cli.js` inside its `node_modules` instead of failing with `os error 193`.
+### Changed
+
+- **Windows terminal panel** — the panel now starts `cmd` with Git's tools on `PATH`: the prompt
+  appears immediately, `git`, `bash`, `ls`, `grep`, `rg`, `fd` and `pi` are available, and
+  `PI_STAR_TERMINAL_SHELL` selects another shell.
+
+### Fixed
+
+- **Chat scroll across views** — switching to Trace and opening a row no longer moves the
+  conversation's reading position.
+- **One Git sidebar** — Changes and History share one resizable sidebar, so the tabs and the list
+  move together and the width survives switching tabs.
+- **Shared pi config** — pi-star and the pi CLI can write the same config file at the same time
+  without overwriting each other.
+- **Provider authentication** — API keys are read per request and key templates resolve in the
+  Rust engine, so reconnects and provider switches use the current credentials.
+- **Model refresh** — a connected provider's models appear immediately, catalog downloads no
+  longer time out on slow links, and a failed refresh explains what went wrong.
+- **Windows paths and sessions** — Windows path spellings no longer leak into names or the UI,
+  and sessions are found under the folder name pi writes.
+- **Build and CI** — the UI declares and resolves its own build-time packages, POSIX-only tests
+  stay off Windows, and a failed Windows check now fails the release instead of being hidden.
+- **Agent event stream** — a session that cannot open its stream now reports why instead of
+  failing silently.
+- **Terminal output** — ANSI codes in tool output are stripped instead of shown as text.
+
+### 中文
+
+**新增**
+
+- **内置模型目录**：新安装只要填好 key 就能直接看到并使用该提供商的模型，无需先下载目录；提供商也可以从自己的 `/models` 刷新列表，内置目录与 `models.json` 作为兜底。
+- **内置 pi、Node、fd 与 ripgrep**：安装包自带运行时 `pi` 与 Node，以及 `fd`、`rg`，内建终端离线也能直接使用 `pi`、`grep`、`find`，无需首次下载或单独安装。
+
+**变更**
+
+- **Windows 终端面板**：默认启动 `cmd` 并把 Git 工具加入 `PATH`，提示符立即出现，`git`、`bash`、`ls`、`grep`、`rg`、`fd`、`pi` 均可直接使用；可用 `PI_STAR_TERMINAL_SHELL` 指定其他 shell。
+
+**修复**
+
+- **跨视图的对话滚动**：切到轨迹并打开一行后再回来，对话的阅读位置不再改变。
+- **统一的 Git 侧边栏**：变更与历史共用一个可拖动侧边栏，标签与列表一起移动，切换页签也不丢宽度。
+- **共享的 pi 配置**：pi-star 与 pi CLI 同时写同一份配置文件不会再互相覆盖。
+- **提供商认证**：API key 按请求读取，key 模板在 Rust 引擎中解析，重连或切换提供商后使用当前凭证。
+- **模型刷新**：连接提供商后模型立即可用，慢网络下目录下载不再超时，刷新失败时会说明原因。
+- **Windows 路径与会话**：Windows 路径写法不再泄漏到名称或界面，会话按 pi 写入的目录名查找。
+- **构建与 CI**：UI 自行声明并解析构建期依赖，POSIX 专用测试不再在 Windows 编译，Windows 检查失败会让发布明确失败而不是被隐藏。
+- **Agent 事件流**：会话无法打开事件流时会说明原因，不再静默失败。
+- **终端输出**：工具输出中的 ANSI 控制码会被清除，不再显示成 `[33m` 之类的文本。
 
 ## [0.3.0] - 2026-12-02
 
@@ -668,7 +661,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.0
 [0.3.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.3.0
 [0.2.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.2.0
 [0.1.0-rc.8]: https://github.com/zeaphoo/pi-star/releases/tag/v0.1.0-rc.8
