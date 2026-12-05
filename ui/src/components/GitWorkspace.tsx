@@ -22,7 +22,7 @@ import { filePathMenuItems } from "@/lib/context-menu/file-menu.js";
 
 interface Props {
   projectRoot: string | null;
-  /** The project's inline context row, inside the toolbar (the main view only; the dock's header already names it). */
+  /** The project's inline context row, inside the right pane's header (the main view only; the dock's header already names it). */
   projectContextNode?: ReactNode;
   state: GitWorkspaceState;
   active: boolean;
@@ -31,12 +31,11 @@ interface Props {
 }
 
 const BAR_HEIGHT = 34;
-const FILE_RAIL_WIDTH = 300;
-const FILE_RAIL_MIN = 180;
-const FILE_RAIL_MAX = 640;
-const COMMIT_RAIL_WIDTH = 300;
-const COMMIT_RAIL_MIN = 200;
-const COMMIT_RAIL_MAX = 520;
+// One sidebar holds the tabs, the changed files and the commit list, so its
+// width is shared by both tabs instead of jumping when the tab changes.
+const SIDEBAR_WIDTH = 300;
+const SIDEBAR_MIN = 180;
+const SIDEBAR_MAX = 640;
 const COMMIT_FILE_WIDTH = 260;
 const COMMIT_FILE_MIN = 180;
 const COMMIT_FILE_MAX = 520;
@@ -671,36 +670,28 @@ function GitSvgDiff({
   );
 }
 
-function ChangesView({
+function ChangesRail({
   root,
   status,
   selectedFile,
-  diff,
-  diffLoading,
   dirExpansion,
   visibleLimit,
-  onExpandContext,
   onSelectFile,
   onToggleDirectory,
   onShowMoreDirectory,
   onShowMore,
-  isMobile,
   loading,
   t,
 }: {
   root: string | null;
   status: GitStatusResponse | null;
   selectedFile: { path: string; scope: "staged" | "unstaged" | "all" } | null;
-  diff: GitFileDiffResponse | null;
-  diffLoading: boolean;
   dirExpansion: Record<string, DirectoryExpansion>;
   visibleLimit: number;
-  onExpandContext?: () => void;
   onSelectFile: (path: string, scope: "staged" | "unstaged" | "all") => void;
   onToggleDirectory: (path: string) => void;
   onShowMoreDirectory: (path: string) => void;
   onShowMore: () => void;
-  isMobile: boolean;
   loading: boolean;
   t: ReturnType<typeof useI18n>["t"];
 }) {
@@ -726,35 +717,12 @@ function ChangesView({
 
   const total = status?.files.length ?? 0;
   const empty = !loading && total === 0;
-  const selectedOriginalPath = selectedFile
-    ? status?.files.find((file) => file.filePath === selectedFile.path)?.originalPath
-    : null;
-  const selectedPathLabel = selectedFile
-    ? renameLabel(root, selectedOriginalPath, selectedFile.path)
-    : null;
-  const selectedOriginalAbsolute = selectedOriginalPath && root
-    ? `${root.replace(/[\\/]+$/, "")}/${selectedOriginalPath}`
-    : null;
   const activeGroups = [groups.conflicts, groups.staged, groups.unstaged, groups.untracked]
     .filter((group) => group.length > 0).length;
   const showSectionHeaders = activeGroups > 1;
   const summaryCount = status?.filesTruncated ? `${total}+` : total;
   const hasMore = [groups.conflicts, groups.staged, groups.unstaged, groups.untracked]
     .some((group) => group.length > visibleLimit);
-
-  const rowRef = useRef<HTMLDivElement>(null);
-  const fileRailWidthRef = useRef(FILE_RAIL_WIDTH);
-  const fileRailResizer = useResizablePanel({
-    ariaLabel: t("git.resizeFileList"),
-    cssVariable: "--git-file-rail-width",
-    defaultWidth: FILE_RAIL_WIDTH,
-    getMaxWidth: () => railMaxWidth(rowRef.current, 340, FILE_RAIL_MIN, FILE_RAIL_MAX),
-    growthDirection: "right",
-    maxWidth: FILE_RAIL_MAX,
-    minWidth: FILE_RAIL_MIN,
-    storageKey: "pi-star:git-file-rail-width",
-    widthRef: fileRailWidthRef,
-  });
 
   const renderUntracked = (file: GitFileStatus) => {
     if (file.kind !== "directory") {
@@ -825,153 +793,154 @@ function ChangesView({
     );
   };
 
-  const rows = (
-    <>
-      {groups.conflicts.length > 0 && (
-        <div>
-          {showSectionHeaders && <SectionHeader label={t("git.conflicts")} count={groups.conflicts.length} />}
-          {groups.conflicts.slice(0, visibleLimit).map((file) => (
-            <ChangeRow key={`conflict:${file.filePath}`} file={file} root={root} scope="all" selectedFile={selectedFile} onSelectFile={onSelectFile} />
-          ))}
+  return (
+    <div className="git-file-rail" style={{ paddingBottom: 8 }}>
+      {!empty && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
+          {status?.untrackedTruncated
+            ? t("git.changedItems", { count: summaryCount })
+            : t("git.changedFiles", { count: summaryCount })}
         </div>
       )}
-      {groups.staged.length > 0 && (
-        <div>
-          {showSectionHeaders && <SectionHeader label={t("git.staged")} count={groups.staged.length} />}
-          {groups.staged.slice(0, visibleLimit).map((file) => (
-            <ChangeRow key={`staged:${file.filePath}`} file={file} root={root} scope="staged" selectedFile={selectedFile} onSelectFile={onSelectFile} />
-          ))}
+      {status?.filesTruncated && (
+        <div
+          role="status"
+          style={{
+            padding: "8px 10px",
+            borderBottom: "1px solid var(--border)",
+            color: "var(--text-muted)",
+            fontSize: 10,
+            lineHeight: 1.5,
+          }}
+        >
+          {status.untrackedTruncated
+            ? t("git.untrackedTruncated")
+            : t("git.filesTruncated", { count: total })}
         </div>
       )}
-      {groups.unstaged.length > 0 && (
-        <div>
-          {showSectionHeaders && <SectionHeader label={t("git.unstaged")} count={groups.unstaged.length} />}
-          {groups.unstaged.slice(0, visibleLimit).map((file) => (
-            <ChangeRow key={`unstaged:${file.filePath}`} file={file} root={root} scope="unstaged" selectedFile={selectedFile} onSelectFile={onSelectFile} />
-          ))}
+      {loading && total === 0 ? (
+        <div style={{ padding: 12, color: "var(--text-dim)", fontSize: 11 }}>{t("git.loading")}</div>
+      ) : empty ? (
+        <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12, textAlign: "center", lineHeight: 1.6 }}>
+          {t("git.noChanges")}
         </div>
+      ) : (
+        <>
+          {groups.conflicts.length > 0 && (
+            <div>
+              {showSectionHeaders && <SectionHeader label={t("git.conflicts")} count={groups.conflicts.length} />}
+              {groups.conflicts.slice(0, visibleLimit).map((file) => (
+                <ChangeRow key={`conflict:${file.filePath}`} file={file} root={root} scope="all" selectedFile={selectedFile} onSelectFile={onSelectFile} />
+              ))}
+            </div>
+          )}
+          {groups.staged.length > 0 && (
+            <div>
+              {showSectionHeaders && <SectionHeader label={t("git.staged")} count={groups.staged.length} />}
+              {groups.staged.slice(0, visibleLimit).map((file) => (
+                <ChangeRow key={`staged:${file.filePath}`} file={file} root={root} scope="staged" selectedFile={selectedFile} onSelectFile={onSelectFile} />
+              ))}
+            </div>
+          )}
+          {groups.unstaged.length > 0 && (
+            <div>
+              {showSectionHeaders && <SectionHeader label={t("git.unstaged")} count={groups.unstaged.length} />}
+              {groups.unstaged.slice(0, visibleLimit).map((file) => (
+                <ChangeRow key={`unstaged:${file.filePath}`} file={file} root={root} scope="unstaged" selectedFile={selectedFile} onSelectFile={onSelectFile} />
+              ))}
+            </div>
+          )}
+          {groups.untracked.length > 0 && (
+            <div>
+              {showSectionHeaders && <SectionHeader label={t("git.untracked")} count={groups.untracked.length} />}
+              {groups.untracked.slice(0, visibleLimit).map(renderUntracked)}
+            </div>
+          )}
+          {hasMore && (
+            <button
+              type="button"
+              onClick={onShowMore}
+              style={{ display: "block", width: "100%", padding: "6px 10px", border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", textAlign: "left", fontSize: 10 }}
+            >
+              {t("git.showMore")}
+            </button>
+          )}
+        </>
       )}
-      {groups.untracked.length > 0 && (
-        <div>
-          {showSectionHeaders && <SectionHeader label={t("git.untracked")} count={groups.untracked.length} />}
-          {groups.untracked.slice(0, visibleLimit).map(renderUntracked)}
-        </div>
-      )}
-    </>
+    </div>
   );
+}
+
+function ChangesPane({
+  root,
+  status,
+  selectedFile,
+  diff,
+  diffLoading,
+  onExpandContext,
+  t,
+}: {
+  root: string | null;
+  status: GitStatusResponse | null;
+  selectedFile: { path: string; scope: "staged" | "unstaged" | "all" } | null;
+  diff: GitFileDiffResponse | null;
+  diffLoading: boolean;
+  onExpandContext?: () => void;
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  const selectedOriginalPath = selectedFile
+    ? status?.files.find((file) => file.filePath === selectedFile.path)?.originalPath
+    : null;
+  const selectedPathLabel = selectedFile
+    ? renameLabel(root, selectedOriginalPath, selectedFile.path)
+    : null;
+  const selectedOriginalAbsolute = selectedOriginalPath && root
+    ? `${root.replace(/[\\/]+$/, "")}/${selectedOriginalPath}`
+    : null;
 
   return (
-    <div ref={rowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
-      <div
-        ref={fileRailResizer.panelRef}
-        className="git-file-rail"
-        style={{
-          "--git-file-rail-width": `${fileRailResizer.width}px`,
-          width: isMobile ? "100%" : "var(--git-file-rail-width)",
-          minWidth: isMobile ? 0 : "var(--git-file-rail-width)",
-          maxHeight: isMobile ? 220 : undefined,
-          flexShrink: 0,
-          overflow: "auto",
-          borderRight: isMobile ? undefined : "1px solid var(--border)",
-          borderBottom: isMobile ? "1px solid var(--border)" : undefined,
-          background: "var(--bg-panel)",
-          paddingBottom: 8,
-        } as React.CSSProperties}
-      >
-        {!empty && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
-            {status?.untrackedTruncated
-              ? t("git.changedItems", { count: summaryCount })
-              : t("git.changedFiles", { count: summaryCount })}
-          </div>
-        )}
-        {status?.filesTruncated && (
-          <div
-            role="status"
-            style={{
-              padding: "8px 10px",
-              borderBottom: "1px solid var(--border)",
-              color: "var(--text-muted)",
-              fontSize: 10,
-              lineHeight: 1.5,
-            }}
-          >
-            {status.untrackedTruncated
-              ? t("git.untrackedTruncated")
-              : t("git.filesTruncated", { count: total })}
-          </div>
-        )}
-        {loading && total === 0 ? (
-          <div style={{ padding: 12, color: "var(--text-dim)", fontSize: 11 }}>{t("git.loading")}</div>
-        ) : empty ? (
-          <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12, textAlign: "center", lineHeight: 1.6 }}>
-            {t("git.noChanges")}
-          </div>
+    <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+      {selectedFile ? (
+        !diffLoading
+          && getFileExt(selectedFile.path) === "svg"
+          && diff?.supported
+          && diff.kind === "text" ? (
+          <GitSvgDiff
+            root={root}
+            filePath={selectedFile.path}
+            oldPath={selectedOriginalAbsolute}
+            scope={selectedFile.scope}
+            status={diff.status}
+            patch={diff.patch ?? null}
+            truncated={diff.truncated}
+            onExpandContext={onExpandContext}
+            t={t}
+          />
+        ) : !diffLoading
+          && isImagePath(selectedFile.path)
+          && (diff?.kind === "binary" || diff?.kind === "too_large") ? (
+          <GitImageDiff
+            root={root}
+            filePath={selectedFile.path}
+            oldPath={selectedOriginalAbsolute}
+            scope={selectedFile.scope}
+            status={diff?.status}
+            t={t}
+          />
         ) : (
-          <>
-            {rows}
-            {hasMore && (
-              <button
-                type="button"
-                onClick={onShowMore}
-                style={{ display: "block", width: "100%", padding: "6px 10px", border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", textAlign: "left", fontSize: 10 }}
-              >
-                {t("git.showMore")}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      {!isMobile && (
-        <div
-          {...fileRailResizer.separatorProps}
-          className={`panel-resize-handle git-rail-resize-handle${fileRailResizer.isResizing ? " is-resizing" : ""}`}
-          data-resize-handle="git-file-rail"
-        />
+          <GitDiffView
+            patch={diff?.supported ? diff.patch ?? null : null}
+            emptyLabel={diffEmptyLabel(diff, t)}
+            stats={diff?.kind === "text" ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 } : null}
+            pathLabel={selectedPathLabel}
+            onExpandContext={onExpandContext}
+            loading={diffLoading}
+            truncated={diff?.truncated}
+          />
+        )
+      ) : (
+        <EmptyState title={t("git.selectFile")} hint={t("git.selectFileHint")} />
       )}
-      <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
-        {selectedFile ? (
-          !diffLoading
-            && getFileExt(selectedFile.path) === "svg"
-            && diff?.supported
-            && diff.kind === "text" ? (
-            <GitSvgDiff
-              root={root}
-              filePath={selectedFile.path}
-              oldPath={selectedOriginalAbsolute}
-              scope={selectedFile.scope}
-              status={diff.status}
-              patch={diff.patch ?? null}
-              truncated={diff.truncated}
-              onExpandContext={onExpandContext}
-              t={t}
-            />
-          ) : !diffLoading
-            && isImagePath(selectedFile.path)
-            && (diff?.kind === "binary" || diff?.kind === "too_large") ? (
-            <GitImageDiff
-              root={root}
-              filePath={selectedFile.path}
-              oldPath={selectedOriginalAbsolute}
-              scope={selectedFile.scope}
-              status={diff?.status}
-              t={t}
-            />
-          ) : (
-            <GitDiffView
-              patch={diff?.supported ? diff.patch ?? null : null}
-              emptyLabel={diffEmptyLabel(diff, t)}
-              stats={diff?.kind === "text" ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 } : null}
-              pathLabel={selectedPathLabel}
-              onExpandContext={onExpandContext}
-              loading={diffLoading}
-              truncated={diff?.truncated}
-            />
-          )
-        ) : (
-          <EmptyState title={t("git.selectFile")} hint={t("git.selectFileHint")} />
-        )}
-      </div>
     </div>
   );
 }
@@ -1054,29 +1023,84 @@ function ChangeRow({
   );
 }
 
-function HistoryView({
-  root,
+function HistoryRail({
   commits,
+  selectedCommitSha,
+  loading,
+  onSelectCommit,
+  t,
+}: {
+  commits: GitHistoryCommit[];
+  selectedCommitSha: string | null;
+  loading: boolean;
+  onSelectCommit: (sha: string) => void;
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  if (loading && commits.length === 0) {
+    return <div style={{ padding: 12, color: "var(--text-dim)", fontSize: 11 }}>{t("git.loading")}</div>;
+  }
+  if (commits.length === 0) {
+    return <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12, textAlign: "center" }}>{t("git.noCommits")}</div>;
+  }
+  return (
+    <div className="git-commit-rail">
+      {commits.map((commit) => {
+        const selected = commit.sha === selectedCommitSha;
+        return (
+          <button
+            key={commit.sha}
+            type="button"
+            onClick={() => onSelectCommit(commit.sha)}
+            title={commit.subject}
+            style={{
+              display: "block",
+              width: "100%",
+              padding: "7px 10px",
+              border: "none",
+              borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
+              borderBottom: "1px solid var(--border)",
+              background: selected ? "var(--bg-selected)" : "transparent",
+              color: "var(--text)",
+              cursor: "pointer",
+              textAlign: "left",
+            }}
+            onMouseEnter={(event) => { if (!selected) event.currentTarget.style.background = "var(--bg-hover)"; }}
+            onMouseLeave={(event) => { if (!selected) event.currentTarget.style.background = "transparent"; }}
+          >
+            <div style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0 }}>
+              <span style={{ flexShrink: 0, color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 10 }}>{commit.shortSha}</span>
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 }}>{commit.subject}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, minWidth: 0, color: "var(--text-dim)", fontSize: 10 }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{commit.author}</span>
+              <span>·</span>
+              <span style={{ flexShrink: 0 }}>{formatDate(commit.date)}</span>
+              {commit.refs.length > 0 && <span style={{ marginLeft: "auto", color: "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{commit.refs.join(", ")}</span>}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function HistoryPane({
+  root,
   detail,
   selectedCommitSha,
   selectedFilePath,
   commitDiff,
-  loading,
   onExpandContext,
-  onSelectCommit,
   onSelectFile,
   isMobile,
   t,
 }: {
   root: string | null;
-  commits: GitHistoryCommit[];
   detail: GitCommitDetail | null;
   selectedCommitSha: string | null;
   selectedFilePath: string | null;
   commitDiff: string | null;
-  loading: boolean;
   onExpandContext?: () => void;
-  onSelectCommit: (sha: string) => void;
   onSelectFile: (file: GitCommitFile) => void;
   isMobile: boolean;
   t: ReturnType<typeof useI18n>["t"];
@@ -1088,6 +1112,19 @@ function HistoryView({
   const [messageHeight, setMessageHeight] = useState<number | null>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   const messageResizeRef = useRef<{ startY: number; startHeight: number; maxHeight: number } | null>(null);
+  const filesRowRef = useRef<HTMLDivElement>(null);
+  const fileListWidthRef = useRef(COMMIT_FILE_WIDTH);
+  const fileListResizer = useResizablePanel({
+    ariaLabel: t("git.resizeCommitFiles"),
+    cssVariable: "--git-commit-file-width",
+    defaultWidth: COMMIT_FILE_WIDTH,
+    getMaxWidth: () => railMaxWidth(filesRowRef.current, 320, COMMIT_FILE_MIN, COMMIT_FILE_MAX),
+    growthDirection: "right",
+    maxWidth: COMMIT_FILE_MAX,
+    minWidth: COMMIT_FILE_MIN,
+    storageKey: "pi-star:git-commit-file-width",
+    widthRef: fileListWidthRef,
+  });
 
   useEffect(() => {
     setMessageHeight(null);
@@ -1122,280 +1159,185 @@ function HistoryView({
     }
   };
 
-  const rowRef = useRef<HTMLDivElement>(null);
-  const commitRailWidthRef = useRef(COMMIT_RAIL_WIDTH);
-  const commitRailResizer = useResizablePanel({
-    ariaLabel: t("git.resizeCommitList"),
-    cssVariable: "--git-commit-rail-width",
-    defaultWidth: COMMIT_RAIL_WIDTH,
-    getMaxWidth: () => railMaxWidth(rowRef.current, 360, COMMIT_RAIL_MIN, COMMIT_RAIL_MAX),
-    growthDirection: "right",
-    maxWidth: COMMIT_RAIL_MAX,
-    minWidth: COMMIT_RAIL_MIN,
-    storageKey: "pi-star:git-commit-rail-width",
-    widthRef: commitRailWidthRef,
-  });
-  const filesRowRef = useRef<HTMLDivElement>(null);
-  const fileListWidthRef = useRef(COMMIT_FILE_WIDTH);
-  const fileListResizer = useResizablePanel({
-    ariaLabel: t("git.resizeCommitFiles"),
-    cssVariable: "--git-commit-file-width",
-    defaultWidth: COMMIT_FILE_WIDTH,
-    getMaxWidth: () => railMaxWidth(filesRowRef.current, 320, COMMIT_FILE_MIN, COMMIT_FILE_MAX),
-    growthDirection: "right",
-    maxWidth: COMMIT_FILE_MAX,
-    minWidth: COMMIT_FILE_MIN,
-    storageKey: "pi-star:git-commit-file-width",
-    widthRef: fileListWidthRef,
-  });
+  if (!selectedCommitSha) {
+    return <EmptyState title={t("git.selectCommit")} hint={t("git.selectCommitHint")} />;
+  }
+  if (!detail) {
+    return <div style={{ padding: 16, color: "var(--text-dim)", fontSize: 12 }}>{t("git.loading")}</div>;
+  }
 
   return (
-    <div ref={rowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
+    <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
       <div
-        ref={commitRailResizer.panelRef}
-        className="git-commit-rail"
+        ref={messageRef}
         style={{
-          "--git-commit-rail-width": `${commitRailResizer.width}px`,
-          width: isMobile ? "100%" : "var(--git-commit-rail-width)",
-          minWidth: isMobile ? 0 : "var(--git-commit-rail-width)",
-          maxHeight: isMobile ? 220 : undefined,
           flexShrink: 0,
-          overflow: "auto",
-          borderRight: isMobile ? undefined : "1px solid var(--border)",
-          borderBottom: isMobile ? "1px solid var(--border)" : undefined,
-          background: "var(--bg-panel)",
-        } as React.CSSProperties}
+          height: messageHeight ?? "auto",
+          maxHeight: messageHeight === null ? "40%" : "72%",
+          overflowY: "auto",
+          padding: "10px 14px",
+          borderBottom: "1px solid var(--border)",
+          background: "var(--bg)",
+        }}
       >
-        {loading && commits.length === 0 ? (
-          <div style={{ padding: 12, color: "var(--text-dim)", fontSize: 11 }}>{t("git.loading")}</div>
-        ) : commits.length === 0 ? (
-          <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12, textAlign: "center" }}>{t("git.noCommits")}</div>
-        ) : commits.map((commit) => {
-          const selected = commit.sha === selectedCommitSha;
-          return (
-            <button
-              key={commit.sha}
-              type="button"
-              onClick={() => onSelectCommit(commit.sha)}
-              title={commit.subject}
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "7px 10px",
-                border: "none",
-                borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
-                borderBottom: "1px solid var(--border)",
-                background: selected ? "var(--bg-selected)" : "transparent",
-                color: "var(--text)",
-                cursor: "pointer",
-                textAlign: "left",
-              }}
-              onMouseEnter={(event) => { if (!selected) event.currentTarget.style.background = "var(--bg-hover)"; }}
-              onMouseLeave={(event) => { if (!selected) event.currentTarget.style.background = "transparent"; }}
-            >
-              <div style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0 }}>
-                <span style={{ flexShrink: 0, color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 10 }}>{commit.shortSha}</span>
-                <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 }}>{commit.subject}</span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, minWidth: 0, color: "var(--text-dim)", fontSize: 10 }}>
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{commit.author}</span>
-                <span>·</span>
-                <span style={{ flexShrink: 0 }}>{formatDate(commit.date)}</span>
-                {commit.refs.length > 0 && <span style={{ marginLeft: "auto", color: "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{commit.refs.join(", ")}</span>}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-      {!isMobile && (
-        <div
-          {...commitRailResizer.separatorProps}
-          className={`panel-resize-handle git-rail-resize-handle${commitRailResizer.isResizing ? " is-resizing" : ""}`}
-          data-resize-handle="git-commit-rail"
-        />
-      )}
-
-      <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-        {!selectedCommitSha ? (
-          <EmptyState title={t("git.selectCommit")} hint={t("git.selectCommitHint")} />
-        ) : !detail ? (
-          <div style={{ padding: 16, color: "var(--text-dim)", fontSize: 12 }}>{t("git.loading")}</div>
-        ) : (
-          <>
-            <div
-              ref={messageRef}
-              style={{
-                flexShrink: 0,
-                height: messageHeight ?? "auto",
-                maxHeight: messageHeight === null ? "40%" : "72%",
-                overflowY: "auto",
-                padding: "10px 14px",
-                borderBottom: "1px solid var(--border)",
-                background: "var(--bg)",
-              }}
-            >
-              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{detail.subject}</div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 5, color: "var(--text-dim)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
-                <span>{detail.shortSha}</span>
-                <span>{detail.author}</span>
-                <span>{formatDate(detail.date)}</span>
-                <span style={{ color: "#4ade80" }}>+{detail.additions}</span>
-                <span style={{ color: "#f87171" }}>-{detail.deletions}</span>
-              </div>
-              {detail.body && detail.body.trim() !== detail.subject && (
-                <pre style={{ margin: "8px 0 0", color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 11, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                  {detail.body}
-                </pre>
-              )}
-            </div>
-            <div
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label={t("git.resizeCommitMessage")}
-              title={t("git.resizeCommitMessage")}
-              tabIndex={0}
-              onPointerDown={startMessageResize}
-              onPointerMove={moveMessageResize}
-              onPointerUp={finishMessageResize}
-              onPointerCancel={finishMessageResize}
-              onLostPointerCapture={() => { messageResizeRef.current = null; }}
-              onDoubleClick={() => setMessageHeight(null)}
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-                const header = messageRef.current;
-                const pane = header?.parentElement;
-                if (!header || !pane) return;
-                event.preventDefault();
-                const current = header.getBoundingClientRect().height;
-                const max = Math.max(120, pane.getBoundingClientRect().height * 0.72);
-                const next = current + (event.key === "ArrowUp" ? -24 : 24);
-                setMessageHeight(Math.round(Math.min(max, Math.max(52, next))));
-              }}
-              onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; }}
-              onMouseLeave={(event) => { event.currentTarget.style.background = "var(--bg-panel)"; }}
-              style={{
-                position: "relative",
-                flex: "0 0 6px",
-                cursor: "row-resize",
-                touchAction: "none",
-                background: "var(--bg-panel)",
-                borderBottom: "1px solid var(--border)",
-              }}
-            >
-              <span
-                aria-hidden="true"
-                style={{
-                  position: "absolute",
-                  top: 2,
-                  left: "50%",
-                  width: 34,
-                  height: 2,
-                  borderRadius: 1,
-                  background: "var(--border)",
-                  transform: "translateX(-50%)",
-                }}
-              />
-            </div>
-            <div ref={filesRowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
-              <div
-                ref={fileListResizer.panelRef}
-                style={{
-                  "--git-commit-file-width": `${fileListResizer.width}px`,
-                  width: isMobile ? "100%" : "var(--git-commit-file-width)",
-                  minWidth: isMobile ? 0 : "var(--git-commit-file-width)",
-                  maxHeight: isMobile ? 160 : undefined,
-                  overflow: "auto",
-                  borderRight: isMobile ? undefined : "1px solid var(--border)",
-                  borderBottom: isMobile ? "1px solid var(--border)" : undefined,
-                  background: "var(--bg-panel)",
-                  flexShrink: 0,
-                } as React.CSSProperties}
-              >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
-                  {t("git.changedFiles", { count: detail.files.length })}
-                </div>
-                {detail.files.map((file) => {
-                  const selected = selectedFile?.path === file.path;
-                  const label = renameLabel(root, file.oldPath, file.path) ?? relativePath(root, file.path);
-                  return (
-                    <button
-                      key={file.path}
-                      type="button"
-                      data-context-menu="git-file"
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        menu.open({
-                          anchor: { kind: "point", x: event.clientX, y: event.clientY },
-                          items: filePathMenuItems({
-                            absolute: file.path,
-                            relative: relativePath(root, file.path),
-                            t,
-                          }),
-                          ariaLabel: file.path,
-                        });
-                      }}
-                      onClick={() => onSelectFile(file)}
-                      title={label}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 7,
-                        width: "100%",
-                        minHeight: 28,
-                        padding: "3px 8px 3px 10px",
-                        border: "none",
-                        borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
-                        background: selected ? "var(--bg-selected)" : "transparent",
-                        color: "var(--text)",
-                        cursor: "pointer",
-                        textAlign: "left",
-                        fontSize: 11,
-                      }}
-                    >
-                      <StatusIcon status={file.status} />
-                      <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
-                      {!file.binary && (
-                        <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 9 }}>
-                          <span style={{ color: "#3fb950" }}>+{file.additions}</span>{" "}
-                          <span style={{ color: "#f85149" }}>-{file.deletions}</span>
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              {!isMobile && (
-                <div
-                  {...fileListResizer.separatorProps}
-                  className={`panel-resize-handle git-rail-resize-handle${fileListResizer.isResizing ? " is-resizing" : ""}`}
-                  data-resize-handle="git-commit-files"
-                />
-              )}
-              <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-                {selectedFile && selectedFile.binary && isImagePath(selectedFile.path) ? (
-                  <GitCommitImageDiff
-                    root={root}
-                    sha={detail.sha}
-                    parents={detail.parents}
-                    filePath={selectedFile.path}
-                    oldPath={selectedFile.oldPath}
-                    status={selectedFile.status}
-                    t={t}
-                  />
-                ) : (
-                  <GitDiffView
-                    patch={commitDiff}
-                    emptyLabel={selectedFile?.binary ? t("git.binaryDiff") : t("git.noTextDiff")}
-                    stats={selectedFile ? { additions: selectedFile.additions, deletions: selectedFile.deletions } : null}
-                    pathLabel={selectedFile ? renameLabel(root, selectedFile.oldPath, selectedFile.path) : null}
-                    onExpandContext={onExpandContext}
-                  />
-                )}
-              </div>
-            </div>
-          </>
+        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{detail.subject}</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 5, color: "var(--text-dim)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
+          <span>{detail.shortSha}</span>
+          <span>{detail.author}</span>
+          <span>{formatDate(detail.date)}</span>
+          <span style={{ color: "#4ade80" }}>+{detail.additions}</span>
+          <span style={{ color: "#f87171" }}>-{detail.deletions}</span>
+        </div>
+        {detail.body && detail.body.trim() !== detail.subject && (
+          <pre style={{ margin: "8px 0 0", color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 11, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {detail.body}
+          </pre>
         )}
+      </div>
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={t("git.resizeCommitMessage")}
+        title={t("git.resizeCommitMessage")}
+        tabIndex={0}
+        onPointerDown={startMessageResize}
+        onPointerMove={moveMessageResize}
+        onPointerUp={finishMessageResize}
+        onPointerCancel={finishMessageResize}
+        onLostPointerCapture={() => { messageResizeRef.current = null; }}
+        onDoubleClick={() => setMessageHeight(null)}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          const header = messageRef.current;
+          const pane = header?.parentElement;
+          if (!header || !pane) return;
+          event.preventDefault();
+          const current = header.getBoundingClientRect().height;
+          const max = Math.max(120, pane.getBoundingClientRect().height * 0.72);
+          const next = current + (event.key === "ArrowUp" ? -24 : 24);
+          setMessageHeight(Math.round(Math.min(max, Math.max(52, next))));
+        }}
+        onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; }}
+        onMouseLeave={(event) => { event.currentTarget.style.background = "var(--bg-panel)"; }}
+        style={{
+          position: "relative",
+          flex: "0 0 6px",
+          cursor: "row-resize",
+          touchAction: "none",
+          background: "var(--bg-panel)",
+          borderBottom: "1px solid var(--border)",
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: 2,
+            left: "50%",
+            width: 34,
+            height: 2,
+            borderRadius: 1,
+            background: "var(--border)",
+            transform: "translateX(-50%)",
+          }}
+        />
+      </div>
+      <div ref={filesRowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
+        <div
+          style={{
+            "--git-commit-file-width": `${fileListResizer.width}px`,
+            width: isMobile ? "100%" : "var(--git-commit-file-width)",
+            minWidth: isMobile ? 0 : "var(--git-commit-file-width)",
+            maxHeight: isMobile ? 160 : undefined,
+            overflow: "auto",
+            borderRight: isMobile ? undefined : "1px solid var(--border)",
+            borderBottom: isMobile ? "1px solid var(--border)" : undefined,
+            background: "var(--bg-panel)",
+            flexShrink: 0,
+          } as React.CSSProperties}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
+            {t("git.changedFiles", { count: detail.files.length })}
+          </div>
+          {detail.files.map((file) => {
+            const selected = selectedFile?.path === file.path;
+            const label = renameLabel(root, file.oldPath, file.path) ?? relativePath(root, file.path);
+            return (
+              <button
+                key={file.path}
+                type="button"
+                data-context-menu="git-file"
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  menu.open({
+                    anchor: { kind: "point", x: event.clientX, y: event.clientY },
+                    items: filePathMenuItems({
+                      absolute: file.path,
+                      relative: relativePath(root, file.path),
+                      t,
+                    }),
+                    ariaLabel: file.path,
+                  });
+                }}
+                onClick={() => onSelectFile(file)}
+                title={label}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                  width: "100%",
+                  minHeight: 28,
+                  padding: "3px 8px 3px 10px",
+                  border: "none",
+                  borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
+                  background: selected ? "var(--bg-selected)" : "transparent",
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  fontSize: 11,
+                }}
+              >
+                <StatusIcon status={file.status} />
+                <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+                {!file.binary && (
+                  <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 9 }}>
+                    <span style={{ color: "#3fb950" }}>+{file.additions}</span>{" "}
+                    <span style={{ color: "#f85149" }}>-{file.deletions}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {!isMobile && (
+          <div
+            {...fileListResizer.separatorProps}
+            className={`panel-resize-handle git-rail-resize-handle${fileListResizer.isResizing ? " is-resizing" : ""}`}
+            data-resize-handle="git-commit-files"
+          />
+        )}
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          {selectedFile && selectedFile.binary && isImagePath(selectedFile.path) ? (
+            <GitCommitImageDiff
+              root={root}
+              sha={detail.sha}
+              parents={detail.parents}
+              filePath={selectedFile.path}
+              oldPath={selectedFile.oldPath}
+              status={selectedFile.status}
+              t={t}
+            />
+          ) : (
+            <GitDiffView
+              patch={commitDiff}
+              emptyLabel={selectedFile?.binary ? t("git.binaryDiff") : t("git.noTextDiff")}
+              stats={selectedFile ? { additions: selectedFile.additions, deletions: selectedFile.deletions } : null}
+              pathLabel={selectedFile ? renameLabel(root, selectedFile.oldPath, selectedFile.path) : null}
+              onExpandContext={onExpandContext}
+            />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1425,6 +1367,23 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   dirExpansionRef.current = dirExpansion;
   const stateRef = useRef(state);
   stateRef.current = state;
+
+  // The sidebar is one resizable column: its tab header and whichever rail is
+  // showing (changed files or commits) share the width, so a drag on one tab is
+  // still in place after switching tabs.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const sidebarWidthRef = useRef(SIDEBAR_WIDTH);
+  const sidebarResizer = useResizablePanel({
+    ariaLabel: t("layout.resizeSidebar"),
+    cssVariable: "--git-sidebar-width",
+    defaultWidth: SIDEBAR_WIDTH,
+    getMaxWidth: () => railMaxWidth(bodyRef.current, 340, SIDEBAR_MIN, SIDEBAR_MAX),
+    growthDirection: "right",
+    maxWidth: SIDEBAR_MAX,
+    minWidth: SIDEBAR_MIN,
+    storageKey: "pi-star:git-sidebar-width",
+    widthRef: sidebarWidthRef,
+  });
 
   const expandDiffContext = useCallback(
     () => setDiffContext((context) => Math.min(context + DIFF_CONTEXT_STEP, DIFF_CONTEXT_MAX)),
@@ -1775,161 +1734,217 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
     return <EmptyState title={t("git.selectProject")} hint={t("git.selectProjectHint")} />;
   }
 
+  const tabStrip = (
+    <div
+      role="tablist"
+      style={{
+        display: "flex",
+        alignItems: "stretch",
+        height: BAR_HEIGHT,
+        flexShrink: 0,
+        borderBottom: "1px solid var(--border)",
+      }}
+    >
+      {(["changes", "history"] as GitTab[]).map((tab) => {
+        const selected = state.tab === tab;
+        return (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => update({ tab })}
+            style={{
+              position: "relative",
+              flex: 1,
+              height: "100%",
+              padding: "0 8px",
+              border: "none",
+              background: selected ? "var(--bg-selected)" : "transparent",
+              color: selected ? "var(--text)" : "var(--text-muted)",
+              cursor: "pointer",
+              fontSize: 11,
+              fontWeight: selected ? 600 : 500,
+            }}
+          >
+            {tab === "changes" ? t("git.changes") : t("git.history")}
+            {tab === "changes" && changedFilesCount > 0 && (
+              <span style={{ marginLeft: 6, color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 10 }}>{changedFilesLabel}</span>
+            )}
+            {selected && <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 2, background: "var(--accent)" }} />}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  // The right pane's own header: the sidebar carries the tabs, this carries the
+  // repository controls, and both share the same bar height so the rules line up.
+  const repoHeader = (
+    <div
+      className="git-repo-controls"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "flex-end",
+        gap: 8,
+        height: BAR_HEIGHT,
+        width: "100%",
+        minWidth: 0,
+        flexShrink: 0,
+        padding: "0 8px",
+        overflow: "hidden",
+        borderBottom: "1px solid var(--border)",
+        background: "var(--bg-panel)",
+      }}
+    >
+      {projectContextNode}
+      <select
+        className="git-repo-select"
+        aria-label={t("git.repository")}
+        value={state.selectedRepoPath ?? ""}
+        disabled={repos.length === 0}
+        onChange={(event) => update({
+          selectedRepoPath: event.target.value || null,
+          selectedFilePath: null,
+          selectedFileScope: "all",
+          selectedCommitSha: null,
+          selectedCommitFilePath: null,
+        })}
+        style={{ maxWidth: isMobile ? 140 : 260 }}
+      >
+        {repos.length === 0 && <option value="">{reposLoading ? t("git.loading") : t("git.noRepos")}</option>}
+        {repos.map((repo) => {
+          const label = `${repo.name}${repo.relativePath && repo.relativePath !== repo.name ? ` (${repo.relativePath})` : ""}`;
+          return <option key={repo.path} value={repo.path}>{label}</option>;
+        })}
+      </select>
+
+      {!isMobile && selectedRepo && selectedStatus && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, color: "var(--text-muted)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="6" r="2.5" />
+              <path d="M6 8.5v7M8.5 6h4a5.5 5.5 0 0 1 5.5 5.5v.5" />
+            </svg>
+            {selectedStatus.branch ?? t("git.detached")}
+          </span>
+          {(selectedStatus.ahead ?? 0) > 0 && <span style={{ color: "#4ade80" }}>↑{selectedStatus.ahead}</span>}
+          {(selectedStatus.behind ?? 0) > 0 && <span style={{ color: "#f87171" }}>↓{selectedStatus.behind}</span>}
+          {changedFilesCount > 0 && <span style={{ color: "var(--text)" }}>● {changedFilesLabel}</span>}
+        </div>
+      )}
+      {isMobile && changedFilesCount > 0 && (
+        <span style={{ flexShrink: 0, color: "var(--text)", fontSize: 10, fontFamily: "var(--font-mono)" }}>● {changedFilesLabel}</span>
+      )}
+
+      {error && <span title={error} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#f87171", fontSize: 10 }}>{error}</span>}
+      <IconButton label={t("git.refresh")} onClick={() => setRefreshToken((token) => token + 1)}>
+        <RefreshIcon />
+      </IconButton>
+    </div>
+  );
+
+  const noRepos = repos.length === 0 && !reposLoading;
+
   return (
     <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, flex: 1, display: "flex", flexDirection: "column", background: "var(--bg)" }}>
+      {isMobile && repoHeader}
       <div
-        className="git-workspace-toolbar"
+        ref={bodyRef}
         style={{
-          display: "flex",
-          alignItems: "stretch",
-          height: BAR_HEIGHT,
+          flex: 1,
           minWidth: 0,
-          flexShrink: 0,
-          borderBottom: "1px solid var(--border)",
-          background: "var(--bg-panel)",
+          minHeight: 0,
+          display: "flex",
+          flexDirection: isMobile ? "column" : "row",
         }}
       >
-        {/* The two panes' tabs are the left rail's header: their combined width
-            matches the file/commit rail below them. */}
+        {/* One sidebar column: the tabs are its header and the active rail is
+            its body, so both follow the same separator and the width survives
+            switching between Changes and History. */}
         <div
-          role="tablist"
+          ref={sidebarResizer.panelRef}
+          className="git-sidebar"
           style={{
-            display: "flex",
-            alignItems: "stretch",
-            width: isMobile ? 160 : FILE_RAIL_WIDTH,
-            minWidth: isMobile ? 160 : FILE_RAIL_WIDTH,
+            "--git-sidebar-width": `${sidebarResizer.width}px`,
+            width: isMobile ? "100%" : "var(--git-sidebar-width)",
+            minWidth: isMobile ? 0 : "var(--git-sidebar-width)",
+            maxHeight: isMobile ? 260 : undefined,
             flexShrink: 0,
-            borderRight: "1px solid var(--border)",
-          }}
-        >
-          {(["changes", "history"] as GitTab[]).map((tab) => {
-            const selected = state.tab === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => update({ tab })}
-                style={{
-                  position: "relative",
-                  flex: 1,
-                  height: "100%",
-                  padding: "0 8px",
-                  border: "none",
-                  background: selected ? "var(--bg-selected)" : "transparent",
-                  color: selected ? "var(--text)" : "var(--text-muted)",
-                  cursor: "pointer",
-                  fontSize: 11,
-                  fontWeight: selected ? 600 : 500,
-                }}
-              >
-                {tab === "changes" ? t("git.changes") : t("git.history")}
-                {tab === "changes" && changedFilesCount > 0 && (
-                  <span style={{ marginLeft: 6, color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 10 }}>{changedFilesLabel}</span>
-                )}
-                {selected && <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 2, background: "var(--accent)" }} />}
-              </button>
-            );
-          })}
-        </div>
-
-        <div
-          className="git-repo-controls"
-          style={{
+            minHeight: 0,
             display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: 8,
-            flex: 1,
-            minWidth: 0,
-            padding: "0 8px",
-            overflow: "hidden",
-          }}
+            flexDirection: "column",
+            background: "var(--bg-panel)",
+            borderRight: isMobile ? undefined : "1px solid var(--border)",
+            borderBottom: isMobile ? "1px solid var(--border)" : undefined,
+          } as React.CSSProperties}
         >
-          {projectContextNode}
-          <select
-            className="git-repo-select"
-            aria-label={t("git.repository")}
-            value={state.selectedRepoPath ?? ""}
-            disabled={repos.length === 0}
-            onChange={(event) => update({
-              selectedRepoPath: event.target.value || null,
-              selectedFilePath: null,
-              selectedFileScope: "all",
-              selectedCommitSha: null,
-              selectedCommitFilePath: null,
-            })}
-            style={{ maxWidth: isMobile ? 140 : 260 }}
-          >
-            {repos.length === 0 && <option value="">{reposLoading ? t("git.loading") : t("git.noRepos")}</option>}
-            {repos.map((repo) => {
-              const label = `${repo.name}${repo.relativePath && repo.relativePath !== repo.name ? ` (${repo.relativePath})` : ""}`;
-              return <option key={repo.path} value={repo.path}>{label}</option>;
-            })}
-          </select>
-
-          {!isMobile && selectedRepo && selectedStatus && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, color: "var(--text-muted)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="6" r="2.5" />
-                  <path d="M6 8.5v7M8.5 6h4a5.5 5.5 0 0 1 5.5 5.5v.5" />
-                </svg>
-                {selectedStatus.branch ?? t("git.detached")}
-              </span>
-              {(selectedStatus.ahead ?? 0) > 0 && <span style={{ color: "#4ade80" }}>↑{selectedStatus.ahead}</span>}
-              {(selectedStatus.behind ?? 0) > 0 && <span style={{ color: "#f87171" }}>↓{selectedStatus.behind}</span>}
-              {changedFilesCount > 0 && <span style={{ color: "var(--text)" }}>● {changedFilesLabel}</span>}
-            </div>
-          )}
-          {isMobile && changedFilesCount > 0 && (
-            <span style={{ flexShrink: 0, color: "var(--text)", fontSize: 10, fontFamily: "var(--font-mono)" }}>● {changedFilesLabel}</span>
-          )}
-
-          {error && <span title={error} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#f87171", fontSize: 10 }}>{error}</span>}
-          <IconButton label={t("git.refresh")} onClick={() => setRefreshToken((token) => token + 1)}>
-            <RefreshIcon />
-          </IconButton>
+          {tabStrip}
+          <div key={state.tab} style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+            {!noRepos && (state.tab === "changes" ? (
+              <ChangesRail
+                root={state.selectedRepoPath}
+                status={status}
+                selectedFile={state.selectedFilePath ? { path: state.selectedFilePath, scope: state.selectedFileScope } : null}
+                dirExpansion={dirExpansion}
+                visibleLimit={visibleLimit}
+                loading={statusLoading}
+                t={t}
+                onSelectFile={(path, scope) => update({ selectedFilePath: path, selectedFileScope: scope })}
+                onToggleDirectory={toggleDirectory}
+                onShowMoreDirectory={showMoreDirectory}
+                onShowMore={() => setVisibleLimit((limit) => limit + LIST_PAGE)}
+              />
+            ) : (
+              <HistoryRail
+                commits={commits}
+                selectedCommitSha={state.selectedCommitSha}
+                loading={historyLoading}
+                t={t}
+                onSelectCommit={(sha) => update({ selectedCommitSha: sha, selectedCommitFilePath: null })}
+              />
+            ))}
+          </div>
+        </div>
+        {!isMobile && (
+          <div
+            {...sidebarResizer.separatorProps}
+            className={`panel-resize-handle git-rail-resize-handle${sidebarResizer.isResizing ? " is-resizing" : ""}`}
+            data-resize-handle="git-sidebar"
+          />
+        )}
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {!isMobile && repoHeader}
+          <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+            {noRepos ? (
+              <EmptyState title={t("git.noRepos")} hint={t("git.noReposHint")} />
+            ) : state.tab === "changes" ? (
+              <ChangesPane
+                root={state.selectedRepoPath}
+                status={status}
+                selectedFile={state.selectedFilePath ? { path: state.selectedFilePath, scope: state.selectedFileScope } : null}
+                diff={diff}
+                diffLoading={diffLoading}
+                t={t}
+                onExpandContext={diffContext < DIFF_CONTEXT_MAX ? expandDiffContext : undefined}
+              />
+            ) : (
+              <HistoryPane
+                root={state.selectedRepoPath}
+                detail={detail}
+                selectedCommitSha={state.selectedCommitSha}
+                selectedFilePath={state.selectedCommitFilePath ?? selectedCommitFile?.path ?? null}
+                commitDiff={commitDiff}
+                isMobile={isMobile}
+                t={t}
+                onExpandContext={commitDiffContext < DIFF_CONTEXT_MAX ? expandCommitDiffContext : undefined}
+                onSelectFile={(file) => update({ selectedCommitFilePath: file.path })}
+              />
+            )}
+          </div>
         </div>
       </div>
-
-      {repos.length === 0 && !reposLoading ? (
-        <EmptyState title={t("git.noRepos")} hint={t("git.noReposHint")} />
-      ) : state.tab === "changes" ? (
-        <ChangesView
-          root={state.selectedRepoPath}
-          status={status}
-          selectedFile={state.selectedFilePath ? { path: state.selectedFilePath, scope: state.selectedFileScope } : null}
-          diff={diff}
-          diffLoading={diffLoading}
-          dirExpansion={dirExpansion}
-          visibleLimit={visibleLimit}
-          loading={statusLoading}
-          isMobile={isMobile}
-          t={t}
-          onExpandContext={diffContext < DIFF_CONTEXT_MAX ? expandDiffContext : undefined}
-          onSelectFile={(path, scope) => update({ selectedFilePath: path, selectedFileScope: scope })}
-          onToggleDirectory={toggleDirectory}
-          onShowMoreDirectory={showMoreDirectory}
-          onShowMore={() => setVisibleLimit((limit) => limit + LIST_PAGE)}
-        />
-      ) : (
-        <HistoryView
-          root={state.selectedRepoPath}
-          commits={commits}
-          detail={detail}
-          selectedCommitSha={state.selectedCommitSha}
-          selectedFilePath={state.selectedCommitFilePath ?? selectedCommitFile?.path ?? null}
-          commitDiff={commitDiff}
-          loading={historyLoading}
-          isMobile={isMobile}
-          t={t}
-          onExpandContext={commitDiffContext < DIFF_CONTEXT_MAX ? expandCommitDiffContext : undefined}
-          onSelectCommit={(sha) => update({ selectedCommitSha: sha, selectedCommitFilePath: null })}
-          onSelectFile={(file) => update({ selectedCommitFilePath: file.path })}
-        />
-      )}
     </div>
   );
 }

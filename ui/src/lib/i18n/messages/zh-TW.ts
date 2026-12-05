@@ -2117,8 +2117,6 @@ export const zhTWLocale: LocalePlugin = {
     "git.selectFileHint": "選擇一個變更檔案查看其變更。",
     "git.selectCommit": "選擇提交",
     "git.selectCommitHint": "選擇一個提交查看詳情。",
-    "git.resizeFileList": "調整變更檔案寬度",
-    "git.resizeCommitList": "調整提交列表寬度",
     "git.resizeCommitFiles": "調整提交檔案寬度",
     "git.resizeCommitMessage": "調整提交訊息高度",
     "git.noRepos": "沒有發現 Git 儲存庫",

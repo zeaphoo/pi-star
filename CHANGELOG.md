@@ -34,6 +34,14 @@
   its layout and scroll offset survive. Opening a trace row and coming back leaves the chat where it
   was, and the hidden list no longer lazy-loads older pages in the background.
 
+- **Git 侧边栏是一个整体，宽度在变更/历史之间保持 / The Git sidebar is one column, shared by Changes and History**：
+  `变更 / 历史` 现在是左侧边栏自己的表头，下面直接跟当前页的文件/提交列表；整列使用同一个分隔线。
+  在变更页拖宽后切到历史页，宽度不会再跳回原来的值。仓库选择等控件保留在右侧面板自己的表头里。
+  English: the Changes/History tabs are now the header of the Git sidebar itself, with the active
+  file/commit rail directly below and a single separator for the whole column. A width dragged on the
+  Changes tab stays when switching to History instead of snapping back. The repository controls stay
+  in the right pane's own header.
+
 - **与 pi 共享的配置文件加跨进程锁 / Shared config files are locked across processes**：`auth.json`、
   `settings.json`、`trust.json`、`models-store.json` 与 `agents/settings.json` 的读-改-写现在持有 pi
   用的那把 proper-lockfile 锁（`<文件>.lock` 目录、10 s 失效规则），因此 pi-star 与 CLI 同时写同一份
