@@ -10,16 +10,15 @@
 
 ### Changed
 
-- **终端面板在 Windows 上改用 Git Bash / The Windows terminal starts in Git Bash**：面板优先使用内置的
-  Git Bash（没有内置时用已安装的 Git for Windows），与 pi 在 Windows 上跑 `bash` 工具用的是同一个
-  shell，几百毫秒就能出现提示符；PowerShell 7 / Windows PowerShell 退为后备，并且带 `-NoLogo`，
-  不再先打印横幅（此前是无参数启动，横幅加用户 profile 会让面板好几秒都无法输入）。
-  `PI_STAR_TERMINAL_SHELL` 可指定任意 shell。
-  English: the panel now starts in the bundled Git Bash (or the installed Git for Windows), the same
-  shell pi's `bash` tool uses on Windows, and reaches a prompt in a fraction of a second. PowerShell
-  7 / Windows PowerShell became the fallback and start with `-NoLogo`, so the banner no longer comes
-  before the prompt (they were started with no arguments at all, where the banner plus the user's
-  profile could keep a panel unusable for seconds). `PI_STAR_TERMINAL_SHELL` picks any shell.
+- **终端面板的 PowerShell 不再先打印横幅 / PowerShell starts without its banner**：Windows 上面板启动
+  PowerShell 7 / Windows PowerShell 时补上 `-NoLogo`，提示符不再排在一屏横幅和版本信息之后；此前是
+  无参数启动。面板仍然优先 PowerShell 而不是 Git Bash：在这套 ConPTY 下 MSYS 程序会各自分配控制台，
+  可见的 `conhost` 会不断堆积直到面板再也开不出终端。`PI_STAR_TERMINAL_SHELL` 可以指定任意 shell。
+  English: on Windows the panel now starts PowerShell 7 / Windows PowerShell with `-NoLogo`, so the
+  prompt no longer waits behind the banner and version block (it was started with no arguments at
+  all). PowerShell stays ahead of Git Bash: under the ConPTY a GUI server creates, MSYS programs
+  allocate consoles of their own, and the visible `conhost` processes pile up until the panel stops
+  opening terminals. `PI_STAR_TERMINAL_SHELL` picks any shell.
 
 ### Fixed
 
