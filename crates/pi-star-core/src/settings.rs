@@ -11,6 +11,13 @@ use serde_json::{Map, Value, json};
 use crate::config::Config;
 use crate::models::read_json;
 
+/// Serializes this process's read-modify-write cycles on `settings.json`,
+/// `models.json`, `auth.json`, `trust.json` and the model store.
+///
+/// It is process-local: pi, run beside pi-star, locks the same files with
+/// proper-lockfile (`<file>.lock` next to the target). A write from both at the
+/// same moment still loses one of the two edits; see "Concurrent writers" in
+/// `docs/development.md` for the shape of the fix.
 static SETTINGS_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
 #[derive(Debug, Clone, Serialize)]
@@ -725,6 +732,8 @@ pub fn write_json_atomic(path: &Path, value: &Value, mode: u32) -> Result<()> {
         file.write_all(b"\n")?;
         file.sync_all()?;
     }
+    // Windows refuses to replace a file another process has open, so this can
+    // fail where POSIX replaces atomically; the temp file stays behind then.
     fs::rename(&temp, path)?;
     Ok(())
 }

@@ -93,6 +93,24 @@ Plugins 使用与 pi 相同的资源发现规则：settings 路径、包内资�
 
 pi-star 与 pi CLI / pi-web 可以读取同一批会话；停止 pi-star 后可以直接用它们继续。
 
+#### 并发写同一批文件
+
+pi-star 和 pi CLI 会读改写同四个文件：`settings.json`、`models.json`、`auth.json`、`trust.json`
+（以及 `models-store.json`）。每次写都是整份文档的读-改-写，两个写入方交错就会丢掉一次修改——
+例如 pi-star 在保存 API key 的同时 CLI 里跑了 `/login`，或者两边各做了一次项目信任决定。
+
+pi 用 [proper-lockfile](https://github.com/moxystudio/node-proper-lockfile) 给这些文件加锁：
+在目标旁边建 `<file>.lock`，`ELOCKED` 时重试，超过 30 s 的锁视为失效（`auth.json`）。
+pi-star 目前只串行化自己进程内的请求（`crates/pi-star-core/src/settings.rs` 的
+`settings_lock()`），对另一个进程没有任何作用。
+
+这不是 Windows 独有的问题：Linux / macOS 一样会丢更新。Windows 只是多一个症状——目标文件正被
+别的进程打开时，`fs::rename` 会失败而不是原子替换，于是写入报错，并在目标旁边留下
+`.<name>-<uuid>.tmp`。
+
+修法是一个两条路径共用的辅助函数：先拿到同样的 `<file>.lock`（mkdir、已存在则重试、按 mtime
+判定失效），再读、改、写临时文件、rename、释放。所有走 `write_json_atomic` 的地方都改用它。
+
 ## 构建与运行
 
 要求：Rust stable（1.88+）和 Node.js 22+（构建 UI、桌面打包和准备内置 pi 运行时需要）。

@@ -107,6 +107,26 @@ Files remain the single source of truth:
 pi-star, the pi CLI, and pi-web read the same sessions; after stopping pi-star you can continue with
 any of them.
 
+#### Concurrent writers
+
+pi-star and the pi CLI read and rewrite the same four files: `settings.json`, `models.json`,
+`auth.json`, `trust.json` (plus `models-store.json`). Each write is a read-modify-write of the whole
+document, so two writers interleaving lose one edit — an API key saved in pi-star while `/login`
+runs in the CLI, or a trust decision made in each.
+
+pi locks these files with [proper-lockfile](https://github.com/moxystudio/node-proper-lockfile):
+it creates `<file>.lock` next to the target, retries on `ELOCKED`, and treats a lock older than
+30 s as stale (`auth.json`). pi-star only serializes its own requests (`settings_lock()` in
+`crates/pi-star-core/src/settings.rs`), which does nothing against another process.
+
+This is not Windows-specific: Linux and macOS lose updates the same way. Windows adds a second
+symptom — `fs::rename` over a file another process has open fails instead of replacing it, so the
+write errors out and leaves a `.<name>-<uuid>.tmp` beside the target.
+
+The fix is one helper both paths use: take the same `<file>.lock` (mkdir, retry on exists, break a
+stale one by mtime), read, apply the edit, write the temp file, rename, release. Everything that
+calls `write_json_atomic` would go through it.
+
 ## Build and run
 
 Requirements: Rust stable (1.88+) and Node.js 22+ (needed to build the UI, package the desktop app,
