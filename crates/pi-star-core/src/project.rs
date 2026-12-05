@@ -318,9 +318,14 @@ mod tests {
         let checkout = superproject.join("sub");
         std::fs::create_dir_all(&git_dir).unwrap();
         std::fs::create_dir_all(&checkout).unwrap();
+        // git config treats `\\` as an escape; Git itself writes forward
+        // slashes, and a raw Windows path would be read as escapes.
         std::fs::write(
             git_dir.join("config"),
-            format!("[core]\n\tworktree = {}\n", checkout.to_string_lossy()),
+            format!(
+                "[core]\n\tworktree = {}\n",
+                checkout.to_string_lossy().replace('\\', "/")
+            ),
         )
         .unwrap();
         std::fs::write(checkout.join(".git"), "gitdir: ../.git/modules/sub\n").unwrap();
@@ -337,7 +342,10 @@ mod tests {
         std::fs::write(elsewhere.join(".git"), "gitdir: ../.git/modules/other\n").unwrap();
         std::fs::write(
             git_dir.join("config"),
-            format!("[core]\n\tworktree = {}\n", elsewhere.to_string_lossy()),
+            format!(
+                "[core]\n\tworktree = {}\n",
+                elsewhere.to_string_lossy().replace('\\', "/")
+            ),
         )
         .unwrap();
         assert_eq!(configured_checkout(&canonical(&git_dir)), None);
