@@ -286,7 +286,9 @@ Packaging (current platform):
 The script order is: prepare `pi-runtime` (Node + pi + agent-extension + fd/ripgrep + the `pi` launcher + Windows
 MinGit) → build the UI → build the release `pi-star` with embedded UI → Tauri installers. Before
 releasing, add the changes under `## [<version>]` in `CHANGELOG.md`; the release body is generated
-from that section.
+from that section. Write the section in English first, then repeat the same items in Chinese at the
+end of the section, and keep each item focused on the goal and effect rather than implementation
+details (see [`../AGENTS.md`](../AGENTS.md)).
 `pi-star` and `pi-runtime/` are injected through a temporary `bundle.resources`: on Linux they land
 in `/usr/lib/PiStar/`, on macOS in `Contents/Resources/`, and on Windows next to `PiStarApp.exe`.
 Artifacts go to `dist/<os>/`. Linux **only ships the desktop app**; there is no separate server

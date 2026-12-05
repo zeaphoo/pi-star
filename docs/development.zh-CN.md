@@ -257,7 +257,8 @@ UI 热更新：先 `cd ui && npm run dev`（30152），再在 debug 构建下设
 
 脚本顺序为：准备 `pi-runtime`（Node + pi + agent-extension + fd/ripgrep + `pi` 启动器 + Windows MinGit）→ 构建 UI →
 构建内嵌 UI 的 release `pi-star` → Tauri 安装包。发布前先把变更写入 `CHANGELOG.md` 的
-`## [<version>]` 段；Release 正文由该段生成。`pi-star` 与 `pi-runtime/` 通过临时 `bundle.resources`
+`## [<version>]` 段；Release 正文由该段生成。该段先用英文写完，再在同一段末尾用中文重复同样的条目；
+每条只写目标与效果，不写实现细节（见 [`../AGENTS.md`](../AGENTS.md)）。`pi-star` 与 `pi-runtime/` 通过临时 `bundle.resources`
 注入，Linux 落在 `/usr/lib/PiStar/`，macOS 落在 `Contents/Resources/`，Windows 与
 `PiStarApp.exe` 同目录。产物在 `dist/<os>/`。Linux **只发布桌面应用**，不再有单独的服务包。
 
