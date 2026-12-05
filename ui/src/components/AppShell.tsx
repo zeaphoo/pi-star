@@ -3232,7 +3232,24 @@ export function AppShell() {
 
         {/* Chat content */}
         <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-          <div style={{ display: mainView === "chat" ? "flex" : "none", flexDirection: "column", height: "100%", minHeight: 0 }}>
+          {/* The chat stays laid out while another main view covers it: `display: none`
+              collapses the transcript's skipped rows, and re-laying them out on the
+              way back moved the reader's scroll position. `visibility` keeps the
+              scroll offset and lets the list come back exactly where it was. */}
+          <div
+            aria-hidden={mainView !== "chat"}
+            inert={mainView !== "chat"}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              height: "100%",
+              minHeight: 0,
+              minWidth: 0,
+              ...(mainView === "chat"
+                ? null
+                : { position: "absolute" as const, inset: 0, visibility: "hidden" as const, pointerEvents: "none" as const }),
+            }}
+          >
           {showChat ? (
             <div style={{ display: "flex", flex: 1, minHeight: 0, minWidth: 0 }}>
               {artifactsOpen && mainView === "chat" && artifactsOverlay && (
@@ -3241,6 +3258,7 @@ export function AppShell() {
               <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
                 <ChatWindow
                   key={sessionKey}
+                  active={mainView === "chat"}
               session={selectedSession}
               searchTarget={searchTarget?.sessionId === selectedSession?.id ? searchTarget : null}
               onSearchTargetHandled={handleSearchTargetHandled}

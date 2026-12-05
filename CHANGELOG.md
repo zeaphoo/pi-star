@@ -27,6 +27,13 @@
 
 ### Fixed
 
+- **轨迹页不改变对话的滚动位置 / The Trace tab leaves the chat scroll alone**：切换到轨迹（或其他主视图）时，
+  对话不再用 `display: none` 隐藏，而是保留布局后隐藏；点开轨迹中的一行再切回对话，阅读位置保持不变，隐藏期间
+  也不再触发对话的分页加载。
+  English: switching to Trace (or another main view) no longer hides the chat with `display: none`, so
+  its layout and scroll offset survive. Opening a trace row and coming back leaves the chat where it
+  was, and the hidden list no longer lazy-loads older pages in the background.
+
 - **与 pi 共享的配置文件加跨进程锁 / Shared config files are locked across processes**：`auth.json`、
   `settings.json`、`trust.json`、`models-store.json` 与 `agents/settings.json` 的读-改-写现在持有 pi
   用的那把 proper-lockfile 锁（`<文件>.lock` 目录、10 s 失效规则），因此 pi-star 与 CLI 同时写同一份

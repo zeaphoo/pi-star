@@ -550,6 +550,7 @@ try {
         page,
         base,
         sessionId: TRACE,
+        scrollSessionId: RICH,
         sessionFile: join(sessionDir, `2026-08-23T00-00-00-000Z_${TRACE}.jsonl`),
         artifacts,
       });

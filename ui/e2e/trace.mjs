@@ -15,9 +15,46 @@ import { appendFileSync } from "node:fs";
  * the one path no React state change announces, and it covers the "another
  * window wrote it" case as well.
  */
-export async function checkTrace({ page, base, sessionId, sessionFile, artifacts }) {
+export async function checkTrace({ page, base, sessionId, sessionFile, artifacts, scrollSessionId }) {
   const rows = page.locator(".trace-row");
   const empty = page.locator(".trace-empty");
+
+  // Switching to Trace must not move the chat's reading position, whether or
+  // not a trace row was clicked. The chat used to be hidden with `display:
+  // none`, which collapsed its skipped rows and re-anchored it on the way back.
+  if (scrollSessionId) {
+    await page.goto(`${base}/?session=${scrollSessionId}`, { waitUntil: "domcontentloaded" });
+    await page.locator(".transcript-rows").waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    const chatScroll = await page.locator(".transcript-rows").evaluateHandle((node) => {
+      let scroller = node;
+      while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 20
+        && ["auto", "scroll"].includes(getComputedStyle(scroller).overflowY))) {
+        scroller = scroller.parentElement;
+      }
+      return scroller;
+    });
+    const maxScroll = await chatScroll.evaluate((scroller) => scroller.scrollHeight - scroller.clientHeight);
+    assert.ok(maxScroll > 100, `the chat fixture must scroll (max ${maxScroll}px)`);
+    await chatScroll.evaluate((scroller) => {
+      scroller.scrollTop = Math.round((scroller.scrollHeight - scroller.clientHeight) * 0.5);
+    });
+    await page.waitForTimeout(800);
+    const before = await chatScroll.evaluate((scroller) => scroller.scrollTop);
+    await page.getByRole("tab", { name: "Trace" }).click();
+    await rows.first().waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await rows.nth(Math.min(5, (await rows.count()) - 1)).click();
+    await page.waitForTimeout(500);
+    await page.getByRole("tab", { name: "Chat" }).click();
+    await page.waitForTimeout(800);
+    assert.equal(
+      await chatScroll.evaluate((scroller) => scroller.scrollTop),
+      before,
+      "opening a trace row must not move the chat scroll position",
+    );
+    console.log("PASS: the chat keeps its scroll position across the Trace tab");
+  }
 
   await page.goto(`${base}/?session=${sessionId}&view=trace`, { waitUntil: "domcontentloaded" });
   await page.locator(".trace-view").waitFor();
