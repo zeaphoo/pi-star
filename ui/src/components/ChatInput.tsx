@@ -44,6 +44,7 @@ import {
 import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { AgentBackendSelector, type AgentBackendOption } from "./AgentBackendSelector";
+import { SessionVitals, type ContextUsageInfo, type SessionTokenTotals } from "./SessionVitals";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -85,8 +86,6 @@ interface Props {
   isStreaming: boolean;
   /** Text-only composer without the session controls or outer spacing. */
   compact?: boolean;
-  /** The session's project context, under the composer and above its controls. */
-  projectContextNode?: ReactNode;
   model?: { provider: string; modelId: string } | null;
   isAutoModelSelection?: boolean;
   modelNames?: Record<string, string>;
@@ -115,6 +114,12 @@ interface Props {
   onCompact?: () => void;
   onAbortCompaction?: () => void;
   isCompacting?: boolean;
+  /** The two gauges under the box: context use now, cache hit rate over the session. */
+  contextUsage?: ContextUsageInfo | null;
+  sessionTokens?: SessionTokenTotals | null;
+  autoCompactionEnabled?: boolean;
+  /** Opens the top bar's session panel with every number in one place. */
+  onOpenSessionStats?: () => void;
   compactError?: string | null;
   onDismissCompactError?: () => void;
   compactResult?: CompactResultInfo | null;
@@ -769,6 +774,16 @@ export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
   );
 }
 
+/** A menu's first block: what it changes and when a change applies. */
+function MenuHelp({ title, body }: { title: string; body: string }) {
+  return (
+    <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid var(--border)", marginBottom: 4 }}>
+      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", marginBottom: 2 }}>{title}</div>
+      <div style={{ fontSize: 11, lineHeight: 1.5, color: "var(--text-dim)", whiteSpace: "normal" }}>{body}</div>
+    </div>
+  );
+}
+
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
@@ -788,7 +803,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   onAttachFiles,
   sessionChoices,
   compact = false,
-  projectContextNode,
+  contextUsage,
+  sessionTokens,
+  autoCompactionEnabled,
+  onOpenSessionStats,
 }: Props, ref) {
   const { t, locale } = useI18n();
   const { fontSize } = useChatAppearance();
@@ -2780,11 +2798,19 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             )}
           </div>
 
-          {/* Between the model controls and the thinking/tools controls: the
-              session's project. Desktop only: a phone's row has no room, and a
-              separate line under the composer costs more than it says. */}
+          {/* MIDDLE: the session's two gauges. They sit between the draft's
+              controls and the actions they report on, never in a row of their
+              own. Desktop only: a phone's control strip has no room for them,
+              and the session panel behind the top bar keeps the same numbers. */}
           {!isMobile && (
-            <div className="chat-input-project-slot">{projectContextNode}</div>
+            <div className="chat-input-vitals-slot">
+              <SessionVitals
+                contextUsage={contextUsage}
+                tokens={sessionTokens}
+                autoCompactionEnabled={autoCompactionEnabled}
+                onOpenDetails={onOpenSessionStats}
+              />
+            </div>
           )}
 
           {/* RIGHT: thinking + tools preset + compact + sound (idle) | Stop + sound (streaming) */}
@@ -2903,8 +2929,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     ...(isMobile ? { left: 0 } : { right: 0 }),
                     zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
                     borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
-                    overflow: "hidden", minWidth: 180,
+                    overflow: "hidden", minWidth: 220,
                   }}>
+                    <MenuHelp title={t("chat.reasoningHelpTitle")} body={t("chat.reasoningHelp")} />
                     {THINKING_LEVELS.filter((lvl) => {
                       if (!availableThinkingLevels) return true;
                       if (lvl === "auto") return true;
@@ -2954,7 +2981,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 )}
               </div>
             )}
-            {!isStreaming && onToolPresetChange && (
+            {onToolPresetChange && (
               <div ref={toolDropdownRef} style={{
                 // On a phone the menu opens from the strip's right edge, not
                 // the button's: its preset descriptions are wider than the room
@@ -2962,10 +2989,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 position: isMobile ? "static" : "relative",
               }}>
                 <button
-                  onClick={(e) => { if (!isStreaming && !isStrayClick(e)) setToolDropdownOpen((v) => !v); }}
-                  disabled={isStreaming}
-                  title={t("chat.changeToolPreset") + `: ${toolPresetLabel}`}
-                  aria-label={t("chat.changeToolPreset")}
+                  onClick={(e) => { if (!isStrayClick(e)) setToolDropdownOpen((v) => !v); }}
+                  title={t("chat.toolPresetHelpTitle") + `: ${toolPresetLabel}`}
+                  aria-label={t("chat.toolPresetHelpTitle")}
                   style={{
                     display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
                     padding: isMobile ? "0 10px" : "8px 12px",
@@ -2975,13 +3001,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     border: "none",
                     borderRadius: 9,
                     color: "var(--text-muted)",
-                    cursor: isStreaming ? "not-allowed" : "pointer",
+                    cursor: "pointer",
                     fontSize: 12,
-                    opacity: isStreaming ? 0.5 : 1,
                     transition: "background 0.12s, color 0.12s",
                   }}
                   onMouseEnter={(e) => {
-                    if (isStreaming) return;
                     e.currentTarget.style.background = "var(--bg-hover)";
                     e.currentTarget.style.color = "var(--text)";
                   }}
@@ -3003,8 +3027,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     maxWidth: isMobile ? "calc(100vw - 16px)" : undefined,
                     zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
                     borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
-                    overflow: "hidden", minWidth: 120,
+                    overflow: "hidden", minWidth: 240,
                   }}>
+                    <MenuHelp title={t("chat.toolPresetHelpTitle")} body={t("chat.toolPresetHelp")} />
                     {TOOL_PRESETS.map((lvl) => {
                       const preset = TOOL_PRESET_MAP[lvl];
                       const isActive = (toolPreset ?? "configured") === preset;
@@ -3044,10 +3069,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </div>
             )}
 
-            {(!isStreaming || isCompacting) && onCompact && (
+            {onCompact && (
               <div>
                 <button
-                  onClick={isCompacting ? onAbortCompaction : (e) => { if (!isStrayClick(e)) onCompact(); }}
+                  onClick={isCompacting ? onAbortCompaction : (e) => { if (!isStreaming && !isStrayClick(e)) onCompact(); }}
+                  disabled={isStreaming && !isCompacting}
                   style={{
                     display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
                     padding: isMobile ? "0 10px" : "8px 12px",
@@ -3057,11 +3083,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     border: "none",
                     borderRadius: 9,
                     color: isCompacting ? "#ef4444" : "var(--text-muted)",
-                    cursor: "pointer",
+                    cursor: isStreaming && !isCompacting ? "not-allowed" : "pointer",
+                    opacity: isStreaming && !isCompacting ? 0.5 : 1,
                     fontSize: 12,
                     transition: "background 0.12s, color 0.12s",
                   }}
                   onMouseEnter={(e) => {
+                    if (isStreaming && !isCompacting) return;
                     e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.16)" : "var(--bg-hover)";
                     e.currentTarget.style.color = isCompacting ? "#ef4444" : "var(--text)";
                   }}

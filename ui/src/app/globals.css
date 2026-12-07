@@ -2710,22 +2710,27 @@ pre, code {
     display: none;
   }
 }
-.chat-input-project-slot {
+/* The composer's two gauges: centred in whatever the model controls and the
+   actions leave, so they read as the session's state rather than a button.
+   The slot is a size container: its popover must not be clipped, so the chips
+   shed their labels and then themselves as the gap narrows. */
+.chat-input-vitals-slot {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  container-type: inline-size;
 }
-.chat-input-project-slot .project-context-inline {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
+@container (max-width: 180px) {
+  .chat-input-vitals-slot .session-vital-label {
+    display: none;
+  }
 }
-.chat-input-project-slot .project-context-inline .project-context-name {
-  max-width: 140px;
+@container (max-width: 100px) {
+  .chat-input-vitals-slot .session-vitals {
+    display: none !important;
+  }
 }
 .project-context-dock {
   max-width: min(100%, 300px);

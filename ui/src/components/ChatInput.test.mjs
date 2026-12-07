@@ -482,8 +482,32 @@ test("renders the read-only tool preset as the active selection", () => {
     ),
   );
 
-  assert.match(html, /title="Change tool preset: read-only"/);
+  assert.match(html, /title="Work mode: read-only"/);
   assert.match(html, />read-only<\/span>/);
+});
+
+test("keeps the work mode editable and Compact visible but disabled while the agent runs", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(ChatInput, {
+        onSend() {},
+        onAbort() {},
+        onToolPresetChange() {},
+        onCompact() {},
+        isStreaming: true,
+        toolPreset: "read-only",
+      }),
+    ),
+  );
+
+  // The work mode applies from the next request, so a run does not lock it.
+  assert.match(html, /<button title="Work mode: read-only"/);
+  assert.doesNotMatch(html, /<button disabled="" title="Work mode: read-only"/);
+  assert.match(html, />read-only<\/span>/);
+  // Compacting needs the idle lane, so it stays visible but disabled.
+  assert.match(html, /<button disabled="" [^>]*title="Compact context"/);
 });
 
 test("renders the empty tool preset as Chat only", () => {
@@ -501,7 +525,7 @@ test("renders the empty tool preset as Chat only", () => {
     ),
   );
 
-  assert.match(html, /title="Change tool preset: Chat only"/);
+  assert.match(html, /title="Work mode: Chat only"/);
   assert.match(html, />Chat only<\/span>/);
 });
 

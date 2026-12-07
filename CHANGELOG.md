@@ -35,9 +35,28 @@
 - **Right-to-left replies** — Persian and Arabic text renders in its reading direction: quotes,
   lists and tables take their own direction, while code, formulas and bare URLs stay
   left-to-right.
+- **Composer controls while running** — Compact stays in the composer for the whole run, shown
+  disabled instead of disappearing, and the row no longer shifts when a reply starts or ends;
+  the work mode stays editable during a run and applies from the next request.
+- **Self-explaining composer menus** — the settings-driven tool preset is now called Custom, and
+  the work mode and reasoning menus open with a line saying what they change and when the
+  change applies.
+- **Usage in the toolbar** — the collapsed session usage keeps the cache, the cost and the
+  context; input and output tokens remain in its tooltip and in the session panel.
+- **Project in the toolbar** — an open session shows its project and checkout at the top bar's
+  left, after the sidebar toggle, instead of a row inside the composer.
+- **Context and cache beside the draft** — on a desktop, two quiet gauges in the composer's
+  control row show how full the model's context is and how much of the session the provider
+  served from cache; opening either one shows the numbers behind it, and the context gauge
+  turns amber then red at the top bar's 70% and 90% thresholds.
 
 ### Fixed
 
+- **Reasoning levels per model** — the composer's reasoning menu now lists only the levels the
+  selected model actually offers: xhigh and max appear when the model maps them, and a level the
+  model hides no longer shows.
+- **Model names in replies** — a reply's model line uses the catalog's display name again instead
+  of the raw provider id.
 - **Quoted sessions** — a session title containing a backtick no longer breaks the next `#`
   reference.
 - **File links** — local links in a reply can point at a line or range (`#L42`, `#L10-L20`,
@@ -66,9 +85,16 @@
 - **更高的输入框**：长提示最多长到视口的 30%（不低于 200px）才出现滚动条，不再固定在某个高度。
 - **工具卡路径**：read/edit/write/ls 卡片把 home 目录显示为 `~`（Windows 同样），文件名更易读。
 - **从右到左的回复**：波斯语、阿拉伯语按自身方向排版，引用、列表和表格各自定向，代码、公式和裸 URL 保持从左到右。
+- **运行中的输入框控件**：“压缩”在 Agent 运行期间继续留在输入框里并显示为禁用，不再消失；工作模式在执行过程中仍可修改、下一次请求生效，回复开始或结束时这一行也不再跳动。
+- **菜单自带说明**：“跟随配置”改名为“自定义”（由设置决定）；工作模式与推理级别的菜单顶部各有一行说明，讲清改的是什么、何时生效。
+- **顶栏的用量**：收起状态的会话用量只保留缓存、费用和上下文，输入/输出 token 放进悬停提示和会话面板。
+- **顶栏的项目**：已打开的会话把项目与检出显示在顶栏左侧、侧栏开关之后，不再占用输入框下方的一行。
+- **输入框旁的上下文与缓存**：桌面端控件行多出两个简洁读数，显示模型上下文的占用比例和会话缓存命中率；点开可看构成明细，上下文与顶栏一样在 70%、90% 处变黄、变红。
 
 **修复**
 
+- **按模型的推理级别**：输入框的推理级别菜单只列出当前模型真正支持的档位；“超高/最高”仅在模型映射了它们时出现，模型隐藏的档位不再显示。
+- **回复里的模型名**：模型行重新使用模型目录中的显示名，不再显示原始 provider id。
 - **引用会话**：标题里的反引号不再破坏下一个 `#` 引用。
 - **文件链接**：回复中的本地链接可用 `#L42`、`#L10-L20`、`#L10-20` 指向行或范围，裸文件名 `app.ts:42` 也能在应用内打开。
 - **MCP 设置**：带字节序标记保存的 `mcp.json` 现在能正常读取。

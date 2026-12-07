@@ -58,9 +58,9 @@ try {
   await page.waitForFunction(() => window.__piStarBus().state === "open");
   const initial = await page.evaluate(() => window.__piStarBus());
   assert.equal(initial.sockets, 1, "the page holds one bus socket");
-  // The chat names the project it works in above the composer, even when the
+  // The chat names the project it works in at the top bar's left, even when the
   // sidebar is closed and the right dock holds the workspace views.
-  const chatProject = page.locator(".chat-input-project-slot .project-context-name");
+  const chatProject = page.locator("[data-top-bar-project] .project-context-name");
   await chatProject.waitFor();
   assert.equal((await chatProject.textContent())?.trim(), "project");
   // The trace is session-scoped too; its toolbar names the project.

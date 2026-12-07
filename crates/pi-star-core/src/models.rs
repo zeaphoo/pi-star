@@ -73,6 +73,24 @@ pub struct DefaultModel {
     pub model_id: String,
 }
 
+/// pi's `getSupportedThinkingLevels`: what the selected model actually offers.
+/// A reasoning model takes off…high unless the catalog maps one to `null`;
+/// xhigh and max are opt-in, offered only when `thinkingLevelMap` names them.
+fn supported_thinking_levels(def: &ModelDef) -> Vec<String> {
+    if !def.reasoning {
+        return vec!["off".to_string()];
+    }
+    ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        .into_iter()
+        .filter(|level| match def.thinking_level_map.get(*level) {
+            Some(Value::Null) => false,
+            Some(_) => true,
+            None => !matches!(*level, "xhigh" | "max"),
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
     let settings = read_json(&config.settings_path()).unwrap_or(Value::Null);
     let enabled = settings
@@ -102,31 +120,29 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
     let mut models = BTreeMap::new();
     let mut thinking_levels = BTreeMap::new();
     let mut thinking_level_maps = BTreeMap::new();
+    // The references a scope matches (`provider/model`) and the keys the client
+    // looks names and levels up by (`provider:model`) are spelled differently;
+    // pi's own models endpoint uses both, so pi-star must too.
+    let mut visible_refs: Vec<String> = Vec::new();
     for def in defs.values() {
         // pi only lists models of providers it can authenticate; pi-star must
         // match, or the selector offers catalog models whose requests fail.
         if !provider_available(def, &auth) {
             continue;
         }
-        let key = format!("{}/{}", def.provider, def.id);
+        let reference = format!("{}/{}", def.provider, def.id);
         if let Some(scope) = &scope {
-            if !scope.contains(&key) {
+            if !scope.contains(&reference) {
                 continue;
             }
         }
+        let key = format!("{}:{}", def.provider, def.id);
         models.insert(key.clone(), def.name.clone());
-        let levels = if def.reasoning {
-            vec!["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
-        } else {
-            vec!["off".to_string()]
-        };
-        thinking_levels.insert(key.clone(), levels);
+        thinking_levels.insert(key.clone(), supported_thinking_levels(def));
         if !def.thinking_level_map.is_empty() {
             thinking_level_maps.insert(key, def.thinking_level_map.clone());
         }
+        visible_refs.push(reference);
         list.push(ModelListItem {
             id: def.id.clone(),
             name: def.name.clone(),
@@ -149,7 +165,7 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
     let default_model = default_provider
         .zip(default_model_id)
         .and_then(|(provider, model_id)| {
-            let key = format!("{provider}/{model_id}");
+            let key = format!("{provider}:{model_id}");
             models.contains_key(&key).then(|| DefaultModel {
                 provider: provider.to_string(),
                 model_id: model_id.to_string(),
@@ -170,7 +186,7 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
     let default_thinking_level = saved_default
         .clone()
         .unwrap_or_else(|| "medium".to_string());
-    let thinking_level_pins = thinking_pins(enabled.as_deref(), &models);
+    let thinking_level_pins = thinking_pins(enabled.as_deref(), &visible_refs);
     Ok(ModelsData {
         models,
         model_list: list,
@@ -199,17 +215,14 @@ fn split_thinking_pin(pattern: &str) -> (&str, Option<&str>) {
     }
 }
 
-fn thinking_pins(
-    patterns: Option<&[String]>,
-    models: &BTreeMap<String, String>,
-) -> BTreeMap<String, Value> {
+fn thinking_pins(patterns: Option<&[String]>, refs: &[String]) -> BTreeMap<String, Value> {
     let mut pins = BTreeMap::new();
     for pattern in patterns.unwrap_or_default() {
         let (base, level) = split_thinking_pin(pattern);
         let Some(level) = level else { continue };
-        for key in models.keys() {
-            if matches_pattern(base, key) {
-                pins.insert(key.clone(), Value::String(level.to_string()));
+        for reference in refs {
+            if matches_pattern(base, reference) {
+                pins.insert(reference.clone(), Value::String(level.to_string()));
             }
         }
     }
@@ -1482,6 +1495,49 @@ pub fn strip_json_comments(text: &str) -> String {
 mod tests {
     use super::*;
 
+    fn model(reasoning: bool, map: &[(&str, Value)]) -> ModelDef {
+        ModelDef {
+            id: "m".into(),
+            name: "M".into(),
+            provider: "p".into(),
+            reasoning,
+            thinking_level_map: map
+                .iter()
+                .map(|(level, value)| (level.to_string(), value.clone()))
+                .collect(),
+            ..ModelDef::default()
+        }
+    }
+
+    #[test]
+    fn thinking_levels_follow_what_the_model_offers() {
+        // No reasoning: off is the only level.
+        assert_eq!(supported_thinking_levels(&model(false, &[])), vec!["off"]);
+        // Reasoning without a map stops at high, as pi does.
+        assert_eq!(
+            supported_thinking_levels(&model(true, &[])),
+            vec!["off", "minimal", "low", "medium", "high"]
+        );
+        // xhigh and max are opt-in through the model's map.
+        assert_eq!(
+            supported_thinking_levels(&model(
+                true,
+                &[("xhigh", json!("xhigh")), ("max", json!("max"))]
+            )),
+            vec!["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        );
+        // A base level the model maps to null is hidden.
+        assert_eq!(
+            supported_thinking_levels(&model(true, &[("minimal", Value::Null)])),
+            vec!["off", "low", "medium", "high"]
+        );
+        // So is an xhigh the model explicitly turns off.
+        assert_eq!(
+            supported_thinking_levels(&model(true, &[("xhigh", Value::Null)])),
+            vec!["off", "minimal", "low", "medium", "high"]
+        );
+    }
+
     #[test]
     fn enabled_patterns_resolve_to_refs_and_pins() {
         let refs = vec![
@@ -1683,7 +1739,7 @@ mod tests {
         assert!(
             data.models
                 .iter()
-                .any(|(key, _)| key.starts_with("deepseek/")),
+                .any(|(key, _)| key.starts_with("deepseek:")),
             "a key alone puts the provider's models on the list"
         );
         assert!(
