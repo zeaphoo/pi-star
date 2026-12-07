@@ -101,7 +101,7 @@ fn read_servers(path: &Path) -> BTreeMap<String, ServerConfig> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return BTreeMap::new();
     };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+    let Some(value) = settings::parse_mcp_json(&text) else {
         return BTreeMap::new();
     };
     value

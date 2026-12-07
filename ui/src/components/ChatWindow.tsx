@@ -277,10 +277,28 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cacheMis
   );
 }
 
+/** Whether this page has already put the caret in the main composer once (#1973). */
+let composerFocusedOnPageLoad = false;
+
 export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, projectContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
+
+  // A page load puts the caret in the main composer once it renders, as pi's TUI editor has
+  // the keys from the start (#1973). Once per page: a session opened later from the sidebar
+  // leaves focus where it was, and a new session focuses its own composer (#1313). Not on a
+  // phone or tablet, whose keyboard would cover the page, nor over focus already moved.
+  useEffect(() => {
+    if (!active || composerFocusedOnPageLoad || !chatInputRef?.current) return;
+    composerFocusedOnPageLoad = true;
+    if (isMobile || window.matchMedia?.("(pointer: coarse)").matches) return;
+    requestAnimationFrame(() => {
+      const current = document.activeElement;
+      if (current && current !== document.body) return;
+      chatInputRef.current?.focus();
+    });
+  });
 
   // Wrap onAgentEnd to play the completion sound. This is more reliable than
   // wrapping handleAgentEventRef because useAgentSession overwrites that ref

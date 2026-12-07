@@ -12,9 +12,11 @@ function withoutVerbatimPrefix(path: string): string {
   return path.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, "");
 }
 
-/** A path with a macOS or Linux home folder shown as `~`. */
+/** A path with a macOS, Linux or Windows home folder shown as `~`. */
 export function shortenPath(path: string | null | undefined): string {
-  return withoutVerbatimPrefix(path ?? "").replace(/^\/(?:Users|home)\/[^/]+/, "~");
+  return withoutVerbatimPrefix(path ?? "")
+    .replace(/^\/(?:Users|home)\/[^/]+/, "~")
+    .replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+/, "~");
 }
 
 /**

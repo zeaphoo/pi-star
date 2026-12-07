@@ -57,6 +57,16 @@ function splitLineSuffix(filePath: string): { path: string; lines?: FileLineRang
   return { path, lines: { start, end: Number.isSafeInteger(end) && end > start ? end : start } };
 }
 
+// A file name with a line suffix and no folder (`app.ts:42`, `README.md:3:7`,
+// `app.ts:10-20`) reads as a URL scheme (`app.ts:`), which react-markdown drops
+// and the scheme check refuses; a name with an extension and only line numbers
+// after the colon is a file.
+const BARE_FILE_LINE_HREF = /^[^\s/:?#]+\.[a-zA-Z0-9]+:\d+(?:[:-]\d+)?(?:[?#]|$)/;
+
+export function isBareFileLineHref(href: string): boolean {
+  return BARE_FILE_LINE_HREF.test(href);
+}
+
 function normalizeLocalPath(filePath: string): string {
   const normalized = normalizeFilePathSlashes(filePath);
   const isWindowsDrive = /^[a-zA-Z]:\//.test(normalized);
@@ -145,7 +155,7 @@ export function resolveLocalFileLink(
 
   if (lowerHref.startsWith("/api/") || lowerHref.startsWith("/_next/")) return null;
   if (!isBackslashUncPath && normalizedHref.startsWith("//")) return null;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(normalizedHref) && !lowerHref.startsWith("file:") && !/^[a-zA-Z]:\//.test(normalizedHref)) {
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(normalizedHref) && !lowerHref.startsWith("file:") && !/^[a-zA-Z]:\//.test(normalizedHref) && !isBareFileLineHref(normalizedHref)) {
     return null;
   }
 
@@ -169,10 +179,32 @@ export function resolveLocalFileLink(
   const { path: filePath, lines } = splitLineSuffix(normalizeLocalPath(candidate));
   if (candidateKind === "relative" && relativeRoot && !isPathInside(filePath, relativeRoot)) return null;
   const page = parsePdfPageFragment(href) ?? undefined;
-  return { path: filePath, target: page || lines ? { page, lines } : undefined };
+  // A valid colon suffix wins over a fragment when both are present.
+  const targetLines = lines ?? parseSourceLinesFragment(href);
+  return { path: filePath, target: page || targetLines ? { page, lines: targetLines } : undefined };
 }
 
 const PDF_PAGE_FRAGMENT = /^page=(\d+)$/i;
+// `#L42`, `#L10-L20` or `#L10-20`.
+const LINE_FRAGMENT = /^L(\d+)(?:-L?(\d+))?$/i;
+
+function parseFileLineRange(startText: string, endText = startText): FileLineRange | undefined {
+  const start = Number(startText);
+  if (!Number.isSafeInteger(start) || start < 1) return undefined;
+  const end = Number(endText);
+  return { start, end: Number.isSafeInteger(end) && end > start ? end : start };
+}
+
+/**
+ * Read a source-line fragment (`#L42`, `#L10-L20`) from a markdown href. Other
+ * anchors (a heading, a PDF's `#page=N`) are left to their own parsing.
+ */
+function parseSourceLinesFragment(href: string): FileLineRange | undefined {
+  const hashIndex = href.indexOf("#");
+  if (hashIndex === -1) return undefined;
+  const match = href.slice(hashIndex + 1).trim().match(LINE_FRAGMENT);
+  return match ? parseFileLineRange(match[1], match[2]) : undefined;
+}
 
 /**
  * Read the PDF Open Parameters page selector (`#page=12`) from a markdown href.

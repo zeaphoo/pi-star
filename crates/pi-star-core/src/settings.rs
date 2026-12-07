@@ -750,6 +750,12 @@ pub fn parse_jsonc(text: &str) -> Result<Value> {
     crate::models::parse_json_text(text).ok_or_else(|| anyhow::anyhow!("invalid JSON"))
 }
 
+/// `mcp.json` is strict JSON, as pi's SDK reads it: only a single leading
+/// byte-order mark is dropped, so a file a Windows editor saved still parses.
+pub fn parse_mcp_json(text: &str) -> Option<Value> {
+    serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text)).ok()
+}
+
 pub fn read_text(path: &Path) -> Result<String> {
     Ok(fs::read_to_string(path)?)
 }
@@ -764,6 +770,16 @@ mod trust_tests {
 
     fn trust_config(temp: &tempfile::TempDir) -> Config {
         Config::new(Some(temp.path().join("agent")), None).unwrap()
+    }
+
+    #[test]
+    fn mcp_json_drops_one_leading_byte_order_mark() {
+        assert!(parse_mcp_json("\u{feff}{\"mcpServers\":{}}").is_some());
+        assert!(parse_mcp_json("{\"mcpServers\":{}}").is_some());
+        // Only one: a second mark is a syntax error, as pi's SDK reads it.
+        assert!(parse_mcp_json("\u{feff}\u{feff}{\"mcpServers\":{}}").is_none());
+        // Strict JSON: a comment is not accepted.
+        assert!(parse_mcp_json("{\"mcpServers\":{}} // x").is_none());
     }
 
     #[test]

@@ -104,7 +104,7 @@ pub async fn start(State(state): State<Arc<AppState>>, Json(body): Json<StartBod
     let Ok(Ok(text)) = blocking(move || std::fs::read_to_string(&read_path)).await else {
         return not_found("MCP server not found");
     };
-    let Some(config) = pi_star_core::models::parse_json_text(&text) else {
+    let Some(config) = pi_star_core::settings::parse_mcp_json(&text) else {
         return bad_request("mcp.json is not valid JSON");
     };
     let Some(entry) = config

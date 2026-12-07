@@ -31,6 +31,7 @@ import { SubagentReportView } from "./SubagentReport";
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
 import { CodemodeCallList } from "./CodemodeToolView";
 import { toolFieldsOfInput, type ToolField } from "@/lib/tool-fields";
+import { shortenPath } from "@/lib/display-path";
 import { parseStreamingJson } from "@earendil-works/pi-ai/utils/json-parse";
 import { mcpToolLabel, prettyMcpResultText } from "@/lib/mcp-tool-display";
 import { streamRateKey, streamRateStart, streamTokensPerSecond, type StreamRateStart } from "@/lib/stream-token-rate";
@@ -2338,16 +2339,23 @@ function formatCustomType(type: string): string {
 }
 
 
-function getToolPreview(block: ToolCallContent, resultPatchPath: string | null): string {
+/** pi's built-in tools whose cards show their path through `shortenPath()`. */
+const HOME_SHORTENED_TOOLS = new Set(["read", "edit", "write", "ls"]);
+
+export function getToolPreview(block: ToolCallContent, resultPatchPath: string | null): string {
   const input = block.input;
   if (!input || typeof input !== "object") return "";
   const keys = Object.keys(input);
   if (keys.length === 0) return "";
 
+  // pi's own read, edit, write and ls cards show the home folder as `~`, as its
+  // TUI does; other tools' paths and commands stay as written.
+  const shown = (text: string) => (HOME_SHORTENED_TOOLS.has(block.toolName) ? shortenPath(text) : text);
+
   // Common tool input patterns
   if ("command" in input) return String(input.command).slice(0, 120);
-  if ("path" in input) return String(input.path).slice(0, 120);
-  if ("file_path" in input) return String(input.file_path).slice(0, 120);
+  if ("path" in input) return shown(String(input.path)).slice(0, 120);
+  if ("file_path" in input) return shown(String(input.file_path)).slice(0, 120);
   if (resultPatchPath) return resultPatchPath.slice(0, 120);
   if ("pattern" in input) return String(input.pattern).slice(0, 120);
   if ("query" in input) return String(input.query).slice(0, 120);

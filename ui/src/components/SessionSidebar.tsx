@@ -217,7 +217,7 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  */
 type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope };
 
@@ -1681,18 +1681,29 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId]);
 
   const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
-    const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now()).length;
+    const now = Date.now();
+    const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, now).length;
+    const allCount = familiesToArchive(treeSelectionInput, project.key, "all", now).length;
     setNewMenu(null);
-    setMenu({ kind: "group", project, olderCount, anchor: buttonAnchor(opener, "end"), opener });
+    setMenu({ kind: "group", project, olderCount, allCount, anchor: buttonAnchor(opener, "end"), opener });
   }, [treeSelectionInput]);
 
-  const archiveOlderSessions = useCallback((project: SidebarProject) => {
-    const ids = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now());
+  // A group menu's two archive items: the same families, by age or all of them.
+  const archiveProjectSessions = useCallback((project: SidebarProject, olderThanMs: number | "all") => {
+    const ids = familiesToArchive(treeSelectionInput, project.key, olderThanMs, Date.now());
     archiveFamilies(ids.flatMap((id) => {
       const family = familyByRootId.get(id);
       return family ? [family] : [];
     }));
   }, [archiveFamilies, familyByRootId, treeSelectionInput]);
+
+  const archiveOlderSessions = useCallback((project: SidebarProject) => {
+    archiveProjectSessions(project, ARCHIVE_OLDER_THAN_MS);
+  }, [archiveProjectSessions]);
+
+  const archiveAllSessions = useCallback((project: SidebarProject) => {
+    archiveProjectSessions(project, "all");
+  }, [archiveProjectSessions]);
 
   // A project's "Delete all sessions…" (and the archive's deletes): the menu
   // turns into its question, focus on Cancel (the sheet's on a phone), so
@@ -1984,7 +1995,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     };
   });
 
-  const groupMenuItems = (project: SidebarProject, olderCount: number): SidebarMenuItem[] => {
+  const groupMenuItems = (project: SidebarProject, olderCount: number, allCount: number): SidebarMenuItem[] => {
     const archivedCount = archiveIndex.countByProject.get(project.key) ?? 0;
     const deletable = familiesToDelete(treeSelectionInput, project.key);
     // Within the project's band; disabled at its edges.
@@ -2064,6 +2075,14 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         icon: <ArchiveIcon />,
         disabled: olderCount === 0,
         onSelect: () => archiveOlderSessions(project),
+      },
+      {
+        type: "item",
+        id: "archive-all",
+        label: t("sidebar.archiveAllSessions", { count: allCount }),
+        icon: <ArchiveIcon />,
+        disabled: allCount === 0,
+        onSelect: () => archiveAllSessions(project),
       },
       {
         type: "item",
@@ -2239,7 +2258,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     const project = projectByKey.get(menu.project.key) ?? menu.project;
     menuTitle = project.name;
     menuLabel = t("sidebar.projectActions", { name: project.name });
-    menuItems = groupMenuItems(project, menu.olderCount);
+    menuItems = groupMenuItems(project, menu.olderCount, menu.allCount);
     if (menu.askDelete) menuBody = projectDeleteBody(project);
     menuWidth = 264;
   } else if (menu?.kind === "archive-group") {

@@ -20,6 +20,7 @@ const {
   getModelDisplayName,
   getTokenEstimateText,
   getToolCallInputText,
+  getToolPreview,
   replaceUserMessageText,
 } = await jiti.import("./MessageView.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
@@ -232,6 +233,18 @@ test("keeps streamed tool input out of collapsed markup while counting it", () =
   assert.doesNotMatch(html, /secret-stream-fragment/);
   assert.equal(getToolCallInputText(block), block.rawInput);
   assert.equal(getTokenEstimateText(block), block.rawInput);
+});
+
+test("pi's read, edit, write and ls cards show the home folder as ~", () => {
+  const preview = (toolName, input) => getToolPreview({ type: "toolCall", toolCallId: "call-preview", toolName, input }, null);
+  assert.equal(preview("read", { path: "/Users/alex/repo/src/x.ts" }), "~/repo/src/x.ts");
+  assert.equal(preview("edit", { path: "/home/alex/repo/x.ts", edits: [] }), "~/repo/x.ts");
+  assert.equal(preview("write", { path: "/home/alex", content: "" }), "~");
+  assert.equal(preview("ls", { path: "/Users/alex/repo" }), "~/repo");
+  assert.equal(preview("read", { path: "C:\\Users\\alex\\repo\\x.ts" }), "~\\repo\\x.ts");
+  // Other tools, and a command, keep the path as written.
+  assert.equal(preview("mcp__fs__read", { path: "/Users/alex/repo/x.ts" }), "/Users/alex/repo/x.ts");
+  assert.equal(preview("read", { command: "cat /Users/alex/repo/x.ts" }), "cat /Users/alex/repo/x.ts");
 });
 
 test("renders write tool content as readable file text", () => {

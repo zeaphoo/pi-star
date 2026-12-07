@@ -1515,7 +1515,7 @@ fn project_mcp_listing(cwd: &Path) -> Vec<Value> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+    let Some(value) = settings::parse_mcp_json(&text) else {
         return Vec::new();
     };
     value
@@ -1623,8 +1623,8 @@ fn collect_mcp_file(path: &Path, scope: &str, files: &mut Vec<Value>, servers: &
     let mut entries: Vec<(String, Value)> = Vec::new();
     if exists {
         match std::fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str::<Value>(&text) {
-                Ok(value) => {
+            Ok(text) => match settings::parse_mcp_json(&text) {
+                Some(value) => {
                     if let Some(server_map) = value.get("mcpServers").and_then(Value::as_object) {
                         entries.extend(
                             server_map
@@ -1635,9 +1635,8 @@ fn collect_mcp_file(path: &Path, scope: &str, files: &mut Vec<Value>, servers: &
                         problems.push(json!({"reason": "invalid-shape", "error": "mcpServers must be an object"}));
                     }
                 }
-                Err(error) => {
-                    problems.push(json!({"reason": "unparsable", "error": error.to_string()}))
-                }
+                None => problems
+                    .push(json!({"reason": "unparsable", "error": "mcp.json is not valid JSON"})),
             },
             Err(error) => {
                 problems.push(json!({"reason": "unreadable", "error": error.to_string()}))
@@ -1748,7 +1747,7 @@ pub async fn mcp_post(State(state): State<Arc<AppState>>, Json(body): Json<Value
     let read_path = path.clone();
     let mut config = match blocking(move || std::fs::read_to_string(&read_path)).await {
         Ok(Ok(text)) => {
-            serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({"mcpServers": {}}))
+            settings::parse_mcp_json(&text).unwrap_or_else(|| json!({"mcpServers": {}}))
         }
         Ok(Err(_)) => json!({"mcpServers": {}}),
         Err(response) => return response,
@@ -1860,7 +1859,7 @@ pub async fn mcp_test(
     let Ok(Ok(text)) = blocking(move || std::fs::read_to_string(&read_path)).await else {
         return not_found("MCP server not found");
     };
-    let Ok(config) = serde_json::from_str::<Value>(&text) else {
+    let Some(config) = settings::parse_mcp_json(&text) else {
         return bad_request("mcp.json is not valid JSON");
     };
     let Some(entry) = config

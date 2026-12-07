@@ -264,8 +264,27 @@ export function replaceLinksWithMarkdown(
 }
 
 /**
- * The composer's auto-grow step: fit the text to 200 px, then let a scrollbar
- * appear only when the text is still taller than the box.
+ * The composer's height cap, as CSS. pi's TUI editor grows to 30% of the
+ * terminal's rows (5 lines at least); the composer grows to 30% of the
+ * viewport, never under 200 px. `--app-viewport-height` is the visual
+ * viewport's height while a phone keyboard is open, so there the cap stays
+ * 200 px. Auto-grow reads the box's resolved `max-height`, so this is the one
+ * place the cap is set.
+ */
+export const COMPOSER_MAX_HEIGHT = "max(200px, calc(var(--app-viewport-height, 100dvh) * 0.3))";
+
+const COMPOSER_MIN_CAP = 200;
+
+function composerHeightCap(ta: HTMLTextAreaElement): number {
+  const view = ta.ownerDocument?.defaultView;
+  const cap = view ? Number.parseFloat(view.getComputedStyle(ta).maxHeight) : Number.NaN;
+  return Number.isFinite(cap) ? cap : COMPOSER_MIN_CAP;
+}
+
+/**
+ * The composer's auto-grow step: fit the text to the box's cap (30% of the
+ * viewport, 200 px at least), then let a scrollbar appear only when the text
+ * is still taller than the box.
  *
  * The height comes from the value, not from scrollHeight: a wrapped
  * placeholder counts toward scrollHeight too, so an empty box would grow to
@@ -274,7 +293,7 @@ export function replaceLinksWithMarkdown(
  */
 export function autoGrowTextarea(ta: HTMLTextAreaElement): void {
   ta.style.height = "auto";
-  ta.style.height = `${ta.value ? Math.min(ta.scrollHeight, 200) : ta.clientHeight}px`;
+  ta.style.height = `${ta.value ? Math.min(ta.scrollHeight, composerHeightCap(ta)) : ta.clientHeight}px`;
   ta.style.overflowY = ta.value && ta.scrollHeight > ta.clientHeight ? "auto" : "hidden";
 }
 
@@ -1141,13 +1160,22 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (!ta) return;
     let previousWidth = -1;
     const observer = new ResizeObserver(([entry]) => {
-      // Height updates also notify the observer; only remeasure on width changes.
-      if (entry.contentRect.width === previousWidth) return;
+      // Height updates also notify the observer; remeasure on width changes,
+      // and when a lower cap (a shorter viewport, a phone keyboard) clipped
+      // text the last fit had shown without a scrollbar.
+      const clipped = Boolean(ta.value) && ta.style.overflowY === "hidden" && ta.scrollHeight > ta.clientHeight;
+      if (entry.contentRect.width === previousWidth && !clipped) return;
       previousWidth = entry.contentRect.width;
       resizeTextarea();
     });
     observer.observe(ta);
-    return () => observer.disconnect();
+    // The cap follows the viewport's height, so a taller window lets a capped
+    // draft grow again.
+    window.addEventListener("resize", resizeTextarea);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resizeTextarea);
+    };
   }, [resizeTextarea]);
 
   useEffect(() => {
@@ -2539,6 +2567,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           <textarea
             ref={textareaRef}
             className="chat-input-textarea"
+            dir="auto"
             aria-label={compact ? t("chat.quoteQuestion") : undefined}
             value={value}
             onChange={(e) => {
@@ -2588,7 +2617,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               lineHeight: 1.6,
               fontFamily: "inherit",
               minHeight: compact ? 96 : 24,
-              maxHeight: 200,
+              maxHeight: COMPOSER_MAX_HEIGHT,
               overflow: "auto",
             }}
           />

@@ -912,6 +912,34 @@ pub fn prepare_upload_destination(dir: &Path, upload_path: &str) -> Result<PathB
     Ok(current)
 }
 
+/// A file's identity on this disk, for recognising one file written twice in
+/// one upload (`a.txt` and `A.txt` on a case-insensitive disk). `None` when no
+/// file sits there.
+#[cfg(unix)]
+pub fn file_identity(path: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs::symlink_metadata(path).ok()?;
+    metadata
+        .is_file()
+        .then(|| format!("{}:{}", metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+pub fn file_identity(path: &Path) -> Option<String> {
+    // A case-insensitive disk collapses two spellings of a name onto one file,
+    // and the lowercased name is exactly what it collapses them to.
+    let metadata = fs::symlink_metadata(path).ok()?;
+    metadata
+        .is_file()
+        .then(|| path.to_string_lossy().to_lowercase())
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn file_identity(path: &Path) -> Option<String> {
+    let _ = path;
+    None
+}
+
 pub fn write_upload(
     dir: &Path,
     upload_path: &str,
@@ -1054,6 +1082,22 @@ mod tests {
 
     fn language(path: &str) -> &'static str {
         language_for(Path::new(path))
+    }
+
+    #[test]
+    fn a_file_written_once_is_recognised_under_another_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(root.join("a.txt"), "x").unwrap();
+        // The same file under a second spelling (a hard link stands in for a
+        // case-insensitive disk where `a.txt` and `A.txt` are one file).
+        std::fs::hard_link(root.join("a.txt"), root.join("A.txt")).unwrap();
+        let first = file_identity(&root.join("a.txt"));
+        assert_eq!(first, file_identity(&root.join("A.txt")));
+        assert!(first.is_some());
+        // Nothing there, or a folder, has no identity to collide with.
+        assert!(file_identity(&root.join("missing.txt")).is_none());
+        assert!(file_identity(root).is_none());
     }
 
     #[test]

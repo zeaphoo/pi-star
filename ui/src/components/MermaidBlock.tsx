@@ -191,7 +191,7 @@ export function SvgDownloadButton({ onClick }: { onClick: () => void }) {
 
 export function PreviewFrame({ lang, actions, children }: { lang: string; actions: ReactNode; children: ReactNode }) {
   return (
-    <div className="markdown-code-block">
+    <div className="markdown-code-block" dir="ltr">
       <div className="markdown-code-header">
         <span className="markdown-code-lang">{lang}</span>
         <div className="markdown-code-actions">{actions}</div>
@@ -404,7 +404,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isS
   };
 
   return (
-    <div className="markdown-code-block" data-context-menu="code" onContextMenu={openCodeMenu}>
+    <div className="markdown-code-block" dir="ltr" data-context-menu="code" onContextMenu={openCodeMenu}>
       <div className="markdown-code-header">
         <span className="markdown-code-lang">{lang || "text"}</span>
         <div className="markdown-code-actions">

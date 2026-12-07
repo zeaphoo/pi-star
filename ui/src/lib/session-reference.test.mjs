@@ -46,6 +46,18 @@ test("the composer writes a compact token that survives the draft", () => {
   );
 });
 
+test("backticks in the title never put a token inside a code span", () => {
+  // An unnamed session's title is its first message, cut at 500 characters, so
+  // it can hold an odd backtick. Paired with the next title's, or with one in
+  // the user's text, it opened an inline code span over the next token, which
+  // the server then left unexpanded.
+  assert.equal(
+    sessionReferenceToken({ id: ID, title: "why does `npm run dev fail" }),
+    `[why does  npm run dev fail](#session:${ID})`,
+  );
+  assert.equal(sessionReferenceToken({ id: ID, title: "the ` key" }), `[the   key](#session:${ID})`);
+});
+
 test("a token inside code or escaped stays text", () => {
   const token = sessionReferenceToken({ id: ID, title: "quoted" });
   for (const text of [

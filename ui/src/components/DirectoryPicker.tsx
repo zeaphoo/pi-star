@@ -142,23 +142,33 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   const [creating, setCreating] = useState(false);
   const backdropPressRef = useRef(false);
   const createBackdropPressRef = useRef(false);
+  // Each listing is numbered, and only the newest one's answer applies: an
+  // earlier one answering late (dev's StrictMode opens with two) neither lists
+  // over it nor ends its loading.
+  const browseRef = useRef(0);
+  // Counts edits of the path field. A listing that answers after the person
+  // typed shows its folder but keeps their text, which Select then browses.
+  const editRef = useRef(0);
 
   const navigateTo = useCallback(async (directory?: string, hidden?: boolean) => {
+    const browse = ++browseRef.current;
+    const edit = editRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const data = await loadDirectories(directory, hidden ?? showHiddenRef.current);
+      if (browse !== browseRef.current) return;
       const nextPath = data.path ?? directory ?? "/";
       setCurrentPath(nextPath);
       setHomePath(data.homePath ?? "");
       setParentDirectory(data.parentPath ?? null);
-      setPathInput(nextPath);
+      if (edit === editRef.current) setPathInput(nextPath);
       setDirectories(data.directories ?? []);
       setDrives(data.drives ?? null);
     } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : String(cause));
+      if (browse === browseRef.current) setLoadError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoading(false);
+      if (browse === browseRef.current) setLoading(false);
     }
   }, []);
 
@@ -295,6 +305,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             aria-invalid={Boolean(loadError || error)}
             onChange={(event) => {
               setPathInput(event.target.value);
+              editRef.current += 1;
               setLoadError(null);
             }}
             style={{ ...textInputStyle, minWidth: 0, flex: 1 }}

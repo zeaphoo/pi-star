@@ -6,6 +6,62 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
+## [Unreleased]
+
+### Added
+
+- **Archive all sessions** — a project's menu archives every live session at once, skipping
+  pinned, running and unread ones exactly as the 7-day action does, with Undo.
+- **Password reveal on the login page** — an eye toggle beside the password field shows what was
+  typed without moving the caret or closing a phone's keyboard, which matters when pi-star is
+  reached from another device.
+- **Caret in the composer on page load** — on a desktop, opening the app puts the cursor in the
+  message box once per page.
+
+### Changed
+
+- **Taller composer** — a long prompt grows to 30% of the viewport (200px at least) before it
+  scrolls, instead of stopping at a fixed height.
+- **Paths in tool cards** — read, edit, write and ls cards show the home folder as `~` (Windows
+  too), so the file a call touched stays readable.
+- **Right-to-left replies** — Persian and Arabic text renders in its reading direction: quotes,
+  lists and tables take their own direction, while code, formulas and bare URLs stay
+  left-to-right.
+
+### Fixed
+
+- **Quoted sessions** — a session title containing a backtick no longer breaks the next `#`
+  reference.
+- **File links** — local links in a reply can point at a line or range (`#L42`, `#L10-L20`,
+  `#L10-20`), and a bare `app.ts:42` opens in the app.
+- **MCP settings** — `mcp.json` saved with a byte-order mark now loads.
+- **Uploads** — one upload can no longer let two spellings of the same file (`a.txt` and
+  `A.txt` on a case-insensitive disk) overwrite each other.
+- **Folder picker** — a path typed while the picker is opening is no longer replaced by its late
+  answer.
+
+### 中文
+
+**新增**
+
+- **归档全部会话**：项目菜单可一次归档该项目所有仍活跃的会话，与“7 天前”一样跳过固定、运行中和未读的会话，并支持撤销。
+- **登录页显示密码**：密码框旁新增眼睛按钮，显示/隐藏已输入内容，点击不移动光标、不收起手机键盘；从其他设备访问时更好用。
+- **打开即聚焦输入框**：桌面端打开应用时光标直接落在消息框，每页一次。
+
+**变更**
+
+- **更高的输入框**：长提示最多长到视口的 30%（不低于 200px）才出现滚动条，不再固定在某个高度。
+- **工具卡路径**：read/edit/write/ls 卡片把 home 目录显示为 `~`（Windows 同样），文件名更易读。
+- **从右到左的回复**：波斯语、阿拉伯语按自身方向排版，引用、列表和表格各自定向，代码、公式和裸 URL 保持从左到右。
+
+**修复**
+
+- **引用会话**：标题里的反引号不再破坏下一个 `#` 引用。
+- **文件链接**：回复中的本地链接可用 `#L42`、`#L10-L20`、`#L10-20` 指向行或范围，裸文件名 `app.ts:42` 也能在应用内打开。
+- **MCP 设置**：带字节序标记保存的 `mcp.json` 现在能正常读取。
+- **上传**：同一次上传中同一文件的两个拼写（大小写不敏感磁盘上的 `a.txt` 与 `A.txt`）不再互相覆盖。
+- **目录选择器**：打开过程中输入的路径不再被晚到的列表结果覆盖。
+
 ## [0.4.1] - 2026-12-05
 
 ### Fixed

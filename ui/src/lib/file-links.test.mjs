@@ -64,6 +64,41 @@ test("resolves absolute markdown file links and strips line suffixes", async () 
   );
 });
 
+test("local source anchors select a line or range without changing the file path", async () => {
+  const { resolveLocalFileLink } = await loadSubject();
+
+  for (const [href, path, start, end] of [
+    ["app.ts#L42", "/repo/app.ts", 42, 42],
+    ["./src/app.ts#L10-L20", "/repo/src/app.ts", 10, 20],
+    ["/repo/app.ts#L10-20", "/repo/app.ts", 10, 20],
+    ["file:///repo/C%23/app.ts?raw=1#L7", "/repo/C#/app.ts", 7, 7],
+    ["app.ts#L20-L10", "/repo/app.ts", 20, 20],
+    ["app.ts:42#L99", "/repo/app.ts", 42, 42],
+  ]) {
+    const link = resolveLocalFileLink(href, "/repo");
+    assert.equal(link?.path, path, href);
+    assert.deepEqual(link?.target?.lines, { start, end }, href);
+  }
+});
+
+test("unknown or invalid line fragments still open the file without a line target", async () => {
+  const { resolveLocalFileLink } = await loadSubject();
+
+  for (const fragment of ["#heading", "#L0", "#L9007199254740992", "#L42-L", "#L42#L43"]) {
+    assert.deepEqual(resolveLocalFileLink(`app.ts${fragment}`, "/repo"), {
+      path: "/repo/app.ts", target: undefined,
+    }, fragment);
+  }
+});
+
+test("source anchors do not turn other destinations into local file links", async () => {
+  const { resolveLocalFileLink } = await loadSubject();
+
+  for (const href of ["https://example.invalid/app.ts#L42", "#L42"]) {
+    assert.equal(resolveLocalFileLink(href, "/repo"), null, href);
+  }
+});
+
 test("carries the lines a link points at, as a page is carried for a PDF", async () => {
   const { resolveLocalFileLink } = await loadSubject();
 

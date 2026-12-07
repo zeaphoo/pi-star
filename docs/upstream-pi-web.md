@@ -423,3 +423,35 @@ A second batch is also in:
   so selecting text in long sessions stays fast.
 
 Still open: background subagent report steering, PlantUML and the Agents strip. The selection criteria live in the review notes rather than this 0.13→0.15 document.
+
+## pi-web 0.19–0.21 batch 1 (implemented)
+
+The first low-risk batch from `v0.21.0` is in (still no side chats, in-place editing or web
+plugins):
+
+- a project's ⋯ offers **Archive all sessions** beside "older than 7 days"
+  (`familiesToArchive(..., "all")`);
+- the composer grows to 30% of the viewport, never under 200 px, and remeasures when a shorter
+  viewport or a taller window moves the cap;
+- a page load puts the caret in the main composer once (desktop, no coarse pointer, focus not
+  already moved);
+- tool cards headed read/edit/write/ls show the home folder as `~` (Windows `C:\Users\…` too);
+- quotes, lists and tables take their own direction (`dir="auto"`), prose follows
+  `unicode-bidi: plaintext`, and code, math and bare URLs stay LTR, so Persian/Arabic replies
+  read correctly; the draft textarea is `dir="auto"` as well;
+- a quoted session's title drops backticks as well as brackets, so an odd backtick cannot open a
+  code span over the next reference;
+- local file links honour `#L42`, `#L10-L20` and `#L10-20` (a valid colon suffix still wins),
+  and a bare `app.ts:42` link now survives the sanitizer and opens in the app;
+- `mcp.json` reads drop one leading UTF-8 BOM (strict JSON otherwise), reporting a parse failure
+  without quoting the file;
+- an upload's second spelling of one file (`a.txt` then `A.txt` on a case-insensitive disk) fails
+  as "Already exists" instead of replacing the first;
+- the directory picker keeps a path typed while its opening listing was still in flight, and only
+  the newest listing's answer applies;
+- the web login page's password field has an eye toggle ("Show/Hide password"), which keeps the
+  caret in the field on a phone; the eye icons are shared with Settings' secret fields.
+
+Not ported from the same window: multi-word `#` session search (pi-star's token stops at
+whitespace, so a later `#` already starts its own query), Korean locale, the kept-file-tabs perf
+work, in-place file editing (ADR 0009) and web cards (ADR 0008).

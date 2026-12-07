@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { displayPathWithin, shortenPath } from "./display-path.ts";
 
-test("shows a macOS or Linux home folder as ~", () => {
+test("shows a macOS, Linux or Windows home folder as ~", () => {
   assert.equal(shortenPath("/Users/alex/repo/a.md"), "~/repo/a.md");
   assert.equal(shortenPath("/home/alex"), "~");
+  assert.equal(shortenPath("C:\\Users\\alex\\repo"), "~\\repo");
+  assert.equal(shortenPath("c:/Users/alex"), "~");
   assert.equal(shortenPath("/opt/repo"), "/opt/repo");
   // Only a leading home folder counts.
   assert.equal(shortenPath("/srv/Users/alex"), "/srv/Users/alex");
@@ -30,7 +32,7 @@ test("a missing path reads as empty rather than throwing", () => {
 });
 
 test("drops Windows' extended-length prefix, which is a filesystem detail", () => {
-  assert.equal(shortenPath("\\\\?\\C:\\Users\\alex\\repo"), "C:\\Users\\alex\\repo");
+  assert.equal(shortenPath("\\\\?\\C:\\Users\\alex\\repo"), "~\\repo");
   assert.equal(shortenPath("\\\\?\\UNC\\server\\share\\repo"), "\\\\server\\share\\repo");
   // A path that happens to start with a single backslash pair stays as it is.
   assert.equal(shortenPath("\\\\server\\share"), "\\\\server\\share");

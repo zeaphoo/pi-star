@@ -538,6 +538,9 @@ pub async fn post_file(
     }
     let conflict_set: std::collections::HashSet<&String> = conflicts.iter().collect();
     let non_replaceable_set: std::collections::HashSet<&String> = non_replaceable.iter().collect();
+    // Files this upload wrote, by identity: on a case-insensitive disk `a.txt`
+    // and `A.txt` are one file, so the second never replaces the first.
+    let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (index, (file_name, data)) in files.into_iter().enumerate() {
         let upload_path = upload_paths[index].clone();
         let exists = conflict_set.contains(&upload_path);
@@ -549,11 +552,25 @@ pub async fn post_file(
             errors.push(json!({"name": upload_path, "error": "Cannot replace a directory or symbolic link"}));
             continue;
         }
+        // A name gone since the check has no identity: it is written again, as
+        // a fresh write is. Only a file this upload already wrote is refused.
+        if exists
+            && files::file_identity(&directory.join(&upload_path))
+                .is_some_and(|key| written.contains(&key))
+        {
+            errors.push(json!({"name": upload_path, "error": "Already exists"}));
+            continue;
+        }
         let upload_dir = directory.clone();
         let upload_name = upload_path.clone();
         match blocking(move || files::write_upload(&upload_dir, &upload_name, &data, exists)).await
         {
-            Ok(Ok(path)) => uploaded.push(path.to_string_lossy().into_owned()),
+            Ok(Ok(path)) => {
+                if let Some(key) = files::file_identity(&path) {
+                    written.insert(key);
+                }
+                uploaded.push(path.to_string_lossy().into_owned());
+            }
             Ok(Err(error)) => errors.push(json!({"name": upload_path, "error": error.to_string()})),
             Err(response) => return response,
         }

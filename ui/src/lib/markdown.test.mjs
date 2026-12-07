@@ -359,7 +359,7 @@ describe("Windows drive links through the complete Markdown pipeline", () => {
         assert.equal(render(`[open](<${url}>)`, remarkPlugins, rehypePlugins), expected, `${name}: ${url}`);
         assert.equal(render(`[open][report]\n\n[report]: <${url}>`, remarkPlugins, rehypePlugins), expected, `${name}: reference ${url}`);
         assert.match(expected, /href="file:\/\/\//);
-        assert.match(render(`[open](<${url}>)`, remarkPlugins, rehypePlugins, markdownAppUrlTransform), /href=""/);
+        assert.equal(render(`[open](<${url}>)`, remarkPlugins, rehypePlugins, markdownAppUrlTransform), "<p><a>open</a></p>");
       }
     }
   });
@@ -441,9 +441,23 @@ describe("app link schemes (#1108)", () => {
 
   it("keeps file: links only for renderers that open local files", () => {
     assert.equal(markdownUrlTransform("file:///home/me/a.md"), "file:///home/me/a.md");
-    assert.equal(markdownAppUrlTransform("file:///home/me/a.md"), "");
+    assert.equal(markdownAppUrlTransform("file:///home/me/a.md"), undefined);
     assert.equal(markdownAppUrlTransform("https://example.com"), "https://example.com");
     assert.equal(markdownAppUrlTransform("docs/a.md#intro"), "docs/a.md#intro");
+  });
+
+  it("lets a bare file name with a line suffix through the sanitizer to the URL filter", () => {
+    // rehype-sanitize reads `app.ts:` as an unknown scheme; only the URL filter
+    // knows whether the renderer opens local files. Order: chat with, chat
+    // without, file preview with, file preview without a file handler.
+    for (const href of ["app.ts:42", "README.md:10", "AppShell.tsx:42:7", "app.ts:10-20", "a.ts:1#x"]) {
+      for (const markdown of [`[open](${href})`, `<a href="${href}">open</a>`]) {
+        assert.deepEqual(hrefs(markdown), [[href], [null], [href], [null]], markdown);
+      }
+    }
+    // The prefix that carries it through the sanitizer unwraps nothing else.
+    const wrapped = "file:bare-file-line:javascript:alert(1)";
+    assert.deepEqual(hrefs(`[open](${wrapped})`), [[wrapped], [null], [wrapped], [null]]);
   });
 
   it("does not load images from app schemes", () => {
