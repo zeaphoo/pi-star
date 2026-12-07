@@ -438,7 +438,6 @@ export function CodeWorkspace({
         }}
       >
         <span
-          title={root ?? undefined}
           style={{
             flex: 1,
             minWidth: 0,
@@ -450,7 +449,7 @@ export function CodeWorkspace({
             color: "var(--text)",
           }}
         >
-          {projectName ?? t("code.files")}
+          {t("code.files")}
         </span>
         <IconButton
           label={t("files.newFolder")}

@@ -37,6 +37,12 @@ interface UseResizablePanelOptions {
    */
   persistClamp?: boolean;
   storageKey: string;
+  /**
+   * Read when `storageKey` has no size yet: the width a panel had before its
+   * sizes were scoped (a project's own key replaces one global key). The next
+   * commit writes the scoped key, so the old one is only a starting point.
+   */
+  fallbackStorageKey?: string;
   widthRef: MutableRefObject<number>;
 }
 
@@ -77,6 +83,7 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
     minWidth,
     persistClamp = true,
     storageKey,
+    fallbackStorageKey,
     widthRef,
   } = options;
   const panelRef = useRef<HTMLDivElement>(null);
@@ -248,7 +255,8 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
     if (restoredKeyRef.current === storageKey) return;
     restoredKeyRef.current = storageKey;
 
-    const storedWidth = readStoredWidth(storageKey);
+    const storedWidth = readStoredWidth(storageKey)
+      ?? (fallbackStorageKey ? readStoredWidth(fallbackStorageKey) : null);
     const candidate = storedWidth ?? getDefaultWidth?.() ?? defaultWidth;
     if (!persistClamp) {
       preferredRef.current = clampPanelWidth(candidate, minWidth, maxWidth);
@@ -259,7 +267,7 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
     if (storedWidth !== null && storedWidth !== restoredWidth) {
       writeStoredWidth(storageKey, restoredWidth);
     }
-  }, [commitWidth, defaultWidth, getDefaultWidth, maxWidth, minWidth, persistClamp, storageKey]);
+  }, [commitWidth, defaultWidth, fallbackStorageKey, getDefaultWidth, maxWidth, minWidth, persistClamp, storageKey]);
 
   useEffect(() => {
     if (restoredKeyRef.current === null) return;

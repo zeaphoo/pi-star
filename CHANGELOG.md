@@ -45,6 +45,14 @@
   context; input and output tokens remain in its tooltip and in the session panel.
 - **Project in the toolbar** — an open session shows its project and checkout at the top bar's
   left, after the sidebar toggle, instead of a row inside the composer.
+- **Project in every view** — the top bar's project chip now shows in Trace, Files, Diff and
+  Terminal as well; those views no longer repeat the project in their own toolbars, and the
+  Files tree is titled "Files". The Diff view's row above its tabs still names the current
+  repository.
+- **Repository picker in the Diff view** — the repository being browsed now sits above the Changes
+  and History tabs, with a count and a menu listing every repository found under the project; a
+  search field appears for long lists, and "Rescan repositories" stays pinned below the list so a
+  long scan never hides it.
 - **Context and cache beside the draft** — on a desktop, two quiet gauges in the composer's
   control row show how full the model's context is and how much of the session the provider
   served from cache; opening either one shows the numbers behind it, and the context gauge
@@ -57,6 +65,8 @@
   model hides no longer shows.
 - **Model names in replies** — a reply's model line uses the catalog's display name again instead
   of the raw provider id.
+- **Git split widths** — the change list and the commit-file list remember their divider position
+  per project, and a narrow window no longer overwrites the saved width.
 - **Quoted sessions** — a session title containing a backtick no longer breaks the next `#`
   reference.
 - **File links** — local links in a reply can point at a line or range (`#L42`, `#L10-L20`,
@@ -89,12 +99,15 @@
 - **菜单自带说明**：“跟随配置”改名为“自定义”（由设置决定）；工作模式与推理级别的菜单顶部各有一行说明，讲清改的是什么、何时生效。
 - **顶栏的用量**：收起状态的会话用量只保留缓存、费用和上下文，输入/输出 token 放进悬停提示和会话面板。
 - **顶栏的项目**：已打开的会话把项目与检出显示在顶栏左侧、侧栏开关之后，不再占用输入框下方的一行。
+- **各视图的项目信息**：顶栏左上角的项目块现在也出现在轨迹、文件、变更、终端视图；这些视图不再各自重复项目，文件树标题改为“文件”。Diff 页“变更/历史”上方的仓库行仍保留。
+- **Diff 页的仓库选择**：当前仓库移到“变更/历史”上方，显示仓库数量，点开列出项目下扫描到的全部仓库；仓库多时可搜索，“重新扫描仓库”固定在列表下方，不会随列表滚走。
 - **输入框旁的上下文与缓存**：桌面端控件行多出两个简洁读数，显示模型上下文的占用比例和会话缓存命中率；点开可看构成明细，上下文与顶栏一样在 70%、90% 处变黄、变红。
 
 **修复**
 
 - **按模型的推理级别**：输入框的推理级别菜单只列出当前模型真正支持的档位；“超高/最高”仅在模型映射了它们时出现，模型隐藏的档位不再显示。
 - **回复里的模型名**：模型行重新使用模型目录中的显示名，不再显示原始 provider id。
+- **Git 分栏宽度**：变更列表与提交文件列表的分隔条按项目记住位置，窗口变窄也不会覆盖已保存的宽度。
 - **引用会话**：标题里的反引号不再破坏下一个 `#` 引用。
 - **文件链接**：回复中的本地链接可用 `#L42`、`#L10-L20`、`#L10-20` 指向行或范围，裸文件名 `app.ts:42` 也能在应用内打开。
 - **MCP 设置**：带字节序标记保存的 `mcp.json` 现在能正常读取。

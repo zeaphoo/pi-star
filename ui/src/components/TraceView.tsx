@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type ReactNode,
 } from "react";
 import { TraceDetail } from "./TraceDetail";
 import { TraceRail, TRACE_ROW_HEIGHT } from "./TraceRail";
@@ -44,8 +43,6 @@ interface Props {
   isMobile: boolean;
   /** False keeps polling and measurement work off a hidden view. */
   active: boolean;
-  /** The project's inline context row, leading the trace toolbar. */
-  projectContextNode?: ReactNode;
   /**
    * Changes whenever the session's log grew (`modified` plus message count).
    * The trace has to reload on it: a session that is opened before its first
@@ -94,7 +91,7 @@ const FILTERS: Array<{ id: keyof TraceFilter; label: string }> = [
  * every event is one line, the whole run is loaded up front so the rail is a
  * true map, and the right-hand panel is the only place detail expands.
  */
-export function TraceView({ sessionId, running, tools, isMobile, active, projectContextNode, revision }: Props) {
+export function TraceView({ sessionId, running, tools, isMobile, active, revision }: Props) {
   const { t } = useI18n();
   const [entries, setEntries] = useState<Record<string, unknown>[]>([]);
   const [total, setTotal] = useState(0);
@@ -493,7 +490,6 @@ export function TraceView({ sessionId, running, tools, isMobile, active, project
     <div className="trace-view" data-trace-view="">
       <div className="trace-main">
         <div className="trace-toolbar">
-          {projectContextNode}
           {FILTERS.map((item) => (
             <button
               key={item.id}

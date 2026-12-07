@@ -44,6 +44,39 @@
   }
 }
 
+/* A menu with a footer that stays visible (the Diff view's "Rescan
+   repositories"): the surface itself stops scrolling and the list scrolls
+   under the footer, so a long list never hides its action at the end. */
+.sidebar-menu.has-pinned-footer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sidebar-menu.has-pinned-footer > .sidebar-menu-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sidebar-sheet.has-pinned-footer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sidebar-sheet.has-pinned-footer > .sidebar-sheet-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.sidebar-sheet.has-pinned-footer > .sidebar-sheet-body > .sidebar-menu-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .sidebar-menu-item {
   display: flex;
   align-items: center;

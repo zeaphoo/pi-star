@@ -312,6 +312,23 @@ test("a classic menu: main's dropdown look, paths cut at their left, a footer an
   assert.equal(sidebarMenuHasFilter([...projectMenu, { ...projectChoices[0], id: "ninth" }], 9), true);
 });
 
+test("a pinned footer stays outside the scrolling list", () => {
+  const footer = h("button", { className: "rescan" }, "Rescan");
+  const menu = surface({ items: projectMenu, filter, footer, pinFooter: true });
+  // The list (its filter included) scrolls; the footer stands after it.
+  assert.match(menu, /^<div class="sidebar-menu has-pinned-footer" role="dialog"/);
+  assert.match(menu, /<div class="sidebar-menu-scroll"><div class="sidebar-menu-filter">/);
+  assert.match(menu, /<\/div><button class="rescan">Rescan<\/button><\/div>$/);
+  // The sheet pins it above its Cancel too.
+  const sheet = surface({ sheet: true, items: projectMenu, filter, footer, pinFooter: true });
+  assert.match(sheet, /<div class="sidebar-sheet has-pinned-footer"/);
+  assert.match(sheet, /<div class="sidebar-sheet-body has-pinned-footer">/);
+  assert.match(sheet, /<button class="rescan">Rescan<\/button>/);
+  // Without pinFooter the footer still follows the list, in a scrolled surface.
+  const plain = surface({ items: projectMenu, filter, footer });
+  assert.doesNotMatch(plain, /has-pinned-footer/);
+});
+
 test("filter markup: a field above the list, the empty label, focus only on a desktop", () => {
   // A menu holds only items: the field and the empty label stand before it, in a dialog.
   const html = surface({ items: projectMenu, filter, filterQuery: "" });

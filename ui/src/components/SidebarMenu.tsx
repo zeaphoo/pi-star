@@ -132,6 +132,8 @@ export interface SidebarMenuProps {
   classic?: boolean;
   /** Shown after the items, outside the list (a classic worktree menu's "New worktree…" form). */
   footer?: ReactNode;
+  /** Keep the footer in place and scroll the list under it. */
+  pinFooter?: boolean;
   /** Focus goes into the menu again whenever this changes (a body swapped in or out). */
   focusKey?: string;
 }
@@ -392,6 +394,12 @@ export interface SidebarMenuSurfaceProps {
   width?: number;
   classic?: boolean;
   footer?: ReactNode;
+  /**
+   * With a footer, the list scrolls under it instead of the whole surface
+   * scrolling: a long list's action stays reachable without scrolling to its
+   * end (the Diff view's repository list and its rescan).
+   */
+  pinFooter?: boolean;
   surfaceRef?: Ref<HTMLDivElement>;
   onActivate: (action: MenuAction, shiftKey: boolean) => void;
   onClose: (reason: "outside" | "cancel") => void;
@@ -489,6 +497,7 @@ export function SidebarMenuSurface({
   width = DEFAULT_MENU_WIDTH,
   classic = false,
   footer,
+  pinFooter = false,
   surfaceRef,
   onActivate,
   onClose,
@@ -505,7 +514,7 @@ export function SidebarMenuSurface({
   });
   // A menu holds only its items: the field and what it found stand before
   // the list, a footer after it, inside a dialog (the sheet is one already).
-  const body = custom ? children : filtered || hasFooter ? (
+  const listBody = (
     <>
       {/* On a phone the field takes no focus by itself: the keyboard would cover the sheet. */}
       {filtered && (
@@ -529,6 +538,12 @@ export function SidebarMenuSurface({
         </div>
       )}
       <div role="menu" aria-label={ariaLabel}>{list}</div>
+    </>
+  );
+  const pinnedFooter = Boolean(pinFooter) && hasFooter && !custom;
+  const body = custom ? children : filtered || hasFooter ? (
+    <>
+      {pinnedFooter ? <div className="sidebar-menu-scroll">{listBody}</div> : listBody}
       {hasFooter && footer}
     </>
   ) : list;
@@ -538,7 +553,7 @@ export function SidebarMenuSurface({
     return (
       <div
         ref={surfaceRef}
-        className={classic ? "sidebar-menu is-classic" : "sidebar-menu"}
+        className={`${classic ? "sidebar-menu is-classic" : "sidebar-menu"}${pinnedFooter ? " has-pinned-footer" : ""}`}
         role={menuRole ?? "dialog"}
         aria-label={ariaLabel}
         style={{ width }}
@@ -554,9 +569,9 @@ export function SidebarMenuSurface({
       {/* The backdrop takes the tap that closes the sheet, so it reaches neither the
           drawer's own backdrop (which would close the sidebar) nor a row. */}
       <div className="sidebar-sheet-backdrop" aria-hidden="true" onClick={() => onClose("outside")} />
-      <div ref={surfaceRef} className="sidebar-sheet" role="dialog" aria-modal="true" aria-label={ariaLabel}>
+      <div ref={surfaceRef} className={`sidebar-sheet${pinnedFooter ? " has-pinned-footer" : ""}`} role="dialog" aria-modal="true" aria-label={ariaLabel}>
         {title ? <div className="sidebar-sheet-title">{title}</div> : null}
-        <div className="sidebar-sheet-body" role={menuRole} aria-label={menuRole ? ariaLabel : undefined}>{body}</div>
+        <div className={`sidebar-sheet-body${pinnedFooter ? " has-pinned-footer" : ""}`} role={menuRole} aria-label={menuRole ? ariaLabel : undefined}>{body}</div>
         <button
           type="button"
           className="sidebar-sheet-cancel"
@@ -586,6 +601,7 @@ export function SidebarMenu({
   width,
   classic = false,
   footer,
+  pinFooter = false,
   focusKey = "",
 }: SidebarMenuProps) {
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
@@ -787,6 +803,7 @@ export function SidebarMenu({
       width={width}
       classic={classic}
       footer={footer}
+      pinFooter={pinFooter}
       surfaceRef={surfaceRef}
       onActivate={(item, shiftKey) => activateRef.current(item, shiftKey)}
       onClose={(reason) => onCloseRef.current(reason)}

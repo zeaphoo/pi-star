@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { apiFetch } from "@/lib/api-fetch";
 import type {
@@ -21,11 +21,13 @@ import { getFileExt, isImagePath } from "@/lib/file-types";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { filePathMenuItems } from "@/lib/context-menu/file-menu.js";
+import { GIT_LEGACY_WIDTH_KEYS, gitPanelStorageKey } from "@/lib/git-panel-layout";
+import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
+import { ChevronIcon, FolderIcon } from "./SidebarIcons";
 
 interface Props {
+  /** The project key: what the view's state and drag widths are remembered by. */
   projectRoot: string | null;
-  /** The project's inline context row, inside the right pane's header (the main view only; the dock's header already names it). */
-  projectContextNode?: ReactNode;
   state: GitWorkspaceState;
   active: boolean;
   isMobile: boolean;
@@ -1088,6 +1090,7 @@ function HistoryRail({
 
 function HistoryPane({
   root,
+  projectRoot,
   detail,
   selectedCommitSha,
   selectedFilePath,
@@ -1098,6 +1101,8 @@ function HistoryPane({
   t,
 }: {
   root: string | null;
+  /** The Git view's project, which the column width is remembered by. */
+  projectRoot: string | null;
   detail: GitCommitDetail | null;
   selectedCommitSha: string | null;
   selectedFilePath: string | null;
@@ -1124,7 +1129,9 @@ function HistoryPane({
     growthDirection: "right",
     maxWidth: COMMIT_FILE_MAX,
     minWidth: COMMIT_FILE_MIN,
-    storageKey: "pi-star:git-commit-file-width",
+    persistClamp: false,
+    storageKey: gitPanelStorageKey("commit-file", projectRoot),
+    fallbackStorageKey: GIT_LEGACY_WIDTH_KEYS["commit-file"],
     widthRef: fileListWidthRef,
   });
 
@@ -1346,7 +1353,7 @@ function HistoryPane({
 }
 
 /** The project-scoped Git browser shown in the centre column. */
-export function GitWorkspace({ projectRoot, projectContextNode, state, active, isMobile, onChange }: Props) {
+export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }: Props) {
   const { t } = useI18n();
   const [repos, setRepos] = useState<GitRepo[]>([]);
   const [reposLoading, setReposLoading] = useState(false);
@@ -1364,6 +1371,10 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   const [diffLoading, setDiffLoading] = useState(false);
   const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
   const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
+  // The repository list above the tabs: the current repository, and the ones
+  // the scan found under this project to switch to.
+  const [repoMenu, setRepoMenu] = useState<SidebarMenuAnchor | null>(null);
+  const repoButtonRef = useRef<HTMLButtonElement>(null);
   const diffCacheRef = useRef(new Map<string, GitFileDiffResponse>());
   const diffOptions = useDiffOptions();
   const dirExpansionRef = useRef(dirExpansion);
@@ -1384,7 +1395,10 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
     growthDirection: "right",
     maxWidth: SIDEBAR_MAX,
     minWidth: SIDEBAR_MIN,
-    storageKey: "pi-star:git-sidebar-width",
+    // A short window shows less without overwriting the project's own width.
+    persistClamp: false,
+    storageKey: gitPanelStorageKey("sidebar", projectRoot),
+    fallbackStorageKey: GIT_LEGACY_WIDTH_KEYS.sidebar,
     widthRef: sidebarWidthRef,
   });
 
@@ -1739,6 +1753,96 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
     return <EmptyState title={t("git.selectProject")} hint={t("git.selectProjectHint")} />;
   }
 
+  const currentRepoLabel = selectedRepo?.name
+    ?? (reposLoading ? t("git.loading") : t("git.noRepos"));
+
+  const openRepoMenu = () => {
+    if (repoMenu) {
+      setRepoMenu(null);
+      return;
+    }
+    const button = repoButtonRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    setRepoMenu({
+      kind: "rect",
+      rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+      align: "start",
+    });
+  };
+
+  const repoMenuItems: SidebarMenuItem[] = [
+    ...repos.map((repo): SidebarMenuItem => ({
+      type: "item",
+      id: `repo:${repo.path}`,
+      label: repo.name,
+      title: repo.path,
+      note: repo.relativePath && repo.relativePath !== repo.name ? repo.relativePath : undefined,
+      checked: repo.path === state.selectedRepoPath,
+      onSelect: () => {
+        if (repo.path === state.selectedRepoPath) return;
+        update({
+          selectedRepoPath: repo.path,
+          selectedFilePath: null,
+          selectedFileScope: "all",
+          selectedCommitSha: null,
+          selectedCommitFilePath: null,
+        });
+      },
+    })),
+    ...(repos.length === 0 ? [{
+      type: "item",
+      id: "no-repos",
+      label: reposLoading ? t("git.loading") : t("git.noRepos"),
+      disabled: true,
+      onSelect: () => {},
+    } as SidebarMenuItem] : []),
+  ];
+
+  // Pinned under the list: a long repository list must not push the rescan
+  // (and the scan's reach) out of view.
+  const repoMenuFooter = (
+    <div className="git-repo-menu-footer">
+      <button
+        type="button"
+        className="sidebar-menu-item git-repo-menu-rescan"
+        data-sidebar-menu-item=""
+        onClick={() => {
+          setRepoMenu(null);
+          setRefreshToken((token) => token + 1);
+        }}
+      >
+        <span className="sidebar-menu-icon"><RefreshIcon /></span>
+        <span className="sidebar-menu-label">{t("git.rescan")}</span>
+      </button>
+      {/* The scan's reach, said here so a repository below it is not read as a bug. */}
+      <div className="git-repo-menu-hint">{t("git.scanDepthHint")}</div>
+    </div>
+  );
+
+  // The Git view's own identity: the repository being browsed, above the
+  // Changes/History tabs. The project block lives elsewhere (it moves next).
+  const repoBar = (
+    <div className="git-repo-bar">
+      <button
+        ref={repoButtonRef}
+        type="button"
+        className="git-repo-picker"
+        title={selectedRepo?.path ?? t("git.repository")}
+        aria-label={t("git.repository")}
+        aria-haspopup="menu"
+        aria-expanded={repoMenu !== null}
+        disabled={reposLoading && repos.length === 0}
+        onClick={openRepoMenu}
+      >
+        <FolderIcon size={13} />
+        <span className="git-repo-picker-name">{currentRepoLabel}</span>
+        {repos.length > 1 && <span className="git-repo-picker-count">{repos.length}</span>}
+        <ChevronIcon size={9} className="git-repo-picker-chevron" />
+      </button>
+    </div>
+  );
+
   const tabStrip = (
     <div
       role="tablist"
@@ -1783,8 +1887,8 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
     </div>
   );
 
-  // The right pane's own header: the sidebar carries the tabs, this carries the
-  // repository controls, and both share the same bar height so the rules line up.
+  // The right pane's own header: the sidebar carries the repository and tabs,
+  // this carries the selected repository's state and the view's actions.
   const repoHeader = (
     <div
       className="git-repo-controls"
@@ -1803,28 +1907,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
         background: "var(--bg-panel)",
       }}
     >
-      {projectContextNode}
       <DiffOptionsMenu />
-      <select
-        className="git-repo-select"
-        aria-label={t("git.repository")}
-        value={state.selectedRepoPath ?? ""}
-        disabled={repos.length === 0}
-        onChange={(event) => update({
-          selectedRepoPath: event.target.value || null,
-          selectedFilePath: null,
-          selectedFileScope: "all",
-          selectedCommitSha: null,
-          selectedCommitFilePath: null,
-        })}
-        style={{ maxWidth: isMobile ? 140 : 260 }}
-      >
-        {repos.length === 0 && <option value="">{reposLoading ? t("git.loading") : t("git.noRepos")}</option>}
-        {repos.map((repo) => {
-          const label = `${repo.name}${repo.relativePath && repo.relativePath !== repo.name ? ` (${repo.relativePath})` : ""}`;
-          return <option key={repo.path} value={repo.path}>{label}</option>;
-        })}
-      </select>
 
       {!isMobile && selectedRepo && selectedStatus && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, color: "var(--text-muted)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
@@ -1855,7 +1938,6 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
 
   return (
     <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, flex: 1, display: "flex", flexDirection: "column", background: "var(--bg)" }}>
-      {isMobile && repoHeader}
       <div
         ref={bodyRef}
         style={{
@@ -1886,6 +1968,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
             borderBottom: isMobile ? "1px solid var(--border)" : undefined,
           } as React.CSSProperties}
         >
+          {repoBar}
           {tabStrip}
           <div key={state.tab} style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
             {!noRepos && (state.tab === "changes" ? (
@@ -1921,7 +2004,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
           />
         )}
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-          {!isMobile && repoHeader}
+          {repoHeader}
           <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
             {noRepos ? (
               <EmptyState title={t("git.noRepos")} hint={t("git.noReposHint")} />
@@ -1938,6 +2021,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
             ) : (
               <HistoryPane
                 root={state.selectedRepoPath}
+                projectRoot={projectRoot}
                 detail={detail}
                 selectedCommitSha={state.selectedCommitSha}
                 selectedFilePath={state.selectedCommitFilePath ?? selectedCommitFile?.path ?? null}
@@ -1951,6 +2035,24 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
           </div>
         </div>
       </div>
+      <SidebarMenu
+        open={repoMenu !== null}
+        anchor={repoMenu}
+        sheet={isMobile}
+        ariaLabel={t("git.repositories")}
+        title={t("git.repositories")}
+        items={repoMenuItems}
+        filter={{
+          placeholder: t("git.searchRepositories"),
+          emptyLabel: t("git.noMatchingRepositories"),
+        }}
+        footer={repoMenuFooter}
+        pinFooter
+        cancelLabel={t("sidebar.cancel")}
+        onClose={() => setRepoMenu(null)}
+        returnFocusTo={repoButtonRef.current}
+        width={280}
+      />
     </div>
   );
 }

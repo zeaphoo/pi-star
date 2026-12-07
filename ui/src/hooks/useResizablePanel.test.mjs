@@ -161,6 +161,58 @@ test("without persistClamp a click on the separator saves nothing", () => {
   assert.equal(panel.shown(), 400, "back to the user's size");
 });
 
+test("a scoped key starts from the global width it replaced", () => {
+  mounted?.unmount();
+  stored.clear();
+  stored.set("global-width", "420");
+  const widthRef = { current: 0 };
+  const view = renderHook(() => useResizablePanel({
+    ariaLabel: "Resize",
+    axis: "vertical",
+    cssVariable: "--test-height",
+    defaultWidth: 240,
+    getMaxWidth: () => 800,
+    growthDirection: "down",
+    maxWidth: 800,
+    minWidth: 120,
+    storageKey: "project-a-width",
+    fallbackStorageKey: "global-width",
+    widthRef,
+  }));
+  mounted = view;
+  view.flush();
+  assert.equal(view.result.width, 420, "the old width is the starting point");
+
+  // The next user choice writes the scoped key; the old one is only a fallback.
+  view.result.separatorProps.onKeyDown({ key: "ArrowUp", shiftKey: false, preventDefault() {} });
+  view.flush();
+  assert.equal(stored.get("project-a-width"), "408");
+  assert.equal(stored.get("global-width"), "420");
+});
+
+test("an existing scoped width wins over the fallback", () => {
+  mounted?.unmount();
+  stored.clear();
+  stored.set("global-width", "420");
+  stored.set("project-a-width", "300");
+  const widthRef = { current: 0 };
+  const view = renderHook(() => useResizablePanel({
+    ariaLabel: "Resize",
+    axis: "vertical",
+    cssVariable: "--test-height",
+    defaultWidth: 240,
+    getMaxWidth: () => 800,
+    growthDirection: "down",
+    maxWidth: 800,
+    minWidth: 120,
+    storageKey: "project-a-width",
+    fallbackStorageKey: "global-width",
+    widthRef,
+  }));
+  mounted = view;
+  assert.equal(view.result.width, 300);
+});
+
 test("a changed storage key restores that panel's own width", () => {
   mounted?.unmount();
   stored.clear();

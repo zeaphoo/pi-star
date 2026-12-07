@@ -2795,10 +2795,10 @@ export function AppShell() {
           </button>
           {!isMobile && (
             <>
-              {/* Where this chat works: the project and checkout sit before its
-                  actions, so the top bar reads left to right. A fresh session
-                  shows the same row above the composer instead. */}
-              {selectedSession && mainView === "chat" && projectContext && (
+              {/* Where this view works: the project and checkout sit before the
+                  actions, so every main view reads left to right. A fresh chat
+                  shows the same row above its composer instead. */}
+              {projectContext && (mainView !== "chat" || selectedSession) && (
                 <div
                   data-top-bar-project="true"
                   style={{
@@ -3371,7 +3371,6 @@ export function AppShell() {
                 tools={systemTools}
                 isMobile={isMobile}
                 active={mainView === "trace"}
-                projectContextNode={projectContextBarNode("inline")}
                 // The session's own fingerprint, refreshed with the catalog row
                 // on every list reload: the trace reloads when the log grows
                 // rather than only while a run is in flight.
@@ -3405,7 +3404,6 @@ export function AppShell() {
             <div style={{ display: mainView === "git" ? "flex" : "none", width: "100%", height: "100%", minWidth: 0, minHeight: 0, flex: 1 }}>
               <GitWorkspace
                 projectRoot={gitProjectRoot ?? null}
-                projectContextNode={projectContextBarNode("inline")}
                 state={gitWorkspace}
                 active={mainView === "git"}
                 isMobile={isMobile}
@@ -3418,7 +3416,6 @@ export function AppShell() {
               <TerminalWorkspace
                 projectRoot={gitProjectRoot ?? null}
                 defaultCwd={terminalDefaultCwd ?? null}
-                projectContextNode={projectContextBarNode("inline")}
                 state={terminalWorkspace}
                 active={mainView === "terminal"}
                 isMobile={isMobile}

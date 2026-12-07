@@ -2687,9 +2687,6 @@ pre, code {
 .project-context-inline .project-context-worktree-name {
   max-width: 100px;
 }
-.git-repo-controls .project-context-inline {
-  margin-right: auto;
-}
 .terminal-workspace-toolbar .project-context-inline {
   color: var(--terminal-muted);
 }
@@ -3604,40 +3601,85 @@ span.token.table {
   filter: brightness(1.04);
 }
 
-/* Repository picker in the Git toolbar: the same quiet input language as the
-   rest of the app, with a smaller radius than the old standalone control. */
-.git-repo-select {
-  height: 24px;
+/* The repository being browsed, above the Git view's Changes/History tabs:
+   its name, the number of repositories found under the project, and a menu
+   with all of them (so a long list is never hidden behind a native select). */
+.git-repo-bar {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.git-repo-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   min-width: 0;
-  padding: 0 26px 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background-color: var(--bg);
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
   color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 22px;
-  outline: none;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 40%, var(--text-dim) 40%, var(--text-dim) 60%, transparent 60%),
-    linear-gradient(-45deg, transparent 40%, var(--text-dim) 40%, var(--text-dim) 60%, transparent 60%);
-  background-size: 4px 4px;
-  background-position: right 13px center, right 9px center;
-  background-repeat: no-repeat;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
   cursor: pointer;
+  transition: background 0.12s, color 0.12s;
 }
-.git-repo-select:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--text-muted) 45%, var(--border));
+.git-repo-picker:hover:not(:disabled),
+.git-repo-picker[aria-expanded="true"] {
+  background: var(--bg-hover);
 }
-.git-repo-select:focus-visible {
-  border-color: var(--accent);
+.git-repo-picker:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
-.git-repo-select:disabled {
-  cursor: default;
+.git-repo-picker:disabled {
   color: var(--text-dim);
-  background-color: var(--bg-panel);
+  cursor: default;
+}
+.git-repo-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-repo-picker-count {
+  flex-shrink: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--bg-selected);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.git-repo-picker-chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-dim);
+}
+/* The repository menu's fixed footer: the rescan action and the scan's reach
+   stay under a long list instead of scrolling to its end. */
+.git-repo-menu-footer {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.git-repo-menu-hint {
+  padding: 2px 8px 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: normal;
 }
 
 /* Session artifacts pane (components/SessionArtifactsPane.tsx): the chat's own
