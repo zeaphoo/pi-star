@@ -456,7 +456,11 @@ plugins):
   mode, extension tools and modifier entries;
 - Settings › Chat saves pi's global `httpProxy` (upstream 0.19's `46ae7469`): an HTTP, HTTPS or
   SOCKS5 proxy origin, applied to the Rust clients and the `pi` child, with the environment
-  variables still winning per protocol.
+  variables still winning per protocol;
+- the file viewer's and Git panel's diffs take a GitHub Desktop-style Diff Options popover: hide
+  whitespace changes (`git diff -w`, upstream's `1cea5e8d` split diff plus the whitespace flag),
+  and choose Unified or Split manually. Split reuses the paired rows and the single-column
+  highlight plan, so multi-line strings and comments tokenise once.
 
 Not ported from the same window: multi-word `#` session search (pi-star's token stops at
 whitespace, so a later `#` already starts its own query), Korean locale, the kept-file-tabs perf

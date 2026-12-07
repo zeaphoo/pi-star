@@ -6,6 +6,8 @@ import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { languageForPath } from "@/lib/file-language";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
 import { useI18n } from "@/hooks/useI18n";
+import { useDiffOptions } from "@/lib/diff-options";
+import { SplitDiffView } from "./SplitDiffView";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
 import { hasNonEmptySelection } from "@/lib/context-menu/policy.js";
 import { copyText } from "@/lib/clipboard";
@@ -73,13 +75,33 @@ function gutterBackground(added: boolean, removed: boolean): string {
 }
 
 function GitDiffFile({ file, onExpandContext }: { file: SplitDiffFile; onExpandContext?: () => void }) {
-  const { t } = useI18n();
-  const rows = useMemo(() => unifiedDiffLines(file), [file]);
-  const plan = useMemo(() => buildDiffHighlightPlan(rows), [rows]);
+  const { display } = useDiffOptions();
   const language = useMemo(
     () => languageForPath(file.newPath ?? file.oldPath ?? ""),
     [file.newPath, file.oldPath],
   );
+  if (display === "split") {
+    return (
+      <SplitDiffView
+        file={file}
+        language={language}
+        lineNumberStyle={SPLIT_GUTTER_CELL}
+        columnHeaders={file.oldPath && file.newPath && file.oldPath !== file.newPath
+          ? { left: file.oldPath, right: file.newPath }
+          : null}
+        onExpandContext={onExpandContext}
+      />
+    );
+  }
+  return <UnifiedGitDiffFile file={file} language={language} onExpandContext={onExpandContext} />;
+}
+
+const SPLIT_GUTTER_CELL = { ...GUTTER_CELL, background: "var(--code-gutter-bg)" } as const;
+
+function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDiffFile; language: string; onExpandContext?: () => void }) {
+  const { t } = useI18n();
+  const rows = useMemo(() => unifiedDiffLines(file), [file]);
+  const plan = useMemo(() => buildDiffHighlightPlan(rows), [rows]);
   const highlighted = useHighlightedSegments(plan.segments, language, language !== "text");
 
   return (

@@ -94,11 +94,17 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
   // Unwrapped stays exactly as before: one line per row, sideways scroll. The
   // +/- marker column never shrinks either way.
   assert.match(diffView, /padding: "0 6px",[\s\S]{0,160}flexShrink: 0/);
-  assert.match(source, /<DiffView patch=\{gitDiff\.patch!\} wrapLines=\{wrapLines\} language=\{diffLanguage\} \/>/);
+  assert.match(source, /<DiffView patch=\{gitDiff\?\.patch \?\? ""\} wrapLines=\{wrapLines\} language=\{diffLanguage\} display=\{diffOptions\.display\} \/>/);
+  // Split always wraps and renders the shared side-by-side view.
+  assert.match(diffView, /<SplitDiffView/);
 
-  // The wrap control is offered for the diff as well as the source, never for a
-  // rendered preview (markdown, HTML, table), where there are no lines to wrap.
-  assert.match(source, /\(effectiveDisplayMode === "source" \|\| effectiveDisplayMode === "diff"\) && !isBinary/);
+  // The wrap control is offered for the source and the unified diff, never for
+  // a split diff (it always wraps) or a rendered preview.
+  assert.match(source, /\(effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffOptions\.display === "unified"\)\) && !isBinary/);
+  // The Diff Options button appears with the diff.
+  assert.match(source, /effectiveDisplayMode === "diff" && canShowDiff && <DiffOptionsMenu \/>/);
+  // Hide whitespace is a request parameter, so the cached diff cannot outlive it.
+  assert.match(source, /if \(diffOptions\.hideWhitespace\) params\.set\("whitespace", "ignore"\)/);
 });
 
 test("partly loaded HTML previews up to the HTML cap; partly loaded markdown does not", () => {

@@ -4334,3 +4334,146 @@ span.token.table {
   opacity: 0.3;
   cursor: default;
 }
+
+/* Side-by-side diff (Diff Options › Split): the old file beside the new one.
+   Both cells highlight from the file's single-column plan. */
+.file-diff-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  background: var(--code-bg);
+}
+
+.file-diff-split-row { display: contents; }
+
+.file-diff-view.is-split > .file-diff-split + .file-diff-split { border-top: 1px solid var(--border); }
+
+.file-diff-split-cell {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  border-left: 3px solid transparent;
+}
+
+.file-diff-split-cell.is-left { border-right: 1px solid var(--border); }
+.file-diff-split-cell.is-added { background: rgba(0, 200, 80, 0.12); border-left-color: #4ade80; }
+.file-diff-split-cell.is-removed { background: rgba(240, 60, 60, 0.14); border-left-color: #f87171; }
+.file-diff-split-cell.is-empty { background: var(--bg-subtle); }
+
+.file-diff-split-marker {
+  min-width: 16px;
+  padding: 0 6px;
+  color: var(--text-dim);
+  font-weight: 600;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.file-diff-split-cell.is-added .file-diff-split-marker { color: #4ade80; }
+.file-diff-split-cell.is-removed .file-diff-split-marker { color: #f87171; }
+
+.file-diff-split-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 8px 0 0;
+  color: var(--code-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-diff-split-hunk,
+.file-diff-split-gap {
+  grid-column: 1 / -1;
+  padding: 2px 16px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--code-gutter-bg);
+  color: var(--code-punctuation);
+  font-size: 11px;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-diff-split-gap.is-button {
+  display: block;
+  width: 100%;
+  border-left: none;
+  border-right: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-diff-split-gap.is-button:hover { background: var(--bg-hover); }
+
+.file-diff-split-columns {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.file-diff-split-column {
+  min-width: 0;
+  padding: 4px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.file-diff-split-column + .file-diff-split-column { border-left: 1px solid var(--border); }
+
+/* Diff Options popover (Whitespace + Diff display), as GitHub Desktop's. */
+.diff-options-panel {
+  z-index: 80;
+  width: 248px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+}
+
+.diff-options-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.diff-options-heading {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.diff-options-check,
+.diff-options-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.diff-options-check input,
+.diff-options-radio input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.diff-options-note {
+  margin: 2px 0 0 22px;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.45;
+}

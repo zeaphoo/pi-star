@@ -3,6 +3,9 @@
 import { useEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
+import { useDiffOptions } from "@/lib/diff-options";
+import { DiffOptionsMenu } from "./DiffOptionsMenu";
+import { SplitDiffView } from "./SplitDiffView";
 import {
   DOCX_PREVIEW_MAX_BYTES,
   HTML_PREVIEW_MAX_BYTES,
@@ -336,7 +339,42 @@ function diffLines(patch: string): Array<DiffLine | DiffGap | DiffHunk> {
   return files.flatMap(unifiedDiffLines);
 }
 
-function DiffView({ patch, wrapLines, language }: { patch: string; wrapLines: boolean; language: string }) {
+/**
+ * The diff in the display the Diff Options chose: one column, or the old file
+ * beside the new one. The two branches are components of their own so each
+ * keeps its hooks across a switch.
+ */
+function DiffView({ patch, wrapLines, language, display }: { patch: string; wrapLines: boolean; language: string; display: "unified" | "split" }) {
+  const { t } = useI18n();
+  const files = useMemo(() => parseUnifiedPatch(patch), [patch]);
+  if (display === "split") {
+    if (!files) {
+      return (
+        <div style={{ padding: "12px 16px", fontSize: 12, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
+          {t("i18n.noChanges")}
+        </div>
+      );
+    }
+    return (
+      <div className="file-diff-view is-split">
+        {files.map((file, index) => (
+          <SplitDiffView
+            key={`${file.newPath ?? file.oldPath ?? "diff"}:${index}`}
+            file={file}
+            language={language}
+            lineNumberStyle={FILE_LINE_NUMBER_STYLE}
+            columnHeaders={file.oldPath && file.newPath && file.oldPath !== file.newPath
+              ? { left: file.oldPath, right: file.newPath }
+              : null}
+          />
+        ))}
+      </div>
+    );
+  }
+  return <UnifiedDiffView patch={patch} wrapLines={wrapLines} language={language} />;
+}
+
+function UnifiedDiffView({ patch, wrapLines, language }: { patch: string; wrapLines: boolean; language: string }) {
   const { t } = useI18n();
   const diff = useMemo(() => diffLines(patch), [patch]);
   const highlightPlan = useMemo(() => buildDiffHighlightPlan(diff), [diff]);
@@ -1263,6 +1301,7 @@ function TextFileViewer({
   const initialScrollLeft = initialState?.scrollLeft ?? 0;
   const [displayMode, setDisplayMode] = useState<DisplayMode>(requestedInitialDisplayMode);
   const [wrapLines, setWrapLines] = useState(initialWrapLines);
+  const diffOptions = useDiffOptions();
   const [watching, setWatching] = useState(false);
   const contentRequestRef = useRef(0);
   // The version of the content on screen; a reconnect that finds it unchanged
@@ -1367,10 +1406,13 @@ function TextFileViewer({
 
     try {
       const params = new URLSearchParams({ cwd, path: targetPath });
+      if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
       const response = await fetch(`/api/git/diff?${params.toString()}`);
       const next = await response.json() as GitFileDiffResponse & { error?: string };
       if (requestId !== gitDiffRequestRef.current) return;
-      setGitDiff(response.ok && next.supported && typeof next.patch === "string" ? next : null);
+      // Keep an unsupported answer too: its `kind` tells a whitespace-only
+      // change (no_changes) from a file that is not in a repository.
+      setGitDiff(response.ok ? next : null);
     } catch {
       if (requestId === gitDiffRequestRef.current) setGitDiff(null);
     } finally {
@@ -1379,7 +1421,7 @@ function TextFileViewer({
         setGitDiffResolved(true);
       }
     }
-  }, [cwd]);
+  }, [cwd, diffOptions.hideWhitespace]);
 
   useExternalRefresh(refreshKey, () => { void fetchContent(filePath); });
 
@@ -1507,20 +1549,27 @@ function TextFileViewer({
   }, [needsHtmlFull, data, filePath, sourceSessionId]);
 
   const hasGitDiff = gitDiff?.supported === true && typeof gitDiff.patch === "string";
+  // Hiding whitespace can empty the diff; keep the diff (and its options) then.
+  const canShowDiff = hasGitDiff
+    || (diffOptions.hideWhitespace && gitDiffResolved && gitDiff?.kind === "no_changes");
   const isDeletedDiff = hasGitDiff && gitDiff.status === "deleted";
 
   useEffect(() => {
-    if (gitDiffResolved && !hasGitDiff && displayMode === "diff") updateDisplayMode("source");
-  }, [displayMode, gitDiffResolved, hasGitDiff, updateDisplayMode]);
+    // With whitespace hidden, an empty diff is the answer the user asked for;
+    // keep the diff (and its options) rather than dropping back to Source.
+    if (gitDiffResolved && !canShowDiff && displayMode === "diff") {
+      updateDisplayMode("source");
+    }
+  }, [canShowDiff, displayMode, gitDiffResolved, updateDisplayMode]);
 
   // Wait for the git request before restoring diff mode so the unresolved
   // placeholder cannot immediately demote it back to source.
   useEffect(() => {
-    if (requestedInitialDisplayMode === "diff" && hasGitDiff && !autoDiffAppliedRef.current) {
+    if (requestedInitialDisplayMode === "diff" && canShowDiff && !autoDiffAppliedRef.current) {
       autoDiffAppliedRef.current = true;
       updateDisplayMode("diff");
     }
-  }, [requestedInitialDisplayMode, hasGitDiff, updateDisplayMode]);
+  }, [requestedInitialDisplayMode, canShowDiff, updateDisplayMode]);
 
   const markdownPreview = useMemo(
     () => (data?.language === "markdown" ? normalizeDisplayMath(data.content) : ""),
@@ -1731,7 +1780,7 @@ function TextFileViewer({
     : [
         "source",
         ...(hasPreview ? ["preview" as const] : []),
-        ...(hasGitDiff ? ["diff" as const] : []),
+        ...(canShowDiff ? ["diff" as const] : []),
       ];
   const metadata = isDeletedDiff
     ? t("files.deleted")
@@ -1828,7 +1877,8 @@ function TextFileViewer({
                 <MentionIcon />
               </button>
             )}
-            {(effectiveDisplayMode === "source" || effectiveDisplayMode === "diff") && !isBinary && (
+            {effectiveDisplayMode === "diff" && canShowDiff && <DiffOptionsMenu />}
+            {(effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffOptions.display === "unified")) && !isBinary && (
               <>
                 <button
                   type="button"
@@ -1897,8 +1947,8 @@ function TextFileViewer({
         }}
         style={{ flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
       >
-        {effectiveDisplayMode === "diff" && hasGitDiff ? (
-          <DiffView patch={gitDiff.patch!} wrapLines={wrapLines} language={diffLanguage} />
+        {effectiveDisplayMode === "diff" && canShowDiff ? (
+          <DiffView patch={gitDiff?.patch ?? ""} wrapLines={wrapLines} language={diffLanguage} display={diffOptions.display} />
         ) : isHtml && effectiveDisplayMode === "preview" && data?.truncated && !htmlFull?.text ? (
           <div style={{ padding: 24, color: "var(--text-dim)", fontSize: 12 }}>
             {htmlFull?.error ?? t("i18n.loading")}

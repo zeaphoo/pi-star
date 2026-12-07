@@ -256,6 +256,19 @@ pub fn diff_scoped_with_origin(
     scope: &str,
     context: u32,
 ) -> GitDiffResponse {
+    diff_scoped_with_origin_and_whitespace(cwd, file_path, old_path, scope, context, false)
+}
+
+/// [`diff_scoped_with_origin`] with `--ignore-all-space`, for Diff Options ›
+/// Hide whitespace changes.
+pub fn diff_scoped_with_origin_and_whitespace(
+    cwd: &Path,
+    file_path: &Path,
+    old_path: Option<&Path>,
+    scope: &str,
+    context: u32,
+    ignore_whitespace: bool,
+) -> GitDiffResponse {
     let unified = format!("--unified={}", context.min(500));
     let Some(root) =
         repository_root(cwd).or_else(|| repository_root(file_path.parent().unwrap_or(cwd)))
@@ -354,6 +367,9 @@ pub fn diff_scoped_with_origin(
         "--no-ext-diff".to_string(),
         unified,
     ];
+    if ignore_whitespace {
+        args.push("--ignore-all-space".to_string());
+    }
     match scope {
         "staged" => args.push("--cached".to_string()),
         "unstaged" => {}
@@ -1386,6 +1402,19 @@ pub fn commit_diff_with_context(
     old_path: Option<&str>,
     context: u32,
 ) -> Option<String> {
+    commit_diff_with_context_and_whitespace(cwd, sha, path, old_path, context, false)
+}
+
+/// [`commit_diff_with_context`] with `--ignore-all-space`, for Diff Options ›
+/// Hide whitespace changes.
+pub fn commit_diff_with_context_and_whitespace(
+    cwd: &Path,
+    sha: &str,
+    path: &str,
+    old_path: Option<&str>,
+    context: u32,
+    ignore_whitespace: bool,
+) -> Option<String> {
     if !valid_commit_sha(sha) {
         return None;
     }
@@ -1402,9 +1431,11 @@ pub fn commit_diff_with_context(
         "--patch".to_string(),
         "--find-renames".to_string(),
         format!("--unified={}", context.min(500)),
-        sha.to_string(),
-        "--".to_string(),
     ];
+    if ignore_whitespace {
+        args.push("--ignore-all-space".to_string());
+    }
+    args.extend([sha.to_string(), "--".to_string()]);
     args.extend(
         paths
             .into_iter()
@@ -1511,6 +1542,46 @@ mod tests {
         assert!(patch.contains("rename from old.ts"));
         assert!(patch.contains("rename to new.ts"));
         assert!(!patch.contains("/dev/null"));
+    }
+
+    #[test]
+    fn ignoring_whitespace_hides_a_whitespace_only_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        let file = repo.join("app.ts");
+        std::fs::write(&file, "one\ntwo\n").unwrap();
+        git(repo, &["add", "app.ts"]);
+        git(repo, &["commit", "-qm", "seed"]);
+        // A trailing space only: no content changed.
+        std::fs::write(&file, "one \ntwo\n").unwrap();
+        git(repo, &["commit", "-qam", "space"]);
+
+        // The commit diff takes the same flag.
+        let sha = git_text(repo, &["rev-parse".into(), "HEAD".into()])
+            .unwrap()
+            .trim()
+            .to_string();
+        assert!(commit_diff_with_context(repo, &sha, "app.ts", None, 3).is_some());
+        assert!(
+            commit_diff_with_context_and_whitespace(repo, &sha, "app.ts", None, 3, true).is_none()
+        );
+
+        // Another whitespace-only change, now in the working tree.
+        std::fs::write(&file, "one  \ntwo\n").unwrap();
+        let normal = diff_scoped_with_origin(repo, &file, None, "all", 3);
+        assert_eq!(normal.kind, "text");
+        assert!(
+            normal
+                .patch
+                .as_deref()
+                .unwrap_or_default()
+                .contains("+one  ")
+        );
+
+        let ignored = diff_scoped_with_origin_and_whitespace(repo, &file, None, "all", 3, true);
+        assert_eq!(ignored.kind, "no_changes");
+        assert!(ignored.patch.is_none());
     }
 
     #[test]

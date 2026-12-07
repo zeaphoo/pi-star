@@ -59,6 +59,8 @@ pub struct DiffQuery {
     /// A rename's source path (repository-relative), so git diffs both sides.
     #[serde(rename = "oldPath")]
     old_path: Option<String>,
+    /// `ignore` hides whitespace-only changes (`git diff --ignore-all-space`).
+    whitespace: Option<String>,
 }
 
 pub async fn diff(State(state): State<Arc<AppState>>, Query(query): Query<DiffQuery>) -> Response {
@@ -85,8 +87,16 @@ pub async fn diff(State(state): State<Arc<AppState>>, Query(query): Query<DiffQu
         .old_path
         .filter(|value| !value.trim().is_empty())
         .map(PathBuf::from);
+    let ignore_whitespace = query.whitespace.as_deref() == Some("ignore");
     let result = match blocking(move || {
-        git::diff_scoped_with_origin(&cwd, &path, old_path.as_deref(), &scope, context)
+        git::diff_scoped_with_origin_and_whitespace(
+            &cwd,
+            &path,
+            old_path.as_deref(),
+            &scope,
+            context,
+            ignore_whitespace,
+        )
     })
     .await
     {
@@ -629,6 +639,8 @@ pub struct CommitDiffQuery {
     #[serde(rename = "oldPath")]
     old_path: Option<String>,
     context: Option<u32>,
+    /// `ignore` hides whitespace-only changes (`git show --ignore-all-space`).
+    whitespace: Option<String>,
 }
 
 pub async fn commit_diff(
@@ -656,8 +668,16 @@ pub async fn commit_diff(
     }
     let old_path = query.old_path;
     let context = query.context.unwrap_or(3);
+    let ignore_whitespace = query.whitespace.as_deref() == Some("ignore");
     let patch = match blocking(move || {
-        git::commit_diff_with_context(&cwd, &sha, &path, old_path.as_deref(), context)
+        git::commit_diff_with_context_and_whitespace(
+            &cwd,
+            &sha,
+            &path,
+            old_path.as_deref(),
+            context,
+            ignore_whitespace,
+        )
     })
     .await
     {

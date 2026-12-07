@@ -395,7 +395,10 @@ f6c8699 feat(models) provider 名称    8d2fb36 fix(chat) 粘贴
   `bash`）到全局 `defaultTools`（上游 0.14 的 `4ce18f38`），保留 Code mode、扩展工具和
   修饰条目；
 - 设置 › Chat 保存 pi 的全局 `httpProxy`（上游 0.19 的 `46ae7469`）：HTTP、HTTPS 或
-  SOCKS5 代理地址，同时作用于 Rust 客户端与 `pi` 子进程，环境变量仍按协议优先。
+  SOCKS5 代理地址，同时作用于 Rust 客户端与 `pi` 子进程，环境变量仍按协议优先；
+- 文件查看器与 Git 面板的 diff 增加 GitHub Desktop 风格的“变更选项”：可隐藏空白改动
+  （`git diff -w`，并复用上游 `1cea5e8d` 的并排 diff），手动选择单栏或并排。并排复用同一份
+  配对行与单栏高亮计划，跨行字符串/注释只 tokenize 一次。
 
 同一窗口内未移植：多词 `#` 会话搜索（pi-star 的 token 到空白即止，后出现的 `#` 本来就会开始
 自己的查询）、韩语、文件标签保活性能项、就地编辑（ADR 0009）与 Web cards（ADR 0008）。

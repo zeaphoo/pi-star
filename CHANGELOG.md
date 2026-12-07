@@ -22,6 +22,9 @@
   Code mode, extension tools and other entries stay.
 - **Network proxy** — Settings saves a global HTTP, HTTPS or SOCKS5 proxy to pi's `settings.json`
   and says when an environment variable overrides it; new sessions use it in both engines.
+- **Diff options** — the file viewer and the Git panel share a Diff options popover: hide
+  whitespace-only changes, and choose Unified or Split (the old file beside the new one). The
+  choice is remembered and never changes with the panel's width.
 
 ### Changed
 
@@ -56,6 +59,7 @@
 - **打开即聚焦输入框**：桌面端打开应用时光标直接落在消息框，每页一次。
 - **设置里的内置工具**：read、grep、find、ls、edit、write、bash 七个开关直接编辑全局 `defaultTools`；工具菜单选 configured 的会话就以这些工具启动，Code mode、扩展工具和其他条目保持不变。
 - **网络代理**：设置可把 HTTP、HTTPS 或 SOCKS5 代理保存到 pi 的 `settings.json`，并提示哪个环境变量覆盖了它；两套引擎的新会话都会使用。
+- **变更选项**：文件查看器与 Git 面板共用“变更选项”弹层，可隐藏纯空白改动，并选择单栏或并排（旧文件在左、新文件在右）；选择会记住，且不随面板宽度自动切换。
 
 **变更**
 

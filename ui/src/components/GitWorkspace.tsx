@@ -14,6 +14,8 @@ import type {
 } from "@/lib/git-types";
 import type { GitTab, GitWorkspaceState } from "@/lib/git-workspace";
 import { GitDiffView } from "./GitDiffView";
+import { DiffOptionsMenu } from "./DiffOptionsMenu";
+import { useDiffOptions } from "@/lib/diff-options";
 import { ImagePreview } from "./ImagePreview";
 import { getFileExt, isImagePath } from "@/lib/file-types";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
@@ -1363,6 +1365,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
   const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
   const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
   const diffCacheRef = useRef(new Map<string, GitFileDiffResponse>());
+  const diffOptions = useDiffOptions();
   const dirExpansionRef = useRef(dirExpansion);
   dirExpansionRef.current = dirExpansion;
   const stateRef = useRef(state);
@@ -1586,7 +1589,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
       setDiffLoading(false);
       return;
     }
-    const key = [state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, diffContext].join("\0");
+    const key = [state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, diffContext, diffOptions.hideWhitespace].join("\0");
     const cached = diffCacheRef.current.get(key);
     if (cached) {
       setDiff(cached);
@@ -1601,6 +1604,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
       context: String(diffContext),
     });
     if (selectedOriginalPath) params.set("oldPath", selectedOriginalPath);
+    if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
     setDiff(null);
     setDiffLoading(true);
     apiFetch(`/api/git/diff?${params.toString()}`, { signal: controller.signal })
@@ -1631,7 +1635,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
         if (!controller.signal.aborted) setDiffLoading(false);
       });
     return () => controller.abort();
-  }, [active, state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, state.tab, refreshToken, t, diffContext]);
+  }, [active, state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, state.tab, refreshToken, t, diffContext, diffOptions.hideWhitespace]);
 
   // Load history for the selected repository.
   useEffect(() => {
@@ -1702,6 +1706,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
     });
     if (selectedCommitFile.oldPath) params.set("oldPath", selectedCommitFile.oldPath);
     params.set("context", String(commitDiffContext));
+    if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
     apiFetch(`/api/git/commit-diff?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<{ patch: string }>(response, t("git.loadDiffFailed")))
       .then((data) => setCommitDiff(data.patch ?? null))
@@ -1709,7 +1714,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
         if (!controller.signal.aborted) setCommitDiff(null);
       });
     return () => controller.abort();
-  }, [active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, t, commitDiffContext]);
+  }, [active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, t, commitDiffContext, diffOptions.hideWhitespace]);
 
   // Refresh when the window returns to the foreground while the Git tab is open.
   useEffect(() => {
@@ -1799,6 +1804,7 @@ export function GitWorkspace({ projectRoot, projectContextNode, state, active, i
       }}
     >
       {projectContextNode}
+      <DiffOptionsMenu />
       <select
         className="git-repo-select"
         aria-label={t("git.repository")}
