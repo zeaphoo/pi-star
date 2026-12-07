@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -1136,6 +1136,17 @@ pub async fn tools(State(state): State<Arc<AppState>>) -> Response {
 }
 
 pub async fn set_tools(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
+    if let Some(selected) = body.get("builtinTools") {
+        let valid = selected.as_array().is_some_and(|items| {
+            items.iter().all(|item| {
+                item.as_str()
+                    .is_some_and(|name| settings::SETTINGS_BUILTIN_TOOLS.contains(&name))
+            })
+        });
+        if !valid {
+            return bad_request("builtinTools must list built-in tool names");
+        }
+    }
     let config = state.config.clone();
     match blocking(move || settings::update_tools_settings(&config, &body)).await {
         Ok(Ok(settings)) => no_store(settings),
@@ -3839,5 +3850,57 @@ mod usage_tests {
         );
         assert_eq!(buckets[1]["remaining"], 99.0);
         assert_eq!(buckets[2]["remaining"], 2.0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Global HTTP proxy (pi's settings.json `httpProxy`)
+// ---------------------------------------------------------------------------
+
+pub async fn http_proxy(State(state): State<Arc<AppState>>) -> Response {
+    let config = state.config.clone();
+    match blocking(move || settings::http_proxy_settings(&config)).await {
+        Ok(value) => no_store(value),
+        Err(response) => response,
+    }
+}
+
+pub async fn set_http_proxy(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(enabled) = body.get("enabled").and_then(Value::as_bool) else {
+        return bad_request("enabled must be a boolean");
+    };
+    let proxy = if enabled {
+        let value = body.get("httpProxy").and_then(Value::as_str).unwrap_or("");
+        if value.trim().is_empty() {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                Json(json!({"reason": "proxy-required", "error": "A proxy URL is required"})),
+            )
+                .into_response();
+        }
+        let Some(parsed) = settings::parse_proxy_url(value) else {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                Json(json!({"reason": "invalid-proxy", "error": "Invalid proxy URL"})),
+            )
+                .into_response();
+        };
+        Some(parsed)
+    } else {
+        None
+    };
+    let config = state.config.clone();
+    match blocking(move || settings::write_http_proxy(&config, proxy.as_deref())).await {
+        Ok(Ok(value)) => {
+            // New sessions get the proxy; a running one keeps the client it
+            // opened with, as a running pi keeps its dispatcher.
+            state.agents.refresh_http_client();
+            no_store(value)
+        }
+        Ok(Err(error)) => internal(error),
+        Err(response) => response,
     }
 }

@@ -3184,3 +3184,9 @@ select.mcp-add-input {
     border-radius: 0;
   }
 }
+
+.settings-builtin-tools {
+  flex-wrap: wrap;
+  max-width: 420px;
+  font-family: var(--font-mono);
+}

@@ -41,6 +41,8 @@ pub struct CodemodeInlineBudgetSetting {
 pub struct ToolSettings {
     pub is_windows: bool,
     pub power_shell_enabled: bool,
+    /// The built-in tools the global `defaultTools` starts sessions with.
+    pub builtin_tools: Vec<String>,
     pub codemode: String,
     pub codemode_mode: CodemodeModeSetting,
     pub codemode_inline_budget: CodemodeInlineBudgetSetting,
@@ -388,36 +390,192 @@ pub fn effective_retry_settings(config: &Config, cwd: &Path) -> RetrySettings {
     }
 }
 
-pub fn tools_settings(config: &Config) -> ToolSettings {
-    let settings = read_settings(config);
-    let default_tools = settings
+/// pi's built-in tools, in the order Settings lists them.
+pub const SETTINGS_BUILTIN_TOOLS: [&str; 7] =
+    ["read", "grep", "find", "ls", "edit", "write", "bash"];
+/// The tools a session starts with when `defaultTools` is absent.
+const DEFAULT_BUILTIN_TOOLS: [&str; 4] = ["read", "bash", "edit", "write"];
+const SHELL_TOOLS: [&str; 2] = ["bash", "powershell"];
+
+/// A `+name` / `-name` entry of `defaultTools`, which adjusts the defaults
+/// instead of replacing them.
+fn is_tool_modifier(entry: &str) -> bool {
+    entry.starts_with('+') || entry.starts_with('-')
+}
+
+fn default_tool_entries(settings: &Map<String, Value>) -> Option<Vec<String>> {
+    settings
         .get("defaultTools")
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let codemode = if default_tools
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+}
+
+/// The tools a `defaultTools` list selects, by pi's rule: plain names replace
+/// the defaults, then each `+name` adds and each `-name` removes a tool, in
+/// list order. An empty list selects no tools.
+fn resolve_default_tool_entries(entries: &[String]) -> Vec<String> {
+    let plain: Vec<String> = entries
         .iter()
-        .any(|tool| *tool == "+codemode" || *tool == "codemode")
+        .filter(|entry| !is_tool_modifier(entry))
+        .cloned()
+        .collect();
+    let mut tools = if !plain.is_empty() || entries.is_empty() {
+        plain
+    } else {
+        DEFAULT_BUILTIN_TOOLS
+            .iter()
+            .map(|name| name.to_string())
+            .collect()
+    };
+    for entry in entries {
+        if !is_tool_modifier(entry) {
+            continue;
+        }
+        let name = &entry[1..];
+        if name.is_empty() {
+            continue;
+        }
+        let index = tools.iter().position(|tool| tool == name);
+        if entry.starts_with('+') {
+            if index.is_none() {
+                tools.push(name.to_string());
+            }
+        } else if let Some(index) = index {
+            tools.remove(index);
+        }
+    }
+    tools
+}
+
+fn resolved_default_tools(entries: Option<&[String]>) -> Vec<String> {
+    match entries {
+        Some(entries) => resolve_default_tool_entries(entries),
+        None => DEFAULT_BUILTIN_TOOLS
+            .iter()
+            .map(|name| name.to_string())
+            .collect(),
+    }
+}
+
+/// The built-in tools a resolved `defaultTools` list selects, with `bash` as
+/// the shell slot on Windows whichever shell name the list uses.
+pub fn builtin_tools_of(entries: Option<&[String]>, is_windows: bool) -> Vec<String> {
+    let tools = resolved_default_tools(entries);
+    let shells: &[&str] = if is_windows { &SHELL_TOOLS } else { &["bash"] };
+    SETTINGS_BUILTIN_TOOLS
+        .iter()
+        .filter(|name| {
+            if **name == "bash" {
+                shells
+                    .iter()
+                    .any(|shell| tools.iter().any(|tool| tool.as_str() == *shell))
+            } else {
+                tools.iter().any(|tool| tool == *name)
+            }
+        })
+        .map(|name| name.to_string())
+        .collect()
+}
+
+/// The `defaultTools` entries that start sessions with exactly `selected` of
+/// the built-in tools, every other entry kept: beside another plain name the
+/// built-ins are plain names too, else they are `-name` / `+name` against pi's
+/// defaults. `None` means pi's defaults alone select this, so the key goes.
+fn with_builtin_tools(
+    entries: Option<&[String]>,
+    selected: &[String],
+    is_windows: bool,
+) -> Option<Vec<String>> {
+    let resolved = resolved_default_tools(entries);
+    let shell = if resolved.iter().any(|tool| tool == "powershell") {
+        "powershell"
+    } else {
+        "bash"
+    };
+    let mut managed: Vec<&str> = SETTINGS_BUILTIN_TOOLS.to_vec();
+    if is_windows {
+        managed.extend(SHELL_TOOLS);
+    }
+    let kept: Vec<String> = entries
+        .unwrap_or(&[])
+        .iter()
+        .filter(|entry| {
+            let name = if is_tool_modifier(entry) {
+                &entry[1..]
+            } else {
+                entry.as_str()
+            };
+            !managed.contains(&name)
+        })
+        .cloned()
+        .collect();
+    let wanted: Vec<String> = SETTINGS_BUILTIN_TOOLS
+        .iter()
+        .filter(|name| selected.iter().any(|tool| tool == *name))
+        .map(|name| {
+            if *name == "bash" {
+                shell.to_string()
+            } else {
+                (*name).to_string()
+            }
+        })
+        .collect();
+    if kept.iter().any(|entry| !is_tool_modifier(entry)) {
+        let mut next = wanted;
+        next.extend(kept);
+        return Some(next);
+    }
+    let mut next = kept;
+    next.extend(
+        DEFAULT_BUILTIN_TOOLS
+            .iter()
+            .filter(|name| !wanted.iter().any(|tool| tool == *name))
+            .map(|name| format!("-{name}")),
+    );
+    next.extend(
+        wanted
+            .iter()
+            .filter(|name| !DEFAULT_BUILTIN_TOOLS.contains(&name.as_str()))
+            .map(|name| format!("+{name}")),
+    );
+    (!next.is_empty()).then_some(next)
+}
+
+pub fn tools_settings(config: &Config) -> ToolSettings {
+    let value = read_settings(config);
+    let settings = value.as_object();
+    let default_tools = settings.and_then(default_tool_entries);
+    let resolved = resolved_default_tools(default_tools.as_deref());
+    let codemode = if resolved
+        .iter()
+        .any(|tool| tool == "+codemode" || tool == "codemode")
     {
         "always".to_string()
     } else {
         "automatic".to_string()
     };
     let codemode_mode = settings
-        .get("codemode")
+        .and_then(|settings| settings.get("codemode"))
         .and_then(|value| value.get("mode"))
         .and_then(Value::as_str)
         .unwrap_or("on");
     let codemode_inline_budget = settings
-        .get("codemode")
+        .and_then(|settings| settings.get("codemode"))
         .and_then(|value| value.get("inlineBudget"))
         .and_then(Value::as_u64);
     ToolSettings {
         is_windows: cfg!(windows),
         power_shell_enabled: settings
-            .get("powershell")
+            .and_then(|settings| settings.get("powershell"))
             .and_then(Value::as_bool)
             .unwrap_or(cfg!(windows)),
+        builtin_tools: builtin_tools_of(default_tools.as_deref(), cfg!(windows)),
         codemode,
         codemode_mode: CodemodeModeSetting {
             value: if codemode_mode == "only" {
@@ -437,8 +595,33 @@ pub fn tools_settings(config: &Config) -> ToolSettings {
 
 pub fn update_tools_settings(config: &Config, body: &Value) -> Result<ToolSettings> {
     update_settings(config, |settings| {
-        if let Some(enabled) = body.get("powerShellEnabled").and_then(Value::as_bool) {
+        // The UI sends `enabled` (as upstream does); `powerShellEnabled` is
+        // kept for callers that name the field in full.
+        if let Some(enabled) = body
+            .get("enabled")
+            .or_else(|| body.get("powerShellEnabled"))
+            .and_then(Value::as_bool)
+        {
             settings.insert("powershell".into(), Value::Bool(enabled));
+        }
+        if let Some(selected) = body.get("builtinTools").and_then(Value::as_array) {
+            let selected: Vec<String> = selected
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            match with_builtin_tools(
+                default_tool_entries(settings).as_deref(),
+                &selected,
+                cfg!(windows),
+            ) {
+                Some(next) => {
+                    settings.insert("defaultTools".into(), json!(next));
+                }
+                None => {
+                    settings.remove("defaultTools");
+                }
+            }
         }
         if let Some(codemode) = body.get("codemode").and_then(Value::as_str) {
             let mut tools = settings
@@ -948,5 +1131,224 @@ mod retry_tests {
         assert_eq!(retry.max_retries, 3);
         assert_eq!(retry.base_delay_ms, 2_000);
         assert_eq!(retry.provider_max_retries, 2, "1.6 rounds to 2");
+    }
+}
+
+#[cfg(test)]
+mod tools_tests {
+    use super::*;
+
+    fn names(items: &[&str]) -> Vec<String> {
+        items.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn builtin_tools_resolve_pi_defaults_and_modifiers() {
+        assert_eq!(
+            builtin_tools_of(None, false),
+            names(&["read", "edit", "write", "bash"])
+        );
+        // An empty list is a choice: no tools, not pi's defaults.
+        assert_eq!(builtin_tools_of(Some(&[]), false), Vec::<String>::new());
+        let plain = names(&["read", "grep", "+codemode"]);
+        assert_eq!(
+            builtin_tools_of(Some(&plain), false),
+            names(&["read", "grep"])
+        );
+        let modifiers = names(&["-edit", "-write", "+ls"]);
+        assert_eq!(
+            builtin_tools_of(Some(&modifiers), false),
+            names(&["read", "ls", "bash"])
+        );
+        // Windows counts either shell name for the one bash slot.
+        let powershell = names(&["read", "powershell"]);
+        assert_eq!(
+            builtin_tools_of(Some(&powershell), true),
+            names(&["read", "bash"])
+        );
+    }
+
+    #[test]
+    fn writing_builtin_tools_keeps_other_entries_and_pi_defaults() {
+        // Selecting pi's defaults alone removes the key.
+        assert_eq!(
+            with_builtin_tools(None, &names(&["read", "bash", "edit", "write"]), false),
+            None
+        );
+        // A subset is written against the defaults, with +codemode kept.
+        let entries = names(&["+codemode"]);
+        assert_eq!(
+            with_builtin_tools(Some(&entries), &names(&["read"]), false),
+            Some(names(&["+codemode", "-bash", "-edit", "-write"]))
+        );
+        // Beside another plain name, the built-ins are plain names too.
+        let entries = names(&["mcp__docs__search"]);
+        assert_eq!(
+            with_builtin_tools(Some(&entries), &names(&["read", "grep"]), false),
+            Some(names(&["read", "grep", "mcp__docs__search"]))
+        );
+        // A Windows list with powershell keeps that shell when bash is selected.
+        let entries = names(&["read", "powershell", "edit", "write"]);
+        assert_eq!(
+            with_builtin_tools(Some(&entries), &names(&["read", "bash"]), true),
+            Some(names(&["-bash", "-edit", "-write", "+powershell"]))
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// pi's global `httpProxy` (Settings › Network proxy)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpProxySources {
+    /// Where the HTTP proxy comes from: an environment variable's name,
+    /// `settings`, or `direct`.
+    pub http: String,
+    pub https: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpProxySettings {
+    pub enabled: bool,
+    /// The saved address without credentials, which never leave the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_address: Option<String>,
+    pub sources: HttpProxySources,
+}
+
+/// A proxy URL the HTTP clients accept, normalized (`socks:` → `socks5:`).
+pub fn parse_proxy_url(value: &str) -> Option<String> {
+    pi_star_ai::http::parse_proxy_url(value)
+}
+
+/// The saved `httpProxy`, when it is a URL the HTTP clients accept.
+pub fn http_proxy(config: &Config) -> Option<String> {
+    read_settings(config)
+        .get("httpProxy")
+        .and_then(Value::as_str)
+        .and_then(pi_star_ai::http::parse_proxy_url)
+}
+
+/// Apply the saved proxy to new HTTP clients. Called at startup and after a
+/// save; an environment variable still wins per protocol.
+pub fn apply_http_proxy(config: &Config) {
+    pi_star_ai::http::set_settings_http_proxy(http_proxy(config));
+}
+
+/// Whether a proxy environment variable names a proxy. Those win over the
+/// settings file, as they do for pi.
+pub fn proxy_environment_set() -> bool {
+    [
+        "http_proxy",
+        "HTTP_PROXY",
+        "https_proxy",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+    ]
+    .iter()
+    .any(|key| std::env::var_os(key).is_some())
+}
+
+fn proxy_env_source(protocol: &str) -> Option<String> {
+    let upper = format!("{}_PROXY", protocol.to_uppercase());
+    let lower = format!("{protocol}_proxy");
+    [lower, upper]
+        .into_iter()
+        .find(|key| std::env::var_os(key).is_some())
+}
+
+fn proxy_source(protocol: &str, from_settings: bool) -> String {
+    match proxy_env_source(protocol) {
+        Some(key) => key,
+        None if from_settings => "settings".to_string(),
+        None => "direct".to_string(),
+    }
+}
+
+pub fn http_proxy_settings(config: &Config) -> HttpProxySettings {
+    let saved = http_proxy(config);
+    let display_address = saved.as_deref().and_then(|value| {
+        let url = pi_star_ai::http::Url::parse(value).ok()?;
+        let host = url.host_str()?;
+        let port = url
+            .port()
+            .map(|port| format!(":{port}"))
+            .unwrap_or_default();
+        Some(format!("{}://{host}{port}", url.scheme()))
+    });
+    HttpProxySettings {
+        enabled: saved.is_some(),
+        display_address,
+        sources: HttpProxySources {
+            http: proxy_source("http", saved.is_some()),
+            https: proxy_source("https", saved.is_some()),
+        },
+    }
+}
+
+/// Save or remove the global `httpProxy` and apply it to new clients.
+pub fn write_http_proxy(config: &Config, proxy: Option<&str>) -> Result<HttpProxySettings> {
+    let normalized = match proxy {
+        Some(value) => Some(
+            pi_star_ai::http::parse_proxy_url(value).ok_or_else(|| anyhow!("Invalid proxy URL"))?,
+        ),
+        None => None,
+    };
+    update_settings(config, |settings| {
+        match &normalized {
+            Some(value) => {
+                settings.insert("httpProxy".into(), Value::String(value.clone()));
+            }
+            None => {
+                settings.remove("httpProxy");
+            }
+        }
+        Ok(())
+    })?;
+    pi_star_ai::http::set_settings_http_proxy(normalized);
+    Ok(http_proxy_settings(config))
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::*;
+
+    fn config(dir: &Path) -> Config {
+        Config::new(Some(dir.to_path_buf()), None).unwrap()
+    }
+
+    #[test]
+    fn http_proxy_settings_read_the_global_key_without_credentials() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = config(temp.path());
+        write_http_proxy(&config, Some("socks://user:secret@127.0.0.1:1080")).unwrap();
+        let settings = http_proxy_settings(&config);
+        assert!(settings.enabled);
+        // The display address drops the credentials; the saved URL keeps them.
+        assert_eq!(
+            settings.display_address.as_deref(),
+            Some("socks5://127.0.0.1:1080")
+        );
+        assert_eq!(
+            read_settings(&config)["httpProxy"],
+            "socks5://user:secret@127.0.0.1:1080"
+        );
+        // Switching off removes the key.
+        write_http_proxy(&config, None).unwrap();
+        assert!(!http_proxy_settings(&config).enabled);
+        assert!(read_settings(&config).get("httpProxy").is_none());
+    }
+
+    #[test]
+    fn an_invalid_proxy_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = config(temp.path());
+        assert!(write_http_proxy(&config, Some("ftp://proxy:21")).is_err());
+        assert!(write_http_proxy(&config, Some("http://proxy:8080/pac.js")).is_err());
+        assert!(read_settings(&config).get("httpProxy").is_none());
     }
 }

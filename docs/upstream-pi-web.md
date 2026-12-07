@@ -450,7 +450,13 @@ plugins):
 - the directory picker keeps a path typed while its opening listing was still in flight, and only
   the newest listing's answer applies;
 - the web login page's password field has an eye toggle ("Show/Hide password"), which keeps the
-  caret in the field on a phone; the eye icons are shared with Settings' secret fields.
+  caret in the field on a phone; the eye icons are shared with Settings' secret fields;
+- Settings › Chat offers pi's built-in tools (`read`, `grep`, `find`, `ls`, `edit`, `write`,
+  `bash`) as switches over the global `defaultTools` (upstream 0.14's `4ce18f38`), keeping Code
+  mode, extension tools and modifier entries;
+- Settings › Chat saves pi's global `httpProxy` (upstream 0.19's `46ae7469`): an HTTP, HTTPS or
+  SOCKS5 proxy origin, applied to the Rust clients and the `pi` child, with the environment
+  variables still winning per protocol.
 
 Not ported from the same window: multi-word `#` session search (pi-star's token stops at
 whitespace, so a later `#` already starts its own query), Korean locale, the kept-file-tabs perf

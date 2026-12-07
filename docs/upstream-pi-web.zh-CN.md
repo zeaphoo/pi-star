@@ -390,7 +390,12 @@ f6c8699 feat(models) provider 名称    8d2fb36 fix(chat) 粘贴
   “Already exists”，不再覆盖先写入的那份；
 - 目录选择器打开时的旧列表晚到，不再覆盖用户已输入的路径，且只有最新一次列表生效；
 - Web 登录页密码框新增眼睛按钮（“显示/隐藏密码”），手机上点击不丢焦点和键盘；眼睛图标
-  与设置里的密钥输入共用。
+  与设置里的密钥输入共用；
+- 设置 › Chat 用开关编辑 pi 的内置工具（`read`、`grep`、`find`、`ls`、`edit`、`write`、
+  `bash`）到全局 `defaultTools`（上游 0.14 的 `4ce18f38`），保留 Code mode、扩展工具和
+  修饰条目；
+- 设置 › Chat 保存 pi 的全局 `httpProxy`（上游 0.19 的 `46ae7469`）：HTTP、HTTPS 或
+  SOCKS5 代理地址，同时作用于 Rust 客户端与 `pi` 子进程，环境变量仍按协议优先。
 
 同一窗口内未移植：多词 `#` 会话搜索（pi-star 的 token 到空白即止，后出现的 `#` 本来就会开始
 自己的查询）、韩语、文件标签保活性能项、就地编辑（ADR 0009）与 Web cards（ADR 0008）。

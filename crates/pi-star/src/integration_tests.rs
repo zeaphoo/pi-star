@@ -2679,6 +2679,93 @@ async fn models_refresh_and_tools_settings_keep_their_contract() {
     assert_eq!(body["codemodeMode"]["value"], "only");
     assert_eq!(body["codemodeInlineBudget"]["value"], 1234);
 
+    // Built-in tools are the global defaultTools, written against pi's
+    // defaults so +codemode and other entries stay.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("PUT")
+            .uri("/api/tools/settings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"builtinTools": ["read", "grep"]}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["builtinTools"], json!(["read", "grep"]));
+    assert_eq!(body["codemode"], "always");
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("PUT")
+            .uri("/api/tools/settings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"builtinTools": ["read", "not-a-tool"]}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The global proxy: saved as pi's settings.json key, displayed without
+    // credentials, and refused when it is not a proxy URL.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("PUT")
+            .uri("/api/http-proxy")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"enabled": true, "httpProxy": "socks5://user:secret@127.0.0.1:1080"})
+                    .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["enabled"], true);
+    assert_eq!(body["displayAddress"], "socks5://127.0.0.1:1080");
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("GET")
+            .uri("/api/http-proxy")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["displayAddress"], "socks5://127.0.0.1:1080");
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("PUT")
+            .uri("/api/http-proxy")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"enabled": true, "httpProxy": "ftp://x"}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["reason"], "invalid-proxy");
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("PUT")
+            .uri("/api/http-proxy")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"enabled": false}).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["enabled"], false);
+
     let (status, body) = call(
         app.clone(),
         Request::builder()

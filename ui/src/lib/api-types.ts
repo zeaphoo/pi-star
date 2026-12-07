@@ -38,9 +38,24 @@ export interface CodemodeModeSetting {
   invalid?: string;
 }
 
+export interface HttpProxySources {
+  /** Where the HTTP proxy comes from: an environment variable's name, `settings`, or `direct`. */
+  http: string;
+  https: string;
+}
+
+export interface HttpProxySettingsResponse {
+  enabled: boolean;
+  /** The saved address without credentials, for display only. */
+  displayAddress?: string;
+  sources: HttpProxySources;
+}
+
 export interface ToolSettingsResponse {
   isWindows: boolean;
   powerShellEnabled: boolean;
+  /** The built-in tools the global defaultTools starts sessions with. */
+  builtinTools: string[];
   /** "always" when the global defaultTools starts sessions with codemode active (ADR 0006). */
   codemode: McpCodemodePreference;
   /** The global `codemode.mode`. */

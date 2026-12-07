@@ -21,6 +21,7 @@ import { clearStoredDrafts } from "@/lib/draft-store";
 import { useFileIconStyle } from "@/hooks/useFileIconStyle";
 import { useFileIconTheme } from "@/hooks/useFileIconTheme";
 import { TerminalSettings } from "./TerminalSettings";
+import { HttpProxyForm } from "./HttpProxyForm";
 import { ICON_THEMES } from "@/lib/icon-themes";
 import { FileIcon, FolderIcon } from "./FileIcons";
 import { sendAgentCommand } from "@/lib/agent-client";
@@ -31,6 +32,7 @@ import {
   type NoticeSettings,
 } from "@/lib/transcript-notices";
 import type { ProjectTrustStatus, QueueModesSetting, QueueModeValue, ToolSettingsResponse } from "@/lib/api-types";
+import { SETTINGS_BUILTIN_TOOLS } from "@/lib/tool-presets";
 import {
   setLastSettingsSection,
   settingsSectionRequiresProject,
@@ -123,6 +125,8 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const [shellSettings, setShellSettings] = useState<ToolSettingsResponse | null>(null);
   const [shellSaving, setShellSaving] = useState(false);
   const [shellError, setShellError] = useState<string | null>(null);
+  const [builtinSaving, setBuiltinSaving] = useState(false);
+  const [builtinError, setBuiltinError] = useState<string | null>(null);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
   const [defaultThinkingLevel, setDefaultThinkingLevel] = useState(DEFAULT_THINKING_LEVEL);
   const [thinkingLevelSaving, setThinkingLevelSaving] = useState(false);
@@ -275,6 +279,34 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
       setQueueModeError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setQueueModeSaving(null);
+    }
+  };
+
+  const toggleBuiltinTool = async (name: string, enabled: boolean) => {
+    if (!shellSettings || builtinSaving) return;
+    const current = shellSettings.builtinTools;
+    const next = enabled
+      ? (current.includes(name) ? current : [...current, name])
+      : current.filter((tool) => tool !== name);
+    setBuiltinSaving(true);
+    setBuiltinError(null);
+    try {
+      const response = await fetch("/api/tools/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ builtinTools: next }),
+      });
+      const data = await response.json() as ToolSettingsResponse & { error?: string };
+      if (!response.ok || data.error) throw new Error(data.error ?? `HTTP ${response.status}`);
+      setShellSettings(data);
+      if (sessionId) {
+        await sendAgentCommand(sessionId, { type: "reload" });
+        onSessionReloaded();
+      }
+    } catch (cause) {
+      setBuiltinError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBuiltinSaving(false);
     }
   };
 
@@ -563,6 +595,26 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         {noticesError && <p role="alert" className="settings-general-error">{noticesError}</p>}
       </section>
 
+      <section className="settings-general-section" aria-label={t("settings.builtinTools")}>
+        <h3 className="settings-general-heading">{t("settings.builtinTools")}</h3>
+        <p id="settings-builtin-tools-description" className="settings-general-description">{t("settings.builtinToolsDescription")}</p>
+        <div className="settings-send-mode-options settings-builtin-tools" role="group" aria-label={t("settings.builtinTools")} aria-describedby="settings-builtin-tools-description">
+          {SETTINGS_BUILTIN_TOOLS.map((name) => (
+            <label key={name} className="settings-send-mode-option">
+              <input
+                type="checkbox"
+                checked={shellSettings?.builtinTools.includes(name) ?? false}
+                disabled={builtinSaving || !shellSettings}
+                onChange={(event) => void toggleBuiltinTool(name, event.target.checked)}
+                className="sr-only"
+              />
+              <span className="settings-send-mode-label">{name === "bash" && shellSettings?.powerShellEnabled ? "powershell" : name}</span>
+            </label>
+          ))}
+        </div>
+        {builtinError && <p role="alert" className="settings-general-error">{builtinError}</p>}
+      </section>
+
       {shellSettings?.isWindows && (
         <section className="settings-general-section">
           <h3 className="settings-general-heading">{t("settings.shellTool")}</h3>
@@ -579,6 +631,10 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
           {shellError && <p role="alert" className="settings-general-error">{shellError}</p>}
         </section>
       )}
+
+      <section className="settings-general-section">
+        <HttpProxyForm label={t("settings.httpProxy")} />
+      </section>
 
     </>
   );

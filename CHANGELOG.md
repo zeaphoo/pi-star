@@ -17,6 +17,11 @@
   reached from another device.
 - **Caret in the composer on page load** — on a desktop, opening the app puts the cursor in the
   message box once per page.
+- **Built-in tools in Settings** — read, grep, find, ls, edit, write and bash switches edit the
+  global `defaultTools`; sessions on the configured tool preset start with exactly these, while
+  Code mode, extension tools and other entries stay.
+- **Network proxy** — Settings saves a global HTTP, HTTPS or SOCKS5 proxy to pi's `settings.json`
+  and says when an environment variable overrides it; new sessions use it in both engines.
 
 ### Changed
 
@@ -49,6 +54,8 @@
 - **归档全部会话**：项目菜单可一次归档该项目所有仍活跃的会话，与“7 天前”一样跳过固定、运行中和未读的会话，并支持撤销。
 - **登录页显示密码**：密码框旁新增眼睛按钮，显示/隐藏已输入内容，点击不移动光标、不收起手机键盘；从其他设备访问时更好用。
 - **打开即聚焦输入框**：桌面端打开应用时光标直接落在消息框，每页一次。
+- **设置里的内置工具**：read、grep、find、ls、edit、write、bash 七个开关直接编辑全局 `defaultTools`；工具菜单选 configured 的会话就以这些工具启动，Code mode、扩展工具和其他条目保持不变。
+- **网络代理**：设置可把 HTTP、HTTPS 或 SOCKS5 代理保存到 pi 的 `settings.json`，并提示哪个环境变量覆盖了它；两套引擎的新会话都会使用。
 
 **变更**
 

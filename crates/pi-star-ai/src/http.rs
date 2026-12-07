@@ -6,7 +6,7 @@
 //! provider request through a shared dispatcher that:
 //!
 //! * resolves `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` (with
-//!   wildcard and `host:port` matching), rejecting SOCKS/PAC URLs; and
+//!   wildcard and `host:port` matching), rejecting PAC URLs; and
 //! * closes idle pooled connections after a configurable timeout.
 //!
 //! `reqwest` honours proxy env vars on its own, but the explicit resolution
@@ -31,7 +31,52 @@ pub const HTTP_IDLE_TIMEOUT_CHOICES: &[(&str, i64)] = &[
 
 /// Native `UNSUPPORTED_PROXY_PROTOCOL_MESSAGE`.
 pub const UNSUPPORTED_PROXY_PROTOCOL_MESSAGE: &str =
-    "Unsupported proxy protocol. SOCKS and PAC proxy URLs are not supported; use an HTTP or HTTPS proxy URL.";
+    "Unsupported proxy protocol. PAC proxy URLs are not supported; use an HTTP, HTTPS or SOCKS5 proxy URL.";
+
+/// The global `httpProxy` from pi's settings.json, applied when no proxy
+/// environment variable names one: the pi CLI does the same by filling
+/// `HTTP_PROXY`/`HTTPS_PROXY` from the setting.
+static SETTINGS_HTTP_PROXY: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Set the settings-file proxy new clients should use. `None` removes it.
+pub fn set_settings_http_proxy(proxy: Option<String>) {
+    let mut guard = SETTINGS_HTTP_PROXY
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *guard = proxy;
+}
+
+pub fn settings_http_proxy() -> Option<String> {
+    SETTINGS_HTTP_PROXY
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// A proxy URL the HTTP clients accept: an HTTP/HTTPS proxy origin, or a
+/// SOCKS proxy (`socks:` is normalized to `socks5:`). `None` for anything
+/// else, including a PAC file and a URL with a path or query.
+pub fn parse_proxy_url(value: &str) -> Option<String> {
+    let text = value.trim();
+    let url = Url::parse(text).ok()?;
+    match url.scheme() {
+        "http" | "https" => {
+            // Undici's HTTP proxy client takes an origin, and reqwest reads the
+            // same value as one.
+            if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+                return None;
+            }
+        }
+        "socks5" | "socks5h" => {}
+        "socks" => {
+            let rest = text.strip_prefix("socks:")?;
+            return parse_proxy_url(&format!("socks5:{rest}"));
+        }
+        _ => return None,
+    }
+    url.host_str()?;
+    Some(text.to_string())
+}
 
 /// The User-Agent rpi sends on provider requests (native `getPiUserAgent`).
 pub fn user_agent() -> String {
@@ -167,6 +212,11 @@ pub fn resolve_http_proxy_url_for_target(
         proxy = get_proxy_env(env, "all_proxy");
     }
     if proxy.is_empty() {
+        // The settings file fills in only when no environment variable does,
+        // as pi's `applyHttpProxySettings()` does with `??=`.
+        proxy = settings_http_proxy().unwrap_or_default();
+    }
+    if proxy.is_empty() {
         return Ok(None);
     }
     if !proxy.contains("://") {
@@ -175,7 +225,7 @@ pub fn resolve_http_proxy_url_for_target(
 
     let proxy_url = Url::parse(&proxy).map_err(|e| format!("invalid proxy URL {proxy:?}: {e}"))?;
     match proxy_url.scheme() {
-        "http" | "https" => Ok(Some(proxy_url)),
+        "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h" => Ok(Some(proxy_url)),
         other => Err(format!("{UNSUPPORTED_PROXY_PROTOCOL_MESSAGE} Got {other}:")),
     }
 }
@@ -259,10 +309,57 @@ mod tests {
     }
 
     #[test]
-    fn rejects_socks() {
+    fn accepts_socks5_and_rejects_pac() {
         let e = env(&[("https_proxy", "socks5://proxy:1080")]);
-        let err = resolve_http_proxy_url_for_target("https://x.test", Some(&e)).unwrap_err();
-        assert!(err.contains("SOCKS"));
+        let url = resolve_http_proxy_url_for_target("https://x.test", Some(&e))
+            .unwrap()
+            .unwrap();
+        assert_eq!(url.scheme(), "socks5");
+        let pac = env(&[("https_proxy", "pac+http://proxy/pac.js")]);
+        let err = resolve_http_proxy_url_for_target("https://x.test", Some(&pac)).unwrap_err();
+        assert!(err.contains("Unsupported proxy protocol"));
+    }
+
+    #[test]
+    fn a_settings_proxy_is_used_when_no_environment_variable_names_one() {
+        set_settings_http_proxy(Some("socks5://127.0.0.1:1080".into()));
+        let none = env(&[]);
+        let url = resolve_http_proxy_url_for_target("https://x.test", Some(&none))
+            .unwrap()
+            .unwrap();
+        assert_eq!(url.as_str(), "socks5://127.0.0.1:1080");
+        // An environment variable still wins.
+        let e = env(&[("https_proxy", "http://proxy:8080")]);
+        let url = resolve_http_proxy_url_for_target("https://x.test", Some(&e))
+            .unwrap()
+            .unwrap();
+        assert_eq!(url.scheme(), "http");
+        set_settings_http_proxy(None);
+    }
+
+    #[test]
+    fn proxy_urls_are_http_https_or_socks() {
+        assert_eq!(
+            parse_proxy_url("http://127.0.0.1:7890"),
+            Some("http://127.0.0.1:7890".into())
+        );
+        assert_eq!(
+            parse_proxy_url("https://proxy:8443/"),
+            Some("https://proxy:8443/".into())
+        );
+        assert_eq!(
+            parse_proxy_url("socks5://127.0.0.1:1080"),
+            Some("socks5://127.0.0.1:1080".into())
+        );
+        assert_eq!(
+            parse_proxy_url("socks://127.0.0.1:1080"),
+            Some("socks5://127.0.0.1:1080".into())
+        );
+        // A path, a PAC file and an unknown scheme are refused.
+        assert_eq!(parse_proxy_url("http://proxy:8080/pac.js"), None);
+        assert_eq!(parse_proxy_url("pac+http://proxy/pac.js"), None);
+        assert_eq!(parse_proxy_url("ftp://proxy:21"), None);
+        assert_eq!(parse_proxy_url("not a url"), None);
     }
 
     #[test]

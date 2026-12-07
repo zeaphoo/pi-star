@@ -1178,7 +1178,7 @@ pub async fn auto_name(
             let generated = tokio::time::timeout(
                 std::time::Duration::from_secs(90),
                 pi_star_core::session_title::generate_title(
-                    state.agents.client.clone(),
+                    state.agents.http_client(),
                     model,
                     &session.entries,
                 ),

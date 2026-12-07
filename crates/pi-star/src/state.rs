@@ -116,6 +116,9 @@ impl AppState {
                 roots.add(project_root);
             }
         }
+        // Before any client exists: the global proxy the settings file names,
+        // which an environment variable still overrides per protocol.
+        pi_star_core::settings::apply_http_proxy(&config);
         let agents = Arc::new(AgentRegistry::new(config.clone(), roots.clone()));
         let pi_rpc = Arc::new(PiRpcRegistry::new(config.clone()));
         let subagent_settings = pi_star_core::settings::subagent_settings(&config);

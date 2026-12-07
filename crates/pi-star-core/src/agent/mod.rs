@@ -27,6 +27,19 @@ use crate::session::{read_session, session_settings};
 
 use harness_backend::HarnessBackend;
 
+/// The provider client: a long timeout, and the global `httpProxy` when no
+/// proxy environment variable names one (those keep their own precedence).
+fn build_http_client() -> reqwest::Client {
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(600));
+    if !crate::settings::proxy_environment_set()
+        && let Some(proxy) = pi_star_ai::http::settings_http_proxy()
+        && let Ok(proxy) = reqwest::Proxy::all(&proxy)
+    {
+        builder = builder.proxy(proxy);
+    }
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
 pub struct AgentRegistry {
     runtimes: Mutex<HashMap<String, Arc<SessionRuntime>>>,
     completion: Mutex<Option<Arc<dyn Fn(&str, Option<&str>) + Send + Sync>>>,
@@ -36,15 +49,14 @@ pub struct AgentRegistry {
     subagents: OnceCell<Arc<crate::subagent_runtime::SubagentController>>,
     pub config: Config,
     pub roots: Arc<AllowedRoots>,
-    pub client: reqwest::Client,
+    /// The provider HTTP client, rebuilt when the global proxy changes so new
+    /// sessions use it (a session keeps the client it opened with).
+    client: std::sync::RwLock<reqwest::Client>,
 }
 
 impl AgentRegistry {
     pub fn new(config: Config, roots: Arc<AllowedRoots>) -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(600))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+        let client = std::sync::RwLock::new(build_http_client());
         Self {
             runtimes: Mutex::new(HashMap::new()),
             completion: Mutex::new(None),
@@ -101,6 +113,23 @@ impl AgentRegistry {
         self.open_path(&path)
     }
 
+    /// The client a session opened now should use.
+    pub fn http_client(&self) -> reqwest::Client {
+        self.client
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Rebuild the provider client after the global proxy changed. Sessions
+    /// already open keep the client they started with.
+    pub fn refresh_http_client(&self) {
+        *self
+            .client
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = build_http_client();
+    }
+
     pub fn open_path(self: &Arc<Self>, path: &Path) -> Result<Arc<SessionRuntime>> {
         self.open_path_with(path, harness_backend::HarnessResources::default())
     }
@@ -126,7 +155,7 @@ impl AgentRegistry {
             cwd,
             config: self.config.clone(),
             roots: self.roots.clone(),
-            client: self.client.clone(),
+            client: self.http_client(),
             registry: Arc::downgrade(self),
             resources,
             max_subagents: Mutex::new(*self.max_subagents.lock()),

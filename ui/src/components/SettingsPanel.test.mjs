@@ -7,10 +7,30 @@ const panelSource = await readFile(new URL("./SettingsPanel.tsx", import.meta.ur
 const appShellSource = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 const terminalSource = await readFile(new URL("./TerminalSettings.tsx", import.meta.url), "utf8");
 const loginSource = await readFile(new URL("../app/login/page.tsx", import.meta.url), "utf8");
+const proxySource = await readFile(new URL("./HttpProxyForm.tsx", import.meta.url), "utf8");
 
 test("the trust dialog Settings › MCP opens stacks above Settings", () => {
   const zIndex = (selector) => Number(cssSource.match(new RegExp(`\\${selector} \\{[^}]*z-index: (\\d+);`))?.[1]);
   assert.ok(zIndex(".project-trust-backdrop") > zIndex(".settings-dialog-backdrop"));
+});
+
+test("Settings › General switches the built-in tools the configured preset starts with", () => {
+  // The row edits the global defaultTools through /api/tools/settings, and the
+  // composer's configured preset keeps following it.
+  assert.match(panelSource, /SETTINGS_BUILTIN_TOOLS\.map/);
+  assert.match(panelSource, /body: JSON\.stringify\(\{ builtinTools: next \}\)/);
+  assert.match(panelSource, /t\("settings\.builtinTools"\)/);
+  assert.match(cssSource, /\.settings-builtin-tools \{[^}]*flex-wrap: wrap/);
+});
+
+test("Settings › Chat offers the global network proxy", () => {
+  assert.match(panelSource, /<HttpProxyForm label=\{t\("settings\.httpProxy"\)\}/);
+  // Switching on only opens the field; a save sends the whole address, and the
+  // server's refusal reasons name the field to fix.
+  assert.match(proxySource, /fetch\("\/api\/http-proxy", \{[\s\S]*method: "PUT"/);
+  assert.match(proxySource, /reason === "proxy-required" \|\| reason === "invalid-proxy"/);
+  // The display address comes from the server without credentials.
+  assert.match(proxySource, /const savedAddress = settings\?\.displayAddress \?\? ""/);
 });
 
 test("the login page returns only to a destination safeLoginDestination() accepts", () => {

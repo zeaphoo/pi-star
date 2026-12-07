@@ -129,6 +129,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(routes::settings::tools).put(routes::settings::set_tools),
         )
         .route(
+            "/http-proxy",
+            get(routes::settings::http_proxy).put(routes::settings::set_http_proxy),
+        )
+        .route(
             "/notices",
             get(routes::settings::notices).put(routes::settings::set_notices),
         )
