@@ -236,3 +236,13 @@ test("the layout switch is its own cell, divided from search on its right", asyn
   const search = source.indexOf('ref={searchButtonRef}');
   assert.ok(mode !== -1 && search !== -1 && mode < search, "the switch sits before search");
 });
+
+test("the session list's touch layout follows the same query as the file tree's rows", async () => {
+  // The CSS row tokens switch on (max-width: 640px), (pointer: coarse); the
+  // list's JS heights must use that query too, or a tablet wider than 640px
+  // draws 28px session rows beside the file tree's 36px ones.
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 640px\), \(pointer: coarse\)/);
+  assert.match(source, /const touchRows = useTouchRows\(\)/);
+  assert.match(source, /const treeLayout = touchRows \? "mobile" : "desktop"/);
+});

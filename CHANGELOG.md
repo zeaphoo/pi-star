@@ -39,6 +39,8 @@
   `A.txt` on a case-insensitive disk) overwrite each other.
 - **Folder picker** — a path typed while the picker is opening is no longer replaced by its late
   answer.
+- **Sidebar rows on touch screens** — a tablet or touch laptop uses the finger-sized rows in both
+  lists; the session list no longer stays at desktop heights beside the file tree's touch rows.
 
 ### 中文
 
@@ -61,6 +63,7 @@
 - **MCP 设置**：带字节序标记保存的 `mcp.json` 现在能正常读取。
 - **上传**：同一次上传中同一文件的两个拼写（大小写不敏感磁盘上的 `a.txt` 与 `A.txt`）不再互相覆盖。
 - **目录选择器**：打开过程中输入的路径不再被晚到的列表结果覆盖。
+- **触屏设备上的侧栏行高**：平板或触屏笔记本的会话列表与文件树现在都使用适合手指的行高，不再一边桌面行高、一边触屏行高。
 
 ## [0.4.1] - 2026-12-05
 
