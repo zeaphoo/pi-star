@@ -30,6 +30,9 @@
   outside the project can be edited after a confirmation; symbolic links and `.git` stay refused.
   Mixed line endings are accepted and saved as the file's majority ending. A save stays in the
   editor, re-reads the file and diff, and refuses to overwrite a file that changed meanwhile.
+- **Agent conflict warning while editing** — opening the editor while an agent runs says the file
+  may change underneath. The editor and the agent keep independent locks, so the agent is never
+  paused or failed, and a real conflict still offers Reload or Copy text.
 
 ### Changed
 
@@ -100,6 +103,7 @@
 - **网络代理**：设置可把 HTTP、HTTPS 或 SOCKS5 代理保存到 pi 的 `settings.json`，并提示哪个环境变量覆盖了它；两套引擎的新会话都会使用。
 - **变更选项**：文件查看器与 Git 面板共用“变更选项”弹层，可隐藏纯空白改动，并选择单栏或并排（旧文件在左、新文件在右）；选择会记住，且不随面板宽度自动切换。
 - **文件就地编辑**：文件查看器可直接编辑单个已有文本文件（上限 4 MB），使用 CodeMirror（行号、语法高亮、搜索、撤销），加载失败时回退 textarea。工程外文件确认后可编辑，符号链接和 `.git` 仍拒绝；换行混用可编辑，保存时统一为原文件的多数换行。保存后留在编辑器并刷新内容与 diff；磁盘上已变化的文件不会被覆盖。
+- **编辑时的 Agent 冲突提示**：有 Agent 运行时进入编辑器会提示文件可能被同时修改；编辑器和 Agent 各自独立加锁，不会暂停 Agent，真冲突时仍提供重新载入或复制文本。
 
 **变更**
 

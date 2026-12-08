@@ -33,6 +33,7 @@ import { encodeFilePathForApi, getFileDirectory, getFileName, getRelativeFilePat
 import { fileVersion, fileVersionChanged } from "@/lib/file-version";
 import { injectSandboxedHtmlPolyfill } from "@/lib/html-sandbox-polyfill";
 import { HIDDEN_PAGE_GRACE_MS, usePageHiddenFor } from "@/hooks/usePageHidden";
+import { useAgentRunning } from "@/hooks/useAgentRunning";
 import { pageId } from "@/lib/page-debug";
 import { subscribe } from "@/lib/stream-bus";
 import { parsePdfPageFragment, resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLineRange, type FileLinkTarget } from "@/lib/file-links";
@@ -1326,6 +1327,7 @@ function TextFileViewer({
   const diffOptions = useDiffOptions();
   const draft = useFileDraft(filePath);
   const editing = draft !== undefined;
+  const agentRunning = useAgentRunning(editing);
   const [startingEdit, setStartingEdit] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -2180,6 +2182,11 @@ function TextFileViewer({
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+            {agentRunning && !draft.conflict && (
+              <div className="file-editor-notice" role="status">
+                {t("files.agentRunningWarning")}
               </div>
             )}
             {draft.mixedLineEndings && !draft.conflict && (

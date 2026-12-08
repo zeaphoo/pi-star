@@ -822,6 +822,7 @@ export const enLocale: LocalePlugin = {
     "files.editOutsideConfirm": "{file} is outside the project. Edit it anyway?",
     "files.outsideProject": "Outside project",
     "files.mixedLineEndings": "Mixed line endings; saving uses {ending} (the majority).",
+    "files.agentRunningWarning": "An agent is running and may edit this file. If saving reports a conflict, reload from disk or copy your text.",
     "files.notEditableSize": "Too large to edit here (max 4 MB)",
     "files.notEditableEncoding": "Not UTF-8 text: edit it elsewhere",
     "files.notEditableBinary": "Binary file: not editable here",

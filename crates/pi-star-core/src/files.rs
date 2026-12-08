@@ -423,7 +423,7 @@ fn write_text_edit_locked(
         .parent()
         .ok_or_else(|| EditWriteError::new(400, "access", "Invalid path"))?;
     let temp = parent.join(format!(".pi-edit-{}", uuid::Uuid::new_v4()));
-    let write = || -> std::io::Result<()> {
+    let write_temp = || -> std::io::Result<()> {
         let mut file = fs::OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -438,10 +438,46 @@ fn write_text_edit_locked(
                 fs::Permissions::from_mode(metadata.permissions().mode()),
             )?;
         }
-        fs::rename(&temp, path)?;
         Ok(())
     };
-    if let Err(error) = write() {
+    if let Err(error) = write_temp() {
+        let _ = fs::remove_file(&temp);
+        return Err(EditWriteError::new(500, "access", error.to_string()));
+    }
+    // Agent tools, a shell command or an external editor do not take this
+    // lock, by design: an online edit must never pause or fail an agent. Read
+    // the file once more just before the rename, so a write that landed while
+    // the temp file was staged is a conflict rather than a silent overwrite.
+    let latest = match fs::symlink_metadata(path) {
+        Ok(metadata) if !metadata.file_type().is_symlink() && metadata.is_file() => fs::read(path),
+        _ => {
+            let _ = fs::remove_file(&temp);
+            return Err(EditWriteError::new(
+                409,
+                "conflict",
+                "The file changed on disk",
+            ));
+        }
+    };
+    let latest = match latest {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            let _ = fs::remove_file(&temp);
+            return Err(EditWriteError::new(
+                409,
+                "conflict",
+                "The file changed on disk",
+            ));
+        }
+    };
+    let latest_hash = sha256_hex(&latest);
+    if !latest_hash.eq_ignore_ascii_case(base) {
+        let _ = fs::remove_file(&temp);
+        let mut error = EditWriteError::new(409, "conflict", "The file changed on disk");
+        error.sha256 = Some(latest_hash);
+        return Err(error);
+    }
+    if let Err(error) = fs::rename(&temp, path) {
         let _ = fs::remove_file(&temp);
         return Err(EditWriteError::new(500, "access", error.to_string()));
     }
@@ -1785,6 +1821,40 @@ mod tests {
         let read = read_text_for_edit(&path);
         let error = write_text_edit(&path, "bad\r\ntext\n", &read.sha256.unwrap()).unwrap_err();
         assert_eq!(error.downcast_ref::<EditWriteError>().unwrap().status, 400);
+    }
+
+    #[test]
+    fn edit_write_does_not_make_an_agent_wait_for_the_editor_lock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, "one\n").unwrap();
+        let base = read_text_for_edit(&path).sha256.unwrap();
+
+        let (locked_tx, locked_rx) = mpsc::channel();
+        let locked_path = path.clone();
+        let holder = std::thread::spawn(move || {
+            crate::file_lock::with_lock(&locked_path, true, || {
+                locked_tx.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(80));
+                Ok(())
+            })
+            .unwrap();
+        });
+        locked_rx.recv().unwrap();
+
+        // An agent (or another process) does not take the editor's lock: its
+        // write lands immediately, while the editor save is still waiting.
+        std::fs::write(&path, "agent\n").unwrap();
+
+        let error = write_text_edit(&path, "mine\n", &base).unwrap_err();
+        let edit = error.downcast_ref::<EditWriteError>().unwrap();
+        assert_eq!(edit.status, 409);
+        assert_eq!(edit.reason, "conflict");
+        assert_eq!(std::fs::read(&path).unwrap(), b"agent\n");
+        holder.join().unwrap();
     }
 
     #[cfg(unix)]

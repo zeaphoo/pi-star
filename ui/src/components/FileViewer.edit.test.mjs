@@ -26,6 +26,12 @@ test("saving stays in the editor and sends the base hash and outside confirmatio
   assert.match(source, /setFileDraftText\(filePath, text\)/);
 });
 
+test("editing warns about a running agent without gating the editor", () => {
+  assert.match(source, /useAgentRunning\(editing\)/);
+  assert.match(source, /files\.agentRunningWarning/);
+  assert.doesNotMatch(source, /withFileMutationQueue|with_file_mutation_queue/);
+});
+
 test("CodeMirror is a standalone module loaded on demand, with a textarea fallback", () => {
   assert.match(editorSource, /import\("\.\/FileCodeEditor"\)/);
   assert.match(editorSource, /FileTextEditor/);

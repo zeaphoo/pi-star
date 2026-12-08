@@ -14,6 +14,11 @@
 //! Scope: the four files pi also writes. pi-star's own files (the session
 //! index, UI state, the skills lock, `mcp.json`) are only written by pi-star;
 //! `write_json_atomic` already makes those writes atomic.
+//!
+//! The in-place file editor also takes this lock, but only to line its own
+//! saves up against each other. Agent tools keep their own in-process queue
+//! and never wait on this lock: an online edit must not pause an agent. The
+//! editor's pre-rename hash check, not this lock, catches an agent's write.
 
 use std::cell::RefCell;
 use std::fs;

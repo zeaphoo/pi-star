@@ -318,6 +318,8 @@ CLI.
 - In-place editing is the exception: after an explicit confirmation it can write a text file
   outside every project root (not a symbolic link, not inside `.git`). On a LAN, anyone with the
   password can therefore write any text file the server can reach; keep the password strong.
+  The editor and the agent's tools lock independently: an online edit never pauses or fails an
+  agent, a running agent is flagged in the editor, and a conflict is left to the user.
 - Requests with an `Origin` header are checked for same-origin; `Host` only accepts loopback,
   private ranges, or `PI_WEB_ALLOWED_HOSTS`.
 - Passwords are stored in an HttpOnly, SameSite=Strict cookie; API clients can use Basic Auth

@@ -15,17 +15,20 @@
 
 ## 2. Rust：保存与并发
 
-- [x] 2.1 新增 `write_text_edit(path, text, base)`：`file_lock::with_lock(path, true, …)`
-      内重新检查路径、读取当前字节、比较 sha256
+- [x] 2.1 新增 `write_text_edit(path, text, base)`：在编辑器自己的
+      `file_lock::with_lock(path, true, …)` 内重新检查路径、读取当前字节、比较 sha256；
+      这把锁不参与 Agent 工具，也不会让 Agent 等待
 - [x] 2.2 临时文件 + `sync_all` + 保留权限 + `rename`；BOM 按原文件加回；文本按字节写入
       （允许混合换行）
 - [x] 2.3 `POST /api/files/<path>?type=write&confirmExternal=1`，body
       `{ text, base }`，16 MiB 请求上限；409/403/404/413 的原因
-- [ ] 2.4 QuickPI 的 `edit`/`write` 工具改用同一把 `file_lock`（按目标路径）
+- [x] 2.4 明确不共享锁：QuickPI 的 `edit`/`write` 保留自己的
+      `with_file_mutation_queue`；在线编辑不等待 Agent，Agent 也不等待编辑器
 - [x] 2.5 单测：正常/BOM/混合换行/权限/哈希冲突/符号链接/父目录链接/文件消失/超限/NUL/
       临时文件清理
 - [x] 2.6 集成测试：`?type=edit` / `?type=write`、工程外确认缺失 403、认证与 Origin
-- [x] 2.7 并发测试：保存与 QuickPI 写同一文件，只有一个成功
+- [x] 2.7 并发测试：编辑器锁被占用时直接写入（模拟 Agent）立即成功；编辑器保存等锁后
+      返回 409，不覆盖 Agent 的内容
 
 ## 3. UI：草稿与编辑态（textarea 回退）
 
@@ -41,6 +44,8 @@
 - [x] 3.8 保存成功后保留编辑态：更新 base、清除 dirty/conflict，后台刷新内容与 diff；
       `Cancel`（无改动时 `Done`）退出
 - [x] 3.9 单测：draft store、FileViewer 源码级请求参数与按钮条件
+- [x] 3.10 编辑期间轮询 `/api/agent/running`；有会话或子 Agent 运行时显示冲突风险提示，
+      不阻止 Edit/Save，也不影响 Agent
 
 ## 4. 换行保存
 

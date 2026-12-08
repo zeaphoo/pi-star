@@ -822,6 +822,7 @@ export const zhCNLocale: LocalePlugin = {
     "files.editOutsideConfirm": "{file} 在工程之外，仍要编辑吗？",
     "files.outsideProject": "工程之外",
     "files.mixedLineEndings": "换行混用；保存时统一为多数换行 {ending}。",
+    "files.agentRunningWarning": "有 Agent 正在运行，可能会修改此文件。保存时若提示冲突，请重新载入磁盘内容或复制你的文本。",
     "files.notEditableSize": "文件太大，无法在这里编辑（上限 4 MB）",
     "files.notEditableEncoding": "不是 UTF-8 文本，请用其他编辑器修改",
     "files.notEditableBinary": "二进制文件，无法在这里编辑",

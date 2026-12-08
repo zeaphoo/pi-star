@@ -5,6 +5,11 @@
 This document compares pi-web `v0.13.0` (pi-star's UI baseline) with `v0.15.0` and marks which changes
 can be ported directly to pi-star, which need matching Rust backend work, and which do not apply.
 
+pi-web is a **reference and porting source**, not a strict upstream: pi-star is a separate product
+with its own backend, security rules and decisions, and does not owe pi-web behavioral parity. The
+file name is historical. When the two differ, pi-star's own requirements win; the comparison below
+only records what was borrowed, adapted or deliberately not adopted.
+
 ## Baseline confirmation
 
 - pi-star's `ui/src` is byte-for-byte identical to the output of syncing pi-web `v0.13.0` with
@@ -464,13 +469,16 @@ plugins):
 
 ### In-place editing (local, based on pi-web ADR 0009)
 
-pi-star's editor follows ADR 0009's scope (one existing text file, one save, no merge view) with
-deliberate differences: 4 MiB instead of 256 KiB, files outside the project after a confirmation
-(symlinks and `.git` still refused), mixed line endings accepted and saved as the file's majority
-ending, and CodeMirror 6 (lazily loaded, textarea fallback) instead of a plain textarea. The save
-stays in the editor and starts from the new sha256; a file changed on disk is a 409 with Reload /
-Copy text, never a merge. See `openspec/changes/in-place-file-editing/`.
+pi-star's editor takes ADR 0009 as a reference, not as a specification: one existing text file,
+one save, no merge view, with pi-star's own limits: 4 MiB instead of 256 KiB, files outside the
+project after a confirmation (symlinks and `.git` still refused), mixed line endings accepted and
+saved as the file's majority ending, and CodeMirror 6 (lazily loaded, textarea fallback) instead
+of a plain textarea. The save stays in the editor and starts from the new sha256; a file changed
+on disk is a 409 with Reload / Copy text, never a merge. pi-star also makes its own concurrency
+decision: the editor and the agent keep independent locks, so an online edit never pauses or
+fails an agent's write; a running agent is only flagged in the editor, and a collision is left to
+the user. See `openspec/changes/in-place-file-editing/`.
 
-Not ported from the same window: multi-word `#` session search (pi-star's token stops at
+Not adopted from the same window: multi-word `#` session search (pi-star's token stops at
 whitespace, so a later `#` already starts its own query), Korean locale, the kept-file-tabs perf
-work, in-place file editing (ADR 0009) and web cards (ADR 0008).
+work and web cards (ADR 0008).

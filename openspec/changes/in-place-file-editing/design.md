@@ -16,6 +16,7 @@
     符号链接后再比较。
 - `crates/pi-star-core/src/file_lock.rs`
   - 目录锁（`<path>.lock`），带 10s 过期、2s 等待、线程内重入；设置/信任文件已在用。
+  - 就地编辑也用它，但只串行编辑器自己的保存；Agent 工具不参与、不等待。
 - `ui/src/components/FileViewer.tsx`
   - 工具栏有 Source/Preview/Diff、wrap、mention；正文只读；
   - 读取走 `/api/files/...?type=read&offset=`，分块加载。
@@ -29,7 +30,7 @@
 在文件查看器里直接编辑**一个已有的文本文件**，保存后立即在 Source/Diff 中看到结果；
 覆盖 typo、配置值、`.env`、Markdown、撤销 agent 刚改错的一行等小改动。
 
-### 与 pi-web ADR 0009 的差异
+### 与 pi-web ADR 0009 的对照（参考，不是规范）
 
 | 项目 | pi-web | pi-star |
 | --- | --- | --- |
@@ -37,6 +38,7 @@
 | 工程外 | 不允许 | **允许**，但拒绝符号链接 |
 | 换行 | 只允许全 LF 或全 CRLF | **允许混用**，保存时统一为原文件的多数换行 |
 | 编辑器 | `<textarea>` | **CodeMirror 6**（按需加载，失败回退 textarea） |
+| 并发 | 与 Agent 共用进程内 mutation queue | **各自独立加锁，不共享**；运行中提示，冲突由用户处理 |
 
 ## 决策
 
@@ -112,22 +114,27 @@
 - 安全说明：LAN/远程访问时这等于“已登录用户可以写任意文本文件”；沿用密码/Basic Auth、
   Host/Origin 检查；在 README 的安全段落里写明。
 
-### 4. 保存的事务性
+### 4. 保存的事务性（不共享 Agent 锁）
 
 `write_text_edit(path, text, base)`：
 
-1. 在 `file_lock::with_lock(path, true, …)` 内；
+1. 在 `file_lock::with_lock(path, true, …)` 内；这把锁只串行编辑器自己的保存，Agent 工具
+   不参与，也不会等它；
 2. 再次验证最终路径不是符号链接、是常规文件、不在 `.git`；
 3. 读取当前字节，计算 sha256，与 `base` 比较；不一致返回 409，不写；
 4. 按 `bom` 与客户端文本编码为字节；
-5. 在同目录写临时文件（`create_new`），`sync_all`，保留原权限（Unix mode），`rename`
-   到目标；任何失败都不动原文件；
-6. 返回新 sha256 / size。
+5. 在同目录写临时文件（`create_new`），`sync_all`，保留原权限（Unix mode）；
+6. rename 前再检查一次路径仍是常规文件且 sha256 仍等于 `base`；不一致删除临时文件并
+   返回 409。这一步捕获保存准备期间 Agent/外部编辑器的写入；
+7. `rename` 到目标；任何失败都不动原文件；
+8. 返回新 sha256 / size。
 
-QuickPI 的 `edit` / `write` 工具要使用同一把 `file_lock`（按目标路径），这样服务端保存
-与 agent 写入不会交错；`pi --mode rpc` 子进程内部有自己的 mutation queue，哈希校验负责
-发现它先写入的情况（与 pi-web 的边界一致：shell/外部编辑器仍可能落在检查与 rename 之间，
-哈希能捕获检查前落地的写入）。
+**不共享锁是明确决策**：QuickPI 的 `edit` / `write` 保留自己的
+`with_file_mutation_queue`；网页保存只拿 `file_lock`。两边互不等待，在线编辑不会让 Agent
+的写入失败或暂停。Agent 在保存检查之后写入时，watch 会把编辑器标为冲突；保存期间写入
+时，第 6 步返回 409。用户用 Reload / Copy text 自行解决，不自动合并、不自动覆盖。
+`pi --mode rpc` 子进程、shell 和外部编辑器同样不参与；哈希只能捕获检查前落地的写入。
+这是 pi-star 自己的并发边界；pi-web 的 ADR 只作参考，不是必须对齐的规范。
 
 ### 5. CodeMirror 6（独立模块，动态加载）
 
@@ -174,6 +181,9 @@ QuickPI 的 `edit` / `write` 工具要使用同一把 `file_lock`（按目标路
 - 文件树 rename/move 携带草稿；delete 丢弃草稿。
 - 磁盘变化（watch）不覆盖草稿，显示 “文件已在磁盘上被修改”，Save 禁用，给
   Reload / Copy text；保存 409 同样进入冲突态。
+- 编辑期间轮询 `/api/agent/running`（2.5s）：只要有顶层会话或子 Agent 在运行，就显示
+  “Agent 正在运行，可能修改此文件；冲突时请 Reload 或复制文本” 的 notice。它只是提示，
+  不阻止 Edit/Save，也不影响 Agent；轮询失败保留上一次结果。
 - **保存成功后保留编辑状态**：更新草稿的 `base` 为服务端返回的新 sha256、清除 dirty 与
   conflict，编辑器不退出；后台重新读取内容与 git diff，Source/Diff 切过去时已是最新。
   若保存期间又输入了文字，按 revision 重新基线，继续编辑。
@@ -189,7 +199,8 @@ QuickPI 的 `edit` / `write` 工具要使用同一把 `file_lock`（按目标路
   - 工具栏显示 `Cancel` / `Save`（有改动时 Save 高亮；未改动时 Save 等于 Done）；
   - Source/Preview/Diff 切换隐藏；
   - 正文由 `FileCodeEditor` 接管；
-  - 冲突/磁盘变化时顶部 notice：`文件已在磁盘上被修改` + `Reload` / `Copy text`。
+  - 冲突/磁盘变化时顶部 notice：`文件已在磁盘上被修改` + `Reload` / `Copy text`；
+  - 有 Agent 在运行时另有一条提示 notice；它和混用换行提示都不阻塞保存。
 - 保存后留在编辑器；`Cancel`（无改动时显示 `Done`）退出，回到进入前的视图；Diff 模式
   下进入就回 Diff，并已重新拉取 diff。
 
@@ -221,7 +232,8 @@ QuickPI 的 `edit` / `write` 工具要使用同一把 `file_lock`（按目标路
   拒绝、父目录链接允许、文件消失、超过 4 MiB、NUL、临时文件清理。
 - 路由集成：`GET ?type=edit`、`POST ?type=write`、工程外保存 `confirmExternal` 缺失 403、
   认证/Origin。
-- 并发：保存与 QuickPI `edit` 工具同时写同一文件，锁 + 哈希只有一个成功。
+- 并发：编辑器锁被占用时，直接写入（模拟 Agent）立即成功；编辑器保存等锁后返回 409，
+  不覆盖 Agent 的内容。
 
 ### UI
 
@@ -230,8 +242,8 @@ QuickPI 的 `edit` / `write` 工具要使用同一把 `file_lock`（按目标路
 - 草稿 store：dirty/冲突/rename/move/delete/rebase/revision。
 - `FileCodeEditor`：e2e（CodeMirror 需要真实 DOM）打开、输入、Mod-s、主题切换、语言加载、
   大文件纯文本、加载失败回退 textarea。
-- `FileViewer`：Edit 按钮条件、工程外确认、保存/取消/冲突 notice、wrap 与只读、4 MiB
-  不可编辑。
+- `FileViewer`：Edit 按钮条件、工程外确认、保存/取消/冲突 notice、运行中 Agent 提示
+  （不阻塞 Save）、wrap 与只读、4 MiB 不可编辑。
 - 源码级测试：请求带 `confirmExternal`、`base`；混用文件的提示。
 
 ## 分阶段
@@ -239,7 +251,7 @@ QuickPI 的 `edit` / `write` 工具要使用同一把 `file_lock`（按目标路
 1. **Rust 读写 + 换行 + 符号链接/工程外**（`?type=edit` / `?type=write`），含单测与
    路由集成测试。
 2. **草稿 store + FileViewer 编辑态 + textarea 回退**：Edit/Save/Cancel、冲突、watch、
-   工程外确认；此时没有 CodeMirror 也能用。
+   运行中 Agent 提示、工程外确认；此时没有 CodeMirror 也能用。
 3. **CodeMirror**：懒加载、主题、语言、wrap、大文件降级、回退；e2e。
 4. **细节**：文件树 rename/move/delete 与草稿、页面离开确认、4 MiB/1 MiB 阈值、移动端。
 5. **文档与 changelog**：README 安全说明、`docs/`、`CHANGELOG.md`。
@@ -248,12 +260,10 @@ QuickPI 的 `edit` / `write` 工具要使用同一把 `file_lock`（按目标路
 
 - 工程外文件默认允许，进入编辑前确认一次。
 - `.git` 内部拒绝编辑。
-- CodeMirror 作为独立模块动态加载。
+- 编辑器与 Agent 各自独立加锁，不共享队列；在线编辑不阻塞 Agent，冲突由用户处理。
+- CodeMirror 作为独立模块动态加载，语言包按扩展名加载，首屏 bundle 不含 CodeMirror。
 - 保存成功后保留编辑状态。
 
-## 待确认
+## 已实现
 
-- 混用文件保存时统一为 dominant（已确认），UI 是否需要在混用文件上显示一行提示？
-- CodeMirror 语言包范围与首屏体积目标。
-- CodeMirror 语言包范围（js/ts/json/markdown/html/css/python/rust/yaml/shell/…）与
-  首屏体积目标。
+- 混用文件在编辑器顶部显示提示（保存将统一为多数换行）。

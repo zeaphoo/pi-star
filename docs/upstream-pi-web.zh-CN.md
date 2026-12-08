@@ -5,6 +5,10 @@
 本文对比 pi-web `v0.13.0`（pi-star 的 UI 基线）与 `v0.15.0`，标出哪些变化可以直接搬到
 pi-star、哪些需要 Rust 后端配套、哪些不适用。
 
+pi-web 是**参考与移植来源，不是严格意义上的 upstream**：pi-star 是独立产品，有自己的后端、
+安全规则和决策，不欠 pi-web 行为一致性。文件名是历史遗留。两者不同时以 pi-star 自己的需求
+为准；下面的对比只记录哪些被借用、改造或有意未采用。
+
 ## 基线确认
 
 - pi-star 的 `ui/src` 与「用 `scripts/sync-ui-from-pi-web.mjs` 从 pi-web `v0.13.0` 同步出的
@@ -374,7 +378,7 @@ f6c8699 feat(models) provider 名称    8d2fb36 fix(chat) 粘贴
 
 ## pi-web 0.19–0.21 第一批（已完成）
 
-`v0.21.0` 中风险最低的一批已落地（侧聊、就地编辑和 Web cards 仍未做）：
+`v0.21.0` 中风险最低的一批已落地（侧聊和 Web cards 仍未做）：
 
 - 项目 ⋯ 菜单在“归档 7 天前”旁新增 **归档全部会话**（`familiesToArchive(..., "all")`）；
 - 输入框最高为视口的 30%、最低 200px；视口变矮或窗口变高时会重新测量；
@@ -402,11 +406,13 @@ f6c8699 feat(models) provider 名称    8d2fb36 fix(chat) 粘贴
 
 ### 文件就地编辑（本地实现，参考 pi-web ADR 0009）
 
-pi-star 的编辑器沿用 ADR 0009 的范围（一个已有文本文件、一次保存、无合并视图），但有意不同：
-上限 4 MiB；工程外文件确认后可编辑（符号链接和 `.git` 仍拒绝）；允许换行混用并统一保存为
-原文件的多数换行；使用 CodeMirror 6（按需加载，textarea 回退）而不是纯 textarea。保存后留在
-编辑器，并以新的 sha256 作为下次保存的基线；磁盘上已变化的文件返回 409，只提供 Reload /
-Copy text，不做合并。见 `openspec/changes/in-place-file-editing/`。
+pi-star 的编辑器把 ADR 0009 当作参考，而不是规范：一个已有文本文件、一次保存、无合并视图，
+但采用 pi-star 自己的限制：上限 4 MiB；工程外文件确认后可编辑（符号链接和 `.git` 仍拒绝）；
+允许换行混用并统一保存为原文件的多数换行；使用 CodeMirror 6（按需加载，textarea 回退）而
+不是纯 textarea。保存后留在编辑器，并以新的 sha256 作为下次保存的基线；磁盘上已变化的文件
+返回 409，只提供 Reload / Copy text，不做合并。并发也是 pi-star 自己的决策：编辑器和 Agent
+各自独立加锁，在线编辑不会暂停或让 Agent 的写入失败；只在编辑器里提示 Agent 正在运行，真
+冲突由用户处理。见 `openspec/changes/in-place-file-editing/`。
 
-同一窗口内未移植：多词 `#` 会话搜索（pi-star 的 token 到空白即止，后出现的 `#` 本来就会开始
-自己的查询）、韩语、文件标签保活性能项、就地编辑（ADR 0009）与 Web cards（ADR 0008）。
+同一窗口内未采用：多词 `#` 会话搜索（pi-star 的 token 到空白即止，后出现的 `#` 本来就会开始
+自己的查询）、韩语、文件标签保活性能项与 Web cards（ADR 0008）。
