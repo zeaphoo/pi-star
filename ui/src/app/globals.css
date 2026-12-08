@@ -4524,3 +4524,67 @@ span.token.table {
   font-size: 11px;
   line-height: 1.45;
 }
+
+/* In-place file editing (openspec/changes/in-place-file-editing). */
+.file-code-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.file-code-editor .cm-editor {
+  height: 100%;
+}
+
+.file-text-editor {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 8px 12px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-weight: var(--font-mono-weight);
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+
+.file-text-editor.is-wrapped { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.file-editor-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.file-editor-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.file-editor-badge {
+  flex-shrink: 0;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}

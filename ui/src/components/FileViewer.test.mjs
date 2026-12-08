@@ -100,7 +100,7 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
 
   // The wrap control is offered for the source and the unified diff, never for
   // a split diff (it always wraps) or a rendered preview.
-  assert.match(source, /\(effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffOptions\.display === "unified"\)\) && !isBinary/);
+  assert.match(source, /\(editing \|\| effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffOptions\.display === "unified"\)\) && !isBinary/);
   // The Diff Options button appears with the diff.
   assert.match(source, /effectiveDisplayMode === "diff" && canShowDiff && <DiffOptionsMenu \/>/);
   // Hide whitespace is a request parameter, so the cached diff cannot outlive it.

@@ -25,6 +25,9 @@ pub struct FileQuery {
     conflict: Option<String>,
     /// The page that opened a watch stream (`?holder=`, Debug panel only).
     holder: Option<String>,
+    /// `1` confirms editing a file outside every project root.
+    #[serde(rename = "confirmExternal")]
+    confirm_external: Option<String>,
 }
 
 /// Whether `target` is one of the directories the server admits (a project/
@@ -71,6 +74,21 @@ pub struct MoveBody {
     destination: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct WriteEditBody {
+    text: String,
+    base: String,
+}
+
+fn edit_write_error(error: &files::EditWriteError) -> Response {
+    let status = StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut body = json!({"reason": error.reason, "error": error.message});
+    if let Some(sha256) = &error.sha256 {
+        body["sha256"] = json!(sha256);
+    }
+    (status, Json(body)).into_response()
+}
+
 pub async fn get_file(
     State(state): State<Arc<AppState>>,
     AxumPath(path): AxumPath<String>,
@@ -79,6 +97,18 @@ pub async fn get_file(
 ) -> Response {
     let file_path = api_path_to_path(&path);
     let kind = query.kind.as_deref().unwrap_or("list");
+    if kind == "edit" {
+        let read_path = file_path.clone();
+        let external = !state.roots.is_allowed_existing(&file_path);
+        return match blocking(move || files::read_text_for_edit(&read_path)).await {
+            Ok(info) => {
+                let mut value = serde_json::to_value(info).unwrap_or_else(|_| json!({}));
+                value["external"] = json!(external);
+                no_store(value)
+            }
+            Err(response) => response,
+        };
+    }
     if !state.roots.is_allowed(&file_path) {
         return forbidden("Access denied");
     }
@@ -334,10 +364,35 @@ pub async fn post_file(
     request: Request,
 ) -> Response {
     let directory = api_path_to_path(&path);
+    let kind = query.kind.as_deref().unwrap_or("upload");
+    if kind == "write" {
+        let external = !state.roots.is_allowed_existing(&directory);
+        let confirmed = query
+            .confirm_external
+            .as_deref()
+            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+        if external && !confirmed {
+            return forbidden("Editing outside the project needs confirmation");
+        }
+        let body = match Json::<WriteEditBody>::from_request(request, &state).await {
+            Ok(body) => body.0,
+            Err(error) => return bad_request(error.to_string()),
+        };
+        let write_path = directory.clone();
+        return match blocking(move || files::write_text_edit(&write_path, &body.text, &body.base))
+            .await
+        {
+            Ok(Ok(result)) => no_store(result),
+            Ok(Err(error)) => match error.downcast_ref::<files::EditWriteError>() {
+                Some(edit) => edit_write_error(edit),
+                None => internal(error),
+            },
+            Err(response) => response,
+        };
+    }
     if !state.roots.is_allowed(&directory) {
         return forbidden("Access denied");
     }
-    let kind = query.kind.as_deref().unwrap_or("upload");
     if kind == "rename" {
         if !state.roots.is_allowed(&directory) || !state.roots.is_allowed_existing(&directory) {
             return forbidden("Access denied");

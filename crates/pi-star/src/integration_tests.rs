@@ -4383,6 +4383,108 @@ async fn git_tab_scans_status_history_and_commit_detail() {
 }
 
 #[tokio::test]
+async fn in_place_edit_reads_writes_and_confirms_outside_paths() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let path = fixture.cwd.join("hello.txt");
+    let encoded = urlencoding(&path);
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/files/{encoded}?type=edit"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["editable"], true);
+    assert_eq!(body["text"], "hello from the fixture\n");
+    assert_eq!(body["lineEnding"], "lf");
+    assert_eq!(body["external"], false);
+    let base = body["sha256"].as_str().unwrap().to_string();
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{encoded}?type=write"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"text": "hello edited\n", "base": base}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello edited\n");
+    // The old base is a conflict and leaves the new text alone.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{encoded}?type=write"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"text": "stale\n", "base": base}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["reason"], "conflict");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello edited\n");
+
+    // A file outside every project root is readable, but saving it needs the
+    // explicit confirmation the UI sends after its prompt.
+    let outside = fixture._temp.path().join("outside.txt");
+    std::fs::write(&outside, "outside\n").unwrap();
+    let outside_encoded = urlencoding(&outside);
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/files/{outside_encoded}?type=edit"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["external"], true);
+    let outside_base = body["sha256"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/files/{outside_encoded}?type=write"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"text": "outside edited\n", "base": outside_base}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/api/files/{outside_encoded}?type=write&confirmExternal=1"
+            ))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"text": "outside edited\n", "base": outside_base}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        std::fs::read_to_string(&outside).unwrap(),
+        "outside edited\n"
+    );
+}
+
+#[tokio::test]
 async fn stream_bus_carries_file_watch_events_over_one_websocket() {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;

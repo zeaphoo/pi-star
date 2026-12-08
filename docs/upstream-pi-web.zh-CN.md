@@ -400,5 +400,13 @@ f6c8699 feat(models) provider 名称    8d2fb36 fix(chat) 粘贴
   （`git diff -w`，并复用上游 `1cea5e8d` 的并排 diff），手动选择单栏或并排。并排复用同一份
   配对行与单栏高亮计划，跨行字符串/注释只 tokenize 一次。
 
+### 文件就地编辑（本地实现，参考 pi-web ADR 0009）
+
+pi-star 的编辑器沿用 ADR 0009 的范围（一个已有文本文件、一次保存、无合并视图），但有意不同：
+上限 4 MiB；工程外文件确认后可编辑（符号链接和 `.git` 仍拒绝）；允许换行混用并统一保存为
+原文件的多数换行；使用 CodeMirror 6（按需加载，textarea 回退）而不是纯 textarea。保存后留在
+编辑器，并以新的 sha256 作为下次保存的基线；磁盘上已变化的文件返回 409，只提供 Reload /
+Copy text，不做合并。见 `openspec/changes/in-place-file-editing/`。
+
 同一窗口内未移植：多词 `#` 会话搜索（pi-star 的 token 到空白即止，后出现的 `#` 本来就会开始
 自己的查询）、韩语、文件标签保活性能项、就地编辑（ADR 0009）与 Web cards（ADR 0008）。

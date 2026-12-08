@@ -7,6 +7,7 @@ import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl }
 import { ChatWindow } from "./ChatWindow";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
+import { moveFileDraft } from "@/lib/file-edit-drafts";
 import type { Tab } from "./TabBar";
 import { MainViewTabs } from "./MainViewTabs";
 import { TraceView } from "./TraceView";
@@ -1692,6 +1693,7 @@ export function AppShell() {
    * pane's tabs follow to the new path, keeping their scroll.
    */
   const handlePathMoved = useCallback((from: string, to: string) => {
+    moveFileDraft(from, to);
     if (codeWorkspace) updateCodeWorkspace(rewriteCodeWorkspacePaths(codeWorkspace, from, to));
     updateArtifactPane((current) => {
       const tabs = rewriteFileTabPaths(current.tabs, from, to);

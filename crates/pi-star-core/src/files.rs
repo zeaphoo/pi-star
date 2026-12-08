@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const TEXT_PREVIEW_MAX_BYTES: u64 = 256 * 1024;
+/// The largest file the in-place editor reads or writes (ADR-style limit).
+pub const MAX_TEXT_EDIT_BYTES: u64 = 4 * 1024 * 1024;
 pub const IMAGE_PREVIEW_MAX_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_UPLOAD_TOTAL_BYTES: usize = 100 * 1024 * 1024;
 const MAX_INDEX_FILES: usize = 5000;
@@ -179,6 +181,274 @@ fn text_encoding(header: &[u8]) -> TextEncoding {
         [0xfe, 0xff, ..] => TextEncoding::Utf16Be,
         _ => TextEncoding::Utf8,
     }
+}
+
+/// The whole file the in-place editor may edit, or why it may not.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextEditRead {
+    pub editable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_ending: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mixed_line_endings: Option<bool>,
+    pub bom: bool,
+}
+
+impl TextEditRead {
+    fn blocked(reason: &str) -> Self {
+        Self {
+            editable: false,
+            reason: Some(reason.to_string()),
+            text: None,
+            sha256: None,
+            size: None,
+            line_ending: None,
+            mixed_line_endings: None,
+            bom: false,
+        }
+    }
+}
+
+/// A save's answer: the bytes now on disk.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextEditWrite {
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// A refused save, with the status and reason the route answers with.
+#[derive(Debug)]
+pub struct EditWriteError {
+    pub status: u16,
+    pub reason: &'static str,
+    pub message: String,
+    pub sha256: Option<String>,
+}
+
+impl EditWriteError {
+    fn new(status: u16, reason: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            reason,
+            message: message.into(),
+            sha256: None,
+        }
+    }
+}
+
+impl std::fmt::Display for EditWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for EditWriteError {}
+
+/// A file or any ancestor named `.git` is metadata, never an edit target.
+pub fn refuse_git_path(path: &Path) -> Result<()> {
+    for component in path.components() {
+        if let std::path::Component::Normal(name) = component
+            && let Some(name) = name.to_str()
+            && is_git_name(name)
+        {
+            return Err(anyhow!("Refusing to touch .git"));
+        }
+    }
+    Ok(())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Count CRLF, LF and lone-CR line breaks in `bytes`.
+fn line_break_counts(bytes: &[u8]) -> (usize, usize, usize) {
+    let mut crlf = 0;
+    let mut lf = 0;
+    let mut cr = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\r' if bytes.get(index + 1) == Some(&b'\n') => {
+                crlf += 1;
+                index += 2;
+            }
+            b'\r' => {
+                cr += 1;
+                index += 1;
+            }
+            b'\n' => {
+                lf += 1;
+                index += 1;
+            }
+            _ => index += 1,
+        }
+    }
+    (crlf, lf, cr)
+}
+
+/// The file's majority line ending: CRLF only when it outnumbers every LF
+/// (a lone CR counts as LF). Ties and files without a line break are LF.
+fn dominant_line_ending(bytes: &[u8]) -> &'static str {
+    let (crlf, lf, cr) = line_break_counts(bytes);
+    if crlf > lf + cr { "crlf" } else { "lf" }
+}
+
+fn normalize_line_endings(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// Read one whole existing text file for the editor (up to 4 MiB).
+pub fn read_text_for_edit(path: &Path) -> TextEditRead {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return TextEditRead::blocked("access");
+    };
+    if metadata.file_type().is_symlink() {
+        return TextEditRead::blocked("symlink");
+    }
+    if !metadata.is_file() {
+        return TextEditRead::blocked("access");
+    }
+    if refuse_git_path(path).is_err() {
+        return TextEditRead::blocked("access");
+    }
+    if metadata.len() > MAX_TEXT_EDIT_BYTES {
+        return TextEditRead::blocked("size");
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return TextEditRead::blocked("access");
+    };
+    if bytes.len() as u64 > MAX_TEXT_EDIT_BYTES {
+        return TextEditRead::blocked("size");
+    }
+    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+        return TextEditRead::blocked("encoding");
+    }
+    let bom = bytes.starts_with(&[0xef, 0xbb, 0xbf]);
+    let body = if bom { &bytes[3..] } else { &bytes[..] };
+    let Ok(text) = std::str::from_utf8(body) else {
+        return TextEditRead::blocked("encoding");
+    };
+    if text.as_bytes().contains(&0) {
+        return TextEditRead::blocked("binary");
+    }
+    let (crlf, lf, cr) = line_break_counts(body);
+    TextEditRead {
+        editable: true,
+        reason: None,
+        text: Some(normalize_line_endings(text)),
+        sha256: Some(sha256_hex(&bytes)),
+        size: Some(bytes.len() as u64),
+        line_ending: Some(dominant_line_ending(body).to_string()),
+        mixed_line_endings: Some(crlf > 0 && lf + cr > 0),
+        bom,
+    }
+}
+
+/// Save `text` (LF only) over an existing text file, refusing a file that
+/// changed since `base` was read. The original file's majority line ending and
+/// BOM are written back.
+pub fn write_text_edit(path: &Path, text: &str, base: &str) -> Result<TextEditWrite> {
+    if text.contains('\r') {
+        return Err(EditWriteError::new(400, "invalid", "Text must use LF line breaks").into());
+    }
+    if text.len() as u64 > MAX_TEXT_EDIT_BYTES {
+        return Err(EditWriteError::new(413, "size", "Text is too large to save here").into());
+    }
+    crate::file_lock::with_lock(path, true, || {
+        write_text_edit_locked(path, text, base).map_err(Into::into)
+    })
+}
+
+fn write_text_edit_locked(
+    path: &Path,
+    text: &str,
+    base: &str,
+) -> Result<TextEditWrite, EditWriteError> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|_| EditWriteError::new(404, "missing", "The file no longer exists"))?;
+    if metadata.file_type().is_symlink() {
+        return Err(EditWriteError::new(
+            400,
+            "symlink",
+            "Refusing to edit a symbolic link",
+        ));
+    }
+    if !metadata.is_file() {
+        return Err(EditWriteError::new(400, "access", "Not a regular file"));
+    }
+    if refuse_git_path(path).is_err() {
+        return Err(EditWriteError::new(403, "access", "Refusing to edit .git"));
+    }
+    let current =
+        fs::read(path).map_err(|error| EditWriteError::new(500, "access", error.to_string()))?;
+    let current_hash = sha256_hex(&current);
+    if !current_hash.eq_ignore_ascii_case(base) {
+        let mut error = EditWriteError::new(409, "conflict", "The file changed on disk");
+        error.sha256 = Some(current_hash);
+        return Err(error);
+    }
+    if current.len() as u64 > MAX_TEXT_EDIT_BYTES {
+        return Err(EditWriteError::new(
+            413,
+            "size",
+            "The file is too large to edit here",
+        ));
+    }
+    let bom = current.starts_with(&[0xef, 0xbb, 0xbf]);
+    let body = if bom { &current[3..] } else { &current[..] };
+    let line_ending = dominant_line_ending(body);
+    let mut encoded = Vec::with_capacity(text.len() + 3);
+    if bom {
+        encoded.extend_from_slice(&[0xef, 0xbb, 0xbf]);
+    }
+    if line_ending == "crlf" {
+        encoded.extend_from_slice(text.replace('\n', "\r\n").as_bytes());
+    } else {
+        encoded.extend_from_slice(text.as_bytes());
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| EditWriteError::new(400, "access", "Invalid path"))?;
+    let temp = parent.join(format!(".pi-edit-{}", uuid::Uuid::new_v4()));
+    let write = || -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp)?;
+        file.write_all(&encoded)?;
+        file.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                &temp,
+                fs::Permissions::from_mode(metadata.permissions().mode()),
+            )?;
+        }
+        fs::rename(&temp, path)?;
+        Ok(())
+    };
+    if let Err(error) = write() {
+        let _ = fs::remove_file(&temp);
+        return Err(EditWriteError::new(500, "access", error.to_string()));
+    }
+    Ok(TextEditWrite {
+        sha256: sha256_hex(&encoded),
+        size: encoded.len() as u64,
+    })
 }
 
 pub fn read_text_chunk(path: &Path, offset: u64) -> Result<TextChunk> {
@@ -1388,5 +1658,148 @@ mod tests {
         let second = read_text_chunk(&path, first.next_offset).unwrap();
         assert_eq!(second.content, "💡tail");
         assert!(!second.truncated);
+    }
+
+    #[test]
+    fn edit_read_reports_dominant_line_endings_and_mixed_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, "one\ntwo\n").unwrap();
+        let lf = read_text_for_edit(&path);
+        assert!(lf.editable);
+        assert_eq!(lf.line_ending.as_deref(), Some("lf"));
+        assert_eq!(lf.mixed_line_endings, Some(false));
+        assert_eq!(lf.text.as_deref(), Some("one\ntwo\n"));
+        assert!(!lf.bom);
+
+        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let crlf = read_text_for_edit(&path);
+        assert_eq!(crlf.line_ending.as_deref(), Some("crlf"));
+        assert_eq!(crlf.mixed_line_endings, Some(false));
+        assert_eq!(crlf.text.as_deref(), Some("one\ntwo\n"));
+
+        // Mixed: the majority decides, and the text is LF in the editor.
+        std::fs::write(&path, "one\r\ntwo\nthree\r\nfour\n").unwrap();
+        let mixed = read_text_for_edit(&path);
+        assert_eq!(mixed.line_ending.as_deref(), Some("lf"));
+        assert_eq!(mixed.mixed_line_endings, Some(true));
+        assert_eq!(mixed.text.as_deref(), Some("one\ntwo\nthree\nfour\n"));
+    }
+
+    #[test]
+    fn edit_read_keeps_a_bom_and_refuses_what_it_cannot_round_trip() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, b"\xef\xbb\xbfhi\n").unwrap();
+        let read = read_text_for_edit(&path);
+        assert!(read.bom);
+        assert_eq!(read.text.as_deref(), Some("hi\n"));
+
+        std::fs::write(&path, b"a\0b").unwrap();
+        assert_eq!(read_text_for_edit(&path).reason.as_deref(), Some("binary"));
+
+        std::fs::write(&path, b"\xff\xfeh\0i\0").unwrap();
+        assert_eq!(
+            read_text_for_edit(&path).reason.as_deref(),
+            Some("encoding")
+        );
+
+        std::fs::write(&path, b"\xffnot utf8").unwrap();
+        assert_eq!(
+            read_text_for_edit(&path).reason.as_deref(),
+            Some("encoding")
+        );
+
+        let large = temp.path().join("large.txt");
+        std::fs::write(&large, vec![b'a'; MAX_TEXT_EDIT_BYTES as usize + 1]).unwrap();
+        assert_eq!(read_text_for_edit(&large).reason.as_deref(), Some("size"));
+    }
+
+    #[test]
+    fn edit_read_and_write_refuse_symlinks_and_git_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, "one\n").unwrap();
+
+        #[cfg(unix)]
+        {
+            let link = temp.path().join("link.txt");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert_eq!(read_text_for_edit(&link).reason.as_deref(), Some("symlink"));
+            let read = read_text_for_edit(&path);
+            let error = write_text_edit(&link, "two\n", &read.sha256.unwrap()).unwrap_err();
+            assert_eq!(error.downcast_ref::<EditWriteError>().unwrap().status, 400);
+        }
+
+        let git = temp.path().join(".git");
+        std::fs::create_dir_all(&git).unwrap();
+        let config = git.join("config");
+        std::fs::write(&config, "x\n").unwrap();
+        assert_eq!(
+            read_text_for_edit(&config).reason.as_deref(),
+            Some("access")
+        );
+        assert_eq!(
+            read_text_for_edit(&temp.path().join("missing.txt"))
+                .reason
+                .as_deref(),
+            Some("access")
+        );
+    }
+
+    #[test]
+    fn edit_write_keeps_the_original_style_and_detects_conflicts() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let read = read_text_for_edit(&path);
+        let saved = write_text_edit(&path, "one\ntwo\nthree\n", &read.sha256.unwrap()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"one\r\ntwo\r\nthree\r\n");
+        assert_eq!(saved.size, 17);
+
+        // Mixed majority CRLF stays CRLF.
+        std::fs::write(&path, "one\r\ntwo\nthree\r\n").unwrap();
+        let read = read_text_for_edit(&path);
+        write_text_edit(&path, "x\n", &read.sha256.unwrap()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"x\r\n");
+
+        // A stale base is a 409 and leaves the file alone.
+        let read = read_text_for_edit(&path);
+        std::fs::write(&path, "changed on disk\n").unwrap();
+        let error = write_text_edit(&path, "mine\n", &read.sha256.unwrap()).unwrap_err();
+        let edit = error.downcast_ref::<EditWriteError>().unwrap();
+        assert_eq!(edit.status, 409);
+        assert_eq!(edit.reason, "conflict");
+        assert_eq!(std::fs::read(&path).unwrap(), b"changed on disk\n");
+    }
+
+    #[test]
+    fn edit_write_keeps_a_bom_and_refuses_crlf_input() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, b"\xef\xbb\xbfhi\n").unwrap();
+        let read = read_text_for_edit(&path);
+        write_text_edit(&path, "bye\n", &read.sha256.unwrap()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xef\xbb\xbfbye\n");
+
+        let read = read_text_for_edit(&path);
+        let error = write_text_edit(&path, "bad\r\ntext\n", &read.sha256.unwrap()).unwrap_err();
+        assert_eq!(error.downcast_ref::<EditWriteError>().unwrap().status, 400);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn edit_write_keeps_the_files_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.sh");
+        std::fs::write(&path, "echo one\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let read = read_text_for_edit(&path);
+        write_text_edit(&path, "echo two\n", &read.sha256.unwrap()).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o750
+        );
     }
 }

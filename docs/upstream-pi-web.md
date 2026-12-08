@@ -462,6 +462,15 @@ plugins):
   and choose Unified or Split manually. Split reuses the paired rows and the single-column
   highlight plan, so multi-line strings and comments tokenise once.
 
+### In-place editing (local, based on pi-web ADR 0009)
+
+pi-star's editor follows ADR 0009's scope (one existing text file, one save, no merge view) with
+deliberate differences: 4 MiB instead of 256 KiB, files outside the project after a confirmation
+(symlinks and `.git` still refused), mixed line endings accepted and saved as the file's majority
+ending, and CodeMirror 6 (lazily loaded, textarea fallback) instead of a plain textarea. The save
+stays in the editor and starts from the new sha256; a file changed on disk is a 409 with Reload /
+Copy text, never a merge. See `openspec/changes/in-place-file-editing/`.
+
 Not ported from the same window: multi-word `#` session search (pi-star's token stops at
 whitespace, so a later `#` already starts its own query), Korean locale, the kept-file-tabs perf
 work, in-place file editing (ADR 0009) and web cards (ADR 0008).

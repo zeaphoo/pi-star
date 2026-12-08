@@ -315,6 +315,9 @@ CLI.
 - File/Git/terminal APIs only allow the session cwd, projectRoot, roots explicitly allowed by this
   process, and user-confirmed directory-link targets; paths are checked again after resolving
   symlinks.
+- In-place editing is the exception: after an explicit confirmation it can write a text file
+  outside every project root (not a symbolic link, not inside `.git`). On a LAN, anyone with the
+  password can therefore write any text file the server can reach; keep the password strong.
 - Requests with an `Origin` header are checked for same-origin; `Host` only accepts loopback,
   private ranges, or `PI_WEB_ALLOWED_HOSTS`.
 - Passwords are stored in an HttpOnly, SameSite=Strict cookie; API clients can use Basic Auth

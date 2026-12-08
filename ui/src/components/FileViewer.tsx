@@ -4,6 +4,20 @@ import { useEffect, useState, useRef, useCallback, useMemo, type CSSProperties, 
 import ReactMarkdown from "react-markdown";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
 import { useDiffOptions } from "@/lib/diff-options";
+import {
+  endFileDraft,
+  getFileDraft,
+  isFileDraftDirty,
+  markFileDraftConflict,
+  markFileDraftSaved,
+  replaceFileDraft,
+  setFileDraftText,
+  startFileDraft,
+  useFileDraft,
+} from "@/lib/file-edit-drafts";
+import type { FileEditRead } from "@/lib/api-types";
+import { copyText } from "@/lib/clipboard";
+import { FileEditor } from "./FileEditor";
 import { DiffOptionsMenu } from "./DiffOptionsMenu";
 import { SplitDiffView } from "./SplitDiffView";
 import {
@@ -89,6 +103,14 @@ const SOURCE_HIGHLIGHT_MAX_LINES = 10_000;
 // The sticky gutter is repositioned by the browser on every scroll event. Keep
 // it for short views; a 10,000-row file scrolls with a plain gutter instead.
 const SOURCE_PINNED_MAX_LINES = 1_000;
+
+const EDIT_BLOCK_KEYS: Record<string, string> = {
+  size: "files.notEditableSize",
+  encoding: "files.notEditableEncoding",
+  binary: "files.notEditableBinary",
+  symlink: "files.notEditableSymlink",
+  access: "files.notEditableAccess",
+};
 
 const FILE_CODE_STYLE: CSSProperties = {
   fontFamily: "var(--font-mono)",
@@ -1302,6 +1324,15 @@ function TextFileViewer({
   const [displayMode, setDisplayMode] = useState<DisplayMode>(requestedInitialDisplayMode);
   const [wrapLines, setWrapLines] = useState(initialWrapLines);
   const diffOptions = useDiffOptions();
+  const draft = useFileDraft(filePath);
+  const editing = draft !== undefined;
+  const [startingEdit, setStartingEdit] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [draftCopied, setDraftCopied] = useState(false);
+  const [focusEditor, setFocusEditor] = useState(false);
+  const confirmedExternalRef = useRef(new Set<string>());
   const [watching, setWatching] = useState(false);
   const contentRequestRef = useRef(0);
   // The version of the content on screen; a reconnect that finds it unchanged
@@ -1423,6 +1454,132 @@ function TextFileViewer({
     }
   }, [cwd, diffOptions.hideWhitespace]);
 
+  useEffect(() => {
+    setSaveError(null);
+    setDraftCopied(false);
+    setFocusEditor(false);
+  }, [filePath]);
+
+  const readEditInfo = useCallback(async (): Promise<FileEditRead> => {
+    const response = await fetch(`/api/files/${encodeFilePathForApi(filePath)}?type=edit`);
+    const data = await response.json() as FileEditRead & { error?: string };
+    if (!response.ok || data.error) throw new Error(data.error ?? `HTTP ${response.status}`);
+    return data;
+  }, [filePath]);
+
+  const startEditing = useCallback(async () => {
+    if (startingEdit || getFileDraft(filePath)) return;
+    setStartingEdit(true);
+    setSaveError(null);
+    try {
+      const info = await readEditInfo();
+      if (!info.editable) {
+        setSaveError(t(EDIT_BLOCK_KEYS[info.reason ?? "access"] ?? "files.notEditableAccess"));
+        return;
+      }
+      if (info.external && !confirmedExternalRef.current.has(filePath)) {
+        if (!window.confirm(t("files.editOutsideConfirm", { file: getFileName(filePath) }))) return;
+        confirmedExternalRef.current.add(filePath);
+      }
+      startFileDraft(filePath, {
+        text: info.text ?? "",
+        base: info.sha256 ?? "",
+        returnMode: displayMode,
+        lineEnding: info.lineEnding === "crlf" ? "crlf" : "lf",
+        mixedLineEndings: info.mixedLineEndings === true,
+        external: info.external === true,
+      });
+      setFocusEditor(true);
+    } catch (cause) {
+      setSaveError(t("files.editFailed", { error: cause instanceof Error ? cause.message : String(cause) }));
+    } finally {
+      setStartingEdit(false);
+    }
+  }, [displayMode, filePath, readEditInfo, startingEdit, t]);
+
+  const saveDraft = useCallback(async () => {
+    const current = getFileDraft(filePath);
+    if (!current || savingRef.current || current.conflict) return;
+    if (!isFileDraftDirty(current)) return;
+    const text = current.text;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const query = current.external ? "?type=write&confirmExternal=1" : "?type=write";
+      const response = await fetch(`/api/files/${encodeFilePathForApi(filePath)}${query}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, base: current.base }),
+      });
+      const data = await response.json() as { sha256?: string; error?: string };
+      if (response.status === 409) {
+        markFileDraftConflict(filePath);
+        return;
+      }
+      if (!response.ok || !data.sha256) {
+        setSaveError(t("files.saveFailed", { error: data.error ?? `HTTP ${response.status}` }));
+        return;
+      }
+      // Stay in the editor: the draft's base moves to the bytes just written.
+      markFileDraftSaved(filePath, text, data.sha256);
+      void fetchContent(filePath);
+      void fetchGitDiff(filePath);
+    } catch (cause) {
+      setSaveError(t("files.saveFailed", { error: cause instanceof Error ? cause.message : String(cause) }));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [fetchContent, fetchGitDiff, filePath, t]);
+
+  const cancelEditing = useCallback(() => {
+    const current = getFileDraft(filePath);
+    if (current && isFileDraftDirty(current)
+      && !window.confirm(t("files.discardEdit", { file: getFileName(filePath) }))) {
+      return;
+    }
+    endFileDraft(filePath);
+    setSaveError(null);
+    setDraftCopied(false);
+    setFocusEditor(false);
+    if (current) updateDisplayMode(current.returnMode);
+  }, [filePath, t, updateDisplayMode]);
+
+  const reloadDraft = useCallback(async () => {
+    const current = getFileDraft(filePath);
+    if (!current) return;
+    if (isFileDraftDirty(current)
+      && !window.confirm(t("files.discardEdit", { file: getFileName(filePath) }))) {
+      return;
+    }
+    try {
+      const info = await readEditInfo();
+      if (!info.editable) {
+        endFileDraft(filePath);
+        updateDisplayMode(current.returnMode);
+        return;
+      }
+      replaceFileDraft(filePath, {
+        text: info.text ?? "",
+        base: info.sha256 ?? "",
+        returnMode: current.returnMode,
+        lineEnding: info.lineEnding === "crlf" ? "crlf" : "lf",
+        mixedLineEndings: info.mixedLineEndings === true,
+        external: info.external === true,
+      });
+      setSaveError(null);
+    } catch (cause) {
+      setSaveError(t("files.editFailed", { error: cause instanceof Error ? cause.message : String(cause) }));
+    }
+  }, [filePath, readEditInfo, t, updateDisplayMode]);
+
+  const copyDraft = useCallback(() => {
+    const current = getFileDraft(filePath);
+    if (!current) return;
+    copyText(current.text).then(() => setDraftCopied(true), () => setDraftCopied(false));
+  }, [filePath]);
+
   useExternalRefresh(refreshKey, () => { void fetchContent(filePath); });
 
   // Reset and load the file itself when its identity changes. Live watching is
@@ -1452,9 +1609,23 @@ function TextFileViewer({
     if (!watchEnabled) return;
 
     let active = true;
+    // A watch event while editing must not reload over the draft; it only
+    // tells the editor the file changed, so the next save gets a 409.
+    const checkDraftConflict = () => {
+      const current = getFileDraft(filePath);
+      if (!current || current.conflict) return;
+      void fetch(`/api/files/${encodeFilePathForApi(filePath)}?type=edit`)
+        .then((response) => response.json())
+        .then((info: FileEditRead) => {
+          if (!active) return;
+          if (!info.editable || info.sha256 !== current.base) markFileDraftConflict(filePath);
+        })
+        .catch(() => {});
+    };
     const synchronize = () => {
       void fetchContent(filePath);
       void fetchGitDiff(filePath);
+      checkDraftConflict();
     };
 
     const unsubscribe = subscribe(`file:${filePath}`, (event) => {
@@ -1822,7 +1993,33 @@ function TextFileViewer({
         )}
 
         <div className="file-viewer-controls">
-          {displayModes.length > 1 && (
+          {editing && draft && (
+            <div className="file-viewer-mode-switch">
+              <button
+                type="button"
+                onClick={cancelEditing}
+                className="file-viewer-mode-button"
+                style={{ background: "transparent", color: "var(--text-muted)" }}
+              >
+                {isFileDraftDirty(draft) ? t("files.cancelEdit") : t("files.done")}
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveDraft()}
+                disabled={saving || draft.conflict || !isFileDraftDirty(draft)}
+                title={draft.conflict ? t("files.changedOnDisk") : undefined}
+                className="file-viewer-mode-button"
+                style={{
+                  background: isFileDraftDirty(draft) && !draft.conflict ? "var(--accent)" : "transparent",
+                  color: draft.conflict ? "var(--text-dim)" : isFileDraftDirty(draft) ? "var(--accent-contrast)" : "var(--text-muted)",
+                  cursor: draft.conflict ? "not-allowed" : undefined,
+                }}
+              >
+                {saving ? t("files.saving") : t("files.save")}
+              </button>
+            </div>
+          )}
+          {!editing && displayModes.length > 1 && (
             <div className="file-viewer-mode-switch" aria-label={t("i18n.fileViewMode")}>
               {displayModes.map((mode) => {
                 const active = effectiveDisplayMode === mode;
@@ -1851,7 +2048,22 @@ function TextFileViewer({
           )}
 
           <div className="file-viewer-actions">
-            {(onAtMention || onMentionLines) && (
+            {!editing && !isBinary && !isDeletedDiff && (
+              <button
+                type="button"
+                onClick={() => void startEditing()}
+                disabled={startingEdit}
+                title={t("files.edit")}
+                aria-label={t("files.edit")}
+                className="file-viewer-icon-button"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+            )}
+            {!editing && (onAtMention || onMentionLines) && (
               <button
                 type="button"
                 onPointerDown={(event) => event.preventDefault()}
@@ -1877,8 +2089,8 @@ function TextFileViewer({
                 <MentionIcon />
               </button>
             )}
-            {effectiveDisplayMode === "diff" && canShowDiff && <DiffOptionsMenu />}
-            {(effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffOptions.display === "unified")) && !isBinary && (
+            {!editing && effectiveDisplayMode === "diff" && canShowDiff && <DiffOptionsMenu />}
+            {(editing || effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffOptions.display === "unified")) && !isBinary && (
               <>
                 <button
                   type="button"
@@ -1937,6 +2149,10 @@ function TextFileViewer({
         </div>
       )}
 
+      {!editing && saveError && (
+        <div className="file-editor-notice" role="alert">{saveError}</div>
+      )}
+
       {/* Content area */}
       <div
         ref={contentRef}
@@ -1945,9 +2161,44 @@ function TextFileViewer({
           viewerStateRef.current.scrollTop = event.currentTarget.scrollTop;
           viewerStateRef.current.scrollLeft = event.currentTarget.scrollLeft;
         }}
-        style={{ flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
+        style={editing
+          ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--bg)" }
+          : { flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
       >
-        {effectiveDisplayMode === "diff" && canShowDiff ? (
+        {editing && draft ? (
+          <>
+            {(draft.conflict || saveError) && (
+              <div className="file-editor-notice" role="status">
+                <span>{draft.conflict ? t("files.changedOnDisk") : saveError}</span>
+                {draft.conflict && (
+                  <div className="file-viewer-mode-switch">
+                    <button type="button" className="file-viewer-mode-button" onClick={() => void reloadDraft()}>
+                      {t("files.reloadFromDisk")}
+                    </button>
+                    <button type="button" className="file-viewer-mode-button" onClick={copyDraft}>
+                      {draftCopied ? t("files.copied") : t("files.copyText")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {draft.mixedLineEndings && !draft.conflict && (
+              <div className="file-editor-notice" role="status">
+                {t("files.mixedLineEndings", { ending: draft.lineEnding === "crlf" ? "CRLF" : "LF" })}
+              </div>
+            )}
+            {draft.external && <div className="file-editor-badge">{t("files.outsideProject")}</div>}
+            <FileEditor
+              filePath={filePath}
+              draft={draft}
+              label={getFileName(filePath)}
+              wrapLines={wrapLines}
+              focusOnMount={focusEditor}
+              onChange={(text) => setFileDraftText(filePath, text)}
+              onSave={() => void saveDraft()}
+            />
+          </>
+        ) : effectiveDisplayMode === "diff" && canShowDiff ? (
           <DiffView patch={gitDiff?.patch ?? ""} wrapLines={wrapLines} language={diffLanguage} display={diffOptions.display} />
         ) : isHtml && effectiveDisplayMode === "preview" && data?.truncated && !htmlFull?.text ? (
           <div style={{ padding: 24, color: "var(--text-dim)", fontSize: 12 }}>

@@ -38,6 +38,18 @@ export interface CodemodeModeSetting {
   invalid?: string;
 }
 
+export interface FileEditRead {
+  editable: boolean;
+  reason?: "size" | "encoding" | "binary" | "symlink" | "access";
+  text?: string;
+  sha256?: string;
+  size?: number;
+  lineEnding?: "lf" | "crlf";
+  mixedLineEndings?: boolean;
+  bom?: boolean;
+  external?: boolean;
+}
+
 export interface HttpProxySources {
   /** Where the HTTP proxy comes from: an environment variable's name, `settings`, or `direct`. */
   http: string;
