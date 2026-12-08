@@ -67,12 +67,14 @@
 - [x] 5.4 语言：`languageForPath` → 动态 import；未知/纯文本；>1 MiB 关闭语言解析
 - [x] 5.5 wrap 与只读用 `Compartment`；Reload 用 revision 重建 EditorState
 - [x] 5.6 独立模块 + 动态 `import()` + `Suspense`；加载失败回退 `FileTextEditor`
-- [ ] 5.7 e2e：打开、输入、Mod-s、主题切换、语言加载、大文件纯文本、回退
+- [x] 5.7 e2e：`npm run test:editor` 覆盖打开、输入、Mod-s、主题切换、语言加载、
+      >1 MiB 纯文本、CodeMirror chunk 失败时回退 textarea 并保存
 
 ## 6. 收尾
 
 - [x] 6.1 4 MiB / 1 MiB 阈值在 UI 与 Rust 一致；超限提示
-- [ ] 6.2 移动端：CodeMirror 触屏、wrap、行号取舍
+- [x] 6.2 移动端：触屏聚焦、wrap、保存；390px/320px 实测正文宽 369px/299px，
+      行号保留（不隐藏）
 - [x] 6.3 README/docs 安全段落：工程外编辑的权限与风险
 - [x] 6.4 `CHANGELOG.md` 的 `[Unreleased]`（英/中）
 - [x] 6.5 `docs/` 记录与 pi-web ADR 0009 的差异

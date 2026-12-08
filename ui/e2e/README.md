@@ -7,6 +7,7 @@ scanner, reverse reader, sidebar changes, and timing benchmarks are not included
 cd ui && npm ci && npm run build
 cd .. && cargo build
 cd ui && npm run test:e2e
+npm run test:editor
 npm run test:terminal
 npm run test:dock
 npm run test:bus
@@ -28,6 +29,11 @@ Coverage:
   the chat. A small session checks pagination through the root.
 - Branch context follows the selected leaf and excludes the other branch.
 - Markdown, code blocks, and real tool-call/tool-result blocks render.
+- The in-place editor (`file-editor.mjs`, also runnable alone with
+  `npm run test:editor`): CodeMirror typing and Mod-s, theme and language
+  switching, plain text above 1 MiB, a textarea fallback when the editor chunk
+  fails, and on a touch phone tap focus, wrap, save, and line numbers at 390px
+  and 320px.
 - Chat width and font size persist, existing drafts resize, and short settings
   panels keep every language option reachable on desktop and mobile.
 - Interface/chat and monospace font lists and weights apply live, survive

@@ -11,6 +11,7 @@ import { chromium } from "playwright";
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
+import { checkFileEditor, checkFileEditorFallback, checkTouchFileEditor } from "./file-editor.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
@@ -31,6 +32,8 @@ const project = join(agentDir, "project");
 const sessionDir = join(agentDir, "sessions", "e2e");
 mkdirSync(project);
 mkdirSync(sessionDir, { recursive: true });
+writeFileSync(join(project, "edit.ts"), "export const answer = 41;\n");
+writeFileSync(join(project, "large.txt"), "large line\n".repeat(110_000));
 const timestamp = "2026-08-23T00:00:00.000Z";
 const LONG = "e2e-long-session";
 const BRANCH = "e2e-branch-session";
@@ -266,6 +269,9 @@ try {
   }
 
   browser = await chromium.launch(chromiumOptions());
+  await checkFileEditor({ browser, base, project, sessionId: RICH, artifacts });
+  await checkFileEditorFallback({ browser, base, project, sessionId: RICH, artifacts });
+  await checkTouchFileEditor({ browser, base, project, sessionId: RICH, artifacts });
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     context = await browser.newContext({ viewport, locale: "en-US" });
     await context.tracing.start({ screenshots: true, snapshots: true });

@@ -159,7 +159,8 @@
   1 MiB 的文件不启用语言解析**（纯文本 + 行号），保证输入流畅；超过 4 MiB 不进入编辑。
 - 加载失败（chunk 缺失/浏览器不支持）回退到 `FileTextEditor`（textarea，Tab 缩进、
   Esc 释放 Tab、Mod-s 保存），保证功能可用。
-- 移动端：CodeMirror 自带触屏支持；保留 wrap，必要时隐藏行号？首版保留行号。
+- 移动端：CodeMirror 自带触屏支持；保留 wrap 与行号。e2e 实测 390px 正文宽
+  369px、320px 299px，行号没有挤压正文，因此不隐藏。
 - 组件不把文档放进 React state：`updateListener` 把 `state.doc.toString()` 写入草稿
   store，打字不触发 React 重渲染；外部替换（Reload）用 `revision` 重建 EditorState。
 - 独立的加载入口 `loadFileCodeEditor()` 便于 e2e 与回退：加载失败时查看器渲染
