@@ -6,130 +6,70 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
-## [Unreleased]
+## [0.5.0] - 2026-12-08
 
 ### Added
 
-- **Archive all sessions** — a project's menu archives every live session at once, skipping
-  pinned, running and unread ones exactly as the 7-day action does, with Undo.
-- **Password reveal on the login page** — an eye toggle beside the password field shows what was
-  typed without moving the caret or closing a phone's keyboard, which matters when pi-star is
-  reached from another device.
-- **Caret in the composer on page load** — on a desktop, opening the app puts the cursor in the
-  message box once per page.
-- **Built-in tools in Settings** — read, grep, find, ls, edit, write and bash switches edit the
-  global `defaultTools`; sessions on the configured tool preset start with exactly these, while
-  Code mode, extension tools and other entries stay.
-- **Network proxy** — Settings saves a global HTTP, HTTPS or SOCKS5 proxy to pi's `settings.json`
-  and says when an environment variable overrides it; new sessions use it in both engines.
-- **Diff options** — the file viewer and the Git panel share a Diff options popover: hide
-  whitespace-only changes, and choose Unified or Split (the old file beside the new one). The
-  choice is remembered and never changes with the panel's width.
-- **In-place file editing** — the file viewer edits one existing text file up to 4 MB with
-  CodeMirror (line numbers, syntax highlighting, search, undo), falling back to a textarea. Files
-  outside the project can be edited after a confirmation; symbolic links and `.git` stay refused.
-  Mixed line endings are accepted and saved as the file's majority ending. A save stays in the
-  editor, re-reads the file and diff, and refuses to overwrite a file that changed meanwhile.
-- **Agent conflict warning while editing** — opening the editor while an agent runs says the file
-  may change underneath. The editor and the agent keep independent locks, so the agent is never
-  paused or failed, and a real conflict still offers Reload or Copy text.
+- **In-place file editing** — edit one existing text file (up to 4 MB) in the viewer with
+  CodeMirror: line numbers, syntax highlighting, search and undo. Files outside the project open
+  after a confirmation; symlinks and `.git` stay refused, mixed line endings are saved as the
+  file's majority ending, and a save stays in the editor. A running agent is flagged rather than
+  paused, and a file changed on disk is a 409 with Reload / Copy text.
+- **Diff options** — the file viewer and Git history share a remembered Unified/Split choice and a
+  "hide whitespace changes" switch; the layout no longer changes with the panel's width.
+- **Settings for the agent** — global switches for the built-in tools (read, grep, find, ls, edit,
+  write, bash) and a global HTTP, HTTPS or SOCKS5 proxy; new sessions use both in either engine.
+- **Session management** — archive every live session in a project with Undo, see context and
+  cache gauges beside the composer, open work-mode and per-model reasoning menus, and reveal the
+  login password on the sign-in page.
+- **Clearer project context** — the project and checkout move to the top bar, a searchable
+  repository picker sits above Changes/History, and Git sidebars remember their width per project.
 
 ### Changed
 
-- **Taller composer** — a long prompt grows to 30% of the viewport (200px at least) before it
-  scrolls, instead of stopping at a fixed height.
-- **Paths in tool cards** — read, edit, write and ls cards show the home folder as `~` (Windows
-  too), so the file a call touched stays readable.
-- **Right-to-left replies** — Persian and Arabic text renders in its reading direction: quotes,
-  lists and tables take their own direction, while code, formulas and bare URLs stay
-  left-to-right.
-- **Composer controls while running** — Compact stays in the composer for the whole run, shown
-  disabled instead of disappearing, and the row no longer shifts when a reply starts or ends;
-  the work mode stays editable during a run and applies from the next request.
-- **Self-explaining composer menus** — the settings-driven tool preset is now called Custom, and
-  the work mode and reasoning menus open with a line saying what they change and when the
-  change applies.
-- **Usage in the toolbar** — the collapsed session usage keeps the cache, the cost and the
-  context; input and output tokens remain in its tooltip and in the session panel.
-- **Project in the toolbar** — an open session shows its project and checkout at the top bar's
-  left, after the sidebar toggle, instead of a row inside the composer.
-- **Project in every view** — the top bar's project chip now shows in Trace, Files, Diff and
-  Terminal as well; those views no longer repeat the project in their own toolbars, and the
-  Files tree is titled "Files". The Diff view's row above its tabs still names the current
-  repository.
-- **Repository picker in the Diff view** — the repository being browsed now sits above the Changes
-  and History tabs, with a count and a menu listing every repository found under the project; a
-  search field appears for long lists, and "Rescan repositories" stays pinned below the list so a
-  long scan never hides it.
-- **Context and cache beside the draft** — on a desktop, two quiet gauges in the composer's
-  control row show how full the model's context is and how much of the session the provider
-  served from cache; opening either one shows the numbers behind it, and the context gauge
-  turns amber then red at the top bar's 70% and 90% thresholds.
+- **Composer** — a long prompt grows to 30% of the viewport; Compact stays visible while an agent
+  runs; the work mode can change mid-run; and the menus explain what each setting does and when it
+  applies.
+- **Reading** — Persian and Arabic replies take their own direction; tool cards show the home
+  folder as `~`; and the collapsed usage keeps cache, cost and context while input/output tokens
+  move to its tooltip and the session panel.
+- **Every view names its project** — Trace, Files, Diff and Terminal share the top-bar project
+  chip, while the Files tree is simply "Files".
 
 ### Fixed
 
-- **Reasoning levels per model** — the composer's reasoning menu now lists only the levels the
-  selected model actually offers: xhigh and max appear when the model maps them, and a level the
-  model hides no longer shows.
-- **Model names in replies** — a reply's model line uses the catalog's display name again instead
-  of the raw provider id.
-- **Git split widths** — the change list and the commit-file list remember their divider position
-  per project, and a narrow window no longer overwrites the saved width.
-- **Quoted sessions** — a session title containing a backtick no longer breaks the next `#`
-  reference.
-- **File links** — local links in a reply can point at a line or range (`#L42`, `#L10-L20`,
-  `#L10-20`), and a bare `app.ts:42` opens in the app.
-- **MCP settings** — `mcp.json` saved with a byte-order mark now loads.
-- **Uploads** — one upload can no longer let two spellings of the same file (`a.txt` and
-  `A.txt` on a case-insensitive disk) overwrite each other.
-- **Folder picker** — a path typed while the picker is opening is no longer replaced by its late
-  answer.
-- **Show in file manager on Linux** — the action now asks the running file manager directly
-  (the freedesktop `org.freedesktop.FileManager1` interface) and selects the entry, so an
-  unrelated app that has claimed directories no longer swallows the click; a desktop without it
-  falls back to the common file managers and then to the default handler, and a click that
-  starts nothing reports an error instead of claiming it opened. A browser that is not running
-  on the server's machine no longer offers the action at all, since it would only open a window
-  on the server.
+- **Model menus** — reasoning levels list only what the selected model supports, and replies use
+  the catalog's display name.
+- **Links and uploads** — `#L42`, `#L10-L20` and `app.ts:42` open in the app; one upload can no
+  longer overwrite `a.txt` with `A.txt`; and a typed folder path is not replaced by a late list.
+- **Settings and files** — `mcp.json` with a BOM loads; quoted session titles no longer break the
+  next `#` reference; and the Linux "Show in file manager" action selects the entry through the
+  running file manager.
+- **Touch and Git layout** — tablet sidebars use finger-sized rows, and Git list widths survive a
+  narrow window.
 
 ### 中文
 
 **新增**
 
-- **归档全部会话**：项目菜单可一次归档该项目所有仍活跃的会话，与“7 天前”一样跳过固定、运行中和未读的会话，并支持撤销。
-- **登录页显示密码**：密码框旁新增眼睛按钮，显示/隐藏已输入内容，点击不移动光标、不收起手机键盘；从其他设备访问时更好用。
-- **打开即聚焦输入框**：桌面端打开应用时光标直接落在消息框，每页一次。
-- **设置里的内置工具**：read、grep、find、ls、edit、write、bash 七个开关直接编辑全局 `defaultTools`；工具菜单选 configured 的会话就以这些工具启动，Code mode、扩展工具和其他条目保持不变。
-- **网络代理**：设置可把 HTTP、HTTPS 或 SOCKS5 代理保存到 pi 的 `settings.json`，并提示哪个环境变量覆盖了它；两套引擎的新会话都会使用。
-- **变更选项**：文件查看器与 Git 面板共用“变更选项”弹层，可隐藏纯空白改动，并选择单栏或并排（旧文件在左、新文件在右）；选择会记住，且不随面板宽度自动切换。
-- **文件就地编辑**：文件查看器可直接编辑单个已有文本文件（上限 4 MB），使用 CodeMirror（行号、语法高亮、搜索、撤销），加载失败时回退 textarea。工程外文件确认后可编辑，符号链接和 `.git` 仍拒绝；换行混用可编辑，保存时统一为原文件的多数换行。保存后留在编辑器并刷新内容与 diff；磁盘上已变化的文件不会被覆盖。
-- **编辑时的 Agent 冲突提示**：有 Agent 运行时进入编辑器会提示文件可能被同时修改；编辑器和 Agent 各自独立加锁，不会暂停 Agent，真冲突时仍提供重新载入或复制文本。
+- **文件就地编辑**：在文件查看器中直接编辑单个已有文本文件（上限 4 MB），使用 CodeMirror 的行号、语法高亮、搜索和撤销。工程外文件确认后可编辑；符号链接和 `.git` 仍拒绝，换行混用会统一保存为原文件的多数换行，保存后留在编辑器。有 Agent 运行时只提示、不暂停；磁盘上已变化的文件返回 409，提供重新载入或复制文本。
+- **变更选项**：文件查看器与 Git 历史共用会记住的单栏/并排选择和“隐藏空白改动”开关，不再随面板宽度自动切换。
+- **Agent 设置**：内置工具（read、grep、find、ls、edit、write、bash）的全局开关，以及 HTTP、HTTPS 或 SOCKS5 全局代理；两套引擎的新会话都会使用。
+- **会话管理**：一次归档项目内所有活跃会话并支持撤销；输入框旁显示上下文与缓存读数；工作模式和按模型的推理级别菜单；登录页可显示密码。
+- **更清楚的项目信息**：项目与检出移到顶栏；变更/历史上方增加可搜索的仓库选择；Git 侧栏按项目记住宽度。
 
 **变更**
 
-- **更高的输入框**：长提示最多长到视口的 30%（不低于 200px）才出现滚动条，不再固定在某个高度。
-- **工具卡路径**：read/edit/write/ls 卡片把 home 目录显示为 `~`（Windows 同样），文件名更易读。
-- **从右到左的回复**：波斯语、阿拉伯语按自身方向排版，引用、列表和表格各自定向，代码、公式和裸 URL 保持从左到右。
-- **运行中的输入框控件**：“压缩”在 Agent 运行期间继续留在输入框里并显示为禁用，不再消失；工作模式在执行过程中仍可修改、下一次请求生效，回复开始或结束时这一行也不再跳动。
-- **菜单自带说明**：“跟随配置”改名为“自定义”（由设置决定）；工作模式与推理级别的菜单顶部各有一行说明，讲清改的是什么、何时生效。
-- **顶栏的用量**：收起状态的会话用量只保留缓存、费用和上下文，输入/输出 token 放进悬停提示和会话面板。
-- **顶栏的项目**：已打开的会话把项目与检出显示在顶栏左侧、侧栏开关之后，不再占用输入框下方的一行。
-- **各视图的项目信息**：顶栏左上角的项目块现在也出现在轨迹、文件、变更、终端视图；这些视图不再各自重复项目，文件树标题改为“文件”。Diff 页“变更/历史”上方的仓库行仍保留。
-- **Diff 页的仓库选择**：当前仓库移到“变更/历史”上方，显示仓库数量，点开列出项目下扫描到的全部仓库；仓库多时可搜索，“重新扫描仓库”固定在列表下方，不会随列表滚走。
-- **输入框旁的上下文与缓存**：桌面端控件行多出两个简洁读数，显示模型上下文的占用比例和会话缓存命中率；点开可看构成明细，上下文与顶栏一样在 70%、90% 处变黄、变红。
+- **输入框**：长提示最多长到视口的 30%；Agent 运行时“压缩”不再消失；工作模式可在运行中修改；菜单会说明每项设置的作用和生效时间。
+- **阅读体验**：波斯语、阿拉伯语按自身方向排版；工具卡把 home 目录显示为 `~`；收起的用量保留缓存、费用和上下文，输入/输出 token 放入悬停提示和会话面板。
+- **每个视图都显示项目**：轨迹、文件、变更、终端共用顶栏的项目块，文件树标题简化为“文件”。
 
 **修复**
 
-- **按模型的推理级别**：输入框的推理级别菜单只列出当前模型真正支持的档位；“超高/最高”仅在模型映射了它们时出现，模型隐藏的档位不再显示。
-- **回复里的模型名**：模型行重新使用模型目录中的显示名，不再显示原始 provider id。
-- **Git 分栏宽度**：变更列表与提交文件列表的分隔条按项目记住位置，窗口变窄也不会覆盖已保存的宽度。
-- **引用会话**：标题里的反引号不再破坏下一个 `#` 引用。
-- **文件链接**：回复中的本地链接可用 `#L42`、`#L10-L20`、`#L10-20` 指向行或范围，裸文件名 `app.ts:42` 也能在应用内打开。
-- **MCP 设置**：带字节序标记保存的 `mcp.json` 现在能正常读取。
-- **上传**：同一次上传中同一文件的两个拼写（大小写不敏感磁盘上的 `a.txt` 与 `A.txt`）不再互相覆盖。
-- **目录选择器**：打开过程中输入的路径不再被晚到的列表结果覆盖。
-- **触屏设备上的侧栏行高**：平板或触屏笔记本的会话列表与文件树现在都使用适合手指的行高，不再一边桌面行高、一边触屏行高。
-- **Linux 上的“在文件管理器中显示”**：改为直接请求正在运行的文件管理器（freedesktop 的 `org.freedesktop.FileManager1` 接口）打开并选中该条目，别的应用抢占了“目录”默认程序也不会再让点击没有反应；没有该接口时依次尝试常见文件管理器与系统默认程序，全部失败会给出错误，而不是假装已打开。浏览器不在服务器所在机器上时不再显示该菜单项，避免点击后打开的是服务器上的窗口。
+- **模型菜单**：推理级别只列出当前模型支持的档位，回复使用模型目录中的显示名。
+- **链接与上传**：`#L42`、`#L10-L20`、`app.ts:42` 可在应用内打开；同一次上传不会再用 `A.txt` 覆盖 `a.txt`；输入的目录路径不再被晚到的列表结果覆盖。
+- **设置与文件**：带 BOM 的 `mcp.json` 能正常读取；引用会话标题里的反引号不再破坏下一个 `#` 引用；Linux“在文件管理器中显示”会通过正在运行的文件管理器选中条目。
+- **触屏与 Git 布局**：平板侧栏使用适合手指的行高；Git 列表宽度在窄窗口中不会丢失。
 
 ## [0.4.1] - 2026-12-05
 
