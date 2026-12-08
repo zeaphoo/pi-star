@@ -38,7 +38,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
 import { copyText } from "@/lib/clipboard";
 import { SidebarToast, type SidebarToastData } from "./SidebarToast";
-import { revealMenuLabelKey } from "@/lib/context-menu/file-manager.js";
+import { loadFileManagerSupport, revealApplies, revealMenuLabelKey } from "@/lib/context-menu/file-manager.js";
 import { desktopPlatform } from "@/lib/desktop";
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -248,6 +248,7 @@ export function TreeNode({
   onTreeChanged,
   onEntryDropped,
   onEntryRenamed,
+  revealAvailable = true,
   t,
 }: {
   node: FileNode;
@@ -273,6 +274,8 @@ export function TreeNode({
   onEntryDropped?: (source: string, directory: string) => void;
   /** A rename finished: the explorer offers Undo and follows open views. */
   onEntryRenamed?: (from: string, to: string) => void;
+  /** Whether this page may open the server's file manager (false for a remote browser). */
+  revealAvailable?: boolean;
   t: Translate;
 }) {
   const menu = useContextMenu();
@@ -515,7 +518,9 @@ export function TreeNode({
         setRenameOpen(true);
       },
     });
-    items.push({ id: "reveal", label: t(revealMenuLabelKey({ platform: desktopPlatform() })), onSelect: () => { void revealEntry(); } });
+    if (revealAvailable) {
+      items.push({ id: "reveal", label: t(revealMenuLabelKey({ platform: desktopPlatform() })), onSelect: () => { void revealEntry(); } });
+    }
     items.push({
       id: "delete",
       label: t("menu.delete"),
@@ -800,6 +805,7 @@ export function TreeNode({
               onTreeChanged={onTreeChanged}
               onEntryDropped={onEntryDropped}
               onEntryRenamed={onEntryRenamed}
+              revealAvailable={revealAvailable}
               t={t}
             />
           ))}
@@ -1185,6 +1191,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderError, setNewFolderError] = useState<string | null>(null);
+  // A remote browser may not ask the server to open its file manager.
+  const [revealAvailable, setRevealAvailable] = useState(true);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const fileDragDepthRef = useRef(0);
   const prevCwdRef = useRef<string | null>(null);
@@ -1194,6 +1202,19 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const refreshToken = `${refreshKey ?? 0}:${treeRefreshKey}`;
   const uploadBusy = uploadPhase !== "idle";
   const hasSearchQuery = searchQuery.trim().length > 0;
+
+  // Ask when the explorer mounts: the server answers `supported: false` when
+  // this browser is not on the machine it serves (opening a file manager there
+  // is pointless).
+  useEffect(() => {
+    let alive = true;
+    void loadFileManagerSupport().then((info) => {
+      if (alive) setRevealAvailable(revealApplies(info));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Reuse the cached, bounded file index used by @ mentions.
   useEffect(() => {
@@ -1867,6 +1888,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                     onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
                     onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}
                     onEntryRenamed={handleEntryRenamed}
+                    revealAvailable={revealAvailable}
                     t={t}
                   />
                 ))}
@@ -1974,6 +1996,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                 onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
                 onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}
                 onEntryRenamed={handleEntryRenamed}
+                revealAvailable={revealAvailable}
                 t={t}
               />
             ))

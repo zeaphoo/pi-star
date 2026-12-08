@@ -460,34 +460,12 @@ pub async fn open_in_explorer(
         }
         cwd
     };
-    #[cfg(target_os = "macos")]
-    let (program, args) = (
-        "open",
-        vec!["-R".to_string(), target.to_string_lossy().into_owned()],
-    );
-    #[cfg(target_os = "windows")]
-    let (program, args) = (
-        "explorer",
-        vec![format!("/select,{}", target.to_string_lossy())],
-    );
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let (program, args) = {
-        // Most Linux file managers have no portable "select this entry": open
-        // the containing directory instead.
-        let directory = if target.is_dir() {
-            target.clone()
-        } else {
-            target.parent().unwrap_or(&target).to_path_buf()
-        };
-        ("xdg-open", vec![directory.to_string_lossy().into_owned()])
-    };
-    let mut command = std::process::Command::new(program);
-    command.args(args);
-    // Reap the launcher: a dropped `Child` stays a zombie until this server
-    // exits, and those zombies cannot be killed from Activity Monitor.
-    match crate::launcher::spawn_and_reap(command) {
-        Ok(()) => no_store(json!({"opened": true})),
-        Err(error) => internal(error),
+    // Launchers can block (D-Bus, a busy file manager), so keep them off the
+    // async runtime.
+    match blocking(move || crate::reveal::reveal(&target)).await {
+        Ok(Ok(())) => no_store(json!({"opened": true})),
+        Ok(Err(message)) => internal(message),
+        Err(response) => response,
     }
 }
 

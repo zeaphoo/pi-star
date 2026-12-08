@@ -28,3 +28,36 @@ export function revealMenuLabelKey(info = {}) {
       return "menu.revealInFileManager";
   }
 }
+
+/**
+ * Ask the server whether revealing applies to this page.
+ *
+ * The action runs on the machine that serves the page, so only a browser on
+ * that machine (the desktop shell, or `localhost`) gets `supported: true`; a
+ * remote browser is refused and must not be offered an action that would open
+ * a window on the server. A failed request stays unknown, which keeps the
+ * action: a later click then reports the real error.
+ *
+ * @param {typeof fetch} [fetcher]
+ * @returns {Promise<{ supported?: boolean, reason?: string | null } | null>}
+ */
+export async function loadFileManagerSupport(fetcher = fetch) {
+  try {
+    const response = await fetcher("/api/open-in-explorer", { cache: "no-store" });
+    if (!response.ok) return null;
+    const info = await response.json();
+    return info && typeof info.supported === "boolean" ? info : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the reveal action belongs in this page's file menu.
+ *
+ * @param {{ supported?: boolean } | null | undefined} info
+ * @returns {boolean}
+ */
+export function revealApplies(info) {
+  return info?.supported !== false;
+}

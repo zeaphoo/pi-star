@@ -7,6 +7,7 @@ mod launcher;
 mod pi_rpc;
 mod pi_runtime;
 mod protocol;
+mod reveal;
 mod routes;
 mod state;
 mod stream;
