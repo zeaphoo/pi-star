@@ -46,7 +46,7 @@ const PAGE_ID_KEY = Symbol.for("pi-star:page-id");
 
 const channels = new Map<string, Set<Entry>>();
 const cursors = new Map<string, BusCursor>();
-const pending = new Map<number, { resolve: (value: BusReply) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+const pending = new Map<number, { resolve: (value: BusReply) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | null }>();
 
 let link: BrowserLink | null | undefined;
 let status: RelayStatus | "legacy" | "idle" = "idle";
@@ -276,7 +276,7 @@ function handleFrame(frame: Record<string, unknown>): void {
     const waiter = pending.get(id);
     if (!waiter) return;
     pending.delete(id);
-    clearTimeout(waiter.timer);
+    if (waiter.timer !== null) clearTimeout(waiter.timer);
     waiter.resolve({ status: Number(frame.status ?? 500), body: frame.body });
     return;
   }
@@ -344,6 +344,11 @@ export function sendCommand(channel: string, payload: Record<string, unknown>): 
 /**
  * Request/response over the bus (agent commands). Throws `BusUnavailable` when
  * no socket exists, which callers use to fall back to an HTTP POST.
+ *
+ * `timeoutMs` of 0 waits for the server's answer with no client deadline: some
+ * commands run as long as the model does (a manual compaction is one long
+ * summarising call), and a deadline shorter than the work reports a failure
+ * while the server keeps going.
  */
 export function request(
   channel: string,
@@ -354,10 +359,12 @@ export function request(
   if (!active) return Promise.reject(new BusUnavailable());
   const id = ++requestId;
   return new Promise<BusReply>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error("The stream bus did not answer in time"));
-    }, timeoutMs);
+    const timer = timeoutMs > 0
+      ? setTimeout(() => {
+          pending.delete(id);
+          reject(new Error("The stream bus did not answer in time"));
+        }, timeoutMs)
+      : null;
     pending.set(id, { resolve, reject, timer });
     active.send({
       type: "send",

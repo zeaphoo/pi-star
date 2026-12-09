@@ -73,3 +73,23 @@ test("request resolves with the server's command result", async () => {
   const reply = await pending;
   assert.deepEqual(reply, { status: 200, body: { success: true } });
 });
+
+test("a zero timeout waits for the server's answer instead of rejecting", async () => {
+  const { sent, frame } = connectedBus();
+  const pending = request("agent:s1", { type: "compact" }, 0);
+  const state = await Promise.race([
+    pending.then(() => "resolved", () => "rejected"),
+    new Promise((resolve) => setTimeout(() => resolve("waiting"), 30)),
+  ]);
+  assert.equal(state, "waiting");
+
+  const sentFrame = sent.at(-1).frame;
+  frame({ op: "cmd_result", channel: "agent:s1", id: sentFrame.payload.requestId, status: 200, body: { success: true } });
+  assert.deepEqual(await pending, { status: 200, body: { success: true } });
+});
+
+test("a positive timeout still rejects a request the server never answers", async () => {
+  const { sent } = connectedBus();
+  await assert.rejects(request("agent:s1", { type: "compact" }, 5), /did not answer in time/);
+  assert.equal(sent.at(-1).frame.payload.type, "compact");
+});

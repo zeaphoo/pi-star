@@ -51,7 +51,7 @@ export async function apiFetch(input: string, init: ApiFetchInit = {}): Promise<
   const { timeoutMs = 30_000, lane = "interactive", signal, ...rest } = init;
   const release = lane === "background" ? await acquireBackground() : () => {};
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   const forwardAbort = () => controller.abort();
   signal?.addEventListener("abort", forwardAbort, { once: true });
   try {
@@ -66,7 +66,7 @@ export async function apiFetch(input: string, init: ApiFetchInit = {}): Promise<
     }
     throw new ApiError(error instanceof Error ? error.message : String(error), "network");
   } finally {
-    clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
     signal?.removeEventListener("abort", forwardAbort);
     release();
   }

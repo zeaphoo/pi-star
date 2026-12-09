@@ -41,13 +41,25 @@ export function agentStatusUrl(sessionId: string): string {
   return `/api/agent/${encodeURIComponent(sessionId)}?systemPrompt=0`;
 }
 
+export interface AgentCommandOptions {
+  /**
+   * How long to wait for the command's reply. Defaults to 15 s. `0` waits with
+   * no client deadline, for commands whose length the model decides: a manual
+   * compaction is one long summarising call, and its completion also arrives on
+   * the event stream.
+   */
+  timeoutMs?: number;
+}
+
 export async function sendAgentCommand<T = unknown>(
   sessionId: string,
   command: Record<string, unknown>,
+  options: AgentCommandOptions = {},
 ): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? 15_000;
   if (busReady()) {
     try {
-      const reply = await busRequest(`agent:${sessionId}`, command);
+      const reply = await busRequest(`agent:${sessionId}`, command, timeoutMs);
       const body = (reply.body ?? {}) as {
         success?: boolean;
         data?: T;
@@ -81,7 +93,7 @@ export async function sendAgentCommand<T = unknown>(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(command),
-    timeoutMs: 15_000,
+    timeoutMs,
   });
   const body = (await res.json().catch(() => ({}))) as {
     success?: boolean;

@@ -66,8 +66,8 @@ function hook() {
     setCompactResult: (result) => calls.compactResults.push(result),
     readCompactResult: (result) => result,
     // The compact POST blocks for the whole compaction, as the real one does.
-    sendAgentCommand: (sid, command) => {
-      calls.requests.push(command);
+    sendAgentCommand: (sid, command, options) => {
+      calls.requests.push({ command, options });
       return compact.promise;
     },
     loadSession: async () => true,
@@ -86,7 +86,9 @@ test("/compact completes at once and runs the compaction detached", async () => 
   assert.deepEqual(calls.notices, []);
   // The detached compaction started and holds the Compacting state meanwhile.
   assert.deepEqual(calls.compacting, [true]);
-  assert.deepEqual(calls.requests.map((command) => command.type), ["compact"]);
+  assert.deepEqual(calls.requests.map((request) => request.command.type), ["compact"]);
+  // A compaction runs as long as the model takes: no 15 s client deadline.
+  assert.deepEqual(calls.requests[0].options, { timeoutMs: 0 });
 
   finishCompaction({ tokensBefore: 10 });
   await new Promise((resolve) => setImmediate(resolve));
@@ -99,7 +101,7 @@ test("/compact completes at once and runs the compaction detached", async () => 
 test("/compact passes its instructions to the detached compaction", async () => {
   const { run, calls, finishCompaction } = hook();
   assert.deepEqual(await run("/compact keep the tests"), { handled: true, action: "compact" });
-  assert.equal(calls.requests[0].customInstructions, "keep the tests");
+  assert.equal(calls.requests[0].command.customInstructions, "keep the tests");
   finishCompaction({});
   await new Promise((resolve) => setImmediate(resolve));
 });

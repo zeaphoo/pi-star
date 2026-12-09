@@ -6,6 +6,18 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
+## [Unreleased]
+
+### Fixed
+
+- **Manual compaction** — clicking Compact no longer reports a stream-timeout error while the compaction is still running and then shows that it succeeded; the compaction's own completion is now the only verdict.
+
+### 中文
+
+**修复**
+
+- **手动压缩**：点击“压缩”后不会再先弹出事件流超时错误、几秒后又显示压缩成功；现在只以压缩本身的结果为准。
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

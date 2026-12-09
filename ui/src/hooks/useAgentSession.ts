@@ -2181,6 +2181,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           setCompactError(event.errorMessage as string);
           setCompactResult(null);
         } else if (!event.aborted) {
+          // The event is the authority: a late transport error from the
+          // command POST must not outlive the compaction it reported on.
+          setCompactError(null);
           setCompactResult(readCompactResult(event.result, (event.reason as string | undefined) ?? "auto"));
           if (sessionIdRef.current) loadSession(sessionIdRef.current);
         }
@@ -2639,10 +2642,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setCompactError(null);
     setCompactResult(null);
     try {
+      // No client deadline: a compaction summarises the whole context in one
+      // model call, so a fixed timeout would report a failure while the server
+      // was still compacting and the compaction was about to succeed.
       const result = await sendAgentCommand<CompactCommandResult>(sid, {
         type: "compact",
         ...(customInstructions ? { customInstructions } : {}),
-      });
+      }, { timeoutMs: 0 });
       setCompactResult(readCompactResult(result, "manual"));
       if (await loadSession(sid, true)) promoteNewSession();
       return true;
