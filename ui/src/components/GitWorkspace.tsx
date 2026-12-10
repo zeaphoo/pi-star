@@ -977,6 +977,7 @@ function ChangesPane({
             emptyLabel={diffEmptyLabel(diff, t)}
             stats={diff?.kind === "text" ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 } : null}
             pathLabel={selectedPathLabel}
+            widePatch={widePatch}
             fold={fold}
             onExpandContext={onExpandContext}
             loading={diffLoading}

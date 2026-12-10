@@ -17,3 +17,14 @@ test("the Git panel's diff requests and cache follow the Diff Options", () => {
   // One entry point for both tabs.
   assert.match(source, /<DiffOptionsMenu \/>/);
 });
+
+test("every diff pane can fill in the runs it opens", () => {
+  // A pane handed the wider patch but not the folding (or the other way round)
+  // looks right until a reader presses an arrow, and then does nothing.
+  const panes = source.match(/<GitDiffView[\s\S]*?\/>/g) ?? [];
+  assert.ok(panes.length > 0);
+  for (const pane of panes) {
+    assert.match(pane, /widePatch=\{/, pane.slice(0, 80));
+    assert.match(pane, /fold=\{/, pane.slice(0, 80));
+  }
+});
