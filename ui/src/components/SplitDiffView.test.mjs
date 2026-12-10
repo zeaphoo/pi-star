@@ -54,8 +54,11 @@ test("the old and new sides render side by side with their own line numbers", ()
   assert.match(html, /class="file-diff-split-cell is-left is-removed"/);
   assert.match(html, /class="file-diff-split-cell is-right is-added"/);
   assert.match(html, /class="file-diff-split-number"[^>]*>2<\/span>/);
-  assert.match(html, /class="file-diff-split-marker">-<\/span>/);
-  assert.match(html, /class="file-diff-split-marker">\+<\/span>/);
+  // No `-`/`+` column: the side a line sits on says which way it changed, and
+  // the tint (on the number and the code) marks it as changed, as GitHub Desktop.
+  assert.doesNotMatch(html, /file-diff-split-marker/);
+  assert.match(html, /class="file-diff-split-text is-tinted" style="background:rgba\(240, 60, 60, 0\.18\)"/);
+  assert.match(html, /class="file-diff-split-text is-tinted" style="background:rgba\(0, 200, 80, 0\.16\)"/);
   // Hunk headers and the gap span both columns; the gap is the band to open.
   assert.match(html, /class="file-diff-split-hunk">@@ -1,2 \+1,2 @@/);
   assert.match(html, /class="diff-gap-row" data-diff-gap="b:a10"/);

@@ -22,14 +22,15 @@ interface Props {
 }
 
 /**
- * The gutter of a changed row is tinted a shade stronger than its code, the way
- * the single-column view draws it: a gutter that only carries digits reads as a
- * separate stripe, especially once a wrapped row makes it several lines tall.
+ * The tint a changed line wears, as GitHub Desktop draws it: the number and the
+ * code it belongs to are shaded, and nothing else in the row is — so the band
+ * hugs the line instead of washing across the pane, and the gutter reads as part
+ * of the change rather than a stripe of its own.
  */
-function gutterBackground(type: SplitDiffCell["type"]): string {
+function changeTint(type: SplitDiffCell["type"]): string | undefined {
   if (type === "added") return "rgba(0, 200, 80, 0.16)";
   if (type === "removed") return "rgba(240, 60, 60, 0.18)";
-  return "var(--code-gutter-bg)";
+  return undefined;
 }
 
 /**
@@ -57,27 +58,30 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
       return <div key={side} className={className} aria-hidden="true" />;
     }
     const html = slot === null ? null : diffLineHtml(unified[slot], slot, plan, highlighted);
-    const marker = value.type === "added" ? "+" : value.type === "removed" ? "-" : " ";
+    // Side by side, the pane a line sits in already says which way it changed;
+    // GitHub Desktop leans on that, and on the tint, instead of a `-`/`+` column
+    // that squeezes the code and repeats what the two panes mean.
+    const tint = changeTint(value.type);
+    const content = (
+      <span className="file-diff-split-content" dir="ltr">
+        <span className={tint ? "file-diff-split-text is-tinted" : "file-diff-split-text"} style={tint ? { background: tint } : undefined}>
+          {html !== null
+            ? <span dangerouslySetInnerHTML={{ __html: html || "\u00a0" }} />
+            : value.text || "\u00a0"}
+        </span>
+      </span>
+    );
     return (
       // The change's line number names the cell, so a wider patch can keep it
       // where it is while the rows around it move.
       <div key={side} className={className} data-diff-change={changeCellAnchor(value) ?? undefined}>
         <span
           className="file-diff-split-number"
-          style={{ ...lineNumberStyle, background: gutterBackground(value.type) }}
+          style={{ ...lineNumberStyle, background: tint ?? "var(--code-gutter-bg)" }}
         >
           {value.lineNo ?? ""}
         </span>
-        <span className="file-diff-split-marker">{marker}</span>
-        {html !== null ? (
-          <span
-            className="file-diff-split-content"
-            dir="ltr"
-            dangerouslySetInnerHTML={{ __html: html || "\u00a0" }}
-          />
-        ) : (
-          <span className="file-diff-split-content" dir="ltr">{value.text || "\u00a0"}</span>
-        )}
+        {content}
       </div>
     );
   };
