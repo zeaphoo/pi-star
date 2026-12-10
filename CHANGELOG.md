@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Expand all** — a button in the diff toolbar opens every unchanged run of the file at once and folds them back again, so a small change in a long file reads whole in one press.
+
 ### Fixed
 
 - **Manual compaction** — clicking Compact no longer reports a stream-timeout error while the compaction is still running and then shows that it succeeded; the compaction's own completion is now the only verdict.
@@ -16,6 +20,10 @@
 - **Diff banners** — `@@` headers and the unchanged runs a diff leaves out are light blue banner rows, clear of both the code and the change bands: a lighter band under the header and a shade more blue in the gutter cell that carries the arrows, on the code's own divider. Every run is offered from the headers either side of it, its arrows in that cell at the height of a line, drawn with GitHub Desktop's own `foldUp`, `foldDown` and `fold` octicons: the file's head is one row with one arrow up, its tail one row with one arrow down, a run of twenty lines or fewer one row with a single two-way arrow that opens it whole, and a longer run two rows, a step down from the header above and a step up from the one below. The arrow lights up in the accent colour under the pointer, with its direction and count on the tooltip. The "N lines unchanged" text is gone. A press opens the lines next to its arrow — the twenty just above the header it belongs to, or the twenty just below the hunk above — not the far end of the run. They read as part of the hunk they belong to, as a wider `-U<n>` would have written them: under the header for a step up, at the end of the hunk above for a step down, with the header's own numbers grown to match, so nothing lands on the far side of the arrow that opened it. A run is filled in from a wider diff of the same file, so nothing is re-cut; a header that still hides a run keeps its arrow rather than being dropped, and one whose lines now run on is dropped. Both arrows of a header work on the run above it — the downward one taking the lines next to the hunk above, the upward one the lines next to the header — as GitHub Desktop's `Both` does, so a long run is opened from either end. Only a header with a long run of its own above carries the second arrow, so opening a short run in one press leaves nothing behind to press.
 
 ### 中文
+
+**新增**
+
+- **全部展开**：diff 工具栏上多了一个按钮，一次展开文件里所有未改动行、再点一次收回，长文件里的小改动可以一键看全。
 
 **修复**
 
@@ -104,6 +112,10 @@
   failing with a missing path.
 
 ### 中文
+
+**新增**
+
+- **全部展开**：diff 工具栏上多了一个按钮，一次展开文件里所有未改动行、再点一次收回，长文件里的小改动可以一键看全。
 
 **修复**
 

@@ -426,6 +426,20 @@ ${Array.from({ length: 22 }, (_, i) => ` l${i + 18}`).join("\n")}
   assert.equal(new Set(texts).size, texts.length);
 });
 
+test("the whole file opens at once when every run is asked for", async () => {
+  const { parseUnifiedPatch, showDiff } = await loadSubject();
+  const base = parseUnifiedPatch(NARROW)[0];
+  const wide = parseUnifiedPatch(WIDE)[0];
+
+  const whole = showDiff(base, wide, { width: 3, opened: new Map(), all: true });
+  // Every line of the wider patch is on screen, and no run is left to open.
+  assert.deepEqual(whole.rows.filter((row) => row.type === "gap"), []);
+  const texts = whole.rows.filter((row) => row.type === "line").map((row) => row.left.text);
+  assert.equal(texts.length, 200);
+  assert.deepEqual(texts.slice(0, 3), ["l1", "l2", "l3"]);
+  assert.deepEqual(texts.slice(-3), ["tail98", "tail99", "tail100"]);
+});
+
 test("opening a run between hunks drops the header it made redundant", async () => {
   const { parseUnifiedPatch, showDiff } = await loadSubject();
   // Two changes six lines apart: `-U3` cuts them into two hunks.

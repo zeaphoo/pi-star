@@ -2039,6 +2039,8 @@ export const zhTWLocale: LocalePlugin = {
     "diff.expandAbove": "展開上方 {count} 行",
     "diff.expandBelow": "展開下方 {count} 行",
     "diff.options": "變更選項",
+    "diff.expandAll": "展開全部未改動行",
+    "diff.collapseAll": "重新收合未改動行",
     "diff.whitespace": "空白",
     "diff.hideWhitespace": "隱藏空白變更",
     "diff.hideWhitespaceNote": "隱藏空白時，無法與單行或變更區塊互動。",

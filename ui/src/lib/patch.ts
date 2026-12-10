@@ -260,7 +260,12 @@ export interface DiffFold {
   /** Context the patch on screen was cut with, which bounds its tail. */
   width: number;
   opened: ReadonlyMap<string, GapReveal>;
+  /** Open every run whole, as the toolbar's Expand All does. */
+  all?: boolean;
 }
+
+/** A run opened to both ends at once, which reveals all of it. */
+const WHOLE_RUN: GapReveal = { up: Number.MAX_SAFE_INTEGER, down: Number.MAX_SAFE_INTEGER };
 
 function isContextRow(row: SplitDiffRow): boolean {
   return row.type === "line" && row.left.type === "context" && row.right.type === "context";
@@ -353,7 +358,7 @@ export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: 
   if (!wide) rows.push(...folded);
   else for (let index = 0; index < folded.length; index += 1) {
     const row = folded[index];
-    const reveal = row.type === "gap" ? fold.opened.get(row.key) : undefined;
+    const reveal = row.type === "gap" ? (fold.all ? WHOLE_RUN : fold.opened.get(row.key)) : undefined;
     const run = reveal ? hiddenRun(folded, index, wide.rows) : null;
     if (row.type !== "gap" || !reveal || !run) {
       rows.push(row);

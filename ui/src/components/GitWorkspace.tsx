@@ -14,6 +14,7 @@ import type {
 } from "@/lib/git-types";
 import type { GitTab, GitWorkspaceState } from "@/lib/git-workspace";
 import { GitDiffView } from "./GitDiffView";
+import { FoldGlyph } from "./DiffFoldGlyph";
 import { DiffOptionsMenu } from "./DiffOptionsMenu";
 import { useDiffOptions } from "@/lib/diff-options";
 import {
@@ -1421,6 +1422,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   const [commitDiff, setCommitDiff] = useState<string | null>(null);
   const [wideCommitDiff, setWideCommitDiff] = useState<string | null>(null);
   const [openCommitGaps, setOpenCommitGaps] = useState<ReadonlyMap<string, GapReveal>>(NO_GAPS_OPEN);
+  // The toolbar's Expand All: every run of the diff open whole, for the pane on
+  // screen. A press on any arrow folds back to a step-by-step diff.
+  const [allDiffOpen, setAllDiffOpen] = useState(false);
+  const [allCommitOpen, setAllCommitOpen] = useState(false);
   const [diffLoading, setDiffLoading] = useState(false);
   const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
   const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
@@ -1472,10 +1477,12 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   }, []);
   const openGap = useCallback((gap: SplitDiffGap, direction: GapDirection, button?: HTMLElement | null) => {
     anchorReveal(button);
+    setAllDiffOpen(false);
     setOpenDiffGaps((open) => revealGap(open, gap, direction));
   }, [anchorReveal]);
   const openCommitGap = useCallback((gap: SplitDiffGap, direction: GapDirection, button?: HTMLElement | null) => {
     anchorReveal(button);
+    setAllCommitOpen(false);
     setOpenCommitGaps((open) => revealGap(open, gap, direction));
   }, [anchorReveal]);
   // The rows a press opens arrive a frame or two later — the wider patch they
@@ -1509,21 +1516,38 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   }, [openDiffGaps, openCommitGaps]);
 
   const diffFold = useMemo<DiffFold>(
-    () => ({ width: DIFF_CONTEXT_START, opened: openDiffGaps }),
-    [openDiffGaps],
+    () => ({ width: DIFF_CONTEXT_START, opened: openDiffGaps, all: allDiffOpen }),
+    [openDiffGaps, allDiffOpen],
   );
   const commitFold = useMemo<DiffFold>(
-    () => ({ width: DIFF_CONTEXT_START, opened: openCommitGaps }),
-    [openCommitGaps],
+    () => ({ width: DIFF_CONTEXT_START, opened: openCommitGaps, all: allCommitOpen }),
+    [openCommitGaps, allCommitOpen],
   );
+  const expandAllOpen = state.tab === "changes" ? allDiffOpen : allCommitOpen;
+  const anyRunOpen = state.tab === "changes" ? openDiffGaps.size > 0 : openCommitGaps.size > 0;
+  const expandAllAvailable = state.tab === "changes"
+    ? Boolean(state.selectedFilePath) && diff?.supported !== false
+    : Boolean(state.selectedCommitFilePath);
+  const toggleExpandAll = useCallback(() => {
+    const close = expandAllOpen || anyRunOpen;
+    if (state.tab === "changes") {
+      setAllDiffOpen(!close);
+      setOpenDiffGaps(NO_GAPS_OPEN);
+    } else {
+      setAllCommitOpen(!close);
+      setOpenCommitGaps(NO_GAPS_OPEN);
+    }
+  }, [expandAllOpen, anyRunOpen, state.tab]);
 
   // A new file (or scope) starts folded again, with no wider patch yet.
   useEffect(() => {
     setOpenDiffGaps(NO_GAPS_OPEN);
+    setAllDiffOpen(false);
     setWideDiff(null);
   }, [state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope]);
   useEffect(() => {
     setOpenCommitGaps(NO_GAPS_OPEN);
+    setAllCommitOpen(false);
     setWideCommitDiff(null);
   }, [state.selectedRepoPath, state.selectedCommitSha, state.selectedCommitFilePath]);
 
@@ -1769,7 +1793,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   }, [active, state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, state.tab, refreshToken, t, diffOptions.hideWhitespace]);
 
   // The patch an opened run is filled from: the same file, widest context.
-  const wantsWideDiff = openDiffGaps.size > 0 && wideDiff === null && !diffLoading;
+  const wantsWideDiff = (openDiffGaps.size > 0 || allDiffOpen) && wideDiff === null && !diffLoading;
   useEffect(() => {
     if (!wantsWideDiff || !active || !state.selectedRepoPath || !state.selectedFilePath || state.tab !== "changes") return;
     const controller = new AbortController();
@@ -1872,7 +1896,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   }, [active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, t, diffOptions.hideWhitespace]);
 
   // A commit's file: the same wide patch, for the runs a reader opens.
-  const wantsWideCommitDiff = openCommitGaps.size > 0 && wideCommitDiff === null && commitDiff !== null;
+  const wantsWideCommitDiff = (openCommitGaps.size > 0 || allCommitOpen) && wideCommitDiff === null && commitDiff !== null;
   useEffect(() => {
     if (!wantsWideCommitDiff || !active || !state.selectedRepoPath || !state.selectedCommitSha || !selectedCommitFile || state.tab !== "history") return;
     const controller = new AbortController();
@@ -2072,6 +2096,18 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         background: "var(--bg-panel)",
       }}
     >
+      <button
+        type="button"
+        className="file-viewer-icon-button"
+        onClick={toggleExpandAll}
+        disabled={!expandAllAvailable}
+        aria-pressed={expandAllOpen || anyRunOpen}
+        title={expandAllOpen || anyRunOpen ? t("diff.collapseAll") : t("diff.expandAll")}
+        aria-label={expandAllOpen || anyRunOpen ? t("diff.collapseAll") : t("diff.expandAll")}
+        style={expandAllOpen || anyRunOpen ? { color: "var(--accent)", borderColor: "var(--accent)" } : undefined}
+      >
+        <FoldGlyph way={expandAllOpen || anyRunOpen ? "unfold" : "fold"} />
+      </button>
       <DiffOptionsMenu />
 
       {!isMobile && selectedRepo && selectedStatus && (

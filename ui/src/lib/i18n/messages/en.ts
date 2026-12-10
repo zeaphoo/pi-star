@@ -2039,6 +2039,8 @@ export const enLocale: LocalePlugin = {
     "diff.expandAbove": "Show {count} more lines above",
     "diff.expandBelow": "Show {count} more lines below",
     "diff.options": "Diff options",
+    "diff.expandAll": "Expand all unchanged lines",
+    "diff.collapseAll": "Fold the unchanged lines again",
     "diff.whitespace": "Whitespace",
     "diff.hideWhitespace": "Hide whitespace changes",
     "diff.hideWhitespaceNote": "Interacting with individual lines or hunks is disabled while hiding whitespace.",
