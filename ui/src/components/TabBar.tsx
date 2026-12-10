@@ -18,6 +18,8 @@ export interface Tab {
   page?: number;
   /** Lines requested by the link that opened this tab (`:42`, `:10-20`); dropped once its viewer reports. */
   lines?: FileLineRange;
+  /** A single click opened it, so the next single click takes its place. */
+  preview?: boolean;
   viewerState?: FileViewerState;
   viewerRevision?: number;
 }
@@ -32,6 +34,10 @@ interface Props {
   scrollControls?: boolean;
   /** Right-click on a tab; the code view opens its tab menu at the pointer. */
   onTabContextMenu?: (tabId: string, event: ReactMouseEvent<HTMLDivElement>) => void;
+  /** Double-click on a tab: keep it, whatever opened it. */
+  onTabDoubleClick?: (tabId: string) => void;
+  /** How wide a tab may grow before its name is cut short. */
+  maxTabWidth?: number;
 }
 
 export function TabBar({
@@ -42,6 +48,8 @@ export function TabBar({
   onReorderTab,
   scrollControls = false,
   onTabContextMenu,
+  onTabDoubleClick,
+  maxTabWidth = 180,
 }: Props) {
   const { t } = useI18n();
   const [hoveredClose, setHoveredClose] = useState<string | null>(null);
@@ -178,6 +186,7 @@ export function TabBar({
               }
             }}
             onClick={() => onSelectTab(tab.id)}
+            onDoubleClick={() => onTabDoubleClick?.(tab.id)}
             onContextMenu={(event) => {
               if (!onTabContextMenu) return;
               event.preventDefault();
@@ -204,7 +213,7 @@ export function TabBar({
               fontSize: 12,
               color: isActive ? "var(--text)" : "var(--text-muted)",
               whiteSpace: "nowrap",
-              maxWidth: 180,
+              maxWidth: maxTabWidth,
               minWidth: 80,
               flexShrink: 0,
               userSelect: "none",
@@ -229,6 +238,9 @@ export function TabBar({
                 textOverflow: "ellipsis",
                 flex: 1,
                 fontWeight: isActive ? 500 : 400,
+                // A preview tab is slanted, as an explorer's is: it will not
+                // survive the next single click.
+                fontStyle: tab.preview ? "italic" : undefined,
               }}
               title={tab.filePath}
             >

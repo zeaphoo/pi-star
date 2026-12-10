@@ -37,11 +37,6 @@ interface Props {
   loading?: boolean;
   /** The server cut the patch at its byte cap. */
   truncated?: boolean;
-  /** Line totals for the single file this patch covers (shown in its header). */
-  stats?: { additions: number; deletions: number } | null;
-  /** Header text for a single-file patch, when the patch itself cannot name
-   *  the old path (a rename git renders as delete plus add). */
-  pathLabel?: string | null;
 }
 
 const CODE_STYLE = {
@@ -49,11 +44,6 @@ const CODE_STYLE = {
   fontSize: 12,
   lineHeight: "19px",
 } as const;
-
-function fileLabel(oldPath?: string, newPath?: string): string {
-  if (oldPath && newPath && oldPath !== newPath) return `${oldPath} → ${newPath}`;
-  return newPath ?? oldPath ?? "";
-}
 
 function gitDiffLineStyle(added: boolean, removed: boolean) {
   return {
@@ -199,7 +189,7 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
 }
 
 /** A compact unified diff for the Git tab, using the same parser as the file viewer. */
-export function GitDiffView({ patch, emptyLabel, widePatch, fold, onExpandContext, loading, truncated, stats, pathLabel }: Props) {
+export function GitDiffView({ patch, emptyLabel, widePatch, fold, onExpandContext, loading, truncated }: Props) {
   const { t } = useI18n();
   const menu = useContextMenu();
   const files = patch ? parseUnifiedPatch(patch) : null;
@@ -264,42 +254,16 @@ export function GitDiffView({ patch, emptyLabel, widePatch, fold, onExpandContex
           {t("git.diffTruncated")}
         </div>
       )}
-      {files.map((file, fi) => {
-        const label = fi === 0 && files.length === 1 && pathLabel
-          ? pathLabel
-          : fileLabel(file.oldPath, file.newPath);
-        return (
-          <div key={`${file.newPath ?? file.oldPath ?? "diff"}:${fi}`}>
-            <div
-              style={{
-                position: "sticky",
-                top: 0,
-                zIndex: 1,
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "5px 12px",
-                borderTop: fi ? "1px solid var(--border)" : undefined,
-                borderBottom: "1px solid var(--border)",
-                background: "var(--bg-panel)",
-                color: "var(--text)",
-              }}
-              title={label}
-            >
-              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {label}
-              </span>
-              {fi === 0 && stats && (
-                <span style={{ flexShrink: 0, marginLeft: "auto", fontFamily: "var(--font-mono)", fontSize: 10 }}>
-                  <span style={{ color: "#3fb950" }}>+{stats.additions}</span>{" "}
-                  <span style={{ color: "#f85149" }}>-{stats.deletions}</span>
-                </span>
-              )}
-            </div>
-            <GitDiffFile file={file} wide={wide?.[fi] ?? null} fold={fold} onExpandGap={onExpandContext} />
-          </div>
-        );
-      })}
+      {files.map((file, fi) => (
+        // The pane above names the file it is showing (its tab does), so a patch
+        // that covers one file opens straight onto its lines.
+        <div
+          key={`${file.newPath ?? file.oldPath ?? "diff"}:${fi}`}
+          style={{ borderTop: fi ? "1px solid var(--border)" : undefined }}
+        >
+          <GitDiffFile file={file} wide={wide?.[fi] ?? null} fold={fold} onExpandGap={onExpandContext} />
+        </div>
+      ))}
     </div>
   );
 }

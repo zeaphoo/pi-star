@@ -11,6 +11,7 @@
 ### Added
 
 - **Expand all** — a button in the diff toolbar opens every unchanged run of the file at once and folds them back again, so a small change in a long file reads whole in one press.
+- **Diff tabs** — the file a diff shows is now a tab in the diff's own header row, where its path used to be, and the files opened in Changes and History line up beside it: one file open still reads as its path and line totals did, and several shorten to their file names with the totals of the one on screen. Each tab keeps the runs it had opened and the line it was scrolled to, so going back to a file finds it as it was left. A single click opens a file in a slanted preview tab that the next single click takes the place of; a double click keeps it, and only then do two files stay open side by side. A tab closes with its × or a middle click, and the one beside it takes over.
 
 ### Fixed
 
@@ -24,6 +25,7 @@
 **新增**
 
 - **全部展开**：diff 工具栏上多了一个按钮，一次展开文件里所有未改动行、再点一次收回，长文件里的小改动可以一键看全。
+- **Diff 标签页**：diff 里显示的文件现在就是它自己那一行标题里的一个标签，占的正是原来文件路径的位置，变更和历史里打开的文件并排在旁边：只开一个时还是原来的路径和增删行数，开了几个就缩成文件名、右边显示当前那个的增删行数。每个标签记住自己展开了哪些未改动行、滚动到哪一行，切回去还是原样。单击打开的是斜体的预览标签，下一次单击会把它顶掉；双击才会保留，两个文件才并排开着。标签可以用 × 或鼠标中键关掉，旁边的那个接过来。
 
 **修复**
 

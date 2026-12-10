@@ -13,6 +13,16 @@ import type {
   GitStatusResponse,
 } from "@/lib/git-types";
 import type { GitTab, GitWorkspaceState } from "@/lib/git-workspace";
+import {
+  changesTabKey,
+  closeDiffTab,
+  historyTabKey,
+  neighbourTab,
+  openDiffTab,
+  tabLabel,
+  type DiffTab,
+} from "@/lib/diff-tabs";
+import { TabBar } from "./TabBar";
 import { GitDiffView } from "./GitDiffView";
 import { FoldGlyph } from "./DiffFoldGlyph";
 import { DiffOptionsMenu } from "./DiffOptionsMenu";
@@ -73,6 +83,60 @@ const DIFF_CONTEXT_STEP = 20;
 const DIFF_CONTEXT_MAX = 500;
 
 const NO_GAPS_OPEN: ReadonlyMap<string, GapReveal> = new Map();
+
+/** What one open tab has expanded, so it comes back as the reader left it. */
+interface TabView {
+  gaps: ReadonlyMap<string, GapReveal>;
+  all: boolean;
+  /** The file's patch with the widest context, the source its runs fill from. */
+  wide: string | null;
+}
+
+const EMPTY_TAB_VIEW: TabView = { gaps: NO_GAPS_OPEN, all: false, wide: null };
+// A tab's view holds that file's widest patch, so the ones kept for files that
+// are no longer open are capped rather than grown with every file looked at.
+const MAX_TAB_VIEWS = 24;
+// A click and the double click it may turn out to be: the second press of a
+// double click arrives within this, and a slower one is a click of its own.
+const DOUBLE_CLICK_MS = 600;
+
+function pruneViews(views: Record<string, TabView>, open: readonly DiffTab[]): Record<string, TabView> {
+  const keys = Object.keys(views);
+  if (keys.length <= MAX_TAB_VIEWS) return views;
+  const kept = new Set(open.map((tab) => tab.key));
+  const next = { ...views };
+  for (const key of keys) {
+    if (Object.keys(next).length <= MAX_TAB_VIEWS) break;
+    if (!kept.has(key)) delete next[key];
+  }
+  return next;
+}
+
+/** A changed file as the rail names it: its path, or `old → new` when renamed. */
+function changesFileLabel(
+  root: string | null,
+  status: GitStatusResponse | null,
+  path: string,
+): string {
+  const file = status?.files.find((item) => item.filePath === path);
+  return renameLabel(root, file?.originalPath, path) ?? relativePath(root, path);
+}
+
+/** What a tab shows, as one string: what a change of selection is compared by. */
+function selectionIdentity(tab: DiffTab): string {
+  return tab.kind === "changes"
+    ? `changes\0${tab.path}`
+    : `history\0${tab.sha}\0${tab.path}`;
+}
+
+function stateSelectionIdentity(state: GitWorkspaceState): string | null {
+  if (state.tab === "changes") {
+    return state.selectedFilePath ? `changes\0${state.selectedFilePath}` : null;
+  }
+  return state.selectedCommitSha && state.selectedCommitFilePath
+    ? `history\0${state.selectedCommitSha}\0${state.selectedCommitFilePath}`
+    : null;
+}
 
 /** One arrow press: a step further into that side of the run, or all of it. */
 function revealGap(
@@ -727,7 +791,7 @@ function ChangesRail({
   selectedFile: { path: string; scope: "staged" | "unstaged" | "all" } | null;
   dirExpansion: Record<string, DirectoryExpansion>;
   visibleLimit: number;
-  onSelectFile: (path: string, scope: "staged" | "unstaged" | "all") => void;
+  onSelectFile: (path: string, scope: "staged" | "unstaged" | "all", pin?: boolean) => void;
   onToggleDirectory: (path: string) => void;
   onShowMoreDirectory: (path: string) => void;
   onShowMore: () => void;
@@ -919,6 +983,7 @@ function ChangesPane({
   widePatch,
   fold,
   onExpandContext,
+  diffHeader,
   t,
 }: {
   root: string | null;
@@ -929,20 +994,21 @@ function ChangesPane({
   widePatch: string | null;
   fold: DiffFold;
   onExpandContext?: (gap: SplitDiffGap, direction: GapDirection) => void;
+  /** The open files, drawn directly above the diff. */
+  diffHeader?: React.ReactNode;
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const selectedOriginalPath = selectedFile
     ? status?.files.find((file) => file.filePath === selectedFile.path)?.originalPath
-    : null;
-  const selectedPathLabel = selectedFile
-    ? renameLabel(root, selectedOriginalPath, selectedFile.path)
     : null;
   const selectedOriginalAbsolute = selectedOriginalPath && root
     ? `${root.replace(/[\\/]+$/, "")}/${selectedOriginalPath}`
     : null;
 
   return (
-    <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+    <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+      {diffHeader}
+      <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
       {selectedFile ? (
         !diffLoading
           && getFileExt(selectedFile.path) === "svg"
@@ -976,8 +1042,6 @@ function ChangesPane({
           <GitDiffView
             patch={diff?.supported ? diff.patch ?? null : null}
             emptyLabel={diffEmptyLabel(diff, t)}
-            stats={diff?.kind === "text" ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 } : null}
-            pathLabel={selectedPathLabel}
             widePatch={widePatch}
             fold={fold}
             onExpandContext={onExpandContext}
@@ -988,6 +1052,7 @@ function ChangesPane({
       ) : (
         <EmptyState title={t("git.selectFile")} hint={t("git.selectFileHint")} />
       )}
+      </div>
     </div>
   );
 }
@@ -1008,7 +1073,7 @@ function ChangeRow({
   root: string | null;
   scope: "staged" | "unstaged" | "all";
   selectedFile: { path: string; scope: "staged" | "unstaged" | "all" } | null;
-  onSelectFile: (path: string, scope: "staged" | "unstaged" | "all") => void;
+  onSelectFile: (path: string, scope: "staged" | "unstaged" | "all", pin?: boolean) => void;
   isDirectory?: boolean;
   expanded?: boolean;
   dirLoading?: boolean;
@@ -1038,6 +1103,9 @@ function ChangeRow({
       onClick={() => {
         if (directory) onToggle?.();
         else onSelectFile(file.filePath, scope);
+      }}
+      onDoubleClick={() => {
+        if (!directory) onSelectFile(file.filePath, scope, true);
       }}
       aria-expanded={directory ? expanded : undefined}
       title={label}
@@ -1142,6 +1210,7 @@ function HistoryPane({
   fold,
   onExpandContext,
   onSelectFile,
+  diffHeader,
   isMobile,
   t,
 }: {
@@ -1155,12 +1224,14 @@ function HistoryPane({
   widePatch: string | null;
   fold: DiffFold;
   onExpandContext?: (gap: SplitDiffGap, direction: GapDirection) => void;
-  onSelectFile: (file: GitCommitFile) => void;
+  onSelectFile: (file: GitCommitFile, pin?: boolean) => void;
+  /** The open files, drawn directly above the diff. */
+  diffHeader?: React.ReactNode;
   isMobile: boolean;
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const menu = useContextMenu();
-  const selectedFile = detail?.files.find((file) => file.path === selectedFilePath) ?? detail?.files[0] ?? null;
+  const selectedFile = detail?.files.find((file) => file.path === selectedFilePath) ?? null;
   // Long commit bodies used to push the diff off screen. The header is capped
   // by default and gets a drag handle; double-click returns it to the cap.
   const [messageHeight, setMessageHeight] = useState<number | null>(null);
@@ -1337,6 +1408,7 @@ function HistoryPane({
                   });
                 }}
                 onClick={() => onSelectFile(file)}
+                onDoubleClick={() => onSelectFile(file, true)}
                 title={label}
                 style={{
                   display: "flex",
@@ -1373,7 +1445,9 @@ function HistoryPane({
             data-resize-handle="git-commit-files"
           />
         )}
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {diffHeader}
+          <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           {selectedFile && selectedFile.binary && isImagePath(selectedFile.path) ? (
             <GitCommitImageDiff
               root={root}
@@ -1389,12 +1463,11 @@ function HistoryPane({
               patch={commitDiff}
               emptyLabel={selectedFile?.binary ? t("git.binaryDiff") : t("git.noTextDiff")}
               widePatch={widePatch}
-              stats={selectedFile ? { additions: selectedFile.additions, deletions: selectedFile.deletions } : null}
-              pathLabel={selectedFile ? renameLabel(root, selectedFile.oldPath, selectedFile.path) : null}
               fold={fold}
               onExpandContext={onExpandContext}
             />
           )}
+          </div>
         </div>
       </div>
     </div>
@@ -1411,21 +1484,18 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [diff, setDiff] = useState<GitFileDiffResponse | null>(null);
-  // The same file with the widest context: the source an opened run is filled
-  // from. Fetched once, on the first gap the reader opens.
-  const [wideDiff, setWideDiff] = useState<string | null>(null);
-  // How much of each unchanged run the reader opened, by gap key.
-  const [openDiffGaps, setOpenDiffGaps] = useState<ReadonlyMap<string, GapReveal>>(NO_GAPS_OPEN);
+  // The files opened in the pane, and which one the diff below is showing.
+  const [tabs, setTabs] = useState<DiffTab[]>([]);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  // What each open tab has expanded: its own runs, whether the whole file is
+  // open, and the wider patch those runs are filled from. Kept per tab so
+  // coming back to a file finds it as it was left, and outliving the tab so a
+  // file glanced at and closed opens again where it stopped.
+  const [views, setViews] = useState<Record<string, TabView>>({});
   const [commits, setCommits] = useState<GitHistoryCommit[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [detail, setDetail] = useState<GitCommitDetail | null>(null);
   const [commitDiff, setCommitDiff] = useState<string | null>(null);
-  const [wideCommitDiff, setWideCommitDiff] = useState<string | null>(null);
-  const [openCommitGaps, setOpenCommitGaps] = useState<ReadonlyMap<string, GapReveal>>(NO_GAPS_OPEN);
-  // The toolbar's Expand All: every run of the diff open whole, for the pane on
-  // screen. A press on any arrow folds back to a step-by-step diff.
-  const [allDiffOpen, setAllDiffOpen] = useState(false);
-  const [allCommitOpen, setAllCommitOpen] = useState(false);
   const [diffLoading, setDiffLoading] = useState(false);
   const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
   const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
@@ -1444,6 +1514,17 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   dirExpansionRef.current = dirExpansion;
   const stateRef = useRef(state);
   stateRef.current = state;
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const activeKeyRef = useRef(activeKey);
+  activeKeyRef.current = activeKey;
+  // The selection the strip last opened or closed a tab for: a change of it
+  // that did not come from the strip still has to open one.
+  const syncedSelectionRef = useRef<string | null>(null);
+  // The preview tab the last single click took the place of. A double click
+  // arrives as a click, a click and then the double: by the time it can pin the
+  // tab, the preview it was opened beside is already gone, so it is put back.
+  const replacedPreviewRef = useRef<{ tab: DiffTab; index: number; at: number } | null>(null);
 
   // The sidebar is one resizable column: its tab header and whichever rail is
   // showing (changed files or commits) share the width, so a drag on one tab is
@@ -1475,16 +1556,41 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       ? { selector: `[data-gap-key="${key}"][data-gap-way="${way}"]`, top: button.getBoundingClientRect().top }
       : null;
   }, []);
+  // Each tab remembers where it was scrolled to, so switching back lands on the
+  // same lines rather than the top of the file.
+  const diffPaneRef = useRef<HTMLDivElement>(null);
+  const scrollMemoryRef = useRef(new Map<string, number>());
+  const pendingScrollRef = useRef<{ key: string; top: number } | null>(null);
+  // The tab whose patch is on screen: a scroll position may only be put back
+  // once the rows it was taken from are the ones rendered again.
+  const renderedTabRef = useRef<string | null>(null);
+  const diffScroller = useCallback((): HTMLElement | null => (
+    diffPaneRef.current?.querySelector<HTMLElement>('[data-context-menu="diff"]') ?? null
+  ), []);
+  const rememberScroll = useCallback(() => {
+    const scroller = diffScroller();
+    const key = activeKeyRef.current;
+    if (scroller && key) scrollMemoryRef.current.set(key, scroller.scrollTop);
+  }, [diffScroller]);
+
+  // The tab on screen, and the runs it has open: the pane and the toolbar both
+  // read the view of the tab the reader is looking at, so switching tabs takes
+  // the expansion with it instead of starting over.
+  const paneTabs = useMemo(() => tabs.filter((tab) => tab.kind === state.tab), [tabs, state.tab]);
+  const activeTab = paneTabs.find((tab) => tab.key === activeKey) ?? null;
+  const activeView = (activeTab ? views[activeTab.key] : undefined) ?? EMPTY_TAB_VIEW;
+  const patchView = useCallback((key: string | null, change: (view: TabView) => TabView) => {
+    if (!key) return;
+    setViews((prev) => pruneViews({ ...prev, [key]: change(prev[key] ?? EMPTY_TAB_VIEW) }, tabsRef.current));
+  }, []);
   const openGap = useCallback((gap: SplitDiffGap, direction: GapDirection, button?: HTMLElement | null) => {
     anchorReveal(button);
-    setAllDiffOpen(false);
-    setOpenDiffGaps((open) => revealGap(open, gap, direction));
-  }, [anchorReveal]);
-  const openCommitGap = useCallback((gap: SplitDiffGap, direction: GapDirection, button?: HTMLElement | null) => {
-    anchorReveal(button);
-    setAllCommitOpen(false);
-    setOpenCommitGaps((open) => revealGap(open, gap, direction));
-  }, [anchorReveal]);
+    patchView(activeKeyRef.current, (view) => ({
+      ...view,
+      all: false,
+      gaps: revealGap(view.gaps, gap, direction),
+    }));
+  }, [anchorReveal, patchView]);
   // The rows a press opens arrive a frame or two later — the wider patch they
   // are cut from is fetched first — so the anchor waits for them: the first
   // render that moves the arrow is the one that opened its run, and the scroll
@@ -1513,43 +1619,44 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       revealAnchorRef.current = null;
     }, 2000);
     return () => clearTimeout(timer);
-  }, [openDiffGaps, openCommitGaps]);
+  }, [views]);
+
+  // A tab switched to goes back to the line it was left at. The rows arrive
+  // with its patch, so this waits for a container tall enough to hold them
+  // rather than taking the clamp of an empty one.
+  useLayoutEffect(() => {
+    const pending = pendingScrollRef.current;
+    if (!pending) return;
+    if (activeKeyRef.current !== pending.key || renderedTabRef.current !== pending.key) {
+      if (activeKeyRef.current !== pending.key) pendingScrollRef.current = null;
+      return;
+    }
+    const scroller = diffScroller();
+    if (!scroller) return;
+    scroller.scrollTop = pending.top;
+    if (Math.abs(scroller.scrollTop - pending.top) < 2) pendingScrollRef.current = null;
+  });
+  useEffect(() => {
+    if (!pendingScrollRef.current) return;
+    const timer = setTimeout(() => {
+      pendingScrollRef.current = null;
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [activeKey]);
 
   const diffFold = useMemo<DiffFold>(
-    () => ({ width: DIFF_CONTEXT_START, opened: openDiffGaps, all: allDiffOpen }),
-    [openDiffGaps, allDiffOpen],
+    () => ({ width: DIFF_CONTEXT_START, opened: activeView.gaps, all: activeView.all }),
+    [activeView.gaps, activeView.all],
   );
-  const commitFold = useMemo<DiffFold>(
-    () => ({ width: DIFF_CONTEXT_START, opened: openCommitGaps, all: allCommitOpen }),
-    [openCommitGaps, allCommitOpen],
-  );
-  const expandAllOpen = state.tab === "changes" ? allDiffOpen : allCommitOpen;
-  const anyRunOpen = state.tab === "changes" ? openDiffGaps.size > 0 : openCommitGaps.size > 0;
+  const expandAllOpen = activeView.all;
+  const anyRunOpen = activeView.gaps.size > 0;
   const expandAllAvailable = state.tab === "changes"
     ? Boolean(state.selectedFilePath) && diff?.supported !== false
     : Boolean(state.selectedCommitFilePath);
   const toggleExpandAll = useCallback(() => {
     const close = expandAllOpen || anyRunOpen;
-    if (state.tab === "changes") {
-      setAllDiffOpen(!close);
-      setOpenDiffGaps(NO_GAPS_OPEN);
-    } else {
-      setAllCommitOpen(!close);
-      setOpenCommitGaps(NO_GAPS_OPEN);
-    }
-  }, [expandAllOpen, anyRunOpen, state.tab]);
-
-  // A new file (or scope) starts folded again, with no wider patch yet.
-  useEffect(() => {
-    setOpenDiffGaps(NO_GAPS_OPEN);
-    setAllDiffOpen(false);
-    setWideDiff(null);
-  }, [state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope]);
-  useEffect(() => {
-    setOpenCommitGaps(NO_GAPS_OPEN);
-    setAllCommitOpen(false);
-    setWideCommitDiff(null);
-  }, [state.selectedRepoPath, state.selectedCommitSha, state.selectedCommitFilePath]);
+    patchView(activeKeyRef.current, (view) => ({ ...view, all: !close, gaps: NO_GAPS_OPEN }));
+  }, [expandAllOpen, anyRunOpen, patchView]);
 
   // Directory expansions and cached patches belong to the repo/refresh they
   // were read in.
@@ -1559,6 +1666,18 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     diffCacheRef.current.clear();
   }, [state.selectedRepoPath, refreshToken, state.tab]);
 
+  // Tabs belong to the repository they were opened in; a refresh keeps them but
+  // drops what was open in them, since the lines under those runs have moved.
+  useEffect(() => {
+    setTabs([]);
+    setActiveKey(null);
+    setViews({});
+    scrollMemoryRef.current.clear();
+  }, [state.selectedRepoPath]);
+  useEffect(() => {
+    setViews({});
+  }, [refreshToken]);
+
   // Keep `onChange` in a ref: callers (the right dock) pass an inline arrow, so
   // depending on it would make `update` — and the scan effect below — restart
   // on every parent render.
@@ -1567,6 +1686,98 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   const update = useCallback((next: Partial<GitWorkspaceState>) => {
     onChangeRef.current({ ...stateRef.current, ...next });
   }, []);
+
+  // Opening a file is opening a tab: a single click looks at it, a double click
+  // keeps it. The pane's selection follows the tab, so the diff below, the
+  // rail's highlight and the strip never disagree about what is open.
+  const selectTab = useCallback((tab: DiffTab, pin: boolean) => {
+    rememberScroll();
+    setTabs((prev) => {
+      const next = openDiffTab(prev, tab, { pin, activeKey: activeKeyRef.current });
+      const replaced = replacedPreviewRef.current;
+      if (pin && replaced && Date.now() - replaced.at < DOUBLE_CLICK_MS
+        && !next.some((item) => item.key === replaced.tab.key)) {
+        replacedPreviewRef.current = null;
+        const at = Math.min(replaced.index, next.length);
+        return [...next.slice(0, at), replaced.tab, ...next.slice(at)];
+      }
+      const active = prev.find((item) => item.key === activeKeyRef.current);
+      if (!pin && active?.preview && active.key !== tab.key
+        && !next.some((item) => item.key === active.key)) {
+        replacedPreviewRef.current = { tab: active, index: prev.indexOf(active), at: Date.now() };
+      }
+      return next;
+    });
+    pendingScrollRef.current = { key: tab.key, top: scrollMemoryRef.current.get(tab.key) ?? 0 };
+    setActiveKey(tab.key);
+    syncedSelectionRef.current = selectionIdentity(tab);
+    if (tab.kind === "changes") update({ selectedFilePath: tab.path, selectedFileScope: tab.scope });
+    else update({ selectedCommitSha: tab.sha, selectedCommitFilePath: tab.path });
+  }, [rememberScroll, update]);
+
+  const activateTab = useCallback((key: string) => {
+    const tab = tabsRef.current.find((item) => item.key === key);
+    if (tab) selectTab(tab, !tab.preview);
+  }, [selectTab]);
+
+  const closeTab = useCallback((key: string) => {
+    const open = tabsRef.current;
+    const closing = open.find((tab) => tab.key === key);
+    if (!closing) return;
+    const next = neighbourTab(open, key);
+    setTabs(closeDiffTab(open, key));
+    if (activeKeyRef.current !== key) return;
+    if (next) {
+      selectTab(next, !next.preview);
+      return;
+    }
+    setActiveKey(null);
+    syncedSelectionRef.current = null;
+    update(closing.kind === "changes"
+      ? { selectedFilePath: null, selectedFileScope: "all" }
+      : { selectedCommitFilePath: null });
+  }, [selectTab, update]);
+
+  // A selection that did not come from the strip — the state restored on
+  // reload, a commit's first file, a file that left the working tree — opens
+  // or drops the tab that goes with it.
+  useEffect(() => {
+    const identity = stateSelectionIdentity(state);
+    if (identity === syncedSelectionRef.current) return;
+    syncedSelectionRef.current = identity;
+    if (state.tab === "changes") {
+      const path = state.selectedFilePath;
+      if (!path) {
+        if (activeKeyRef.current) setActiveKey(null);
+        return;
+      }
+      selectTab({
+        key: changesTabKey(path),
+        kind: "changes",
+        path,
+        scope: state.selectedFileScope,
+        sha: null,
+        label: changesFileLabel(state.selectedRepoPath, status, path),
+        preview: true,
+      }, false);
+      return;
+    }
+    const path = state.selectedCommitFilePath;
+    const sha = state.selectedCommitSha;
+    if (!path || !sha) {
+      if (activeKeyRef.current) setActiveKey(null);
+      return;
+    }
+    selectTab({
+      key: historyTabKey(sha, path),
+      kind: "history",
+      path,
+      scope: "all",
+      sha,
+      label: renameLabel(state.selectedRepoPath, detail?.files.find((file) => file.path === path)?.oldPath, path) ?? path,
+      preview: true,
+    }, false);
+  }, [state.tab, state.selectedFilePath, state.selectedFileScope, state.selectedCommitSha, state.selectedCommitFilePath, state.selectedRepoPath, status, detail, selectTab]);
 
   const loadDirectory = useCallback((dirPath: string) => {
     const repoPath = stateRef.current.selectedRepoPath;
@@ -1711,8 +1922,13 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       .then((next) => {
         setStatus(next);
         setError(null);
+        const paths = new Set(next.files.map((file) => file.filePath));
+        setTabs((prev) => {
+          const kept = prev.filter((tab) => tab.kind !== "changes" || paths.has(tab.path));
+          return kept.length === prev.length ? prev : kept;
+        });
         const current = stateRef.current;
-        if (current.selectedFilePath && !next.files.some((file) => file.filePath === current.selectedFilePath)) {
+        if (current.selectedFilePath && !paths.has(current.selectedFilePath)) {
           update({ selectedFilePath: null, selectedFileScope: "all" });
         }
       })
@@ -1736,6 +1952,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       setDiff(null);
       setDiffLoading(false);
       shownDiffBaseRef.current = null;
+      renderedTabRef.current = null;
       return;
     }
     const key = [state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, DIFF_CONTEXT_START, diffOptions.hideWhitespace].join("\0");
@@ -1744,13 +1961,17 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       setDiff(cached);
       setDiffLoading(false);
       shownDiffBaseRef.current = diffBaseKey;
+      renderedTabRef.current = activeKeyRef.current;
       return;
     }
     // Asking for more context for the file already on screen keeps that patch
     // until the wider one lands: the pane must not blank out and scroll to the
     // top under the pointer. Any other change starts from the skeleton.
     const keepShown = shownDiffBaseRef.current === diffBaseKey && diffRef.current !== null;
-    if (!keepShown) setDiff(null);
+    if (!keepShown) {
+      setDiff(null);
+      renderedTabRef.current = null;
+    }
     const controller = new AbortController();
     const params = new URLSearchParams({
       cwd: state.selectedRepoPath,
@@ -1781,6 +2002,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
           cache.delete(oldest);
         }
         shownDiffBaseRef.current = diffBaseKey;
+        renderedTabRef.current = activeKeyRef.current;
         setDiff(next);
       })
       .catch(() => {
@@ -1793,9 +2015,12 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   }, [active, state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, state.tab, refreshToken, t, diffOptions.hideWhitespace]);
 
   // The patch an opened run is filled from: the same file, widest context.
-  const wantsWideDiff = (openDiffGaps.size > 0 || allDiffOpen) && wideDiff === null && !diffLoading;
+  const wantsWideDiff = (activeView.gaps.size > 0 || activeView.all) && activeView.wide === null && !diffLoading;
   useEffect(() => {
     if (!wantsWideDiff || !active || !state.selectedRepoPath || !state.selectedFilePath || state.tab !== "changes") return;
+    // The patch lands in the tab it was fetched for, not whichever tab the
+    // reader has moved on to while it was in flight.
+    const key = activeKeyRef.current;
     const controller = new AbortController();
     const params = new URLSearchParams({
       cwd: state.selectedRepoPath,
@@ -1808,13 +2033,13 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     apiFetch(`/api/git/diff?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<GitFileDiffResponse>(response, t("git.loadDiffFailed")))
       .then((next) => {
-        if (!controller.signal.aborted) setWideDiff(next.patch ?? null);
+        if (!controller.signal.aborted) patchView(key, (view) => ({ ...view, wide: next.patch ?? null }));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setWideDiff(null);
+        if (!controller.signal.aborted) patchView(key, (view) => ({ ...view, wide: null }));
       });
     return () => controller.abort();
-  }, [wantsWideDiff, active, state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope, selectedOriginalPath, state.tab, diffOptions.hideWhitespace, t]);
+  }, [wantsWideDiff, active, state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope, selectedOriginalPath, state.tab, diffOptions.hideWhitespace, t, patchView]);
 
   // Load history for the selected repository.
   useEffect(() => {
@@ -1867,14 +2092,22 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     return () => controller.abort();
   }, [active, state.selectedRepoPath, state.selectedCommitSha, state.tab, refreshToken, t, update]);
 
-  const selectedCommitFile = detail?.files.find((file) => file.path === state.selectedCommitFilePath)
-    ?? detail?.files[0]
-    ?? null;
+  const selectedCommitFile = detail?.files.find((file) => file.path === state.selectedCommitFilePath) ?? null;
+  // The line totals of the file on screen, which the diff's own header row
+  // carries now that the pane's tabs are that row.
+  const activeStats = state.tab === "changes"
+    ? (diff?.supported && diff.kind === "text"
+      ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 }
+      : null)
+    : (selectedCommitFile
+      ? { additions: selectedCommitFile.additions, deletions: selectedCommitFile.deletions }
+      : null);
 
   // Load the selected commit file's patch.
   useEffect(() => {
     if (!active || !state.selectedRepoPath || !state.selectedCommitSha || !selectedCommitFile || state.tab !== "history") {
       setCommitDiff(null);
+      renderedTabRef.current = null;
       return;
     }
     const controller = new AbortController();
@@ -1888,7 +2121,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
     apiFetch(`/api/git/commit-diff?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<{ patch: string }>(response, t("git.loadDiffFailed")))
-      .then((data) => setCommitDiff(data.patch ?? null))
+      .then((data) => {
+        renderedTabRef.current = activeKeyRef.current;
+        setCommitDiff(data.patch ?? null);
+      })
       .catch(() => {
         if (!controller.signal.aborted) setCommitDiff(null);
       });
@@ -1896,9 +2132,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   }, [active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, t, diffOptions.hideWhitespace]);
 
   // A commit's file: the same wide patch, for the runs a reader opens.
-  const wantsWideCommitDiff = (openCommitGaps.size > 0 || allCommitOpen) && wideCommitDiff === null && commitDiff !== null;
+  const wantsWideCommitDiff = (activeView.gaps.size > 0 || activeView.all) && activeView.wide === null && commitDiff !== null;
   useEffect(() => {
     if (!wantsWideCommitDiff || !active || !state.selectedRepoPath || !state.selectedCommitSha || !selectedCommitFile || state.tab !== "history") return;
+    const key = activeKeyRef.current;
     const controller = new AbortController();
     const params = new URLSearchParams({
       cwd: state.selectedRepoPath,
@@ -1911,13 +2148,13 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     apiFetch(`/api/git/commit-diff?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<{ patch: string }>(response, t("git.loadDiffFailed")))
       .then((data) => {
-        if (!controller.signal.aborted) setWideCommitDiff(data.patch ?? null);
+        if (!controller.signal.aborted) patchView(key, (view) => ({ ...view, wide: data.patch ?? null }));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setWideCommitDiff(null);
+        if (!controller.signal.aborted) patchView(key, (view) => ({ ...view, wide: null }));
       });
     return () => controller.abort();
-  }, [wantsWideCommitDiff, active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, diffOptions.hideWhitespace, t]);
+  }, [wantsWideCommitDiff, active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, diffOptions.hideWhitespace, t, patchView]);
 
   // Refresh when the window returns to the foreground while the Git tab is open.
   useEffect(() => {
@@ -2076,6 +2313,55 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     </div>
   );
 
+  // The files open in the pane, as a strip that sits directly on top of the
+  // diff — in either tab, whatever else that pane has around its diff.
+  const diffHeader = paneTabs.length === 0 ? null : (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "stretch",
+        minWidth: 0,
+        flexShrink: 0,
+        borderBottom: "1px solid var(--border)",
+        background: "var(--bg-panel)",
+        "--top-bar-height": `${BAR_HEIGHT - 4}px`,
+      } as React.CSSProperties}
+    >
+      <TabBar
+        tabs={paneTabs.map((tab) => ({
+          id: tab.key,
+          label: paneTabs.length === 1 ? tab.label : tabLabel(tab.path),
+          filePath: tab.path,
+          preview: tab.preview,
+        }))}
+        activeTabId={activeKey ?? ""}
+        // A lone tab carries the whole path, as the header it replaced did;
+        // several shorten to their file names and share the room.
+        maxTabWidth={paneTabs.length === 1 ? 640 : 180}
+        onSelectTab={activateTab}
+        onCloseTab={closeTab}
+        onTabDoubleClick={activateTab}
+        scrollControls
+      />
+      {activeStats && (
+        <span
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "0 12px",
+            flexShrink: 0,
+            fontFamily: "var(--font-mono)",
+            fontSize: 10,
+          }}
+        >
+          <span style={{ color: "#3fb950" }}>+{activeStats.additions}</span>
+          <span style={{ color: "#f85149" }}>-{activeStats.deletions}</span>
+        </span>
+      )}
+    </div>
+  );
+
   // The right pane's own header: the sidebar carries the repository and tabs,
   // this carries the selected repository's state and the view's actions.
   const repoHeader = (
@@ -2181,7 +2467,15 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                 visibleLimit={visibleLimit}
                 loading={statusLoading}
                 t={t}
-                onSelectFile={(path, scope) => update({ selectedFilePath: path, selectedFileScope: scope })}
+                onSelectFile={(path, scope, pin) => selectTab({
+                  key: changesTabKey(path),
+                  kind: "changes",
+                  path,
+                  scope,
+                  sha: null,
+                  label: changesFileLabel(state.selectedRepoPath, status, path),
+                  preview: !pin,
+                }, Boolean(pin))}
                 onToggleDirectory={toggleDirectory}
                 onShowMoreDirectory={showMoreDirectory}
                 onShowMore={() => setVisibleLimit((limit) => limit + LIST_PAGE)}
@@ -2206,7 +2500,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         )}
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
           {repoHeader}
-          <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+          <div ref={diffPaneRef} style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
             {noRepos ? (
               <EmptyState title={t("git.noRepos")} hint={t("git.noReposHint")} />
             ) : state.tab === "changes" ? (
@@ -2216,8 +2510,9 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                 selectedFile={state.selectedFilePath ? { path: state.selectedFilePath, scope: state.selectedFileScope } : null}
                 diff={diff}
                 diffLoading={diffLoading}
-                widePatch={wideDiff}
+                widePatch={activeView.wide}
                 fold={diffFold}
+                diffHeader={diffHeader}
                 t={t}
                 onExpandContext={openGap}
               />
@@ -2227,14 +2522,23 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                 projectRoot={projectRoot}
                 detail={detail}
                 selectedCommitSha={state.selectedCommitSha}
-                selectedFilePath={state.selectedCommitFilePath ?? selectedCommitFile?.path ?? null}
+                selectedFilePath={state.selectedCommitFilePath}
                 commitDiff={commitDiff}
                 isMobile={isMobile}
-                widePatch={wideCommitDiff}
-                fold={commitFold}
+                widePatch={activeView.wide}
+                fold={diffFold}
+                diffHeader={diffHeader}
                 t={t}
-                onExpandContext={openCommitGap}
-                onSelectFile={(file) => update({ selectedCommitFilePath: file.path })}
+                onExpandContext={openGap}
+                onSelectFile={(file, pin) => selectTab({
+                  key: historyTabKey(state.selectedCommitSha ?? "", file.path),
+                  kind: "history",
+                  path: file.path,
+                  scope: "all",
+                  sha: state.selectedCommitSha,
+                  label: renameLabel(state.selectedRepoPath, file.oldPath, file.path) ?? relativePath(state.selectedRepoPath, file.path),
+                  preview: !pin,
+                }, Boolean(pin))}
               />
             )}
           </div>
