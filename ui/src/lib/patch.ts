@@ -340,7 +340,31 @@ export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: 
     rows.push(...run.slice(run.length - below));
   });
   connectGaps(rows);
-  return { ...base, rows };
+  return { ...base, rows: withoutMergedHeaders(rows) };
+}
+
+/**
+ * Drop the hunk headers an opened run has made redundant: once the lines either
+ * side of one run on, its `@@` row separates content that is continuous, and
+ * reads as a jump that is not there.
+ */
+function withoutMergedHeaders(rows: SplitDiffRow[]): SplitDiffRow[] {
+  const lineNumbers = (row: SplitDiffRow | undefined) =>
+    row?.type === "line" && row.left.type === "context" && row.right.type === "context"
+      ? row
+      : null;
+  return rows.filter((row, index) => {
+    if (row.type !== "hunk" || !row.text.startsWith("@@")) return true;
+    const before = lineNumbers(rows[index - 1]);
+    const after = lineNumbers(rows[index + 1]);
+    if (!before || !after) return true;
+    return !(
+      before.left.lineNo !== null
+      && before.right.lineNo !== null
+      && after.left.lineNo === before.left.lineNo + 1
+      && after.right.lineNo === before.right.lineNo + 1
+    );
+  });
 }
 
 /** One line of a single-column diff: old and new numbering, whichever applies. */

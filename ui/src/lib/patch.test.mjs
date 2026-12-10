@@ -272,14 +272,64 @@ test("an opened run is filled in place from a wider patch of the same file", asy
   const opened = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { above: 0, below: 96 }]]) });
   const kinds = opened.rows.map((row) => (row.type === "gap" ? `gap ${row.key}` : row.type));
   assert.deepEqual(kinds.slice(0, 2), ["line", "line"]);
-  assert.equal(kinds.length, 96 + 9);
+  // The hunk header went with it: it would have separated two runs of lines that
+  // are continuous, so the file reads straight into the change.
+  assert.equal(kinds.length, 96 + 8);
   assert.deepEqual(kinds.slice(96), [
-    "hunk", "line", "line", "line", "line", "line", "line", "line", `gap t:a100`,
+    "line", "line", "line", "line", "line", "line", "line", `gap t:a100`,
   ]);
   // The tail is still an openable, uncounted marker.
   assert.deepEqual(opened.rows.at(-1), {
     type: "gap", count: null, edge: true, anchor: "a100", after: "a100", key: "t:a100",
   });
+});
+
+test("opening a run between hunks drops the header it made redundant", async () => {
+  const { parseUnifiedPatch, showDiff } = await loadSubject();
+  // Two changes six lines apart: `-U3` cuts them into two hunks.
+  const base = parseUnifiedPatch(`--- a/f.txt
++++ b/f.txt
+@@ -10,4 +10,4 @@ Property {
+ l10
+ l11
+-old
++new
+ l13
+@@ -17,4 +17,4 @@ Property {
+ l17
+ l18
+-old
++new
+ l20
+`)[0];
+  const wide = parseUnifiedPatch(`--- a/f.txt
++++ b/f.txt
+@@ -1,24 +1,24 @@ Property {
+${Array.from({ length: 11 }, (_, i) => ` l${i + 1}`).join("\n")}
+-old
++new
+ l13
+ l14
+ l15
+ l16
+ l17
+ l18
+-old
++new
+ l20
+${Array.from({ length: 4 }, (_, i) => ` l${i + 21}`).join("\n")}
+`)[0];
+
+  const opened = showDiff(base, wide, {
+    width: 3,
+    opened: new Map([["b:a19", { above: 9, below: 9 }]]),
+  });
+  // Lines 13-16 fill in, so the second hunk's header no longer separates two
+  // runs: it goes, and the file reads straight through both changes.
+  assert.deepEqual(
+    opened.rows.filter((row) => row.type === "hunk").map((row) => row.text),
+    ["@@ -10,4 +10,4 @@ Property {"],
+  );
 });
 
 test("a run the wider patch cannot finish keeps a marker of its own", async () => {
