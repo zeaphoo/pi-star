@@ -5,13 +5,8 @@ import { useI18n } from "@/hooks/useI18n";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
 import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { splitDiffRows } from "@/lib/diff-split";
-import {
-  changeCellAnchor,
-  diffGapText,
-  type ExpandGapHandler,
-  type SplitDiffCell,
-  type SplitDiffFile,
-} from "@/lib/patch";
+import { changeCellAnchor, type ExpandGapHandler, type SplitDiffCell, type SplitDiffFile } from "@/lib/patch";
+import { DiffGapRow } from "./DiffGapRow";
 
 /** Above this many rows the viewer keeps plain text, as its single column does. */
 const MAX_HIGHLIGHT_LINES = 10_000;
@@ -100,22 +95,7 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
           return <div key={index} className="file-diff-split-hunk">{row.text}</div>;
         }
         if (row.type === "gap") {
-          const label = diffGapText(row.count, t);
-          if (!onExpandContext) {
-            return <div key={index} className="file-diff-split-gap">{label}</div>;
-          }
-          return (
-            <button
-              key={index}
-              type="button"
-              className="file-diff-split-gap is-button"
-              data-diff-gap={row.key}
-              onClick={(event) => onExpandContext(row, event.currentTarget)}
-              title={t("diff.expandContext")}
-            >
-              {label}
-            </button>
-          );
+          return <DiffGapRow key={index} gap={row} onReveal={onExpandContext} />;
         }
         const slot = slots[index];
         return (

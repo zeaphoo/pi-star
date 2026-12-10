@@ -24,9 +24,6 @@ export type SplitDiffRow =
 
 export type SplitDiffGap = Extract<SplitDiffRow, { type: "gap" }>;
 
-/** A click on a gap row, with the row itself so the view can keep it in place. */
-export type ExpandGapHandler = (gap: SplitDiffGap, row: HTMLElement) => void;
-
 export interface SplitDiffFile {
   oldPath?: string;
   newPath?: string;
@@ -228,15 +225,37 @@ function connectGaps(rows: SplitDiffRow[]): void {
   }
 }
 
-/** Unchanged lines kept each side of a run a patch was cut at. */
-export const FOLD_WIDTH = 3;
+/** Unchanged lines one press of a gap row's arrow reveals. */
+export const GAP_REVEAL_STEP = 20;
 
-/** A patch to show, and the unchanged runs the reader has opened. */
+/** Which end of a gap a reader asked for, or all of it. */
+export type GapDirection = "above" | "below" | "all";
+
+/** How much of a gap's run has been revealed on each side of its row. */
+export interface GapReveal {
+  /** Lines from the far end of the run, the ones that read above the row. */
+  above: number;
+  /** Lines from the near end, the ones that read below it. */
+  below: number;
+}
+
+/** Where a gap sits in its file, from the name its row answers to. */
+export type GapPlace = "head" | "between" | "tail";
+
+export function gapPlace(gap: SplitDiffGap): GapPlace {
+  if (gap.key.startsWith("h:")) return "head";
+  if (gap.key.startsWith("t:")) return "tail";
+  return "between";
+}
+
+/** A click on a gap row's arrow, or on its label to open the whole run. */
+export type ExpandGapHandler = (gap: SplitDiffGap, direction: GapDirection) => void;
+
+/** A patch to show, and how much of each unchanged run the reader opened. */
 export interface DiffFold {
   /** Context the patch on screen was cut with, which bounds its tail. */
   width: number;
-  /** The `key` of every gap the reader opened. */
-  expanded: ReadonlySet<string>;
+  opened: ReadonlyMap<string, GapReveal>;
 }
 
 function isContextRow(row: SplitDiffRow): boolean {
@@ -248,12 +267,11 @@ function gapRow(count: number | null, edge: boolean): SplitDiffRow {
 }
 
 /**
- * The rows a gap hid, lifted out of a wider patch of the same file: everything
+ * The lines a gap hid, lifted out of a wider patch of the same file: everything
  * between the changes on either side, less the context lines this patch already
- * shows next to the gap. A run the wider patch could not reach keeps its own
- * gap row in the middle.
+ * shows next to the gap. Null when the wider patch cannot reach them.
  */
-function revealedRows(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[]): SplitDiffRow[] | null {
+function hiddenRun(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[]): SplitDiffRow[] | null {
   const gap = rows[index];
   if (gap.type !== "gap") return null;
   const ids = wide.map(changeAnchor);
@@ -278,20 +296,19 @@ function revealedRows(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[])
     after += 1;
   }
   const upto = slice.length - (tail ? 0 : after);
-  const trimmed = slice.slice(before, Math.max(before, upto));
-  return trimmed.length > 0 ? trimmed : null;
+  const run = slice.slice(before, Math.max(before, upto));
+  return run.length > 0 ? run : null;
 }
 
 /**
- * The file as the reader should see it. Gaps stay folded — one row each — until
- * they are opened, and an opened one is filled from a wider patch of the same
- * file. Filling in place is what keeps the view still: the rows above the click
- * are the very same rows afterwards, where asking git for a wider `-U<n>`
- * re-cuts every hunk of the file at once.
+ * The file as the reader should see it. A gap stays one row, keeping the count
+ * of what it still hides, and each arrow reveals one step of its run from that
+ * side; filling a run in place is what keeps the view still, where asking git
+ * for a wider `-U<n>` would re-cut every hunk of the file at once.
  *
  * `-U<n>` stops after `n` unchanged lines, so a last hunk that ends on a full
- * run of them leaves more behind; their number is not in the patch, so the tail
- * marker carries none.
+ * run of them leaves more behind; their number is not in the patch, so such a
+ * tail row carries none.
  */
 export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: DiffFold): SplitDiffFile {
   const folded: SplitDiffRow[] = [...base.rows];
@@ -307,14 +324,20 @@ export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: 
 
   const rows: SplitDiffRow[] = [];
   folded.forEach((row, index) => {
-    if (row.type === "gap" && fold.expanded.has(row.key)) {
-      const revealed = revealedRows(folded, index, wide.rows);
-      if (revealed) {
-        rows.push(...revealed);
-        return;
-      }
+    const reveal = row.type === "gap" ? fold.opened.get(row.key) : undefined;
+    const run = reveal ? hiddenRun(folded, index, wide.rows) : null;
+    if (row.type !== "gap" || !reveal || !run) {
+      rows.push(row);
+      return;
     }
-    rows.push(row);
+    const above = Math.min(reveal.above, run.length);
+    const below = Math.min(reveal.below, run.length - above);
+    const hidden = run.length - above - below;
+    rows.push(...run.slice(0, above));
+    // The row keeps its place between what was revealed on either side, and its
+    // name, so the next arrow press carries on from here.
+    if (hidden > 0) rows.push({ ...row, count: row.count === null ? null : hidden });
+    rows.push(...run.slice(run.length - below));
   });
   connectGaps(rows);
   return { ...base, rows };

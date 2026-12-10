@@ -2,14 +2,14 @@
 
 import { useMemo } from "react";
 import {
-  diffGapText,
   parseUnifiedPatch,
   showDiff,
   unifiedDiffLines,
   type DiffFold,
+  type ExpandGapHandler,
   type SplitDiffFile,
-  type SplitDiffGap,
 } from "@/lib/patch";
+import { DiffGapRow } from "./DiffGapRow";
 import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { languageForPath } from "@/lib/file-language";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
@@ -31,7 +31,7 @@ interface Props {
   /** Which unchanged runs the reader has opened. Omitted where none can open. */
   fold?: DiffFold;
   /** When set, a gap row is a button that opens the run it stands for. */
-  onExpandContext?: (gap: SplitDiffGap) => void;
+  onExpandContext?: ExpandGapHandler;
   /** The selected file's patch is still in flight. */
   loading?: boolean;
   /** The server cut the patch at its byte cap. */
@@ -89,7 +89,7 @@ function gutterBackground(added: boolean, removed: boolean): string {
   return "var(--code-gutter-bg)";
 }
 
-function GitDiffFile({ file, wide, fold, onExpandGap }: { file: SplitDiffFile; wide: SplitDiffFile | null; fold?: DiffFold; onExpandGap?: (gap: SplitDiffGap, row: HTMLElement) => void }) {
+function GitDiffFile({ file, wide, fold, onExpandGap }: { file: SplitDiffFile; wide: SplitDiffFile | null; fold?: DiffFold; onExpandGap?: ExpandGapHandler }) {
   const { display } = useDiffOptions();
   const language = useMemo(
     () => languageForPath(file.newPath ?? file.oldPath ?? ""),
@@ -117,7 +117,7 @@ function GitDiffFile({ file, wide, fold, onExpandGap }: { file: SplitDiffFile; w
 
 const SPLIT_GUTTER_CELL = { ...GUTTER_CELL, background: "var(--code-gutter-bg)" } as const;
 
-function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDiffFile; language: string; onExpandContext?: (gap: SplitDiffGap, row: HTMLElement) => void }) {
+function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDiffFile; language: string; onExpandContext?: ExpandGapHandler }) {
   const { t } = useI18n();
   const rows = useMemo(() => unifiedDiffLines(file), [file]);
   const plan = useMemo(() => buildDiffHighlightPlan(rows), [rows]);
@@ -147,47 +147,7 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
           );
         }
         if (row.type === "gap") {
-          const label = diffGapText(row.count, t);
-          const gapStyle = {
-            padding: "2px 12px",
-            borderTop: "1px solid var(--border)",
-            borderBottom: "1px solid var(--border)",
-            background: "var(--code-gutter-bg)",
-            color: "var(--code-punctuation)",
-            fontSize: 11,
-          } as const;
-          if (!onExpandContext) {
-            return (
-              <div key={ri} style={gapStyle}>
-                {label}
-              </div>
-            );
-          }
-          return (
-            <button
-              key={ri}
-              type="button"
-              onClick={(event) => onExpandContext(row, event.currentTarget)}
-              title={t("diff.expandContext")}
-              data-diff-gap={row.key}
-              onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; }}
-              onMouseLeave={(event) => { event.currentTarget.style.background = gapStyle.background; }}
-              style={{
-                ...gapStyle,
-                display: "block",
-                width: "100%",
-                border: "none",
-                borderTop: gapStyle.borderTop,
-                borderBottom: gapStyle.borderBottom,
-                textAlign: "left",
-                cursor: "pointer",
-                font: "inherit",
-                fontSize: 11,
-              }}
-            >
-              {label}
-            </button>
-          );
+          return <DiffGapRow key={ri} gap={row} onReveal={onExpandContext} />;
         }
         const added = row.type === "added";
         const removed = row.type === "removed";

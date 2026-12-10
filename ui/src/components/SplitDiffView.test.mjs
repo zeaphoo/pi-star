@@ -56,9 +56,9 @@ test("the old and new sides render side by side with their own line numbers", ()
   assert.match(html, /class="file-diff-split-number"[^>]*>2<\/span>/);
   assert.match(html, /class="file-diff-split-marker">-<\/span>/);
   assert.match(html, /class="file-diff-split-marker">\+<\/span>/);
-  // Hunk headers and the gap span both columns; the gap is the expand button.
+  // Hunk headers and the gap span both columns; the gap is the band to open.
   assert.match(html, /class="file-diff-split-hunk">@@ -1,2 \+1,2 @@/);
-  assert.match(html, /class="file-diff-split-gap is-button"/);
+  assert.match(html, /class="diff-gap-row" data-diff-gap="b:a10"/);
 });
 
 test("a changed row's gutter carries the row's own tint", () => {
@@ -84,9 +84,9 @@ test("the number column spans the row a wrapped line made tall", () => {
   assert.doesNotMatch(rule, /align-items: flex-start/);
 });
 
-// The head of the file is a gap too, and a gap button names the change it opens
-// into so the wider patch can put the same row back under the pointer.
-test("a gap row names the change an expansion runs into", () => {
+// A run of unchanged lines is a band with one chevron per side it can grow into,
+// as GitHub Desktop draws it, plus a label that opens the whole run.
+test("a gap row offers one arrow per side it can grow into", () => {
   const file = fileOf([
     "--- a/a.txt",
     "+++ b/a.txt",
@@ -96,9 +96,29 @@ test("a gap row names the change an expansion runs into", () => {
   ]);
   const html = render(file, { onExpandContext() {} });
 
-  assert.match(html, /class="file-diff-split-gap is-button" data-diff-gap="h:a20"/);
-  // Lines 1-19 are left out of the patch, and the button says so.
+  // The file's head has nothing above it: one arrow, below the band.
+  assert.match(html, /class="diff-gap-row" data-diff-gap="h:a20"/);
+  assert.equal((html.match(/class="diff-gap-step"/g) ?? []).length, 1);
+  assert.match(html, /class="diff-gap-label" title="Show more context"/);
+  // Lines 1-19 are left out of the patch, and the label says so.
   assert.match(html, /⋯ .*19/);
+});
+
+test("a run between two hunks grows from either side", () => {
+  const file = fileOf([
+    "--- a/a.txt",
+    "+++ b/a.txt",
+    "@@ -1,1 +1,1 @@",
+    "-old",
+    "+new",
+    "@@ -40,1 +40,1 @@",
+    "-again",
+    "+changed",
+  ]);
+  const html = render(file, { onExpandContext() {} });
+
+  assert.match(html, /class="diff-gap-row" data-diff-gap="b:a40"/);
+  assert.equal((html.match(/class="diff-gap-step"/g) ?? []).length, 2);
 });
 
 test("an unpaired addition leaves the other side as an empty cell", () => {
@@ -114,6 +134,6 @@ test("an unpaired addition leaves the other side as an empty cell", () => {
   const html = render(file);
   assert.match(html, /class="file-diff-split-cell is-left is-empty"/);
   assert.match(html, /class="file-diff-split-cell is-right is-added"/);
-  // No gap handler: the marker is a plain row, not a button.
-  assert.doesNotMatch(html, /file-diff-split-gap is-button/);
+  // No gap handler: the band is a plain row, with no arrows to press.
+  assert.doesNotMatch(html, /class="diff-gap-step"/);
 });

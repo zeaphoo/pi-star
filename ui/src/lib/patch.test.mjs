@@ -257,14 +257,19 @@ test("an opened run is filled in place from a wider patch of the same file", asy
   const wide = parseUnifiedPatch(WIDE)[0];
 
   // Folded: one marker for the file's head, and one for the tail it cannot count.
-  const folded = showDiff(base, null, { width: 3, expanded: new Set() });
+  const folded = showDiff(base, null, { width: 3, opened: new Map() });
   assert.deepEqual(folded.rows.map((row) => row.type === "gap" ? row.key : row.type), [
     "h:a100", "hunk", "line", "line", "line", "line", "line", "line", "line", "t:a100",
   ]);
 
+  // One arrow press reveals a step of the run below the band, which stays put.
+  const stepped = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { above: 0, below: 20 }]]) });
+  assert.deepEqual(stepped.rows.slice(0, 3).map((row) => row.type), ["gap", "line", "line"]);
+  assert.equal(stepped.rows[0].count, 76);
+
   // Opening the head fills in the 96 lines it stood for, and nothing else moves:
   // the same header, the same context, the same change, in the same order.
-  const opened = showDiff(base, wide, { width: 3, expanded: new Set(["h:a100"]) });
+  const opened = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { above: 0, below: 96 }]]) });
   const kinds = opened.rows.map((row) => (row.type === "gap" ? `gap ${row.key}` : row.type));
   assert.deepEqual(kinds.slice(0, 2), ["line", "line"]);
   assert.equal(kinds.length, 96 + 9);
@@ -283,7 +288,7 @@ test("a run the wider patch cannot finish keeps a marker of its own", async () =
   const wide = parseUnifiedPatch(WIDE)[0];
   // The run is filled as far as the wider patch reaches: 97 of its 100 lines,
   // the three nearest the change were already on screen. The head stays folded.
-  const opened = showDiff(base, wide, { width: 3, expanded: new Set(["t:a100"]) });
+  const opened = showDiff(base, wide, { width: 3, opened: new Map([["t:a100", { above: 97, below: 0 }]]) });
   assert.deepEqual(
     opened.rows.filter((row) => row.type === "gap").map((row) => [row.key, row.count]),
     [["h:a100", 96]],
@@ -303,7 +308,7 @@ test("a file that ends without a newline has no tail to open", async () => {
 \\ No newline at end of file
 `)[0];
 
-  assert.ok(!showDiff(file, null, { width: 1, expanded: new Set() }).rows.some((row) => row.type === "gap"));
+  assert.ok(!showDiff(file, null, { width: 1, opened: new Map() }).rows.some((row) => row.type === "gap"));
 });
 
 test("labels a gap's count in the UI language", async () => {

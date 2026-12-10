@@ -16,7 +16,13 @@ import type { GitTab, GitWorkspaceState } from "@/lib/git-workspace";
 import { GitDiffView } from "./GitDiffView";
 import { DiffOptionsMenu } from "./DiffOptionsMenu";
 import { useDiffOptions } from "@/lib/diff-options";
-import { FOLD_WIDTH, type DiffFold, type SplitDiffGap } from "@/lib/patch";
+import {
+  GAP_REVEAL_STEP,
+  type DiffFold,
+  type GapDirection,
+  type GapReveal,
+  type SplitDiffGap,
+} from "@/lib/patch";
 import { ImagePreview } from "./ImagePreview";
 import { getFileExt, isImagePath } from "@/lib/file-types";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
@@ -65,7 +71,22 @@ const DIFF_CONTEXT_START = 3;
 const DIFF_CONTEXT_STEP = 20;
 const DIFF_CONTEXT_MAX = 500;
 
-const NO_GAPS_OPEN: ReadonlySet<string> = new Set();
+const NO_GAPS_OPEN: ReadonlyMap<string, GapReveal> = new Map();
+
+/** One arrow press: a step further into that side of the run, or all of it. */
+function revealGap(
+  opened: ReadonlyMap<string, GapReveal>,
+  gap: SplitDiffGap,
+  direction: GapDirection,
+): ReadonlyMap<string, GapReveal> {
+  const next = new Map(opened);
+  const current = next.get(gap.key) ?? { above: 0, below: 0 };
+  next.set(gap.key, {
+    above: direction === "all" ? Number.MAX_SAFE_INTEGER : current.above + (direction === "above" ? GAP_REVEAL_STEP : 0),
+    below: direction === "all" ? Number.MAX_SAFE_INTEGER : current.below + (direction === "below" ? GAP_REVEAL_STEP : 0),
+  });
+  return next;
+}
 
 function isChanged(value: string | undefined): boolean {
   const text = (value ?? "").trim();
@@ -593,7 +614,7 @@ function GitSvgDiff({
   truncated?: boolean;
   widePatch: string | null;
   fold: DiffFold;
-  onExpandContext?: (gap?: SplitDiffGap) => void;
+  onExpandContext?: (gap: SplitDiffGap, direction: GapDirection) => void;
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const [mode, setMode] = useState<"both" | "code" | "preview">("both");
@@ -906,7 +927,7 @@ function ChangesPane({
   diffLoading: boolean;
   widePatch: string | null;
   fold: DiffFold;
-  onExpandContext?: (gap?: SplitDiffGap) => void;
+  onExpandContext?: (gap: SplitDiffGap, direction: GapDirection) => void;
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const selectedOriginalPath = selectedFile
@@ -1131,7 +1152,7 @@ function HistoryPane({
   commitDiff: string | null;
   widePatch: string | null;
   fold: DiffFold;
-  onExpandContext?: (gap?: SplitDiffGap) => void;
+  onExpandContext?: (gap: SplitDiffGap, direction: GapDirection) => void;
   onSelectFile: (file: GitCommitFile) => void;
   isMobile: boolean;
   t: ReturnType<typeof useI18n>["t"];
@@ -1391,14 +1412,14 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   // The same file with the widest context: the source an opened run is filled
   // from. Fetched once, on the first gap the reader opens.
   const [wideDiff, setWideDiff] = useState<string | null>(null);
-  // The unchanged runs the reader opened, by gap key.
-  const [openDiffGaps, setOpenDiffGaps] = useState<ReadonlySet<string>>(NO_GAPS_OPEN);
+  // How much of each unchanged run the reader opened, by gap key.
+  const [openDiffGaps, setOpenDiffGaps] = useState<ReadonlyMap<string, GapReveal>>(NO_GAPS_OPEN);
   const [commits, setCommits] = useState<GitHistoryCommit[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [detail, setDetail] = useState<GitCommitDetail | null>(null);
   const [commitDiff, setCommitDiff] = useState<string | null>(null);
   const [wideCommitDiff, setWideCommitDiff] = useState<string | null>(null);
-  const [openCommitGaps, setOpenCommitGaps] = useState<ReadonlySet<string>>(NO_GAPS_OPEN);
+  const [openCommitGaps, setOpenCommitGaps] = useState<ReadonlyMap<string, GapReveal>>(NO_GAPS_OPEN);
   const [diffLoading, setDiffLoading] = useState(false);
   const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
   const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
@@ -1438,18 +1459,18 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     widthRef: sidebarWidthRef,
   });
 
-  const openGap = useCallback((gap: SplitDiffGap) => {
-    setOpenDiffGaps((open) => (open.has(gap.key) ? open : new Set(open).add(gap.key)));
+  const openGap = useCallback((gap: SplitDiffGap, direction: GapDirection) => {
+    setOpenDiffGaps((open) => revealGap(open, gap, direction));
   }, []);
-  const openCommitGap = useCallback((gap: SplitDiffGap) => {
-    setOpenCommitGaps((open) => (open.has(gap.key) ? open : new Set(open).add(gap.key)));
+  const openCommitGap = useCallback((gap: SplitDiffGap, direction: GapDirection) => {
+    setOpenCommitGaps((open) => revealGap(open, gap, direction));
   }, []);
   const diffFold = useMemo<DiffFold>(
-    () => ({ width: DIFF_CONTEXT_START, expanded: openDiffGaps }),
+    () => ({ width: DIFF_CONTEXT_START, opened: openDiffGaps }),
     [openDiffGaps],
   );
   const commitFold = useMemo<DiffFold>(
-    () => ({ width: DIFF_CONTEXT_START, expanded: openCommitGaps }),
+    () => ({ width: DIFF_CONTEXT_START, opened: openCommitGaps }),
     [openCommitGaps],
   );
 

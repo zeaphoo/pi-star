@@ -4432,8 +4432,7 @@ span.token.table {
   overflow-wrap: anywhere;
 }
 
-.file-diff-split-hunk,
-.file-diff-split-gap {
+.file-diff-split-hunk {
   grid-column: 1 / -1;
   padding: 2px 16px;
   border-top: 1px solid var(--border);
@@ -4446,16 +4445,63 @@ span.token.table {
   text-overflow: ellipsis;
 }
 
-.file-diff-split-gap.is-button {
-  display: block;
-  width: 100%;
-  border-left: none;
-  border-right: none;
-  text-align: left;
+/* A run of unchanged lines: a thin band with a chevron per side, as GitHub
+   Desktop draws it. The chevrons reveal one step of the run from that side, so
+   the band itself stays put; its label opens the whole run. */
+.diff-gap-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--code-gutter-bg);
+  color: var(--code-punctuation);
+  font-size: 11px;
+}
+
+.diff-gap-row:hover { background: var(--bg-hover); }
+
+.diff-gap-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.diff-gap-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
   cursor: pointer;
 }
 
-.file-diff-split-gap.is-button:hover { background: var(--bg-hover); }
+.diff-gap-step:hover { background: var(--bg-selected); color: var(--text); }
+
+.diff-gap-label {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.diff-gap-label { cursor: pointer; }
+button.diff-gap-label:hover { color: var(--text); }
 
 .file-diff-split-columns {
   grid-column: 1 / -1;

@@ -12,7 +12,7 @@
 
 - **Manual compaction** — clicking Compact no longer reports a stream-timeout error while the compaction is still running and then shows that it succeeded; the compaction's own completion is now the only verdict.
 - **Split diff gutter** — a wrapped line no longer cuts the number column into one-line bands: the gutter now spans the whole row (the number still sits on its first line), and a changed row tints it a shade stronger than its code, as the single-column view does.
-- **Diff context** — the unchanged lines above the first hunk and below the last are marked too (the head with its exact count), and one click opens that whole run instead of stepping 20 lines at a time. The run is filled from a wider diff of the same file, so the rows above the click do not move: nothing jumps under the pointer.
+- **Diff context** — a run of unchanged lines is drawn as GitHub Desktop draws it: a thin band with a chevron for each side it can grow into (a step at a time) and a label that opens the whole run, including the file's head and tail, which had no marker at all. The run is filled in from a wider diff of the same file, so the rows around the band stay put: nothing jumps under the pointer.
 
 ### 中文
 
@@ -20,7 +20,7 @@
 
 - **手动压缩**：点击“压缩”后不会再先弹出事件流超时错误、几秒后又显示压缩成功；现在只以压缩本身的结果为准。
 - **并排 diff 行号栏**：折行不再把行号栏切成一行高的窄条；行号栏现在撑满整行（行号仍贴在该行第一行），且新增/删除行的行号底色比代码底色深一档，与单栏视图一致。
-- **Diff 上下文**：第一个 hunk 之上、最后一个 hunk 以下的未改动行现在也会标出（文件头部带准确行数）；点击标记一次性展开整段，而不是每次只加 20 行。展开的内容从同一文件的更宽 diff 原位补入，点击处之上的行不会移动，指针下的内容不会跳。
+- **Diff 上下文**：未改动的一段现在按 GitHub Desktop 的画法显示——一条窄带，两侧各一个小箭头，可分别朝上/朝下逐段展开，点标签则一次展开整段；文件头、文件尾的未改动行也包含在内（之前根本没有标记）。展开内容从同一文件的更宽 diff 原位补入，带子周围的行保持不动，指针下的内容不会跳。
 
 ## [0.5.0] - 2026-12-08
 
