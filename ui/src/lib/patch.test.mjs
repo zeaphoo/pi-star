@@ -256,16 +256,27 @@ test("an opened run is filled in place from a wider patch of the same file", asy
   const base = parseUnifiedPatch(NARROW)[0];
   const wide = parseUnifiedPatch(WIDE)[0];
 
-  // Folded: one marker for the file's head, and one for the tail it cannot count.
+  // Folded: the head run rides on the file's one header, as the arrow in its
+  // gutter, while the tail it cannot count keeps a row of its own.
   const folded = showDiff(base, null, { width: 3, opened: new Map() });
-  assert.deepEqual(folded.rows.map((row) => row.type === "gap" ? row.key : row.type), [
-    "h:a100", "hunk", "line", "line", "line", "line", "line", "line", "line", "t:a100",
+  assert.deepEqual(folded.rows.map((row) => (row.type === "gap" ? `gap ${row.key}` : row.type)), [
+    "hunk", "line", "line", "line", "line", "line", "line", "line", "gap t:a100",
   ]);
+  const header = folded.rows[0];
+  assert.equal(header.before?.key, "h:a100");
+  assert.equal(header.after, undefined);
 
-  // One arrow press reveals a step of the run below the band, which stays put.
-  const stepped = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { up: 0, down: 20 }]]) });
-  assert.deepEqual(stepped.rows.slice(0, 3).map((row) => row.type), ["gap", "line", "line"]);
-  assert.equal(stepped.rows[0].count, 76);
+  // One press of the header's arrow opens the twenty lines next to it — l77 to
+  // l96, the end of the run — not the file's first twenty. They read under the
+  // header, as context a wider `-U<n>` would have written, and the header's own
+  // numbers grow with them.
+  const stepped = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { up: 20, down: 0 }]]) });
+  const head = stepped.rows.find((row) => row.type === "hunk");
+  assert.equal(head?.text, "@@ -77,27 +77,27 @@");
+  assert.deepEqual(
+    stepped.rows.slice(1, 21).map((row) => row.left.text),
+    Array.from({ length: 20 }, (_, i) => `l${i + 77}`),
+  );
 
   // Opening the head fills in the 96 lines it stood for, and nothing else moves:
   // the same header, the same context, the same change, in the same order.
@@ -282,6 +293,137 @@ test("an opened run is filled in place from a wider patch of the same file", asy
   assert.deepEqual(opened.rows.at(-1), {
     type: "gap", count: null, edge: true, anchor: "a100", after: "a100", key: "t:a100",
   });
+});
+
+test("a step opens the lines next to its arrow, not the far end of the run", async () => {
+  const { parseUnifiedPatch, showDiff } = await loadSubject();
+  // Two changes 26 lines apart: `-U3` cuts them into two hunks, and the lines
+  // between them are l14 to l39.
+  const base = parseUnifiedPatch(`--- a/f.txt
++++ b/f.txt
+@@ -10,4 +10,4 @@
+ l10
+ l11
+-old
++new
+ l13
+@@ -40,4 +40,4 @@
+ l40
+ l41
+-old
++new
+ l43
+`)[0];
+  const wide = parseUnifiedPatch(`--- a/f.txt
++++ b/f.txt
+@@ -1,43 +1,43 @@
+${Array.from({ length: 11 }, (_, i) => ` l${i + 1}`).join("\n")}
+-old
++new
+${Array.from({ length: 29 }, (_, i) => ` l${i + 13}`).join("\n")}
+-old
++new
+ l43
+`)[0];
+
+  const texts = (file) => file.rows.filter((row) => row.type === "line").map((row) => row.left.text);
+  // Downward from the hunk above: the run's first lines, l14 onward.
+  const down = showDiff(base, wide, { width: 3, opened: new Map([["b:a42", { up: 0, down: 3 }]]) });
+  assert.deepEqual(texts(down).filter((text) => /^l1[4-9]$/.test(text)), ["l14", "l15", "l16"]);
+  // Upward from the header below: the run's last lines, l39 back.
+  const up = showDiff(base, wide, { width: 3, opened: new Map([["b:a42", { up: 3, down: 0 }]]) });
+  assert.deepEqual(texts(up).filter((text) => /^l3[7-9]$/.test(text)), ["l37", "l38", "l39"]);
+  // Both arrows work on the same run: the one above the header, not the one
+  // below it, as GitHub Desktop's `Both` does.
+  const header = down.rows.find((row) => row.type === "hunk" && row.text.startsWith("@@ -40"));
+  assert.equal(header?.before?.key, "b:a42");
+  assert.equal(header?.after?.key, "b:a42");
+});
+
+test("a short run opened whole leaves nothing behind to press", async () => {
+  const { parseUnifiedPatch, showDiff } = await loadSubject();
+  // Three changes: three lines between the first two, the rest far apart.
+  const base = parseUnifiedPatch(`--- a/f.txt
++++ b/f.txt
+@@ -2,7 +2,7 @@
+ l2
+ l3
+-l4
++l4
+ l5
+ l6
+ l7
+@@ -12,7 +12,7 @@
+ l12
+ l13
+-l14
++l14
+ l15
+ l16
+ l17
+@@ -40,7 +40,7 @@
+ l40
+ l41
+-l43
++l43
+ l44
+ l45
+ l46
+`)[0];
+  const wide = parseUnifiedPatch(`--- a/f.txt
++++ b/f.txt
+@@ -1,50 +1,50 @@
+ l1
+ l2
+ l3
+-l4
++l4
+ l5
+ l6
+ l7
+ l8
+ l9
+ l10
+ l11
+ l12
+ l13
+-l14
++l14
+ l15
+ l16
+ l17
+${Array.from({ length: 22 }, (_, i) => ` l${i + 18}`).join("\n")}
+-l43
++l43
+ l44
+ l45
+ l46
+ l47
+ l48
+ l49
+ l50
+`)[0];
+
+  // The three lines above the second change open in one press.
+  const opened = showDiff(base, wide, {
+    width: 3,
+    opened: new Map([["b:a14", { up: Number.MAX_SAFE_INTEGER, down: Number.MAX_SAFE_INTEGER }]]),
+  });
+  const kinds = opened.rows.map((row) => (row.type === "hunk" ? `hunk ${row.text}` : row.type));
+  // The run between the changes is gone; only the file's tail keeps a row.
+  assert.deepEqual(
+    opened.rows.filter((row) => row.type === "gap").map((row) => row.key),
+    ["t:a42"],
+  );
+  // The header went with it, and neither it nor the one above keeps an arrow
+  // that would do nothing: the run below belongs to the header under it.
+  assert.ok(!kinds.some((kind) => kind.startsWith("hunk @@ -12")), "the redundant header is gone");
+  const headers = opened.rows.filter((row) => row.type === "hunk");
+  assert.equal(headers[0].after, undefined);
+  assert.equal(headers.at(-1)?.before?.key, "b:a42");
+  // Nothing was read twice.
+  const texts = opened.rows.filter((row) => row.type === "line").map((row) => row.left.text);
+  assert.equal(new Set(texts).size, texts.length);
 });
 
 test("opening a run between hunks drops the header it made redundant", async () => {
@@ -328,7 +470,8 @@ ${Array.from({ length: 4 }, (_, i) => ` l${i + 21}`).join("\n")}
   // runs: it goes, and the file reads straight through both changes.
   assert.deepEqual(
     opened.rows.filter((row) => row.type === "hunk").map((row) => row.text),
-    ["@@ -10,4 +10,4 @@ Property {"],
+    // The header grew with the lines it now shows.
+    ["@@ -10,7 +10,7 @@ Property {"],
   );
 });
 
@@ -339,10 +482,10 @@ test("a run the wider patch cannot finish keeps a marker of its own", async () =
   // The run is filled as far as the wider patch reaches: 97 of its 100 lines,
   // the three nearest the change were already on screen. The head stays folded.
   const opened = showDiff(base, wide, { width: 3, opened: new Map([["t:a100", { up: 97, down: 0 }]]) });
-  assert.deepEqual(
-    opened.rows.filter((row) => row.type === "gap").map((row) => [row.key, row.count]),
-    [["h:a100", 96]],
-  );
+  const header = opened.rows.find((row) => row.type === "hunk");
+  assert.deepEqual([header?.before?.key, header?.before?.count], ["h:a100", 96]);
+  // The tail is reached whole: its last three lines were already on screen.
+  assert.equal(header?.after, undefined);
   assert.equal(opened.rows.filter((row) => row.type === "line").length, 7 + 97);
 });
 

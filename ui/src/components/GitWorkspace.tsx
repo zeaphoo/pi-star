@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { apiFetch } from "@/lib/api-fetch";
 import type {
@@ -1460,12 +1460,54 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     widthRef: sidebarWidthRef,
   });
 
-  const openGap = useCallback((gap: SplitDiffGap, direction: GapDirection) => {
+  // A press on a run's arrow is anchored: the lines it opens go in beside the
+  // arrow, so the arrow itself must not move under the pointer.
+  const revealAnchorRef = useRef<{ selector: string; top: number } | null>(null);
+  const anchorReveal = useCallback((button: HTMLElement | null | undefined) => {
+    const key = button?.getAttribute("data-gap-key");
+    const way = button?.getAttribute("data-gap-way");
+    revealAnchorRef.current = key && way && button
+      ? { selector: `[data-gap-key="${key}"][data-gap-way="${way}"]`, top: button.getBoundingClientRect().top }
+      : null;
+  }, []);
+  const openGap = useCallback((gap: SplitDiffGap, direction: GapDirection, button?: HTMLElement | null) => {
+    anchorReveal(button);
     setOpenDiffGaps((open) => revealGap(open, gap, direction));
-  }, []);
-  const openCommitGap = useCallback((gap: SplitDiffGap, direction: GapDirection) => {
+  }, [anchorReveal]);
+  const openCommitGap = useCallback((gap: SplitDiffGap, direction: GapDirection, button?: HTMLElement | null) => {
+    anchorReveal(button);
     setOpenCommitGaps((open) => revealGap(open, gap, direction));
-  }, []);
+  }, [anchorReveal]);
+  // The rows a press opens arrive a frame or two later — the wider patch they
+  // are cut from is fetched first — so the anchor waits for them: the first
+  // render that moves the arrow is the one that opened its run, and the scroll
+  // moves with it. A press that opens nothing lets the anchor go.
+  useLayoutEffect(() => {
+    const anchor = revealAnchorRef.current;
+    if (!anchor) return;
+    const button = document.querySelector<HTMLElement>(anchor.selector);
+    if (!button) {
+      revealAnchorRef.current = null;
+      return;
+    }
+    const shift = button.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(shift) < 1) return;
+    revealAnchorRef.current = null;
+    for (let node = button.parentElement; node; node = node.parentElement) {
+      const overflow = getComputedStyle(node).overflowY;
+      if (overflow === "auto" || overflow === "scroll") {
+        node.scrollTop += shift;
+        return;
+      }
+    }
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      revealAnchorRef.current = null;
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [openDiffGaps, openCommitGaps]);
+
   const diffFold = useMemo<DiffFold>(
     () => ({ width: DIFF_CONTEXT_START, opened: openDiffGaps }),
     [openDiffGaps],

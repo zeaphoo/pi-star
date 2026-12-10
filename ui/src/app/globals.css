@@ -98,9 +98,10 @@
   --code-gutter-bg: var(--bg-panel);
   /* The banner rows of a diff — hunk headers and the runs it leaves out — as
      GitHub Desktop colours them: one light blue band above the code, clear of
-     both the code and the red/green of a change. */
-  --diff-banner-bg: rgba(56, 139, 253, 0.12);
-  --diff-banner-border: rgba(56, 139, 253, 0.28);
+     both the code and the red/green of a change, with a shade more blue in the
+     gutter cell that carries the arrows. */
+  --diff-banner-bg: rgba(56, 139, 253, 0.08);
+  --diff-banner-gutter-bg: rgba(56, 139, 253, 0.16);
   --code-fg: var(--text);
   --code-comment: var(--text-muted);
   --code-meta: var(--text-dim);
@@ -144,6 +145,8 @@ html.dark,
   --bg-hover: #2e2e2e;
   --bg-selected: #383838;
   --border: #454545;
+  --diff-banner-bg: rgba(56, 139, 253, 0.12);
+  --diff-banner-gutter-bg: rgba(56, 139, 253, 0.20);
   --text: #e8e8e8;
   --text-muted: #b7b7b7;
   --text-dim: #a4a4a4;
@@ -4445,116 +4448,68 @@ span.token.table {
   overflow-wrap: anywhere;
 }
 
-/* A run of unchanged lines too long to open in one press: a thin banner with a
-   chevron per end, as GitHub Desktop draws it. Each chevron reveals one step of
-   the run from that end, so the banner stays put between them. */
-.diff-gap-row {
+/* The banner rows of a diff — a `@@` header and the arrows that open the runs
+   of unchanged lines it sits between — as GitHub Desktop lays them out: the
+   gutter keeps running through them as its own cell, a shade more blue than the
+   band and closed by a divider on the code's own edge. The arrows fill that
+   cell one per line, so a header with a run each way is two lines tall. */
+.diff-expand-row {
   grid-column: 1 / -1;
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: stretch;
   min-width: 0;
-  padding: 0 12px 0 0;
-  border-top: 1px solid var(--diff-banner-border);
-  border-bottom: 1px solid var(--diff-banner-border);
-  background: var(--diff-banner-bg);
-  color: var(--code-punctuation);
-  font-size: 11px;
+  min-height: 24px;
 }
 
-/* A `@@` header, the run it hides folded into it when that run is short: one
-   banner row that says where the diff is and offers the arrow to open it. */
-.diff-hunk-row {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 0 12px 0 0;
-  border-top: 1px solid var(--diff-banner-border);
-  border-bottom: 1px solid var(--diff-banner-border);
-  background: var(--diff-banner-bg);
-  color: var(--code-punctuation);
-  font-size: 11px;
-}
-
-.diff-hunk-text {
-  padding-left: 4px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-}
-
-/* One gutter strip for both banner rows, as wide as the number column, so the
-   chevrons line up whether they belong to a run or to the header that opens it,
-   and stack when a row has two: a full-gutter target each, not a 9px glyph. */
-.diff-gap-actions,
-.diff-hunk-actions {
+.diff-expand-cell {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 3px;
-  /* As wide as the gutter the view draws above it, so the whole number column
-     is the target, not a glyph: `--diff-gutter-w` is set by each view. */
-  width: var(--diff-gutter-w, 58px);
-  padding: 3px 0;
   box-sizing: border-box;
+  width: var(--diff-gutter-w, 58px);
   flex-shrink: 0;
+  background: var(--diff-banner-gutter-bg);
+  border-right: 1px solid var(--border);
 }
 
+/* A button fills its line of the cell, inset by a hair, and turns the accent
+   colour under the pointer with the glyph in its contrast colour — as GitHub
+   Desktop lights the handle up, tooltip and all. */
 .diff-gap-step {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  height: 16px;
+  min-height: 24px;
+  margin: 1px;
   padding: 0;
   border: none;
-  border-radius: 3px;
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
 }
 
-.diff-gap-step:hover { background: var(--bg-selected); color: var(--text); }
-
-.diff-gap-label {
-  min-width: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.diff-gap-step:hover,
+.diff-gap-step:focus-visible {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
-.file-diff-split-columns {
-  grid-column: 1 / -1;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-
-.file-diff-split-column {
+/* The editor side of a banner row: the `@@` line, or the blank band beside a
+   button that opens a run. */
+.diff-hunk-text,
+.diff-expand-fill {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
   min-width: 0;
-  padding: 4px 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-dim);
+  padding: 0 12px;
+  background: var(--diff-banner-bg);
+  color: var(--code-punctuation);
   font-size: 11px;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-.file-diff-split-column + .file-diff-split-column { border-left: 1px solid var(--border); }
 
 /* Diff Options popover (Whitespace + Diff display), as GitHub Desktop's. */
 .diff-options-panel {

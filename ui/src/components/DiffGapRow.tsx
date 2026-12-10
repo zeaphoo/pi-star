@@ -1,48 +1,72 @@
 "use client";
 
+import { FoldGlyph } from "@/components/DiffFoldGlyph";
 import { useI18n } from "@/hooks/useI18n";
-import { diffGapText, type ExpandGapHandler, type SplitDiffGap } from "@/lib/patch";
-
-function Chevron({ up }: { up: boolean }) {
-  return (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={up ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} />
-    </svg>
-  );
-}
+import {
+  diffGapLabel,
+  diffGapText,
+  GAP_REVEAL_STEP,
+  type ExpandGapHandler,
+  type GapDirection,
+  type SplitDiffGap,
+} from "@/lib/patch";
 
 /**
- * A run of unchanged lines the diff leaves out and cannot open in one press,
- * drawn as GitHub Desktop draws it: a thin banner with a chevron for each end of
- * the run. A press reveals one step from that end, so the banner keeps its place
- * between what it has shown. With no handler — a view that cannot expand — the
- * banner says how many lines it stands for instead.
+ * A run of unchanged lines that keeps a row of its own: the run at the file's
+ * tail, Desktop's dummy last hunk, and any run that has lines opened beside it —
+ * its row then marks what is left between them. It wears the shape of a header
+ * row, arrows in the gutter cell and the light band beside it, and offers the
+ * same ways in: up alone at the head, down alone at the tail, one two-way arrow
+ * for a short run, a step from each end for a long one. A view that cannot
+ * expand says how many lines the run holds instead.
  */
 export function DiffGapRow({ gap, onReveal }: { gap: SplitDiffGap; onReveal?: ExpandGapHandler }) {
   const { t } = useI18n();
-  if (!onReveal) return <div className="diff-gap-row">{diffGapText(gap.count, t)}</div>;
+  if (!onReveal) {
+    return (
+      <div className="diff-expand-row">
+        <span className="diff-expand-cell" aria-hidden="true" />
+        <span className="diff-hunk-text">{diffGapText(gap.count, t)}</span>
+      </div>
+    );
+  }
+  const head = !gap.after;
+  const tail = gap.key.startsWith("t:");
+  const short = !head && !tail && gap.count !== null && gap.count <= GAP_REVEAL_STEP;
+  const step = { count: GAP_REVEAL_STEP };
+  const ways: Array<{ way: "foldUp" | "foldDown" | "fold"; direction: GapDirection }> = head
+    ? [{ way: "foldUp", direction: short ? "all" : "up" }]
+    : tail
+      ? [{ way: "foldDown", direction: short ? "all" : "down" }]
+      : short
+        ? [{ way: "fold", direction: "all" }]
+        : [{ way: "foldDown", direction: "down" }, { way: "foldUp", direction: "up" }];
+  const run = gap.count === null ? null : diffGapLabel(gap.count, t);
+  const label = (way: "foldUp" | "foldDown" | "fold") => {
+    const action = short
+      ? t("diff.expandContext")
+      : t(way === "foldDown" ? "diff.expandBelow" : "diff.expandAbove", step);
+    return run ? `${run} · ${action}` : action;
+  };
   return (
-    <div className="diff-gap-row" data-diff-gap={gap.key || undefined}>
-      <span className="diff-gap-actions">
-        <button
-          type="button"
-          className="diff-gap-step"
-          onClick={() => onReveal(gap, "up")}
-          title={t("diff.expandAbove", { count: 20 })}
-          aria-label={t("diff.expandAbove", { count: 20 })}
-        >
-          <Chevron up />
-        </button>
-        <button
-          type="button"
-          className="diff-gap-step"
-          onClick={() => onReveal(gap, "down")}
-          title={t("diff.expandBelow", { count: 20 })}
-          aria-label={t("diff.expandBelow", { count: 20 })}
-        >
-          <Chevron up={false} />
-        </button>
+    <div className="diff-expand-row" data-diff-gap={gap.key || undefined}>
+      <span className="diff-expand-cell">
+        {ways.map(({ way, direction }) => (
+          <button
+            key={direction}
+            type="button"
+            className="diff-gap-step"
+            data-gap-key={gap.key}
+            data-gap-way={direction}
+            onClick={(event) => onReveal(gap, direction, event.currentTarget)}
+            title={label(way)}
+            aria-label={label(way)}
+          >
+            <FoldGlyph way={way} />
+          </button>
+        ))}
       </span>
+      <span className="diff-expand-fill" aria-hidden="true" />
     </div>
   );
 }

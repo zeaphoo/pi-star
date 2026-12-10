@@ -251,8 +251,9 @@ export interface GapReveal {
   down: number;
 }
 
-/** A click on a gap row's arrow, or on its label to open the whole run. */
-export type ExpandGapHandler = (gap: SplitDiffGap, direction: GapDirection) => void;
+/** A click on a gap row's arrow, or on its label to open the whole run. The
+ *  button that was pressed comes along, so the view can hold it where it is. */
+export type ExpandGapHandler = (gap: SplitDiffGap, direction: GapDirection, button?: HTMLElement | null) => void;
 
 /** A patch to show, and how much of each unchanged run the reader opened. */
 export interface DiffFold {
@@ -304,6 +305,31 @@ function hiddenRun(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[]): S
 }
 
 /**
+ * A `@@` header with more context around its change: `before` lines added above
+ * it and `after` below, as a wider `-U<n>` would write it.
+ */
+function widenHunkHeader(text: string, before: number, after: number): string {
+  const match = text.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/);
+  if (!match || (before === 0 && after === 0)) return text;
+  const count = (value: string | undefined) => (value === undefined ? 1 : Number(value));
+  const oldCount = count(match[2]) + before + after;
+  const newCount = count(match[4]) + before + after;
+  return `@@ -${Number(match[1]) - before},${oldCount} +${Number(match[3]) - before},${newCount} @@${match[5]}`;
+}
+
+/** Grow the last `@@` header in the rows by `before`/`after` lines of context. */
+function widenLastHeader(rows: SplitDiffRow[], before: number, after: number): void {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row.type === "hunk" && row.text.startsWith("@@")) {
+      rows[index] = { ...row, text: widenHunkHeader(row.text, before, after) };
+      return;
+    }
+    if (row.type === "hunk") return;
+  }
+}
+
+/**
  * The file as the reader should see it. A gap stays one row, keeping the count
  * of what it still hides, and each arrow reveals one step of its run from that
  * side; filling a run in place is what keeps the view still, where asking git
@@ -325,58 +351,85 @@ export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: 
   connectGaps(folded);
   const rows: SplitDiffRow[] = [];
   if (!wide) rows.push(...folded);
-  else folded.forEach((row, index) => {
+  else for (let index = 0; index < folded.length; index += 1) {
+    const row = folded[index];
     const reveal = row.type === "gap" ? fold.opened.get(row.key) : undefined;
     const run = reveal ? hiddenRun(folded, index, wide.rows) : null;
     if (row.type !== "gap" || !reveal || !run) {
       rows.push(row);
-      return;
+      continue;
     }
-    const up = Math.min(reveal.up, run.length);
-    const down = Math.min(reveal.down, run.length - up);
+    // A gap row stands between the hunk above it and the `@@` header below, so
+    // a step down from the hunk above opens the run's first lines and a step up
+    // from the header opens its last ones. The run's lines belong to the hunks
+    // either side, as a re-cut diff would put them: the downward ones at the end
+    // of the hunk above, the upward ones just under the header below, which
+    // reads as one hunk that grew — so the header's own numbers grow with it.
+    const down = Math.min(reveal.down, run.length);
+    const up = Math.min(reveal.up, run.length - down);
     const hidden = run.length - up - down;
-    // Lines revealed from the start of the run read above its row, the ones from
-    // the end below it; the row keeps its place, and its name, between them.
-    rows.push(...run.slice(0, up));
+    if (down > 0) widenLastHeader(rows, 0, down);
+    rows.push(...run.slice(0, down));
     if (hidden > 0) rows.push({ ...row, count: row.count === null ? null : hidden });
-    rows.push(...run.slice(run.length - down));
-  });
+    const header = folded[index + 1];
+    if (up > 0 && header?.type === "hunk" && header.text.startsWith("@@")) {
+      rows.push({ ...header, text: widenHunkHeader(header.text, up, 0) });
+      rows.push(...run.slice(run.length - up));
+      index += 1;
+    } else {
+      rows.push(...run.slice(run.length - up));
+    }
+  }
   connectGaps(rows);
-  return { ...base, rows: mergeGapsIntoHeaders(withoutMergedHeaders(rows)) };
+  return { ...base, rows: withoutMergedHeaders(attachGapsToHeaders(rows)) };
 }
 
 /**
- * Fold a run short enough to open in one press into the header it sits against —
- * the one below it, or the last header when the run is the file's tail. One row
- * then carries both the `@@` line and the arrow that opens it, and no separate
- * band is needed; a long run keeps its own band, where it can be opened a step at
- * a time from either end.
+ * Give each `@@` header the arrows that open the run of unchanged lines above
+ * it, as GitHub Desktop does (`getHunkHeaderExpansionType`): both arrows work on
+ * that one run, the downward one a step from the hunk above and the upward one a
+ * step from the header itself, so a long run is offered from both ends at once.
+ *
+ * - the file's first header opens only upward, so the head of the file is one
+ *   row with one arrow;
+ * - a run short enough to open in one press gets a single two-way arrow;
+ * - a run at the tail of the file is Desktop's dummy last hunk: it keeps a row
+ *   of its own, below, with a single arrow down.
  */
-function mergeGapsIntoHeaders(rows: SplitDiffRow[]): SplitDiffRow[] {
-  const merged: SplitDiffRow[] = [];
-  let pending: SplitDiffGap | null = null;
-  let lastHeader = -1;
-  const short = (gap: SplitDiffGap) => gap.count !== null && gap.count <= GAP_REVEAL_STEP;
-  for (const row of rows) {
-    if (row.type === "gap") {
-      if (short(row)) pending = pending ?? row;
-      else merged.push(row);
-      continue;
+function attachGapsToHeaders(rows: SplitDiffRow[]): SplitDiffRow[] {
+  const attached: SplitDiffRow[] = rows.map((row) => ({ ...row }));
+  const headers: number[] = [];
+  attached.forEach((row, index) => {
+    if (row.type === "hunk" && row.text.startsWith("@@")) headers.push(index);
+  });
+  const gapAt = (index: number) => {
+    const row = attached[index];
+    return row?.type === "gap" ? { gap: row, index } : undefined;
+  };
+  // The run a header opens sits above it, past the hunk's own lines when a step
+  // has already been taken.
+  const gapAbove = (at: number) => {
+    for (let index = at - 1; index >= 0; index -= 1) {
+      const found = gapAt(index);
+      if (found) return found;
+      if (attached[index].type !== "line") return undefined;
     }
-    if (row.type === "hunk") {
-      const header: SplitDiffRow = row.text.startsWith("@@") && pending ? { ...row, before: pending } : { ...row };
-      if (row.text.startsWith("@@") && pending) pending = null;
-      merged.push(header);
-      if (header.type === "hunk" && header.text.startsWith("@@")) lastHeader = merged.length - 1;
-      continue;
-    }
-    merged.push(row);
-  }
-  if (pending && lastHeader >= 0) {
-    const header = merged[lastHeader];
-    if (header.type === "hunk") merged[lastHeader] = { ...header, after: pending };
-  }
-  return merged;
+    return undefined;
+  };
+  const taken = new Set<number>();
+  headers.forEach((at, order) => {
+    const above = gapAbove(at);
+    if (!above) return;
+    const short = above.gap.count !== null && above.gap.count <= GAP_REVEAL_STEP;
+    const header = attached[at] as Extract<SplitDiffRow, { type: "hunk" }>;
+    const next = { ...header, before: above.gap };
+    // Desktop's `Both`: a long run is opened a step at a time from either end,
+    // the downward arrow taking the lines next to the hunk above.
+    if (order > 0 && !short) next.after = above.gap;
+    attached[at] = next;
+    taken.add(above.index);
+  });
+  return attached.filter((_, index) => !taken.has(index));
 }
 
 /**
@@ -391,6 +444,9 @@ function withoutMergedHeaders(rows: SplitDiffRow[]): SplitDiffRow[] {
       : null;
   return rows.filter((row, index) => {
     if (row.type !== "hunk" || !row.text.startsWith("@@")) return true;
+    // A header carrying an arrow is a boundary the reader can still act on: the
+    // run beside it is hidden, so the lines either side only look continuous.
+    if (row.before || row.after) return true;
     const before = lineNumbers(rows[index - 1]);
     const after = lineNumbers(rows[index + 1]);
     if (!before || !after) return true;

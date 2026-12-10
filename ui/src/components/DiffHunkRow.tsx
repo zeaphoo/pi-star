@@ -1,21 +1,25 @@
 "use client";
 
+import { FoldGlyph } from "@/components/DiffFoldGlyph";
 import { useI18n } from "@/hooks/useI18n";
-import { diffGapLabel, type ExpandGapHandler, type SplitDiffGap } from "@/lib/patch";
-
-function Chevron({ up }: { up: boolean }) {
-  return (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={up ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} />
-    </svg>
-  );
-}
+import {
+  diffGapLabel,
+  GAP_REVEAL_STEP,
+  type ExpandGapHandler,
+  type GapDirection,
+  type SplitDiffGap,
+} from "@/lib/patch";
 
 /**
- * A `@@` header, drawn as GitHub Desktop draws it: the arrow that opens the
- * unchanged lines the diff skipped sits in the gutter, and the header is the
- * only text. A run short enough to show in one press is folded into the header
- * it sits against, above it or, for the file's tail, below the last one.
+ * A `@@` header, as GitHub Desktop draws it: the gutter keeps running through
+ * the row as its own cell, and the arrows that open the run of unchanged lines
+ * above the header sit in that cell, one above the other, each the height of a
+ * line. The header itself reads on the light band beside the cell.
+ *
+ * Both arrows work on that one run — the downward one takes a step from the hunk
+ * above, the upward one a step from the header — so a long run is opened from
+ * either end. A run at the head of the file opens upward alone, and a short run
+ * gets a single two-way arrow.
  */
 export function DiffHunkRow({
   text,
@@ -29,23 +33,39 @@ export function DiffHunkRow({
   onReveal?: ExpandGapHandler;
 }) {
   const { t } = useI18n();
-  const open = (gap: SplitDiffGap) => () => onReveal?.(gap, "all");
-  const title = (gap: SplitDiffGap) => (gap.count === null
-    ? t("diff.expandContext")
-    : `${diffGapLabel(gap.count, t)} · ${t("diff.expandContext")}`);
+  const step = { count: GAP_REVEAL_STEP };
+  const short = (gap: SplitDiffGap) => !gap.edge && gap.count !== null && gap.count <= GAP_REVEAL_STEP;
+  const ways: Array<{ gap: SplitDiffGap; way: "foldUp" | "foldDown" | "fold"; direction: GapDirection }> = [];
+  if (after) ways.push({ gap: after, way: "foldDown", direction: after.count !== null && after.count <= GAP_REVEAL_STEP ? "all" : "down" });
+  if (before) ways.push({
+    gap: before,
+    way: short(before) ? "fold" : "foldUp",
+    direction: short(before) ? "all" : "up",
+  });
+  const label = (gap: SplitDiffGap, way: "foldUp" | "foldDown" | "fold") => {
+    const run = gap.count === null ? null : diffGapLabel(gap.count, t);
+    const action = short(gap)
+      ? t("diff.expandContext")
+      : t(way === "foldDown" ? "diff.expandBelow" : "diff.expandAbove", step);
+    return run ? `${run} · ${action}` : action;
+  };
   return (
-    <div className="diff-hunk-row">
-      <span className="diff-hunk-actions" data-diff-hunk={before?.key ?? after?.key ?? undefined}>
-        {onReveal && before && (
-          <button type="button" className="diff-gap-step" onClick={open(before)} title={title(before)} aria-label={title(before)}>
-            <Chevron up />
+    <div className="diff-expand-row">
+      <span className="diff-expand-cell" data-diff-hunk={(after ?? before)?.key || undefined}>
+        {onReveal && ways.map(({ gap, way, direction }) => (
+          <button
+            key={direction}
+            type="button"
+            className="diff-gap-step"
+            data-gap-key={gap.key}
+            data-gap-way={direction}
+            onClick={(event) => onReveal(gap, direction, event.currentTarget)}
+            title={label(gap, way)}
+            aria-label={label(gap, way)}
+          >
+            <FoldGlyph way={way} />
           </button>
-        )}
-        {onReveal && after && (
-          <button type="button" className="diff-gap-step" onClick={open(after)} title={title(after)} aria-label={title(after)}>
-            <Chevron up={false} />
-          </button>
-        )}
+        ))}
       </span>
       <span className="diff-hunk-text" title={text}>{text}</span>
     </div>

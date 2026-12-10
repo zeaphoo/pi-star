@@ -63,12 +63,13 @@ test("the old and new sides render side by side with their own line numbers", ()
   assert.match(html, /class="file-diff-split-gutter"[^>]*><span class="file-diff-split-number"/);
   assert.match(html, /class="file-diff-split-marker">-<\/span>/);
   assert.match(html, /class="file-diff-split-marker">\+<\/span>/);
-  // Hunk headers span both columns. The seven lines between the hunks are short
-  // enough to open in one press, so the header carries the run instead of a band.
-  assert.match(html, /class="diff-hunk-row"/);
+  // A banner row spans both columns: the gutter keeps running through it, with
+  // the button in that cell, and the `@@` line on the light band beside it. The
+  // seven lines between the hunks are short enough to open in one press, so the
+  // header carries the run instead of rows of its own.
+  assert.match(html, /class="diff-expand-row"/);
+  assert.match(html, /class="diff-expand-cell" data-diff-hunk="b:a10"/);
   assert.match(html, /class="diff-hunk-text" title="@@ -1,2 \+1,2 @@">@@ -1,2 \+1,2 @@/);
-  assert.match(html, /data-diff-hunk="b:a10"/);
-  assert.doesNotMatch(html, /class="diff-gap-row"/);
 });
 
 test("a changed row's gutter carries the row's own tint", () => {
@@ -106,10 +107,12 @@ test("the number column spans the row a wrapped line made tall", () => {
   assert.doesNotMatch(rule, /align-items: flex-start/);
 });
 
-// A run of unchanged lines is either folded into the header it sits against (one
-// arrow, one press opens it) or kept as its own banner (a chevron per end, one
-// step each). Neither shows how many lines it hides as text, as GitHub Desktop.
-test("a short run folds into the header and opens in one press", () => {
+// A run of unchanged lines is offered from the `@@` headers either side of it,
+// its arrows in that header's own gutter cell, as GitHub Desktop draws them: the
+// file's head opens upward alone, a short run opens whole in one press, and a
+// longer one a step at a time from each end. None shows how many lines it hides
+// as text.
+test("the file's head opens upward alone", () => {
   const file = fileOf([
     "--- a/a.txt",
     "+++ b/a.txt",
@@ -119,29 +122,83 @@ test("a short run folds into the header and opens in one press", () => {
   ]);
   const html = render(shown(file), { onExpandContext() {} });
 
-  assert.doesNotMatch(html, /class="diff-gap-row"/);
-  assert.match(html, /class="diff-hunk-actions" data-diff-hunk="h:a20"/);
+  // One row, one arrow, however long the run above it is.
+  assert.equal((html.match(/class="diff-expand-row"/g) ?? []).length, 1);
+  assert.match(html, /class="diff-expand-cell" data-diff-hunk="h:a20"/);
   assert.equal((html.match(/class="diff-gap-step"/g) ?? []).length, 1);
   // The count lives in the title, not in the row.
-  assert.match(html, /title="19 unchanged lines · Show more context"/);
+  assert.match(html, /title="19 unchanged lines · Show 20 more lines above"/);
 });
 
-test("a long run keeps a banner with a chevron for each end", () => {
+test("a short run between hunks is offered once, whole", () => {
   const file = fileOf([
     "--- a/a.txt",
     "+++ b/a.txt",
     "@@ -1,1 +1,1 @@",
     "-old",
     "+new",
-    "@@ -60,1 +60,1 @@",
+    "@@ -12,1 +12,1 @@",
     "-again",
     "+changed",
   ]);
   const html = render(shown(file), { onExpandContext() {} });
 
-  assert.match(html, /class="diff-gap-row" data-diff-gap="b:a60"/);
-  assert.equal((html.match(/class="diff-gap-step"/g) ?? []).length, 2);
-  assert.doesNotMatch(html, /unchanged lines/);
+  // Ten lines either way, so one button opens the run in one press and it rides
+  // on the header below alone: two banners, one button between them.
+  assert.equal((html.match(/class="diff-expand-row"/g) ?? []).length, 2);
+  assert.equal((html.match(/class="diff-gap-step"/g) ?? []).length, 1);
+  assert.match(html, /title="10 unchanged lines · Show more context"/);
+});
+
+test("a long run gets a step from each end, the header in the middle both", () => {
+  const file = fileOf([
+    "--- a/a.txt",
+    "+++ b/a.txt",
+    "@@ -1,1 +1,1 @@",
+    "-a",
+    "+b",
+    "@@ -60,1 +60,1 @@",
+    "-c",
+    "+d",
+    "@@ -120,1 +120,1 @@",
+    "-e",
+    "+f",
+  ]);
+  const html = render(shown(file), { onExpandContext() {} });
+
+  // A header owns the run above it: a long run is opened from both ends, the
+  // downward arrow taking the lines next to the hunk above and the upward one
+  // the lines next to the header. The file's first header opens nothing, and the
+  // header under each run carries its two arrows.
+  assert.equal((html.match(/class="diff-expand-row"/g) ?? []).length, 3);
+  assert.equal((html.match(/class="diff-gap-step"/g) ?? []).length, 4);
+  assert.match(html, /title="58 unchanged lines · Show 20 more lines below"/);
+  assert.match(html, /title="58 unchanged lines · Show 20 more lines above"/);
+  assert.match(html, /title="59 unchanged lines · Show 20 more lines below"/);
+  assert.match(html, /title="59 unchanged lines · Show 20 more lines above"/);
+  assert.doesNotMatch(html, /unchanged lines</);
+});
+
+test("the run at the file's tail is a row of its own with one arrow down", () => {
+  const file = fileOf([
+    "--- a/a.txt",
+    "+++ b/a.txt",
+    "@@ -1,8 +1,8 @@",
+    " w",
+    " x",
+    "-a",
+    "+b",
+    " y",
+    " z",
+    " u",
+    " v",
+  ]);
+  const html = render(shown(file), { onExpandContext() {} });
+
+  assert.equal((html.match(/class="diff-expand-row"/g) ?? []).length, 2);
+  assert.match(html, /class="diff-expand-row" data-diff-gap="t:a3"/);
+  assert.equal((html.match(/class="diff-gap-step"/g) ?? []).length, 1);
+  assert.match(html, /title="Show 20 more lines below"/);
 });
 
 test("an unpaired addition leaves the other side as an empty cell", () => {
