@@ -6,15 +6,20 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
-## [Unreleased]
+## [0.6.0] - 2026-12-11
 
 ### Added
 
 - **Expand all** — a button in the diff toolbar opens every unchanged run of the file at once and folds them back again, so a small change in a long file reads whole in one press.
 - **Diff tabs** — the file a diff shows is now a tab in the diff's own header row, where its path used to be, and the files opened in Changes and History line up beside it: one file open still reads as its path and line totals did, and several shorten to their file names with the totals of the one on screen. Each tab keeps the runs it had opened and the line it was scrolled to, so going back to a file finds it as it was left. A single click opens a file in a slanted preview tab that the next single click takes the place of; a double click keeps it, and only then do two files stay open side by side. A tab closes with its × or a middle click, and the one beside it takes over.
 
+### Changed
+
+- **Bundled pi 1.8.0** — the agent runtime inside the desktop app moves to pi 1.8.0, so its newest model catalog and upstream fixes are in place without a separate install.
+
 ### Fixed
 
+- **Reasoning levels** — a refreshed model catalog no longer hides what a model offers: when its published entry leaves out pi's own level map and compatibility flags, the bundled catalog's copies are kept, so OpenCode Go's DeepSeek V4.1 Flash offers low/high/max as it does in pi instead of the plain off…high ladder, and its requests keep DeepSeek's thinking format.
 - **Changes pane** — the pane no longer reloads whenever the window merely regains focus, as it does when a screenshot tool or an overlay comes and goes; it refreshes when the tab is actually brought back to the front, and a refresh keeps the unchanged runs that were open, re-reading them from the file as it is now.
 - **Manual compaction** — clicking Compact no longer reports a stream-timeout error while the compaction is still running and then shows that it succeeded; the compaction's own completion is now the only verdict.
 - **Split diff gutter** — a wrapped line no longer cuts the number column into one-line bands, and the number and the `-`/`+` sign are one gutter column with one wash and one edge, the sign in text colour, instead of the sign sitting among the code.
@@ -28,8 +33,13 @@
 - **全部展开**：diff 工具栏上多了一个按钮，一次展开文件里所有未改动行、再点一次收回，长文件里的小改动可以一键看全。
 - **Diff 标签页**：diff 里显示的文件现在就是它自己那一行标题里的一个标签，占的正是原来文件路径的位置，变更和历史里打开的文件并排在旁边：只开一个时还是原来的路径和增删行数，开了几个就缩成文件名、右边显示当前那个的增删行数。每个标签记住自己展开了哪些未改动行、滚动到哪一行，切回去还是原样。单击打开的是斜体的预览标签，下一次单击会把它顶掉；双击才会保留，两个文件才并排开着。标签可以用 × 或鼠标中键关掉，旁边的那个接过来。
 
+**变更**
+
+- **内置 pi 1.8.0**：桌面版内置的 agent 运行时升级到 pi 1.8.0，最新的模型目录和上游修复随之生效，无需另装。
+
 **修复**
 
+- **推理级别**：刷新过的模型目录不再丢掉模型真正支持的级别——目录条目没带 pi 自己的级别映射和兼容标志时，改用内置目录里的那份，OpenCode Go 的 DeepSeek V4.1 Flash 因此和 pi 一样只提供低/高/最高，请求也保留 DeepSeek 的思考格式。
 - **变更面板**：窗口只是重新获得焦点时（截屏工具、系统浮层来了又走）不再重新加载整个面板，只有真的切回这个标签页才刷新；刷新时也会保留已经展开的未改动行，并按文件当前的样子重新读取。
 - **手动压缩**：点击“压缩”后不会再先弹出事件流超时错误、几秒后又显示压缩成功；现在只以压缩本身的结果为准。
 - **并排 diff 行号栏**：折行不再把行号栏切成一行高的窄条；行号和 `-`/`+` 号合成一列 gutter（同一底色、同一右边界），记号用正文色，不再夹在代码中间。
@@ -782,7 +792,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.6.0
 [0.4.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.1
 [0.4.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.0
 [0.3.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.3.0
