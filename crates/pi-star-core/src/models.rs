@@ -1104,7 +1104,8 @@ pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
                 // replaces the bundled list instead of adding to it.
                 defs.retain(|_, def| def.provider != *provider);
                 for model in models {
-                    if let Some(def) = model_from_catalog(provider, model, &auth) {
+                    let model = with_known_metadata(provider, model);
+                    if let Some(def) = model_from_catalog(provider, &model, &auth) {
                         defs.insert(format!("{}/{}", def.provider, def.id), def);
                     }
                 }
@@ -1116,6 +1117,50 @@ pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
     apply_models_config(&mut defs, config, &auth);
     apply_auth_keys(&mut defs, &auth);
     Ok(defs)
+}
+
+/// The catalogs pi persists to `models-store.json` come from pi.dev, whose model
+/// entries carry only the data its server publishes: name, api, cost, context
+/// window, input, reasoning. pi's own per-model quirks — `thinkingLevelMap`
+/// above all, and `compat` — are not part of them, so restoring such an entry
+/// blind would drop them: a reasoning model then falls back to pi's plain
+/// off…high ladder (opencode-go's DeepSeek V4.1 Flash only offers low/high/max)
+/// and its requests lose the compat flags it needs. For a model the bundled
+/// catalog also lists, carry those fields over when the stored entry leaves them
+/// out; the store still wins for every field it does carry.
+fn with_known_metadata(provider: &str, model: &Value) -> Value {
+    let Some(known) = model
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| BUILTIN_CATALOG.get(&format!("{provider}/{id}")))
+    else {
+        return model.clone();
+    };
+    let Ok(known) = serde_json::to_value(known) else {
+        return model.clone();
+    };
+    let mut merged = model.clone();
+    let Some(entry) = merged.as_object_mut() else {
+        return merged;
+    };
+    for key in [
+        "reasoning",
+        "input",
+        "contextWindow",
+        "maxTokens",
+        "cost",
+        "thinkingLevelMap",
+        "compat",
+    ] {
+        let missing = matches!(entry.get(key), None | Some(Value::Null));
+        let Some(value) = known.get(key).filter(|value| !value.is_null()) else {
+            continue;
+        };
+        if missing {
+            entry.insert(key.to_string(), value.clone());
+        }
+    }
+    merged
 }
 
 /// models.json: its providers' models, then the provider's own api, base URL
@@ -1778,6 +1823,66 @@ mod tests {
             .collect::<std::collections::BTreeSet<_>>();
         // The refreshed list is the provider's whole catalog, not an addition.
         assert_eq!(ids, ["flash", "pro"].into_iter().collect());
+    }
+
+    #[test]
+    fn a_refreshed_store_keeps_the_metadata_pi_dev_does_not_publish() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("auth.json"),
+            json!({ "opencode-go": { "type": "api_key", "key": "test-key" } }).to_string(),
+        )
+        .unwrap();
+        // pi.dev's entry for a model the bundled catalog lists: no
+        // thinkingLevelMap, no compat. The bundled entry maps low/high/max and
+        // needs DeepSeek's thinking format.
+        std::fs::write(
+            dir.path().join("models-store.json"),
+            json!({ "opencode-go": {
+                "models": [{
+                    "id": "deepseek-v4.1-flash",
+                    "name": "DeepSeek V4.1 Flash 1017",
+                    "provider": "opencode-go",
+                    "api": "openai-completions",
+                    "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+                    "reasoning": true,
+                    "input": ["text", "image"],
+                    "cost": { "input": 0.15, "output": 0.6, "cacheRead": 0.003, "cacheWrite": 0 },
+                    "contextWindow": 1000000,
+                    "maxTokens": 384000
+                }],
+                "lastModified": 1,
+                "checkedAt": 1
+            } })
+            .to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None).unwrap();
+
+        let data = load_models(&config, false).unwrap();
+        assert_eq!(
+            data.thinking_levels
+                .get("opencode-go:deepseek-v4.1-flash")
+                .cloned(),
+            Some(vec![
+                "low".to_string(),
+                "high".to_string(),
+                "max".to_string()
+            ]),
+            "the level map the pi.dev catalog omits is restored"
+        );
+        let def = find_model(&config, "opencode-go", "deepseek-v4.1-flash")
+            .unwrap()
+            .expect("the stored model");
+        assert_eq!(
+            def.compat.get("thinkingFormat").and_then(Value::as_str),
+            Some("deepseek"),
+            "so is the compat blob the request needs"
+        );
+        assert_eq!(
+            def.name, "DeepSeek V4.1 Flash 1017",
+            "the store still wins for what it carries"
+        );
     }
 
     #[test]
