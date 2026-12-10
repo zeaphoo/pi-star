@@ -122,6 +122,9 @@ test("a file's rows flatten to one column in patch order", async () => {
 `);
 
   assert.deepEqual(unifiedDiffLines(files[0]), [
+    // Lines 1-9 are not in the patch: a gap names them and points at the first
+    // change below, which an expansion never moves.
+    { type: "gap", count: 9, edge: true, anchor: "r11" },
     { type: "hunk", text: "@@ -10,3 +10,4 @@" },
     { type: "context", text: "const keep = true;", oldLineNo: 10, newLineNo: 10 },
     { type: "removed", text: 'const value = "old";', oldLineNo: 11, newLineNo: null },
@@ -149,7 +152,7 @@ test("a single column keeps the hunk headers and drops the padding of a one-side
     ["hunk", "context", "added", "gap", "hunk", "removed", "added"],
   );
   // The lines left out between the hunks stay one gap row, as in the split view.
-  assert.deepEqual(lines[3], { type: "gap", count: 38 });
+  assert.deepEqual(lines[3], { type: "gap", count: 38, edge: false, anchor: "r40" });
   assert.equal(lines[0].text, "@@ -1,1 +1,2 @@");
   const textLines = lines.filter((line) => line.type !== "gap" && line.type !== "hunk");
   assert.deepEqual(textLines.map((line) => line.text), ["first", "second", "older", "newer"]);
@@ -185,10 +188,16 @@ test("marks the unchanged lines left out between hunks, from their headers", asy
   const kinds = (file) => file.rows
     .filter((row) => row.type !== "hunk")
     .map((row) => (row.type === "gap" ? `gap ${row.count}` : "line"));
-  // None before the first hunk (lines 1-2 are not shown either), none between
-  // the contiguous second and third hunks, none carried into the next file.
-  assert.deepEqual(kinds(files[0]), ["line", "line", "line", "gap 14", "line", "line", "line", "line", "line", "line"]);
-  assert.deepEqual(kinds(files[1]), ["line"]);
+  // The file's head is a gap too (lines 1-2), none sits between the contiguous
+  // second and third hunks, and none is carried into the next file.
+  assert.deepEqual(kinds(files[0]), ["gap 2", "line", "line", "line", "gap 14", "line", "line", "line", "line", "line", "line"]);
+  assert.deepEqual(kinds(files[1]), ["gap 49", "line"]);
+  // A gap is named after the change it runs into; the file's head points at the
+  // first change below it, whose line numbers an expansion leaves alone.
+  assert.deepEqual(
+    files[0].rows.filter((row) => row.type === "gap").map((row) => [row.count, row.edge, row.anchor]),
+    [[2, true, "r4"], [14, false, "a21"]],
+  );
 });
 
 test("counts gaps around hunks with an empty side", async () => {
@@ -212,10 +221,52 @@ test("counts gaps around hunks with an empty side", async () => {
 `);
 
   assert.deepEqual(files[0].rows.filter((row) => row.type === "gap"), [
-    { type: "gap", count: 3 },
-    { type: "gap", count: 3 },
-    { type: "gap", count: 2 },
+    { type: "gap", count: 1, edge: true, anchor: "r2" },
+    { type: "gap", count: 3, edge: false, anchor: "a6" },
+    { type: "gap", count: 3, edge: false, anchor: "r9" },
+    { type: "gap", count: 2, edge: false, anchor: "r13" },
   ]);
+});
+
+test("the tail a patch cut off is marked, and its size asked for in one click", async () => {
+  const { parseUnifiedPatch, withTrailingGap, gapExpandStep } = await loadSubject();
+  const files = parseUnifiedPatch(`--- a/demo.ts
++++ b/demo.ts
+@@ -40,5 +40,6 @@
+ keep
+-old
++new
++extra
+ tail1
+ tail2
+ tail3
+`);
+
+  // `-U3`: the last hunk ends on three unchanged lines, so the file goes on.
+  const shown = withTrailingGap(files[0], 3);
+  const tail = shown.rows.at(-1);
+  assert.deepEqual(tail, { type: "gap", count: null, edge: true, anchor: "a42" });
+  // Asking for any more context shows the file ends here: no tail is left.
+  assert.equal(withTrailingGap(files[0], 4).rows.length, files[0].rows.length);
+  // An unknown length can only ask for the cap; a known one closes in one click.
+  assert.equal(gapExpandStep(tail), null);
+  assert.equal(gapExpandStep({ type: "gap", count: 6, edge: true, anchor: "" }), 6);
+  assert.equal(gapExpandStep({ type: "gap", count: 6, edge: false, anchor: "" }), 3);
+});
+
+test("a file that ends without a newline has no tail to expand", async () => {
+  const { parseUnifiedPatch, withTrailingGap } = await loadSubject();
+  const files = parseUnifiedPatch(`--- a/demo.ts
++++ b/demo.ts
+@@ -1,2 +1,3 @@
+ keep
+-old
++new
++extra
+\\ No newline at end of file
+`);
+
+  assert.equal(withTrailingGap(files[0], 1).rows.length, files[0].rows.length);
 });
 
 test("labels a gap's count in the UI language", async () => {

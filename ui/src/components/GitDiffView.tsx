@@ -1,7 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
-import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffFile } from "@/lib/patch";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  diffGapText,
+  parseUnifiedPatch,
+  unifiedDiffLines,
+  withTrailingGap,
+  type SplitDiffFile,
+  type SplitDiffGap,
+} from "@/lib/patch";
 import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { languageForPath } from "@/lib/file-language";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
@@ -15,8 +22,13 @@ import { copyText } from "@/lib/clipboard";
 interface Props {
   patch: string | null;
   emptyLabel: string;
+  /**
+   * The context the patch was cut with (`git diff -U<n>`), so a tail the patch
+   * left out can be marked as expandable.
+   */
+  context?: number;
   /** When set, a gap row is a button that asks for more context lines. */
-  onExpandContext?: () => void;
+  onExpandContext?: (gap?: SplitDiffGap) => void;
   /** The selected file's patch is still in flight. */
   loading?: boolean;
   /** The server cut the patch at its byte cap. */
@@ -74,31 +86,33 @@ function gutterBackground(added: boolean, removed: boolean): string {
   return "var(--code-gutter-bg)";
 }
 
-function GitDiffFile({ file, onExpandContext }: { file: SplitDiffFile; onExpandContext?: () => void }) {
+function GitDiffFile({ file, context, onExpandGap }: { file: SplitDiffFile; context?: number; onExpandGap?: (gap: SplitDiffGap, row: HTMLElement) => void }) {
   const { display } = useDiffOptions();
   const language = useMemo(
     () => languageForPath(file.newPath ?? file.oldPath ?? ""),
     [file.newPath, file.oldPath],
   );
+  // The tail the patch cut off is only known from the context it asked for.
+  const shown = useMemo(() => (context ? withTrailingGap(file, context) : file), [file, context]);
   if (display === "split") {
     return (
       <SplitDiffView
-        file={file}
+        file={shown}
         language={language}
         lineNumberStyle={SPLIT_GUTTER_CELL}
         columnHeaders={file.oldPath && file.newPath && file.oldPath !== file.newPath
           ? { left: file.oldPath, right: file.newPath }
           : null}
-        onExpandContext={onExpandContext}
+        onExpandContext={onExpandGap}
       />
     );
   }
-  return <UnifiedGitDiffFile file={file} language={language} onExpandContext={onExpandContext} />;
+  return <UnifiedGitDiffFile file={shown} language={language} onExpandContext={onExpandGap} />;
 }
 
 const SPLIT_GUTTER_CELL = { ...GUTTER_CELL, background: "var(--code-gutter-bg)" } as const;
 
-function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDiffFile; language: string; onExpandContext?: () => void }) {
+function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDiffFile; language: string; onExpandContext?: (gap: SplitDiffGap, row: HTMLElement) => void }) {
   const { t } = useI18n();
   const rows = useMemo(() => unifiedDiffLines(file), [file]);
   const plan = useMemo(() => buildDiffHighlightPlan(rows), [rows]);
@@ -128,7 +142,7 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
           );
         }
         if (row.type === "gap") {
-          const label = row.count === null ? "⋯" : `⋯ ${diffGapLabel(row.count, t)}`;
+          const label = diffGapText(row.count, t);
           const gapStyle = {
             padding: "2px 12px",
             borderTop: "1px solid var(--border)",
@@ -148,8 +162,9 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
             <button
               key={ri}
               type="button"
-              onClick={onExpandContext}
+              onClick={(event) => onExpandContext(row, event.currentTarget)}
               title={t("diff.expandContext")}
+              data-diff-gap={row.anchor}
               onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; }}
               onMouseLeave={(event) => { event.currentTarget.style.background = gapStyle.background; }}
               style={{
@@ -210,10 +225,39 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
 }
 
 /** A compact unified diff for the Git tab, using the same parser as the file viewer. */
-export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, truncated, stats, pathLabel }: Props) {
+export function GitDiffView({ patch, emptyLabel, context, onExpandContext, loading, truncated, stats, pathLabel }: Props) {
   const { t } = useI18n();
   const menu = useContextMenu();
   const files = patch ? parseUnifiedPatch(patch) : null;
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  // Where the clicked gap sat, so the wider patch can put it back there.
+  const anchorRef = useRef<{ anchor: string; offset: number } | null>(null);
+
+  const expandGap = useCallback((gap: SplitDiffGap, row: HTMLElement) => {
+    if (!onExpandContext) return;
+    const scroller = scrollerRef.current;
+    if (scroller) {
+      anchorRef.current = {
+        anchor: gap.anchor,
+        offset: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+      };
+    }
+    onExpandContext(gap);
+  }, [onExpandContext]);
+
+  // Asking for more context replaces every hunk of the file, so without this the
+  // clicked row would jump; only the rows the gap revealed move instead.
+  useLayoutEffect(() => {
+    const pending = anchorRef.current;
+    const scroller = scrollerRef.current;
+    if (!pending || !scroller) return;
+    anchorRef.current = null;
+    const row = scroller.querySelector<HTMLElement>(`[data-diff-gap="${pending.anchor}"]`);
+    // The gap closed: nothing is left to hold, and the scroll stays put.
+    if (!row) return;
+    const offset = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTop += offset - pending.offset;
+  }, [patch]);
 
   const openDiffMenu = (event) => {
     if (!patch) return;
@@ -221,7 +265,7 @@ export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, trunc
     event.preventDefault();
     event.stopPropagation();
     const items = [{ id: "copy-patch", label: t("menu.copyPatch"), onSelect: () => { void copyText(patch); } }];
-    if (onExpandContext) items.push({ id: "expand", label: t("diff.expandContext"), onSelect: onExpandContext });
+    if (onExpandContext) items.push({ id: "expand", label: t("diff.expandContext"), onSelect: () => onExpandContext() });
     menu.open({
       anchor: { kind: "point", x: event.clientX, y: event.clientY },
       items,
@@ -258,6 +302,7 @@ export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, trunc
 
   return (
     <div
+      ref={scrollerRef}
       data-context-menu="diff"
       onContextMenu={openDiffMenu}
       style={{ height: "100%", overflow: "auto", background: "var(--code-bg)", ...CODE_STYLE }}
@@ -308,7 +353,7 @@ export function GitDiffView({ patch, emptyLabel, onExpandContext, loading, trunc
                 </span>
               )}
             </div>
-            <GitDiffFile file={file} onExpandContext={onExpandContext} />
+            <GitDiffFile file={file} context={context} onExpandGap={onExpandContext ? expandGap : undefined} />
           </div>
         );
       })}

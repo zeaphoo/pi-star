@@ -43,7 +43,7 @@ import { CodeBlock, MermaidBlock } from "./MermaidBlock";
 import { DelimitedTable } from "./DelimitedTable";
 import { isDelimitedTablePath } from "@/lib/delimited-table";
 import { FrontmatterCard } from "./FrontmatterCard";
-import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffGap, type UnifiedDiffHunk, type UnifiedDiffLine } from "@/lib/patch";
+import { diffGapText, parseUnifiedPatch, unifiedDiffLines, type SplitDiffGap, type UnifiedDiffHunk, type UnifiedDiffLine } from "@/lib/patch";
 import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { languageForPath } from "@/lib/file-language";
 import type { GitFileDiffResponse } from "@/lib/git-types";
@@ -484,7 +484,7 @@ function UnifiedDiffView({ patch, wrapLines, language }: { patch: string; wrapLi
                 borderBottom: "1px solid var(--border)",
               }}
             >
-              {block.count === null ? "⋯" : `⋯ ${diffGapLabel(block.count, t)}`}
+              {diffGapText(block.count, t)}
             </div>
           );
         }

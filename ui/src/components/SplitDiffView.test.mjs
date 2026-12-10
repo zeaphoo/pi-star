@@ -84,6 +84,23 @@ test("the number column spans the row a wrapped line made tall", () => {
   assert.doesNotMatch(rule, /align-items: flex-start/);
 });
 
+// The head of the file is a gap too, and a gap button names the change it opens
+// into so the wider patch can put the same row back under the pointer.
+test("a gap row names the change an expansion runs into", () => {
+  const file = fileOf([
+    "--- a/a.txt",
+    "+++ b/a.txt",
+    "@@ -20,1 +20,1 @@",
+    "-old",
+    "+new",
+  ]);
+  const html = render(file, { onExpandContext() {} });
+
+  assert.match(html, /class="file-diff-split-gap is-button" data-diff-gap="r20"/);
+  // Lines 1-19 are left out of the patch, and the button says so.
+  assert.match(html, /⋯ .*19/);
+});
+
 test("an unpaired addition leaves the other side as an empty cell", () => {
   const file = fileOf([
     "--- a/a.txt",

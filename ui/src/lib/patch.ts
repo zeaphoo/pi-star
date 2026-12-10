@@ -10,12 +10,20 @@ export interface SplitDiffCell {
 
 export type SplitDiffRow =
   | { type: "hunk"; text: string }
-  // Unchanged lines a diff leaves out between two hunks. count is null when the
-  // diff carries no line numbers to compute it from.
-  | { type: "gap"; count: number | null }
+  /**
+   * Unchanged lines a diff leaves out. `count` is null when the patch carries
+   * no line numbers to compute it from; `edge` marks the runs at the file's
+   * head or tail, which only one side of the diff grows into; `anchor` names
+   * the change the run runs into (or, at the file's end, the last change it
+   * follows), a position that asking for more context never moves.
+   */
+  | { type: "gap"; count: number | null; edge: boolean; anchor: string }
   | { type: "line"; left: SplitDiffCell; right: SplitDiffCell };
 
 export type SplitDiffGap = Extract<SplitDiffRow, { type: "gap" }>;
+
+/** A click on a gap row, with the row itself so the view can keep it in place. */
+export type ExpandGapHandler = (gap: SplitDiffGap, row: HTMLElement) => void;
 
 export interface SplitDiffFile {
   oldPath?: string;
@@ -101,11 +109,24 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
       // A side with no lines in the hunk names the line before it ("-5,0").
       const oldStart = hunkOldRemaining === 0 ? oldLineNo + 1 : oldLineNo;
       const newStart = hunkNewRemaining === 0 ? newLineNo + 1 : newLineNo;
+      if (!prevHunkEnd) {
+        // The file's first hunk starts below line 1: `git diff` left those
+        // unchanged lines out, and their count is exact (the hunk names it).
+        const headGap = Math.min(oldStart, newStart) - 1;
+        if (headGap > 0) {
+          current.rows.push({ type: "gap", count: headGap, edge: true, anchor: "" });
+        }
+      }
       if (prevHunkEnd) {
         const oldGap = oldStart - prevHunkEnd.old;
         const newGap = newStart - prevHunkEnd.new;
         if (oldGap > 0 || newGap > 0) {
-          current.rows.push({ type: "gap", count: oldGap === newGap ? oldGap : null });
+          current.rows.push({
+            type: "gap",
+            count: oldGap === newGap ? oldGap : null,
+            edge: false,
+            anchor: "",
+          });
         }
       }
       prevHunkEnd = { old: oldStart + hunkOldRemaining, new: newStart + hunkNewRemaining };
@@ -148,7 +169,75 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
   flushChanges();
 
   const parsed = files.filter((file) => file.rows.some((row) => row.type === "line"));
+  for (const file of parsed) connectGaps(file.rows);
   return parsed.length > 0 ? parsed : null;
+}
+
+/** The name a change answers to: its line number on the side that has it. */
+function changeAnchor(row: SplitDiffRow): string | null {
+  if (row.type !== "line") return null;
+  if (row.left.type === "removed") return `r${row.left.lineNo}`;
+  if (row.right.type === "added") return `a${row.right.lineNo}`;
+  return null;
+}
+
+/**
+ * Name each gap after the change it runs into — or, when it is the file's tail,
+ * the last change it follows. A change keeps its line numbers however much
+ * context an expansion asks for, so its gap row can be found again once the
+ * wider patch replaces the one on screen.
+ */
+function connectGaps(rows: SplitDiffRow[]): void {
+  // Gaps wait for the change below them; a tail has none, so it takes the last
+  // change above instead.
+  const pending: SplitDiffGap[] = [];
+  let previous: string | null = null;
+  for (const row of rows) {
+    const anchor = changeAnchor(row);
+    if (anchor) {
+      previous = anchor;
+      for (const gap of pending) gap.anchor = anchor;
+      pending.length = 0;
+      continue;
+    }
+    if (row.type === "gap") pending.push(row);
+  }
+  if (previous) for (const gap of pending) gap.anchor = previous;
+}
+
+/**
+ * The file's tail, when the patch cut it off: `git diff -U<n>` stops after `n`
+ * unchanged lines, so a last hunk that ends on a full run of them leaves more
+ * behind. Their number is not in the patch, hence an unknown count.
+ */
+export function withTrailingGap(file: SplitDiffFile, context: number): SplitDiffFile {
+  if (context <= 0) return file;
+  let trailing = 0;
+  for (let index = file.rows.length - 1; index >= 0; index -= 1) {
+    const row = file.rows[index];
+    if (row.type === "line" && row.left.type === "context" && row.right.type === "context") {
+      trailing += 1;
+      continue;
+    }
+    // "\ No newline at end of file": the hunk ends where the file does.
+    if (row.type === "hunk" && row.text.startsWith("\\ ")) return file;
+    break;
+  }
+  if (trailing < context) return file;
+  const rows: SplitDiffRow[] = [...file.rows, { type: "gap", count: null, edge: true, anchor: "" }];
+  connectGaps(rows);
+  return { ...file, rows };
+}
+
+/**
+ * The extra context a click on `gap` should ask for: enough to close it. A run
+ * at the file's head or tail grows on one side only; one between two hunks
+ * grows on both, so half its length does it. Null when the patch never learned
+ * the run's length, where the caller can only ask for the cap.
+ */
+export function gapExpandStep(gap: SplitDiffGap): number | null {
+  if (gap.count === null) return null;
+  return gap.edge ? gap.count : Math.ceil(gap.count / 2);
 }
 
 /** One line of a single-column diff: old and new numbering, whichever applies. */
@@ -201,6 +290,11 @@ export function unifiedDiffLines(file: SplitDiffFile): UnifiedDiffRow[] {
     }
   }
   return lines;
+}
+
+/** A gap row's text: its count when the patch knows it. */
+export function diffGapText(count: number | null, t: (key: string, params?: TranslationParams) => string): string {
+  return `⋯ ${count === null ? t("diff.moreUnchangedLines") : diffGapLabel(count, t)}`;
 }
 
 /** A gap row's known count as "N unchanged lines" in the UI language. */

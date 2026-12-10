@@ -12,6 +12,7 @@
 
 - **Manual compaction** — clicking Compact no longer reports a stream-timeout error while the compaction is still running and then shows that it succeeded; the compaction's own completion is now the only verdict.
 - **Split diff gutter** — a wrapped line no longer cuts the number column into one-line bands: the gutter now spans the whole row (the number still sits on its first line), and a changed row tints it a shade stronger than its code, as the single-column view does.
+- **Diff context** — the unchanged lines above the first hunk and below the last are marked too (the head with its exact count), one click on a marker opens that whole run instead of stepping 20 lines at a time, and the wider patch replaces the old one in place instead of blanking the pane and scrolling back to the top.
 
 ### 中文
 
@@ -19,6 +20,7 @@
 
 - **手动压缩**：点击“压缩”后不会再先弹出事件流超时错误、几秒后又显示压缩成功；现在只以压缩本身的结果为准。
 - **并排 diff 行号栏**：折行不再把行号栏切成一行高的窄条；行号栏现在撑满整行（行号仍贴在该行第一行），且新增/删除行的行号底色比代码底色深一档，与单栏视图一致。
+- **Diff 上下文**：第一个 hunk 之上、最后一个 hunk 以下的未改动行现在也会标出（文件头部带准确行数）；点击标记一次性展开整段，而不是每次只加 20 行；更宽的 patch 会原位替换旧内容，不再清空面板、滚回顶部。
 
 ## [0.5.0] - 2026-12-08
 

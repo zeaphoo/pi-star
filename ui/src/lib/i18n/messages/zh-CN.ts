@@ -2034,6 +2034,7 @@ export const zhCNLocale: LocalePlugin = {
     "i18n.after": "之后",
     "diff.unchangedLine": "1 行未改动",
     "diff.unchangedLines": "{count} 行未改动",
+    "diff.moreUnchangedLines": "更多未改动行",
     "diff.expandContext": "展开更多上下文",
     "diff.options": "变更选项",
     "diff.whitespace": "空白",

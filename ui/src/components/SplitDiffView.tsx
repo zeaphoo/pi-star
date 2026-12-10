@@ -5,7 +5,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
 import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { splitDiffRows } from "@/lib/diff-split";
-import { diffGapLabel, type SplitDiffCell, type SplitDiffFile } from "@/lib/patch";
+import { diffGapText, type ExpandGapHandler, type SplitDiffCell, type SplitDiffFile } from "@/lib/patch";
 
 /** Above this many rows the viewer keeps plain text, as its single column does. */
 const MAX_HIGHLIGHT_LINES = 10_000;
@@ -17,7 +17,7 @@ interface Props {
   /** The old and new paths of a rename, shown above the two columns. */
   columnHeaders?: { left: string; right: string } | null;
   /** When set, a gap row is a button that asks for more context lines. */
-  onExpandContext?: () => void;
+  onExpandContext?: ExpandGapHandler;
 }
 
 /**
@@ -92,7 +92,7 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
           return <div key={index} className="file-diff-split-hunk">{row.text}</div>;
         }
         if (row.type === "gap") {
-          const label = row.count === null ? "⋯" : `⋯ ${diffGapLabel(row.count, t)}`;
+          const label = diffGapText(row.count, t);
           if (!onExpandContext) {
             return <div key={index} className="file-diff-split-gap">{label}</div>;
           }
@@ -101,7 +101,8 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
               key={index}
               type="button"
               className="file-diff-split-gap is-button"
-              onClick={onExpandContext}
+              data-diff-gap={row.anchor}
+              onClick={(event) => onExpandContext(row, event.currentTarget)}
               title={t("diff.expandContext")}
             >
               {label}

@@ -128,7 +128,11 @@ function createRowSink(): RowSink {
     gap() {
       flushChanges();
       // Only between lines: never before the first one or twice in a row.
-      if (rows.length > 0 && rows[rows.length - 1].type !== "gap") rows.push({ type: "gap", count: null });
+      if (rows.length > 0 && rows[rows.length - 1].type !== "gap") {
+        // A streaming patch carries no line numbers, so the count, the side it
+        // grows into and the change it runs into all stay unknown.
+        rows.push({ type: "gap", count: null, edge: false, anchor: "" });
+      }
     },
     finish() {
       flushChanges();

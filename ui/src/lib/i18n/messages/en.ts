@@ -2034,6 +2034,7 @@ export const enLocale: LocalePlugin = {
     "i18n.after": "After",
     "diff.unchangedLine": "1 unchanged line",
     "diff.unchangedLines": "{count} unchanged lines",
+    "diff.moreUnchangedLines": "more unchanged lines",
     "diff.expandContext": "Show more context",
     "diff.options": "Diff options",
     "diff.whitespace": "Whitespace",
