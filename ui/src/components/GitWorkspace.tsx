@@ -80,10 +80,10 @@ function revealGap(
   direction: GapDirection,
 ): ReadonlyMap<string, GapReveal> {
   const next = new Map(opened);
-  const current = next.get(gap.key) ?? { above: 0, below: 0 };
+  const current = next.get(gap.key) ?? { up: 0, down: 0 };
   next.set(gap.key, {
-    above: direction === "all" ? Number.MAX_SAFE_INTEGER : current.above + (direction === "above" ? GAP_REVEAL_STEP : 0),
-    below: direction === "all" ? Number.MAX_SAFE_INTEGER : current.below + (direction === "below" ? GAP_REVEAL_STEP : 0),
+    up: direction === "all" ? Number.MAX_SAFE_INTEGER : current.up + (direction === "up" ? GAP_REVEAL_STEP : 0),
+    down: direction === "all" ? Number.MAX_SAFE_INTEGER : current.down + (direction === "down" ? GAP_REVEAL_STEP : 0),
   });
   return next;
 }

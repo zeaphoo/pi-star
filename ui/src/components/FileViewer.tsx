@@ -516,7 +516,8 @@ function UnifiedDiffView({ patch, wrapLines, language }: { patch: string; wrapLi
               ? "rgba(0,200,80,0.12)"
               : line.type === "removed"
               ? "rgba(240,60,60,0.14)"
-              : "transparent";
+              // Unchanged lines keep a faint wash, as GitHub Desktop draws them.
+              : "var(--bg-subtle)";
           const prefix =
             line.type === "added" ? "+" : line.type === "removed" ? "-" : " ";
           const prefixColor =

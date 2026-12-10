@@ -263,13 +263,13 @@ test("an opened run is filled in place from a wider patch of the same file", asy
   ]);
 
   // One arrow press reveals a step of the run below the band, which stays put.
-  const stepped = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { above: 0, below: 20 }]]) });
+  const stepped = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { up: 0, down: 20 }]]) });
   assert.deepEqual(stepped.rows.slice(0, 3).map((row) => row.type), ["gap", "line", "line"]);
   assert.equal(stepped.rows[0].count, 76);
 
   // Opening the head fills in the 96 lines it stood for, and nothing else moves:
   // the same header, the same context, the same change, in the same order.
-  const opened = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { above: 0, below: 96 }]]) });
+  const opened = showDiff(base, wide, { width: 3, opened: new Map([["h:a100", { up: 0, down: 96 }]]) });
   const kinds = opened.rows.map((row) => (row.type === "gap" ? `gap ${row.key}` : row.type));
   assert.deepEqual(kinds.slice(0, 2), ["line", "line"]);
   // The hunk header went with it: it would have separated two runs of lines that
@@ -322,7 +322,7 @@ ${Array.from({ length: 4 }, (_, i) => ` l${i + 21}`).join("\n")}
 
   const opened = showDiff(base, wide, {
     width: 3,
-    opened: new Map([["b:a19", { above: 9, below: 9 }]]),
+    opened: new Map([["b:a19", { up: 0, down: 9 }]]),
   });
   // Lines 13-16 fill in, so the second hunk's header no longer separates two
   // runs: it goes, and the file reads straight through both changes.
@@ -338,7 +338,7 @@ test("a run the wider patch cannot finish keeps a marker of its own", async () =
   const wide = parseUnifiedPatch(WIDE)[0];
   // The run is filled as far as the wider patch reaches: 97 of its 100 lines,
   // the three nearest the change were already on screen. The head stays folded.
-  const opened = showDiff(base, wide, { width: 3, opened: new Map([["t:a100", { above: 97, below: 0 }]]) });
+  const opened = showDiff(base, wide, { width: 3, opened: new Map([["t:a100", { up: 97, down: 0 }]]) });
   assert.deepEqual(
     opened.rows.filter((row) => row.type === "gap").map((row) => [row.key, row.count]),
     [["h:a100", 96]],

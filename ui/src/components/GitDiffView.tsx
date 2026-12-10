@@ -10,6 +10,7 @@ import {
   type SplitDiffFile,
 } from "@/lib/patch";
 import { DiffGapRow } from "./DiffGapRow";
+import { DiffHunkRow } from "./DiffHunkRow";
 import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { languageForPath } from "@/lib/file-language";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
@@ -58,11 +59,13 @@ function gitDiffLineStyle(added: boolean, removed: boolean) {
   return {
     display: "flex",
     minWidth: "max-content",
+    // Unchanged lines keep a faint wash, as GitHub Desktop draws them, so the
+    // changes are picked out of a block of code rather than the page.
     background: added
       ? "rgba(0, 200, 80, 0.10)"
       : removed
         ? "rgba(240, 60, 60, 0.12)"
-        : "transparent",
+        : "var(--bg-subtle)",
   } as const;
 }
 
@@ -128,22 +131,13 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
       {rows.map((row, ri) => {
         if (row.type === "hunk") {
           return (
-            <div
+            <DiffHunkRow
               key={ri}
-              style={{
-                padding: "2px 12px",
-                borderTop: "1px solid var(--border)",
-                borderBottom: "1px solid var(--border)",
-                background: "var(--code-gutter-bg)",
-                color: "var(--code-punctuation)",
-                fontSize: 11,
-                whiteSpace: "pre",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {row.text}
-            </div>
+              text={row.text}
+              before={row.before}
+              after={row.after}
+              onReveal={onExpandContext}
+            />
           );
         }
         if (row.type === "gap") {
@@ -164,14 +158,20 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
             <span style={{ ...GUTTER_CELL, background: gutterBg }}>
               {row.oldLineNo ?? ""}
             </span>
-            <span style={{ ...GUTTER_CELL, background: gutterBg }}>
+            <span style={{ ...GUTTER_CELL, background: gutterBg, borderRight: "none" }}>
               {row.newLineNo ?? ""}
             </span>
+            {/* The sign closes the gutter column rather than opening the code,
+                and reads in the text colour: the row's tint already says which
+                way the line changed. */}
             <span
               style={{
                 width: 16,
                 minWidth: 16,
-                color: added ? "#4ade80" : removed ? "#f87171" : "var(--code-punctuation)",
+                background: gutterBg,
+                borderRight: "1px solid var(--border)",
+                color: "var(--text)",
+                fontWeight: 600,
                 userSelect: "none",
                 textAlign: "center",
               }}

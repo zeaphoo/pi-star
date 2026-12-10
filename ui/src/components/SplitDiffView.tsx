@@ -7,6 +7,7 @@ import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { splitDiffRows } from "@/lib/diff-split";
 import { changeCellAnchor, type ExpandGapHandler, type SplitDiffCell, type SplitDiffFile } from "@/lib/patch";
 import { DiffGapRow } from "./DiffGapRow";
+import { DiffHunkRow } from "./DiffHunkRow";
 
 /** Above this many rows the viewer keeps plain text, as its single column does. */
 const MAX_HIGHLIGHT_LINES = 10_000;
@@ -22,15 +23,13 @@ interface Props {
 }
 
 /**
- * The tint a changed line wears, as GitHub Desktop draws it: the number and the
- * code it belongs to are shaded, and nothing else in the row is — so the band
- * hugs the line instead of washing across the pane, and the gutter reads as part
- * of the change rather than a stripe of its own.
+ * The gutter of a changed row is tinted, as GitHub Desktop draws it, so the
+ * number reads as part of the change rather than a stripe of its own.
  */
-function changeTint(type: SplitDiffCell["type"]): string | undefined {
+function gutterBackground(type: SplitDiffCell["type"]): string {
   if (type === "added") return "rgba(0, 200, 80, 0.16)";
   if (type === "removed") return "rgba(240, 60, 60, 0.18)";
-  return undefined;
+  return "var(--code-gutter-bg)";
 }
 
 /**
@@ -58,30 +57,34 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
       return <div key={side} className={className} aria-hidden="true" />;
     }
     const html = slot === null ? null : diffLineHtml(unified[slot], slot, plan, highlighted);
-    // Side by side, the pane a line sits in already says which way it changed;
-    // GitHub Desktop leans on that, and on the tint, instead of a `-`/`+` column
-    // that squeezes the code and repeats what the two panes mean.
-    const tint = changeTint(value.type);
-    const content = (
-      <span className="file-diff-split-content" dir="ltr">
-        <span className={tint ? "file-diff-split-text is-tinted" : "file-diff-split-text"} style={tint ? { background: tint } : undefined}>
-          {html !== null
-            ? <span dangerouslySetInnerHTML={{ __html: html || "\u00a0" }} />
-            : value.text || "\u00a0"}
-        </span>
-      </span>
-    );
+    const marker = value.type === "added" ? "+" : value.type === "removed" ? "-" : " ";
     return (
       // The change's line number names the cell, so a wider patch can keep it
       // where it is while the rows around it move.
       <div key={side} className={className} data-diff-change={changeCellAnchor(value) ?? undefined}>
+        {/* Number and sign are one gutter column, with one wash and one edge,
+            rather than the sign sitting among the code. */}
         <span
-          className="file-diff-split-number"
-          style={{ ...lineNumberStyle, background: tint ?? "var(--code-gutter-bg)" }}
+          className="file-diff-split-gutter"
+          style={{ background: gutterBackground(value.type) }}
         >
-          {value.lineNo ?? ""}
+          <span
+            className="file-diff-split-number"
+            style={{ ...lineNumberStyle, background: "transparent", borderRight: "none" }}
+          >
+            {value.lineNo ?? ""}
+          </span>
+          <span className="file-diff-split-marker">{marker}</span>
         </span>
-        {content}
+        {html !== null ? (
+          <span
+            className="file-diff-split-content"
+            dir="ltr"
+            dangerouslySetInnerHTML={{ __html: html || "\u00a0" }}
+          />
+        ) : (
+          <span className="file-diff-split-content" dir="ltr">{value.text || "\u00a0"}</span>
+        )}
       </div>
     );
   };
@@ -96,7 +99,15 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
       )}
       {file.rows.map((row, index) => {
         if (row.type === "hunk") {
-          return <div key={index} className="file-diff-split-hunk">{row.text}</div>;
+          return (
+            <DiffHunkRow
+              key={index}
+              text={row.text}
+              before={row.before}
+              after={row.after}
+              onReveal={onExpandContext}
+            />
+          );
         }
         if (row.type === "gap") {
           return <DiffGapRow key={index} gap={row} onReveal={onExpandContext} />;

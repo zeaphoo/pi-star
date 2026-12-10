@@ -8,21 +8,32 @@ export interface SplitDiffCell {
   type: SplitDiffCellType;
 }
 
-export type SplitDiffRow =
-  | { type: "hunk"; text: string }
-  /**
-   * Unchanged lines a diff leaves out. `count` is null when the patch carries
-   * no line numbers to compute it from; `edge` marks the runs at the file's
-   * head or tail, which only one side of the diff grows into; `anchor` names
-   * the change the run runs into (or, at the file's end, the last change it
-   * follows) and `after` the change above it, both positions that asking for
-   * more context never moves. `after` is empty at the file's head. `key` names
-   * the row itself: a head and a tail gap can share a neighbour.
-   */
-  | { type: "gap"; count: number | null; edge: boolean; anchor: string; after: string; key: string }
-  | { type: "line"; left: SplitDiffCell; right: SplitDiffCell };
+/**
+ * Unchanged lines a diff leaves out. `count` is null when the patch carries no
+ * line numbers to compute it from; `edge` marks the runs at the file's head or
+ * tail, which only one side of the diff grows into; `anchor` names the change
+ * the run runs into (or, at the file's end, the last change it follows) and
+ * `after` the change above it, both positions that asking for more context
+ * never moves. `after` is empty at the file's head. `key` names the run.
+ */
+export interface SplitDiffGap {
+  type: "gap";
+  count: number | null;
+  edge: boolean;
+  anchor: string;
+  after: string;
+  key: string;
+}
 
-export type SplitDiffGap = Extract<SplitDiffRow, { type: "gap" }>;
+export type SplitDiffRow =
+  /**
+   * A `@@` header. The runs a diff leaves out sit against a header, `before`
+   * the one below them or `after` the last one, as GitHub Desktop draws them:
+   * the header row carries the arrows that reveal what is hidden from there.
+   */
+  | { type: "hunk"; text: string; before?: SplitDiffGap; after?: SplitDiffGap }
+  | SplitDiffGap
+  | { type: "line"; left: SplitDiffCell; right: SplitDiffCell };
 
 export interface SplitDiffFile {
   oldPath?: string;
@@ -228,24 +239,16 @@ function connectGaps(rows: SplitDiffRow[]): void {
 /** Unchanged lines one press of a gap row's arrow reveals. */
 export const GAP_REVEAL_STEP = 20;
 
-/** Which end of a gap a reader asked for, or all of it. */
-export type GapDirection = "above" | "below" | "all";
+/** Which way a reader opens a run: the lines above its row, the lines below it,
+ *  or the whole run at once. */
+export type GapDirection = "up" | "down" | "all";
 
-/** How much of a gap's run has been revealed on each side of its row. */
+/** How much of a gap's run has been revealed from each end. */
 export interface GapReveal {
-  /** Lines from the far end of the run, the ones that read above the row. */
-  above: number;
-  /** Lines from the near end, the ones that read below it. */
-  below: number;
-}
-
-/** Where a gap sits in its file, from the name its row answers to. */
-export type GapPlace = "head" | "between" | "tail";
-
-export function gapPlace(gap: SplitDiffGap): GapPlace {
-  if (gap.key.startsWith("h:")) return "head";
-  if (gap.key.startsWith("t:")) return "tail";
-  return "between";
+  /** Lines from the start of the run, the ones that read above the row. */
+  up: number;
+  /** Lines from the end of it, the ones that read below the row. */
+  down: number;
 }
 
 /** A click on a gap row's arrow, or on its label to open the whole run. */
@@ -320,27 +323,60 @@ export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: 
   }
   // Name the rows the base patch already has before filling any of them in.
   connectGaps(folded);
-  if (!wide) return { ...base, rows: folded };
-
   const rows: SplitDiffRow[] = [];
-  folded.forEach((row, index) => {
+  if (!wide) rows.push(...folded);
+  else folded.forEach((row, index) => {
     const reveal = row.type === "gap" ? fold.opened.get(row.key) : undefined;
     const run = reveal ? hiddenRun(folded, index, wide.rows) : null;
     if (row.type !== "gap" || !reveal || !run) {
       rows.push(row);
       return;
     }
-    const above = Math.min(reveal.above, run.length);
-    const below = Math.min(reveal.below, run.length - above);
-    const hidden = run.length - above - below;
-    rows.push(...run.slice(0, above));
-    // The row keeps its place between what was revealed on either side, and its
-    // name, so the next arrow press carries on from here.
+    const up = Math.min(reveal.up, run.length);
+    const down = Math.min(reveal.down, run.length - up);
+    const hidden = run.length - up - down;
+    // Lines revealed from the start of the run read above its row, the ones from
+    // the end below it; the row keeps its place, and its name, between them.
+    rows.push(...run.slice(0, up));
     if (hidden > 0) rows.push({ ...row, count: row.count === null ? null : hidden });
-    rows.push(...run.slice(run.length - below));
+    rows.push(...run.slice(run.length - down));
   });
   connectGaps(rows);
-  return { ...base, rows: withoutMergedHeaders(rows) };
+  return { ...base, rows: mergeGapsIntoHeaders(withoutMergedHeaders(rows)) };
+}
+
+/**
+ * Fold a run short enough to open in one press into the header it sits against —
+ * the one below it, or the last header when the run is the file's tail. One row
+ * then carries both the `@@` line and the arrow that opens it, and no separate
+ * band is needed; a long run keeps its own band, where it can be opened a step at
+ * a time from either end.
+ */
+function mergeGapsIntoHeaders(rows: SplitDiffRow[]): SplitDiffRow[] {
+  const merged: SplitDiffRow[] = [];
+  let pending: SplitDiffGap | null = null;
+  let lastHeader = -1;
+  const short = (gap: SplitDiffGap) => gap.count !== null && gap.count <= GAP_REVEAL_STEP;
+  for (const row of rows) {
+    if (row.type === "gap") {
+      if (short(row)) pending = pending ?? row;
+      else merged.push(row);
+      continue;
+    }
+    if (row.type === "hunk") {
+      const header: SplitDiffRow = row.text.startsWith("@@") && pending ? { ...row, before: pending } : { ...row };
+      if (row.text.startsWith("@@") && pending) pending = null;
+      merged.push(header);
+      if (header.type === "hunk" && header.text.startsWith("@@")) lastHeader = merged.length - 1;
+      continue;
+    }
+    merged.push(row);
+  }
+  if (pending && lastHeader >= 0) {
+    const header = merged[lastHeader];
+    if (header.type === "hunk") merged[lastHeader] = { ...header, after: pending };
+  }
+  return merged;
 }
 
 /**
@@ -379,6 +415,9 @@ export interface UnifiedDiffLine {
 export interface UnifiedDiffHunk {
   type: "hunk";
   text: string;
+  /** The run hidden just above this header, and the one after its hunk. */
+  before?: SplitDiffGap;
+  after?: SplitDiffGap;
 }
 
 export type UnifiedDiffRow = UnifiedDiffLine | UnifiedDiffHunk | SplitDiffGap;
@@ -393,7 +432,12 @@ export function unifiedDiffLines(file: SplitDiffFile): UnifiedDiffRow[] {
   const lines: UnifiedDiffRow[] = [];
   for (const row of file.rows) {
     if (row.type === "hunk") {
-      lines.push(row);
+      lines.push({
+        type: "hunk",
+        text: row.text,
+        ...(row.before ? { before: row.before } : {}),
+        ...(row.after ? { after: row.after } : {}),
+      });
       continue;
     }
     if (row.type === "gap") {

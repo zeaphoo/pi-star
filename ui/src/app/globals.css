@@ -96,6 +96,11 @@
 :root {
   --code-bg: color-mix(in srgb, var(--bg) 92%, var(--bg-panel));
   --code-gutter-bg: var(--bg-panel);
+  /* The banner rows of a diff — hunk headers and the runs it leaves out — as
+     GitHub Desktop colours them: one light blue band above the code, clear of
+     both the code and the red/green of a change. */
+  --diff-banner-bg: rgba(56, 139, 253, 0.12);
+  --diff-banner-border: rgba(56, 139, 253, 0.28);
   --code-fg: var(--text);
   --code-comment: var(--text-muted);
   --code-meta: var(--text-dim);
@@ -4405,8 +4410,31 @@ span.token.table {
   min-width: 0;
 }
 
-.file-diff-split-cell.is-left { border-right: 1px solid var(--border); }
-.file-diff-split-cell.is-empty { background: var(--bg-subtle); }
+/* Unchanged lines carry a faint wash and the missing half of a row a solid
+   gray, as GitHub Desktop draws them: the diff reads as a block of code with
+   its changes picked out, not as text on the page. */
+.file-diff-split-cell.is-context { background: var(--bg-subtle); }
+.file-diff-split-cell.is-added { background: rgba(0, 200, 80, 0.12); }
+.file-diff-split-cell.is-removed { background: rgba(240, 60, 60, 0.14); }
+.file-diff-split-cell.is-empty { background: var(--bg-panel); }
+
+/* The number and the sign are one column: one wash behind them, one edge after
+   them, so the sign belongs to the gutter instead of sitting among the code. */
+.file-diff-split-gutter {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+}
+
+.file-diff-split-marker {
+  min-width: 14px;
+  padding: 0 4px 0 0;
+  color: var(--text);
+  font-weight: 600;
+  user-select: none;
+  flex-shrink: 0;
+}
 
 .file-diff-split-content {
   flex: 1 1 auto;
@@ -4417,48 +4445,54 @@ span.token.table {
   overflow-wrap: anywhere;
 }
 
-/* GitHub Desktop shades the code and its number, not the whole row: the band
-   hugs the line, so a changed line stands out without washing out the pane. */
-.file-diff-split-text { display: inline; }
-
-.file-diff-split-text.is-tinted { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-
-.file-diff-split-hunk {
-  grid-column: 1 / -1;
-  padding: 2px 16px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: var(--code-gutter-bg);
-  color: var(--code-punctuation);
-  font-size: 11px;
-  white-space: pre;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* A run of unchanged lines: a thin band with a chevron per side, as GitHub
-   Desktop draws it. The chevrons reveal one step of the run from that side, so
-   the band itself stays put; its label opens the whole run. */
+/* A run of unchanged lines too long to open in one press: a thin banner with a
+   chevron per end, as GitHub Desktop draws it. Each chevron reveals one step of
+   the run from that end, so the banner stays put between them. */
 .diff-gap-row {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 0 12px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: var(--code-gutter-bg);
+  padding: 0 12px 0 4px;
+  border-top: 1px solid var(--diff-banner-border);
+  border-bottom: 1px solid var(--diff-banner-border);
+  background: var(--diff-banner-bg);
   color: var(--code-punctuation);
   font-size: 11px;
 }
 
-.diff-gap-row:hover { background: var(--bg-hover); }
-
-.diff-gap-actions {
+/* A `@@` header, the run it hides folded into it when that run is short: one
+   banner row that says where the diff is and offers the arrow to open it. */
+.diff-hunk-row {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  padding: 0 12px 0 4px;
+  border-top: 1px solid var(--diff-banner-border);
+  border-bottom: 1px solid var(--diff-banner-border);
+  background: var(--diff-banner-bg);
+  color: var(--code-punctuation);
+  font-size: 11px;
+}
+
+.diff-hunk-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+/* One gutter strip for both banner rows, so the chevrons line up whether they
+   belong to a run or to the header that opens it. */
+.diff-gap-actions,
+.diff-hunk-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 34px;
   flex-shrink: 0;
 }
 
@@ -4490,9 +4524,6 @@ span.token.table {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-button.diff-gap-label { cursor: pointer; }
-button.diff-gap-label:hover { color: var(--text); }
 
 .file-diff-split-columns {
   grid-column: 1 / -1;
