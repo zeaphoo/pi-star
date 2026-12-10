@@ -6,12 +6,15 @@
 ## 组成
 
 ```text
-src/main.rs        Builder、单实例、自启动、托盘、RunEvent
+src/main.rs        Builder、单实例、遗留登录项清理、RunEvent
 src/config.rs      数据目录、端口、定位 pi-star、健康确认
-src/prefs.rs       desktop.toml（autostart / close_to_tray / port）
-src/desktop.rs     系统登录项与托盘勾选项
+src/prefs.rs       desktop.toml（port）
+src/desktop.rs     壳自身日志
+src/i18n.rs        壳文案（en / zh-CN / zh-TW），语言来自系统 locale
+src/quit.rs        关窗即退出、运行中会话的确认、ExitRequested 处理
+src/http.rs        子进程两个只读端点的最小 HTTP 客户端
 src/supervisor.rs  spawn / 事件解析 / 健康轮询 / 退避重启 / 进程树清理
-src/window.rs      splash、主窗口、状态注入、Dock 行为
+src/window.rs      splash、主窗口、关窗确认、状态注入
 src/commands.rs    仅 splash 可用的 desktop_action
 ui/index.html      内置 splash/错误页（无构建步骤）
 capabilities/      只授权 splash 的 allow-desktop-action
@@ -65,9 +68,9 @@ MinGit）；`pi-star` 启动时自动发现并设置
 
 Linux 为 `~/.local/share/net.quadhub.pi-star/`（macOS/Windows 由 Tauri 按 identifier 解析）：
 
-- `desktop.toml`：桌面偏好；
+- `desktop.toml`：桌面偏好（只剩 `port`；旧版的 `autostart` / `close_to_tray` 会被忽略）；
 - `pi-star.log`：子进程 stderr 与事件（启动时 >5 MB 轮转）；
-- `desktop.log`：壳自身的偏好/自启动错误。
+- `desktop.log`：壳自身的诊断日志。
 
 pi-star 的会话与设置仍在 `~/.pi/agent`。
 

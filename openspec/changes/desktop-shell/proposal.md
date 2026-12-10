@@ -4,7 +4,7 @@
 
 pi-star 目前是一个需要用户手动启动、再用浏览器访问的本地 Web 服务：端口、进程存活、崩溃恢复和
 资源目录都暴露给用户。把它包装成桌面应用，可以在保留现有 Web UI 与独立服务端的同时，提供
-双击即用、单实例、托盘常驻和失败可恢复的桌面体验；把 UI 编进二进制后，前端资源不再需要单独的
+双击即用、单实例、前台窗口和失败可恢复的桌面体验；把 UI 编进二进制后，前端资源不再需要单独的
 `ui/dist` 目录或随包分发的 Node.js 构建产物（Agent 后端依赖保持不变）。
 
 ## What Changes
@@ -15,8 +15,8 @@ pi-star 目前是一个需要用户手动启动、再用浏览器访问的本地
   日志统一写标准错误；绑定失败给出分类与稳定退出码；新增 `--exit-on-stdin-eof`，父进程消失时
   自动优雅关闭；`/api/health` 暴露资源来源，便于桌面壳判定“这是我自己的 pi-star”。
 - **新增 `app/` 桌面壳**：独立 Cargo workspace + Tauri 2，负责定位、启动、健康确认、监督、
-  退避重启、优雅关闭和整棵子进程树清理；提供 splash/错误页、主窗口、托盘、单实例、
-  开机自启动和关窗到托盘。
+  退避重启、优雅关闭和整棵子进程树清理；提供 splash/错误页、主窗口、单实例和关窗即退出
+  （有会话在跑时先确认）。应用没有托盘图标，也不注册开机自启动。
 - **WebView 安全边界**：主窗口使用系统原生装饰，加载回环地址，不授予任何 Tauri IPC 权限；
   仅内置 splash 页面可以调用桌面壳的重试/退出/打开日志命令。页面只得到一个只读的
   `window.__PI_STAR__` 桌面标记。
@@ -35,7 +35,7 @@ pi-star 目前是一个需要用户手动启动、再用浏览器访问的本地
 - `desktop-runtime`: pi-star 二进制在桌面托管场景下的运行契约，包括内嵌前端资源、静态资源响应、
   健康自诊断、机器可读启动事件、父进程存活信号和独立运行能力。
 - `desktop-shell`: Tauri 桌面壳的行为契约，包括单实例、子进程定位与监督、端口稳定性、splash/
-  错误反馈、托盘与偏好、WebView 权限边界、退出清理和安装包组成。
+  错误反馈、前台窗口与偏好、WebView 权限边界、退出清理和安装包组成。
 
 ### Modified Capabilities
 
@@ -52,4 +52,5 @@ pi-star 目前是一个需要用户手动启动、再用浏览器访问的本地
   临时注入的二进制。
 - `scripts/`、文档与 release 流程：新增桌面构建脚本、版本一致性检查和桌面运行说明。
 - 依赖：`rust-embed`；Tauri 2、`tauri-build`、`tauri-plugin-single-instance`、
-  `tauri-plugin-autostart`、`tray-icon`；Unix `libc`，Windows `windows-sys`（Job Object）。
+  `tauri-plugin-dialog`（关窗前确认）、`tauri-plugin-autostart`（仅清理遗留登录项）；
+  Unix `libc`，Windows `windows-sys`（Job Object）。

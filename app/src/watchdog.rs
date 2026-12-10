@@ -8,8 +8,6 @@
 //! 只在主窗口可见、未最小化且获得焦点时判定，避免 WebKit 对后台窗口的定时器
 //! 节流造成误杀；重建后有一段时间的启动宽限和冷却。
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -135,23 +133,8 @@ fn rebuild(app: &AppHandle, supervisor: &Arc<Supervisor>) {
 
 /// `GET /api/desktop/alive` 的 `ageMs`；请求失败或没有心跳时返回 `None`。
 fn heartbeat_age_ms(port: u16) -> Option<u64> {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut stream = TcpStream::connect_timeout(&addr.into(), Duration::from_millis(500)).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .ok()?;
-    stream
-        .set_write_timeout(Some(Duration::from_millis(500)))
-        .ok()?;
-    write!(
-        stream,
-        "GET /api/desktop/alive?client={CLIENT} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
-    )
-    .ok()?;
-    let mut response = String::new();
-    stream.read_to_string(&mut response).ok()?;
-    let body = response.split("\r\n\r\n").nth(1)?.trim();
-    parse_age(body)
+    let body = crate::http::get_body(port, &format!("/api/desktop/alive?client={CLIENT}"))?;
+    parse_age(&body)
 }
 
 fn parse_age(body: &str) -> Option<u64> {

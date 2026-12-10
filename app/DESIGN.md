@@ -96,7 +96,7 @@ Tauri 打开一个 webview，页面**不是** Tauri 打包的静态资源，而�
 
 - `core:window:allow-close` 等于"允许页面退出 app"，remote origin 上这是最小必要集里最"重"的一条。
   生产形态建议改用 **自定义 command `pi_window`**（单条 `allow-pi-window`），在 Rust 侧
-  忽略 JS 传来的 label、只作用于调用者窗口，并可按需把 close 改成"隐藏到托盘"。
+  忽略 JS 传来的 label、只作用于调用者窗口，并可按需把 close 改成"隐藏窗口"（注意：当前产品形态没有托盘，见 `README.md`）。
 - URLPattern 里 `pathname` 为空或 `/` 时 Tauri 会规范成 `*`（`tauri-utils/src/acl/mod.rs`
   `RemoteUrlPattern::from_str`），实测 `*` 能跨越 `/` 匹配子路径。实现时以 dev 构建的
   ACL 报错（"allowed on: …"）为准做一次校验。

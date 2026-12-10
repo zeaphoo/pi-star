@@ -11,6 +11,7 @@ use std::time::Duration;
 use base64::Engine;
 use tauri::{AppHandle, Manager};
 
+use crate::i18n::Lang;
 use crate::prefs::Prefs;
 
 /// 桌面壳默认端口（与 pi-star 独立运行的默认值一致）。
@@ -26,8 +27,6 @@ pub struct AppConfig {
     pub data_root: PathBuf,
     /// 传给 pi-star 的监听端口。
     pub port: u16,
-    /// 登录自启：成功后不主动弹窗。
-    pub hidden: bool,
     /// 仅 debug：直接加载外部 URL（Vite），跳过 spawn 与监督。
     pub dev_url: Option<String>,
     /// 子进程意外退出时是否自动重启。
@@ -35,17 +34,17 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    pub fn resolve(app: &AppHandle, prefs: &Prefs) -> Result<Self, String> {
+    pub fn resolve(app: &AppHandle, prefs: &Prefs, lang: Lang) -> Result<Self, String> {
         let data_root = app
             .path()
             .app_data_dir()
-            .map_err(|error| format!("无法解析应用数据目录：{error}"))?;
-        std::fs::create_dir_all(&data_root)
-            .map_err(|error| format!("创建数据目录 {} 失败：{error}", data_root.display()))?;
+            .map_err(|error| lang.data_dir_failed(&error.to_string()))?;
+        std::fs::create_dir_all(&data_root).map_err(|error| {
+            lang.create_data_dir_failed(&data_root.display().to_string(), &error.to_string())
+        })?;
         Ok(Self {
             data_root,
             port: prefs.port(),
-            hidden: hidden_requested(),
             dev_url: dev_url(),
             restart_on_failure: true,
         })
@@ -54,11 +53,6 @@ impl AppConfig {
     pub fn log_path(&self) -> PathBuf {
         self.data_root.join("pi-star.log")
     }
-}
-
-/// 只认精确的 `--hidden` token（`--hidden=true` 不算）。
-fn hidden_requested() -> bool {
-    std::env::args_os().any(|arg| arg == "--hidden")
 }
 
 /// 仅 debug 构建支持 UI 热更新入口。
@@ -76,7 +70,7 @@ fn dev_url() -> Option<String> {
 ///
 /// 发布构建只查应用同目录和 Tauri 资源目录，绝不查 `PATH`；调试构建额外查仓库
 /// `target/{debug,release}` 与 `PATH`，方便 `cargo tauri dev`。
-pub fn locate_pi_star(resource_dir: Option<&Path>) -> Result<PathBuf, String> {
+pub fn locate_pi_star(resource_dir: Option<&Path>, lang: Lang) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().ok();
     let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|value| std::env::split_paths(&value).collect())
@@ -86,6 +80,7 @@ pub fn locate_pi_star(resource_dir: Option<&Path>) -> Result<PathBuf, String> {
         resource_dir,
         cfg!(debug_assertions),
         &path_dirs,
+        lang,
     )
 }
 
@@ -94,6 +89,7 @@ fn locate_in(
     resource_dir: Option<&Path>,
     dev: bool,
     path_dirs: &[PathBuf],
+    lang: Lang,
 ) -> Result<PathBuf, String> {
     let names = executable_names();
     let mut tried: Vec<String> = Vec::new();
@@ -131,13 +127,10 @@ fn locate_in(
                 return Ok(found);
             }
         }
-        tried.push("PATH 各目录下的 pi-star".to_string());
+        tried.push(lang.path_entry().to_string());
     }
 
-    Err(format!(
-        "未找到 pi-star 可执行文件。已尝试：\n  - {}",
-        tried.join("\n  - ")
-    ))
+    Err(lang.binary_not_found(&tried.join("\n  - ")))
 }
 
 fn find_in(
@@ -184,10 +177,10 @@ pub enum Health {
 }
 
 /// 对回环地址做一次原始 HTTP 健康检查。
-pub fn check_health(addr: &str, password: Option<&str>) -> Health {
+pub fn check_health(addr: &str, password: Option<&str>, lang: Lang) -> Health {
     let Ok(addr) = addr.parse::<SocketAddr>() else {
         return Health::Foreign {
-            detail: format!("监听地址非法：{addr}"),
+            detail: lang.invalid_listen_addr(addr),
         };
     };
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, HEALTH_TIMEOUT) else {
@@ -224,15 +217,12 @@ pub fn check_health(addr: &str, password: Option<&str>) -> Health {
     };
     if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
         return Health::Foreign {
-            detail: format!(
-                "健康接口返回非 200：{}",
-                head.lines().next().unwrap_or("unknown")
-            ),
+            detail: lang.health_not_200(head.lines().next().unwrap_or("unknown")),
         };
     }
     if !body.contains(&format!("\"name\":\"{PI_STAR_NAME}\"")) {
         return Health::Foreign {
-            detail: "端口由其他程序占用（健康响应不是 pi-star）".to_string(),
+            detail: lang.health_foreign().to_string(),
         };
     }
     Health::Ready {
@@ -280,7 +270,7 @@ mod tests {
         let exe = exe_dir.join("PiStarApp");
         touch(&exe);
         touch(&exe_dir.join("pi-star"));
-        let found = locate_in(Some(&exe), None, false, &[]).expect("found");
+        let found = locate_in(Some(&exe), None, false, &[], Lang::En).expect("found");
         assert_eq!(
             found,
             std::fs::canonicalize(exe_dir.join("pi-star")).unwrap()
@@ -295,7 +285,7 @@ mod tests {
         touch(&exe);
         let resource = root.join("usr/lib/PiStar");
         touch(&resource.join("pi-star"));
-        let found = locate_in(Some(&exe), Some(&resource), false, &[]).expect("found");
+        let found = locate_in(Some(&exe), Some(&resource), false, &[], Lang::En).expect("found");
         assert_eq!(
             found,
             std::fs::canonicalize(resource.join("pi-star")).unwrap()
@@ -310,8 +300,9 @@ mod tests {
         touch(&exe);
         let path_dir = root.join("path");
         touch(&path_dir.join("pi-star"));
-        let error = locate_in(Some(&exe), None, false, &[path_dir]).expect_err("must fail");
-        assert!(error.contains("未找到 pi-star"), "{error}");
+        let error =
+            locate_in(Some(&exe), None, false, &[path_dir], Lang::En).expect_err("must fail");
+        assert!(error.contains("pi-star executable not found"), "{error}");
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -322,7 +313,7 @@ mod tests {
         touch(&exe);
         let repo_bin = root.join("target/debug/pi-star");
         touch(&repo_bin);
-        let found = locate_in(Some(&exe), None, true, &[]).expect("found");
+        let found = locate_in(Some(&exe), None, true, &[], Lang::En).expect("found");
         assert_eq!(found, std::fs::canonicalize(repo_bin).unwrap());
         let _ = std::fs::remove_dir_all(root);
     }
@@ -346,7 +337,7 @@ mod tests {
         let (addr, handle) = serve_once(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true,\"name\":\"pi-star\",\"assets\":{\"source\":\"disk\",\"files\":7}}",
         );
-        let health = check_health(&addr, Some("secret"));
+        let health = check_health(&addr, Some("secret"), Lang::En);
         assert_eq!(health, Health::Ready { files: 7 });
         let request = handle.join().expect("join");
         assert!(request.contains("GET /api/health HTTP/1.1"), "{request}");
@@ -361,7 +352,7 @@ mod tests {
         let (addr, handle) = serve_once(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html>other app</html>",
         );
-        let health = check_health(&addr, None);
+        let health = check_health(&addr, None, Lang::En);
         assert!(matches!(health, Health::Foreign { .. }), "{health:?}");
         let _ = handle.join();
     }
@@ -377,7 +368,7 @@ mod tests {
             let _ = stream.read(&mut request);
             // Close without a response (connection reset / empty body).
         });
-        let health = check_health(&addr.to_string(), None);
+        let health = check_health(&addr.to_string(), None, Lang::En);
         assert_eq!(health, Health::Unreachable);
         let _ = handle.join();
     }

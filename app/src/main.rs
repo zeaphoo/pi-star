@@ -1,25 +1,31 @@
-//! Pi Star 桌面壳入口：单实例、偏好、托盘、监督器与窗口。
+//! Pi Star 桌面壳入口：单实例、偏好、监督器与窗口。
+//!
+//! 这是一个前台应用：没有托盘图标，关闭最后一个窗口就是退出（有会话在跑时先
+//! 确认，见 `quit`）。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
 mod config;
 mod desktop;
+mod http;
+mod i18n;
 mod prefs;
+mod quit;
 mod supervisor;
 mod watchdog;
 mod window;
 
+use std::path::Path;
 use std::sync::Arc;
 
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
+use tauri_plugin_autostart::ManagerExt;
 
 use config::AppConfig;
-use desktop::Settings;
+use i18n::Lang;
 use prefs::{LoadState, Prefs};
-use supervisor::{Supervisor, TRAY_ID};
+use supervisor::Supervisor;
 
 fn main() {
     // WebKitGTK 2.44's DMABUF renderer can leave a fully painted page white on
@@ -36,33 +42,37 @@ fn main() {
 
     tauri::Builder::default()
         // 单实例必须最先注册：第二个实例在派生 pi-star 之前退出。
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if argv.iter().any(|arg| arg == "--hidden") {
-                return;
-            }
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(supervisor) = app.try_state::<Arc<Supervisor>>() {
                 supervisor.open_console(app);
             }
         }))
+        // 只为摘掉托盘时代的遗留登录项；应用不再注册开机自启动。
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--hidden"]),
+            None,
         ))
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![commands::desktop_action])
         .setup(|app| {
             let handle = app.handle().clone();
+            let lang = Lang::detect();
 
             let data_root = match handle.path().app_data_dir() {
                 Ok(path) => path,
                 Err(error) => {
-                    window::show_fatal(&handle, &format!("无法解析应用数据目录：{error}"));
+                    window::show_fatal(&handle, lang, &lang.data_dir_failed(&error.to_string()));
                     return Ok(());
                 }
             };
             if let Err(error) = std::fs::create_dir_all(&data_root) {
                 window::show_fatal(
                     &handle,
-                    &format!("创建数据目录 {} 失败：{error}", data_root.display()),
+                    lang,
+                    &lang.create_data_dir_failed(
+                        &data_root.display().to_string(),
+                        &error.to_string(),
+                    ),
                 );
                 return Ok(());
             }
@@ -74,62 +84,18 @@ fn main() {
                 }
             }
 
-            let config = match AppConfig::resolve(&handle, &loaded.prefs) {
+            let config = match AppConfig::resolve(&handle, &loaded.prefs, lang) {
                 Ok(config) => config,
                 Err(error) => {
-                    window::show_fatal(&handle, &error);
+                    window::show_fatal(&handle, lang, &error);
                     return Ok(());
                 }
             };
 
-            let settings = Arc::new(Settings::new(
-                handle.clone(),
-                config.data_root.clone(),
-                loaded.prefs,
-            ));
-            app.manage(Arc::clone(&settings));
-            settings.reconcile();
+            retire_legacy_autostart(&handle, &config.data_root);
 
             let resource_dir = handle.path().resource_dir().ok();
-            let bin = config::locate_pi_star(resource_dir.as_deref());
-
-            let status_item =
-                MenuItem::with_id(app, "status", "状态：启动中…", false, None::<&str>)?;
-            let open_item = MenuItem::with_id(app, "open", "打开 Pi Star", true, None::<&str>)?;
-            let restart_item =
-                MenuItem::with_id(app, "restart", "重启 Pi Star", true, None::<&str>)?;
-            let autostart_item = CheckMenuItem::with_id(
-                app,
-                "autostart",
-                "开机自启动",
-                true,
-                settings.autostart(),
-                None::<&str>,
-            )?;
-            let close_to_tray_item = CheckMenuItem::with_id(
-                app,
-                "close-to-tray",
-                "关闭窗口时最小化到托盘",
-                true,
-                settings.close_to_tray(),
-                None::<&str>,
-            )?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &status_item,
-                    &PredefinedMenuItem::separator(app)?,
-                    &open_item,
-                    &restart_item,
-                    &PredefinedMenuItem::separator(app)?,
-                    &autostart_item,
-                    &close_to_tray_item,
-                    &PredefinedMenuItem::separator(app)?,
-                    &quit_item,
-                ],
-            )?;
-            settings.attach_items(autostart_item.clone(), close_to_tray_item.clone());
+            let bin = config::locate_pi_star(resource_dir.as_deref(), lang);
 
             // 看门狗只在真正加载本地 pi-star 时启用；dev URL 由 Vite 提供，
             // 没有心跳端点，启用会误判。
@@ -137,65 +103,11 @@ fn main() {
                 .dev_url
                 .is_none()
                 .then(|| (config.port, config.data_root.clone()));
-            let supervisor = Supervisor::new(config, bin, status_item);
+            let supervisor = Supervisor::new(config, bin, lang);
             app.manage(Arc::clone(&supervisor));
             if let Some((port, data_root)) = watchdog {
                 watchdog::start(handle.clone(), Arc::clone(&supervisor), port, data_root);
             }
-            window::sync_dock_presence(&handle, false);
-
-            let tray_supervisor = Arc::clone(&supervisor);
-            let tray_settings = Arc::clone(&settings);
-            TrayIconBuilder::with_id(TRAY_ID)
-                .icon(tauri::include_image!("icons/32x32.png"))
-                .tooltip("Pi Star")
-                .menu(&menu)
-                .show_menu_on_left_click(!cfg!(target_os = "windows"))
-                .on_tray_icon_event(|tray, event| {
-                    #[cfg(target_os = "windows")]
-                    if matches!(
-                        event,
-                        tauri::tray::TrayIconEvent::Click {
-                            button: tauri::tray::MouseButton::Left,
-                            button_state: tauri::tray::MouseButtonState::Up,
-                            ..
-                        } | tauri::tray::TrayIconEvent::DoubleClick {
-                            button: tauri::tray::MouseButton::Left,
-                            ..
-                        }
-                    ) {
-                        let app = tray.app_handle();
-                        if let Some(supervisor) = app.try_state::<Arc<Supervisor>>() {
-                            supervisor.open_console(app);
-                        }
-                    }
-                    #[cfg(not(target_os = "windows"))]
-                    let _ = (tray, event);
-                })
-                .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "open" => tray_supervisor.open_console(app),
-                    "restart" => tray_supervisor.restart(app),
-                    "autostart" => {
-                        let intent = autostart_item.is_checked().unwrap_or(false);
-                        if let Err(error) = tray_settings.set_autostart(intent) {
-                            let _ = autostart_item.set_checked(!intent);
-                            window::show_notice(app, "开机自启动未生效", &error);
-                        }
-                    }
-                    "close-to-tray" => {
-                        let intent = close_to_tray_item.is_checked().unwrap_or(false);
-                        if let Err(error) = tray_settings.set_close_to_tray(intent) {
-                            let _ = close_to_tray_item.set_checked(!intent);
-                            window::show_notice(app, "关闭行为未生效", &error);
-                        }
-                    }
-                    "quit" => {
-                        tray_supervisor.shutdown();
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .build(app)?;
 
             supervisor.start(&handle);
             Ok(())
@@ -204,13 +116,9 @@ fn main() {
         .expect("构建 Tauri 应用失败")
         .run(|app, event| match event {
             tauri::RunEvent::ExitRequested { code, api, .. } => {
-                let stay = code.is_none()
-                    && app
-                        .try_state::<Arc<Settings>>()
-                        .is_some_and(|settings| settings.close_to_tray())
-                    && app.try_state::<Arc<Supervisor>>().is_some();
-                if stay {
-                    api.prevent_exit();
+                // `Some(code)` 只来自显式退出（splash 的退出、清理后的 exit(0)）。
+                if code.is_none() {
+                    quit::on_exit_requested(app, &api);
                 }
             }
             tauri::RunEvent::Exit => {
@@ -218,12 +126,22 @@ fn main() {
                     supervisor.shutdown();
                 }
             }
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => {
-                if let Some(supervisor) = app.try_state::<Arc<Supervisor>>() {
-                    supervisor.open_console(app);
-                }
-            }
             _ => {}
         });
+}
+
+/// 托盘菜单下线前用户可能开过“开机自启动”。前台应用不再自注册登录项，启动时
+/// 把遗留项摘掉一次；`disable` 幂等，没有遗留项时是一次廉价检查。
+fn retire_legacy_autostart(app: &tauri::AppHandle, data_root: &Path) {
+    let launcher = app.autolaunch();
+    if !launcher.is_enabled().unwrap_or(false) {
+        return;
+    }
+    match launcher.disable() {
+        Ok(()) => desktop::log(
+            data_root,
+            "已移除旧版“开机自启动”登录项（该功能随托盘下线）",
+        ),
+        Err(error) => desktop::log(data_root, &format!("移除遗留开机自启动项失败：{error}")),
+    }
 }

@@ -3,7 +3,7 @@
 ## Purpose
 
 定义 Tauri 桌面壳如何单实例启动、定位并监督独立的 pi-star 进程，如何展示启动与失败状态，
-以及如何通过安装包、托盘和权限边界提供安全可恢复的桌面体验。
+以及如何通过安装包、前台窗口和权限边界提供安全可恢复的桌面体验。
 
 ## ADDED Requirements
 
@@ -21,11 +21,6 @@
 
 - **WHEN** 应用已在运行时再次双击图标
 - **THEN** 第二个进程立即退出，现有实例显示并聚焦主窗口，`pi-star` 进程数仍为 1
-
-#### Scenario: 登录自启与手动启动并发
-
-- **WHEN** 第二个实例带有 `--hidden` 参数
-- **THEN** 第二个进程退出且不抢焦点，现有窗口状态保持不变
 
 ### Requirement: pi-star 可执行文件定位
 
@@ -92,20 +87,15 @@ MUST 使用 Basic Auth（用户名 `pi`），且 MUST NOT 把密码写入日志�
 
 ### Requirement: 启动与失败反馈
 
-桌面壳 SHALL 在普通启动时立即显示 splash 并报告启动阶段；`--hidden`（登录自启）MAY 在成功路径
-保持隐藏，但失败 MUST 显示 splash。从启动子进程到主窗口加载完成 MUST 在 20 秒内完成；超时或失败
-MUST 在 splash 上显示分类原因、日志末尾、重试与退出操作。普通启动的主窗口页面加载完成前 MUST
-保持 splash 可见。
+桌面壳 SHALL 在启动时立即显示 splash 并报告启动阶段，前台形态 MUST NOT 提供静默启动。
+从启动子进程到主窗口加载完成 MUST 在 20 秒内完成；超时或失败 MUST 在 splash 上显示分类原因、
+日志末尾、重试与退出操作。主窗口页面加载完成前 MUST 保持 splash 可见。
+splash、失败页与状态文案 SHALL 跟随系统语言（`en` / `zh-CN` / `zh-TW`），无法识别时使用英文。
 
 #### Scenario: 正常启动
 
 - **WHEN** pi-star 在期限内就绪且页面加载完成
 - **THEN** 主窗口显示，splash 关闭
-
-#### Scenario: 登录自启失败
-
-- **WHEN** 以 `--hidden` 启动但 pi-star 未能就绪
-- **THEN** 桌面壳显示失败 splash，而不是静默留在托盘
 
 #### Scenario: 缺少二进制
 
@@ -143,9 +133,9 @@ MUST 清零退避次数。
 用户退出、关窗策略要求退出或系统信号到达时，桌面壳 SHALL 先请求 pi-star 优雅关闭，超时后强制
 终止整个进程树。退出后 MUST 不残留 pi-star、Node/pi RPC、PTY 子进程，监听端口 MUST 释放。
 
-#### Scenario: 托盘退出
+#### Scenario: 关窗退出
 
-- **WHEN** 用户选择“退出”
+- **WHEN** 用户关闭最后一个窗口并确认（没有运行中的会话时无需确认）
 - **THEN** pi-star 收到终止信号并在期限内退出，桌面壳随后退出
 
 #### Scenario: 桌面壳被 SIGTERM
@@ -194,27 +184,44 @@ MUST NOT 在应用内创建 webview。普通浏览器行为不变。
 - **WHEN** 页面打开 OAuth、文档或其他非本地 origin 的链接
 - **THEN** 系统浏览器打开该 URL，应用内不创建 webview
 
-### Requirement: 托盘与菜单
+### Requirement: 前台窗口与退出确认
 
-桌面壳 SHALL 提供状态、打开 Pi Star、重启 Pi Star、开机自启动、关闭窗口时最小化到托盘和退出
-菜单项。状态 MUST 反映启动中、运行中、已停止或异常。macOS SHOULD 在有主窗口时显示 Dock 图标，
-无窗口时隐藏，并响应 Dock 图标 Reopen。
+桌面壳 MUST NOT 提供托盘图标或常驻后台形态：它是前台应用，窗口就是它的全部界面。
+关闭主窗口 SHALL 视为退出请求；当 `GET /api/desktop/running` 报告有会话正在运行时，桌面壳
+MUST 先弹出原生确认对话框，取消后窗口 MUST 保持原样。确认框 MUST 由桌面壳自己弹出，主窗口
+MUST NOT 因此获得任何 Tauri command 能力。确认框文案 SHALL 跟随界面语言（页面保存的
+`pi-locale`，经心跳上报；未知或未上报时按英文），至少覆盖 `en`、`zh-CN` 和 `zh-TW`。
 
-#### Scenario: 托盘重启
+#### Scenario: 没有运行中的会话
 
-- **WHEN** 用户选择“重启 Pi Star”
-- **THEN** 当前子进程被清理并以清零后的退避重新启动
+- **WHEN** 用户关闭主窗口且没有会话在跑
+- **THEN** 应用直接退出并清理子进程树，不弹确认框
 
-#### Scenario: macOS 无窗口
+#### Scenario: 有运行中的会话
 
-- **WHEN** 用户关闭 macOS 主窗口且关窗到托盘开启
-- **THEN** Dock 图标隐藏、托盘保留，点击 Dock 或托盘可重新打开主窗口
+- **WHEN** 用户关闭主窗口且至少一个会话仍在运行
+- **THEN** 弹出原生确认框，说明会中断这些会话
+
+#### Scenario: 取消退出
+
+- **WHEN** 用户在确认框中选择“取消”
+- **THEN** 窗口保持打开，应用和会话继续运行
+
+#### Scenario: 界面语言为英文
+
+- **WHEN** 界面语言为 `en` 且有关会话在运行
+- **THEN** 确认框的标题、说明和按钮都是英文
+
+#### Scenario: 平台退出请求
+
+- **WHEN** macOS Cmd+Q 或系统发起退出请求
+- **THEN** 与关窗走同一套确认与清理流程；看门狗重建窗口时不弹框、不退出
 
 ### Requirement: 桌面偏好
 
-桌面壳 SHALL 在应用数据目录维护 `desktop.toml`，包含 schema、autostart、close_to_tray 和 port，
-并通过临时文件 rename 原子写入。文件缺失、字段缺失或损坏时 MUST 回落到默认值并自愈。只有桌面壳
-写入该文件；设置失败 MUST 不写入新值，并在界面给出可读提示。
+桌面壳 SHALL 在应用数据目录维护 `desktop.toml`，只包含 schema 与 port，并通过临时文件 rename
+原子写入。文件缺失、字段缺失或损坏时 MUST 回落到默认值并自愈；旧版本遗留的 `autostart` /
+`close_to_tray` 键 MUST 被忽略。只有桌面壳写入该文件。托盘时代的登录项 MUST 在启动时清除。
 
 #### Scenario: 首次启动
 
@@ -226,25 +233,26 @@ MUST NOT 在应用内创建 webview。普通浏览器行为不变。
 - **WHEN** `desktop.toml` 无法解析
 - **THEN** 应用仍能启动，使用默认值，并重写为合法文件
 
-#### Scenario: 自启动设置失败
+#### Scenario: 旧文件迁移
 
-- **WHEN** 系统拒绝注册登录项
-- **THEN** 偏好文件保持旧值，托盘勾选回滚并显示错误提示
+- **WHEN** `desktop.toml` 仍带有 `autostart` 或 `close_to_tray`
+- **THEN** 桌面壳忽略这些键，按新的前台语义运行
 
 ### Requirement: 关闭窗口行为
 
-当 `close_to_tray` 为真时，关闭最后一个窗口 SHALL 保持 pi-star 与托盘继续运行；显式退出 MUST
-放行并执行清理。默认值 SHALL 为真。
+关闭最后一个窗口 SHALL 退出应用。唯一的例外是运行中会话的确认（见“前台窗口与退出确认”）：
+用户取消时窗口保持打开；用户确认或没有运行中的会话时 MUST 清理子进程树后退出。
+壳自身重建窗口（渲染器看门狗、失败页切换）MUST NOT 触发退出。
 
-#### Scenario: 关闭窗口留在托盘
+#### Scenario: 壳主动重建窗口
 
-- **WHEN** 用户关闭主窗口且 `close_to_tray = true`
-- **THEN** 窗口消失，托盘图标仍在，pi-star 继续运行，可从托盘重新打开
+- **WHEN** 看门狗销毁并重建卡死的主窗口
+- **THEN** 应用不退出、不弹确认框，重建完成后继续运行
 
-#### Scenario: 显式退出
+#### Scenario: 失败页切换
 
-- **WHEN** 用户从托盘选择“退出”
-- **THEN** 关窗到托盘策略不阻止退出，子进程被清理
+- **WHEN** 子进程崩溃后桌面壳关闭主窗口并显示失败 splash
+- **THEN** 应用不退出，用户可以在 splash 上重试或退出
 
 ### Requirement: 桌面标记与权限边界
 

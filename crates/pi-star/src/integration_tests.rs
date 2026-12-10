@@ -424,6 +424,73 @@ async fn desktop_heartbeat_is_public_when_a_password_is_set() {
 }
 
 #[tokio::test]
+async fn desktop_running_lists_nothing_while_idle_and_stays_public() {
+    let fixture = write_fixture();
+    let app = router_with_password(&fixture, Some("secret")).await;
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri("/api/desktop/running")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the shell has no cookie yet");
+    assert_eq!(body["sessions"], json!([]), "nothing is running");
+    assert!(body["lang"].is_null(), "no page has beaten yet");
+}
+
+#[tokio::test]
+async fn desktop_running_carries_the_last_ui_language() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/desktop/alive?client=main&lang=zh-TW")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri("/api/desktop/running")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["lang"], "zh-TW");
+
+    // Garbage is dropped rather than echoed back to the shell.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/desktop/alive?client=main&lang=%22%3E%3Cscript%3E")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = call(
+        app,
+        Request::builder()
+            .uri("/api/desktop/running")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert!(body["lang"].is_null());
+}
+
+#[tokio::test]
 async fn sessions_list_read_and_pagination() {
     let fixture = write_fixture();
     let app = router(&fixture).await;

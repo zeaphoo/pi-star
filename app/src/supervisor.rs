@@ -11,14 +11,12 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::menu::MenuItem;
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Manager};
 
 use crate::config::{self, AppConfig, Health};
+use crate::i18n::Lang;
 use crate::window;
 
-/// 托盘图标 id。
-pub const TRAY_ID: &str = "pi-star";
 const MAIN: &str = "main";
 const MAX_RESTARTS: u32 = 5;
 /// 从 spawn 到主窗口加载完成的总期限。
@@ -60,20 +58,6 @@ pub enum State {
     Failed,
 }
 
-impl State {
-    fn label(self, addr: Option<&str>) -> String {
-        match self {
-            State::Starting => "启动中…".to_string(),
-            State::Running => match addr {
-                Some(addr) => format!("运行中 · {addr}"),
-                None => "运行中".to_string(),
-            },
-            State::Stopped => "已停止".to_string(),
-            State::Failed => "异常".to_string(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
     MissingBinary,
@@ -89,43 +73,8 @@ pub enum FailureKind {
 }
 
 impl FailureKind {
-    pub fn copy(self) -> (&'static str, &'static str) {
-        match self {
-            Self::MissingBinary => (
-                "安装可能不完整",
-                "找不到随包分发的 pi-star。常见原因：安装包不完整、解压时漏了文件、被杀毒软件隔离。请重新安装，或检查下方已尝试的路径。",
-            ),
-            Self::NotExecutable => (
-                "pi-star 无法运行",
-                "内置的 pi-star 缺少执行权限，通常是解压方式导致。请重新安装。",
-            ),
-            Self::SpawnFailed => ("服务启动失败", "系统拒绝启动 pi-star，详情见下方。"),
-            Self::PortConflict => (
-                "端口被占用",
-                "监听端口已被其他进程占用。请关闭占用该端口的程序后重试；若占用者是另一个 pi-star，请先退出它，或在 desktop.toml 中修改 port。",
-            ),
-            Self::PortForbidden => (
-                "没有权限使用该端口",
-                "1000 以下的端口需要特权。请在 desktop.toml 中改用 1024 以上的端口。",
-            ),
-            Self::ForeignServer => (
-                "端口已被其他程序占用",
-                "健康检查没有确认到 pi-star。桌面壳不会加载陌生页面；请释放该端口或修改 desktop.toml 中的 port。",
-            ),
-            Self::UiMissing => (
-                "前端资源缺失",
-                "pi-star 已启动，但内置 UI 为空。请重新构建安装包：先执行 `npm run build`，再编译 pi-star。",
-            ),
-            Self::Crash => ("Pi Star 已停止", "pi-star 进程异常退出，日志末尾见下方。"),
-            Self::Timeout => (
-                "服务没有按时就绪",
-                "等待 20 秒仍未完成监听和健康检查，日志末尾见下方。",
-            ),
-            Self::LoadTimeout => (
-                "页面加载超时",
-                "pi-star 已就绪，但主窗口在 15 秒内没有加载完成。请重试，或查看日志。",
-            ),
-        }
+    pub fn copy(self, lang: Lang) -> (&'static str, &'static str) {
+        (lang.failure_title(self), lang.failure_hint(self))
     }
 }
 
@@ -158,7 +107,7 @@ struct Inner {
 pub struct Supervisor {
     config: AppConfig,
     bin: Result<PathBuf, String>,
-    status_item: MenuItem<Wry>,
+    lang: Lang,
     password: Option<String>,
     quitting: AtomicBool,
     main_ready: AtomicBool,
@@ -166,24 +115,20 @@ pub struct Supervisor {
 }
 
 impl Supervisor {
-    pub fn new(
-        config: AppConfig,
-        bin: Result<PathBuf, String>,
-        status_item: MenuItem<Wry>,
-    ) -> Arc<Self> {
+    pub fn new(config: AppConfig, bin: Result<PathBuf, String>, lang: Lang) -> Arc<Self> {
         let password = std::env::var("PI_WEB_PASSWORD")
             .ok()
             .filter(|value| !value.is_empty());
         Arc::new(Self {
             config,
             bin,
-            status_item,
+            lang,
             password,
             quitting: AtomicBool::new(false),
             main_ready: AtomicBool::new(false),
             inner: Mutex::new(Inner {
                 state: State::Starting,
-                status: "正在启动 Pi Star…".to_string(),
+                status: lang.starting().to_string(),
                 detail: None,
                 failure: None,
                 child: None,
@@ -201,6 +146,26 @@ impl Supervisor {
 
     pub fn log_path(&self) -> PathBuf {
         self.config.log_path()
+    }
+
+    /// 壳文案使用的语言（系统语言，启动时确定）。
+    pub fn lang(&self) -> Lang {
+        self.lang
+    }
+
+    /// 控制台监听端口（壳自省用）。
+    pub fn port(&self) -> u16 {
+        self.config.port
+    }
+
+    /// 子进程已确认健康、控制台应当在线。
+    pub fn running(&self) -> bool {
+        matches!(self.lock().state, State::Running)
+    }
+
+    /// 已开始退出清理：不再重启子进程。
+    pub fn is_quitting(&self) -> bool {
+        self.quitting.load(Ordering::SeqCst)
     }
 
     /// 启动后剩余的总期限。健康确认通常只花几百毫秒，剩余时间都留给页面加载。
@@ -253,7 +218,7 @@ impl Supervisor {
 
     pub fn status_view(&self) -> StatusView {
         let inner = self.lock();
-        let hint = inner.failure.map(|kind| kind.copy().1.to_string());
+        let hint = inner.failure.map(|kind| kind.copy(self.lang).1.to_string());
         StatusView {
             status: inner.status.clone(),
             hint,
@@ -266,7 +231,7 @@ impl Supervisor {
     }
 
     pub fn apply_status_to(&self, window: &tauri::WebviewWindow) {
-        window::inject_status(window, &self.status_view());
+        window::inject_status(window, &self.status_view(), self.lang);
     }
 
     // ---------------------------------------------------------------- 主线程实现
@@ -292,22 +257,19 @@ impl Supervisor {
                 return;
             }
         }
-        crate::window::close_console_windows(app);
         self.main_ready.store(false, Ordering::SeqCst);
         self.quitting.store(false, Ordering::SeqCst);
 
         if let Some(url) = self.config.dev_url.clone() {
-            self.set_running("运行中 · 开发服务器", Some(url), None);
+            self.set_running(self.lang.running_dev(), Some(url), None);
             self.update_ui(app);
-            if !self.config.hidden {
-                self.open_console_now(app);
-            }
+            self.open_console_now(app);
             return;
         }
 
-        if !self.config.hidden || self.lock().failure.is_some() {
-            window::ensure_splash(app, self);
-        }
+        // 先立 splash 再拆旧控制台：窗口数不归零，不会被当成用户关窗退出。
+        window::ensure_splash(app, self);
+        window::close_console_windows(app);
 
         let spawned = self.spawn_child();
         let (child, stdin, stdout) = match spawned {
@@ -322,7 +284,7 @@ impl Supervisor {
             let mut inner = self.lock();
             inner.generation += 1;
             inner.state = State::Starting;
-            inner.status = "正在启动 Pi Star…".to_string();
+            inner.status = self.lang.starting().to_string();
             inner.detail = None;
             inner.failure = None;
             inner.child = Some(child);
@@ -383,13 +345,14 @@ impl Supervisor {
             .map_err(|error| {
                 (
                     FailureKind::SpawnFailed,
-                    format!("打开日志 {} 失败：{error}", log_path.display()),
+                    self.lang
+                        .open_log_failed(&log_path.display().to_string(), &error.to_string()),
                 )
             })?;
         let log_err = log.try_clone().map_err(|error| {
             (
                 FailureKind::SpawnFailed,
-                format!("复制日志句柄失败：{error}"),
+                self.lang.dup_log_failed(&error.to_string()),
             )
         })?;
 
@@ -425,16 +388,15 @@ impl Supervisor {
         let mut child = command.spawn().map_err(|error| {
             (
                 classify_spawn_error(error.kind()),
-                format!("启动 {} 失败：{error}", bin.display()),
+                self.lang
+                    .spawn_failed(&bin.display().to_string(), &error.to_string()),
             )
         })?;
         let stdout = child.stdout.take();
-        let stdin = child.stdin.take().ok_or_else(|| {
-            (
-                FailureKind::SpawnFailed,
-                "无法取得 pi-star 的 stdin 管道".to_string(),
-            )
-        })?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| (FailureKind::SpawnFailed, self.lang.no_stdin().to_string()))?;
         CHILD_PID.store(child.id() as i32, Ordering::SeqCst);
 
         #[cfg(windows)]
@@ -499,10 +461,8 @@ impl Supervisor {
                     let kind = fields.get("kind").copied().unwrap_or("other");
                     inner.failure = Some(classify_bind(kind));
                     inner.state = State::Failed;
-                    inner.status = "端口冲突".to_string();
-                    inner.detail = Some(format!(
-                        "无法监听 {addr}（{kind}）。请释放该端口，或修改 desktop.toml 中的 port 后重试。"
-                    ));
+                    inner.status = self.lang.port_conflict_status().to_string();
+                    inner.detail = Some(self.lang.bind_failed(addr, kind));
                     true
                 }
                 _ => false,
@@ -550,7 +510,11 @@ impl Supervisor {
             }
 
             match addr {
-                Some(addr) => match config::check_health(&addr, supervisor.password.as_deref()) {
+                Some(addr) => match config::check_health(
+                    &addr,
+                    supervisor.password.as_deref(),
+                    supervisor.lang,
+                ) {
                     Health::Ready { files } => {
                         if state != State::Running {
                             supervisor.on_running(&app, generation, addr, files);
@@ -562,14 +526,15 @@ impl Supervisor {
                     }
                     Health::Unreachable => {
                         if elapsed > STARTUP_DEADLINE {
-                            let detail = timeout_detail(&supervisor, "等待健康检查超时");
+                            let detail =
+                                timeout_detail(&supervisor, supervisor.lang.waiting_health());
                             supervisor.fail(&app, FailureKind::Timeout, detail);
                             return;
                         }
                     }
                 },
                 None if elapsed > STARTUP_DEADLINE => {
-                    let detail = timeout_detail(&supervisor, "未收到 listening 事件");
+                    let detail = timeout_detail(&supervisor, supervisor.lang.waiting_listening());
                     supervisor.fail(&app, FailureKind::Timeout, detail);
                     return;
                 }
@@ -583,10 +548,8 @@ impl Supervisor {
             self.fail(
                 app,
                 FailureKind::UiMissing,
-                format!(
-                    "pi-star 已在 {addr} 监听，但内置 UI 文件数为 0。\n日志：{}",
-                    self.config.log_path().display()
-                ),
+                self.lang
+                    .ui_empty(&addr, &self.config.log_path().display().to_string()),
             );
             return;
         }
@@ -597,16 +560,14 @@ impl Supervisor {
                     return;
                 }
                 inner.state = State::Running;
-                inner.status = format!("运行中 · {addr}");
+                inner.status = supervisor.lang.running_at(&addr);
                 inner.detail = None;
                 inner.failure = None;
                 inner.addr = Some(addr);
                 inner.assets_files = Some(files);
             }
             supervisor.update_ui(app);
-            if !supervisor.config.hidden {
-                supervisor.open_console_now(app);
-            }
+            supervisor.open_console_now(app);
         });
     }
 
@@ -629,8 +590,8 @@ impl Supervisor {
             inner.addr = None;
             CHILD_PID.store(0, Ordering::SeqCst);
             let exit_detail = match status {
-                Some(status) => format!("pi-star 已退出：{status}"),
-                None => "pi-star 已退出".to_string(),
+                Some(status) => self.lang.exited_with(&status.to_string()),
+                None => self.lang.exited().to_string(),
             };
 
             if inner.failure.is_some() {
@@ -641,14 +602,16 @@ impl Supervisor {
                 inner.restarts += 1;
                 let delay = 1u64 << (inner.restarts - 1).min(5);
                 inner.state = State::Starting;
-                inner.status = format!("异常退出，{delay} 秒后重启");
+                inner.status = self.lang.restarting_in(delay);
                 inner.detail = Some(exit_detail);
                 (Some((Duration::from_secs(delay), inner.generation)), None)
             } else {
                 let detail = with_log_tail(
                     &self.config.log_path(),
+                    self.lang,
                     format!(
-                        "{exit_detail}\n\n日志：{}",
+                        "{exit_detail}\n\n{}{}",
+                        self.lang.log_label(),
                         self.config.log_path().display()
                     ),
                 );
@@ -658,10 +621,11 @@ impl Supervisor {
 
         if let Some((delay, generation)) = retry {
             self.dispatch(app, |supervisor, app| {
-                if let Some(window) = app.get_webview_window(MAIN) {
-                    let _ = window.close();
-                }
+                // 先立 splash 再拆控制台，避免窗口数归零被当成用户退出。
                 window::ensure_splash(app, supervisor);
+                if let Some(window) = app.get_webview_window(MAIN) {
+                    let _ = window.destroy();
+                }
                 supervisor.update_ui(app);
             });
             let supervisor = Arc::clone(self);
@@ -683,18 +647,19 @@ impl Supervisor {
         let generation = {
             let mut inner = self.lock();
             inner.state = State::Failed;
-            inner.status = kind.copy().0.to_string();
+            inner.status = kind.copy(self.lang).0.to_string();
             inner.failure = Some(kind);
-            inner.detail = Some(with_log_tail(&self.config.log_path(), detail));
+            inner.detail = Some(with_log_tail(&self.config.log_path(), self.lang, detail));
             inner.addr = None;
             inner.generation
         };
+        // 先立 splash 再拆控制台，避免窗口数归零被当成用户退出。
+        window::ensure_splash(app, self);
         crate::window::close_console_windows(app);
         // 超时/健康失败时子进程可能还活着；在后台清理，避免阻塞主线程。
         // 只清理本次 generation，避免用户点重试后误杀新启动的子进程。
         let supervisor = Arc::clone(self);
         std::thread::spawn(move || supervisor.kill_child_generation(Some(generation)));
-        window::ensure_splash(app, self);
         self.update_ui(app);
     }
 
@@ -709,15 +674,6 @@ impl Supervisor {
     }
 
     fn update_ui(self: &Arc<Self>, app: &AppHandle) {
-        let (state, addr) = {
-            let inner = self.lock();
-            (inner.state, inner.addr.clone())
-        };
-        let label = state.label(addr.as_deref());
-        let _ = self.status_item.set_text(format!("状态：{label}"));
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_tooltip(Some(format!("Pi Star · {label}")));
-        }
         window::inject_status_to_splash(app, self);
     }
 
@@ -802,13 +758,13 @@ fn classify_bind(kind: &str) -> FailureKind {
 }
 
 fn timeout_detail(supervisor: &Supervisor, prefix: &str) -> String {
-    with_log_tail(
-        &supervisor.config.log_path(),
-        format!(
-            "{prefix}（20 秒）。\n日志：{}",
-            supervisor.config.log_path().display()
-        ),
-    )
+    let path = supervisor.config.log_path();
+    let text = supervisor.lang.timeout_detail(
+        prefix,
+        STARTUP_DEADLINE.as_secs(),
+        &path.display().to_string(),
+    );
+    with_log_tail(&path, supervisor.lang, text)
 }
 
 fn rotate_log(path: &Path) {
@@ -827,12 +783,12 @@ fn rotate_log(path: &Path) {
     let _ = std::fs::rename(path, rotated);
 }
 
-fn with_log_tail(path: &Path, text: String) -> String {
+fn with_log_tail(path: &Path, lang: Lang, text: String) -> String {
     let tail = log_tail(path, 20);
     if tail.is_empty() {
         text
     } else {
-        format!("{text}\n\n—— 日志末尾 ——\n{tail}")
+        format!("{text}\n\n{}\n{tail}", lang.log_end())
     }
 }
 

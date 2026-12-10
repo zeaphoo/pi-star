@@ -42,7 +42,7 @@ UI 已从 pi-web `v0.13.0` 同步到 `v0.15.0`（侧聊 `/side` 除外，保留 
 | app-update | ✅ | 可配置发布源（`PI_STAR_UPDATE_URL`），12h 缓存，支持 `PI_STAR_SKIP_VERSION_CHECK=1` |
 | 内嵌前端资源 | ✅ | release 用 `rust-embed` 编入 `ui/dist`；debug 读磁盘；`--ui-dir` 显式覆盖；健康响应暴露 `assets` |
 | 桌面运行契约 | ✅ | stdout `assets`/`listening`/`bind-failed` 事件、stderr 日志、bind 退出码 2、`--exit-on-stdin-eof` |
-| Tauri 桌面壳 | ✅ | 单实例、定位/启动/健康确认、退避重启、splash/错误页、托盘、自启动、关窗到托盘、进程树清理 |
+| Tauri 桌面壳 | ✅ | 单实例、定位/启动/健康确认、退避重启、splash/错误页、运行中会话的退出确认、壳文案三语（en/zh-CN/zh-TW）、进程树清理 |
 | 桌面 WebView | ✅ | 原生装饰、稳定端口、主窗口零 IPC、只读 `__PI_STAR__` 标记、桌面模式跳过 PWA/SW；同源 `window.open` 转为原生窗口，外部链接交系统浏览器 |
 | 桌面打包 | ◐ | `package-linux-app/windows/mac` 注入 `bundle.resources`；安装包携带 `pi-star`、Node、pi CLI 与 `agent-extension`；Linux deb/AppImage 已实测，Windows/macOS 待实机验收 |
 | CI / Release | ◐ | 工作流已写入：CI 跑 Rust/UI/三平台检查；Release 由 `v*` 触发并汇总产物；尚未在 GitHub 上首次运行 |

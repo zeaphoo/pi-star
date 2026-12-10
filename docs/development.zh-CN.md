@@ -24,7 +24,7 @@ scripts/                UI 复制、桌面打包、版本一致性与运行时�
 ```
 
 release 构建会把 `ui/dist` 用 `rust-embed` 编进 `pi-star` 二进制；debug 构建仍读磁盘，
-方便前端迭代。桌面壳不包含业务代码，只负责启动、健康确认、监督、托盘和窗口。
+方便前端迭代。桌面壳不包含业务代码，只负责启动、健康确认、监督和窗口。
 
 ## 实现概览
 
@@ -217,7 +217,9 @@ PI_WEB_DIR=/path/to/pi-web node scripts/sync-ui-from-pi-web.mjs
 
 - 单实例启动，定位并启动随包分发的 `pi-star`；
 - 通过 stdout 事件 + `/api/health` 确认进程归属，监督崩溃并按 1/2/4/8/16 秒退避重启；
-- splash/错误页、原生装饰主窗口、托盘、开机自启动、关窗到托盘；
+- splash/错误页、原生装饰主窗口（无托盘，关窗即退出）；
+- 有会话在跑时先确认再退出；
+- 壳自己的文案（splash、状态、失败原因）按系统语言提供英文/简中/繁中，关窗确认框跟随界面语言；
 - 退出时清理 pi-star 及其 Node/PTY 子进程树。
 
 安装包同时内置 Node、pi CLI（`@earendil-works/pi-coding-agent`）和 `agent-extension/`；
@@ -270,9 +272,9 @@ Windows 的 `bash` 工具优先使用安装包内置的 MinGit（不会回退 cm
 
 桌面壳数据目录（Linux `~/.local/share/net.quadhub.pi-star/`）：
 
-- `desktop.toml`：`autostart`、`close_to_tray`、`port`；
+- `desktop.toml`：`port`；
 - `pi-star.log`：子进程 stderr 与事件日志（启动时超过 5 MB 轮转）；
-- `desktop.log`：壳自身的偏好/自启动错误。
+- `desktop.log`：壳自身的诊断日志（拆窗、写盘失败、遗留登录项清理）。
 
 pi-star 的会话与设置仍在 `~/.pi/agent`，与浏览器形态、pi CLI 共用。
 

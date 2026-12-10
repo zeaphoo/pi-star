@@ -26,7 +26,7 @@ scripts/                UI sync, desktop packaging, version checks, and runtime 
 
 Release builds embed `ui/dist` into the `pi-star` binary with `rust-embed`; debug builds keep
 reading it from disk so the frontend can be iterated quickly. The desktop shell contains no business
-logic: it only starts, health-checks, supervises, and hosts the tray and windows.
+logic: it only starts, health-checks, supervises, and hosts the windows.
 
 ## Implementation overview
 
@@ -243,8 +243,10 @@ responsible for:
 - single-instance startup, locating and launching the bundled `pi-star`;
 - confirming process ownership through stdout events + `/api/health`, supervising crashes, and
   restarting with 1/2/4/8/16 second backoff;
-- the splash/error page, the natively decorated main window, the tray, launch at login, and
-  close-to-tray;
+- the splash/error page and the natively decorated main window (no tray: closing the window quits);
+- asking for confirmation before quitting while a session is still running;
+- localizing its own copy (splash, status, failures) into English, Simplified Chinese, and
+  Traditional Chinese from the system locale, with the quit dialog following the in-app language;
 - cleaning up pi-star and its Node/PTY child process tree on exit.
 
 Installers bundle Node, the pi CLI (`@earendil-works/pi-coding-agent`), and `agent-extension/`;
@@ -302,9 +304,9 @@ Windows installers are not code-signed. Signing secrets and CI/release configura
 
 Desktop shell data directory (Linux `~/.local/share/net.quadhub.pi-star/`):
 
-- `desktop.toml`: `autostart`, `close_to_tray`, `port`;
+- `desktop.toml`: `port`;
 - `pi-star.log`: child stderr and event logs (rotated at startup when larger than 5 MB);
-- `desktop.log`: shell preference/autostart errors.
+- `desktop.log`: shell diagnostics (window teardown, write errors, legacy login-item cleanup).
 
 pi-star sessions and settings still live in `~/.pi/agent`, shared with the browser form and the pi
 CLI.

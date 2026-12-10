@@ -1,4 +1,4 @@
-//! 窗口编排：内置 splash、主窗口、状态注入、Dock 行为与提示窗口。
+//! 窗口编排：内置 splash、主窗口、关窗确认、状态注入与提示窗口。
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use tauri::{
     Wry,
 };
 
+use crate::i18n::Lang;
 use crate::supervisor::{FailureKind, StatusView, Supervisor};
 
 pub const SPLASH: &str = "splash";
@@ -23,10 +24,12 @@ static POPUP_SEQ: AtomicUsize = AtomicUsize::new(0);
 /// 注入到 pi-star 页面的只读桌面标记。不包含任何 Tauri command 能力。
 ///
 /// 同时装入渲染器心跳：它在页面的主线程上每秒跑一次，主线程一旦被死循环
-/// 占住心跳就停，`watchdog` 据此重建卡死的主窗口。
+/// 占住心跳就停，`watchdog` 据此重建卡死的主窗口。心跳顺带上报界面语言
+/// （页面自己保存的 `pi-locale`，没有则用 `navigator.language`），壳用它本地化
+/// 自己的关窗确认框；只在同一个 origin 内读 localStorage，不涉及任何权限。
 fn marker_script(client: &str) -> String {
     format!(
-        r#"(function(){{var m={{version:1,desktop:true,platform:"{platform}",shell:"tauri",debug:{debug}}};try{{Object.defineProperty(window,"__PI_STAR__",{{value:Object.freeze(m),writable:false,configurable:false}});}}catch(e){{window.__PI_STAR__=Object.freeze(m);}}var beat=function(){{try{{fetch("/api/desktop/alive?client={client}",{{method:"POST",cache:"no-store",keepalive:true}}).catch(function(){{}});}}catch(e){{}}}};beat();setInterval(beat,1000);}})();"#,
+        r#"(function(){{var m={{version:1,desktop:true,platform:"{platform}",shell:"tauri",debug:{debug}}};try{{Object.defineProperty(window,"__PI_STAR__",{{value:Object.freeze(m),writable:false,configurable:false}});}}catch(e){{window.__PI_STAR__=Object.freeze(m);}}var lang=function(){{try{{var v=localStorage.getItem("pi-locale");if(v)return v;}}catch(e){{}}return (navigator.language||"");}};var beat=function(){{try{{fetch("/api/desktop/alive?client={client}&lang="+encodeURIComponent(lang()),{{method:"POST",cache:"no-store",keepalive:true}}).catch(function(){{}});}}catch(e){{}}}};beat();setInterval(beat,1000);}})();"#,
         platform = std::env::consts::OS,
         debug = cfg!(debug_assertions),
         client = client,
@@ -62,11 +65,12 @@ pub fn open_main(app: &AppHandle, supervisor: &Arc<Supervisor>, target: &str) {
         return;
     }
 
+    let lang = supervisor.lang();
     let Ok(url) = target.parse::<tauri::Url>() else {
         supervisor.fail(
             app,
             FailureKind::LoadTimeout,
-            format!("控制台地址非法：{target}"),
+            lang.invalid_console_url(target),
         );
         return;
     };
@@ -101,22 +105,14 @@ pub fn open_main(app: &AppHandle, supervisor: &Arc<Supervisor>, target: &str) {
             supervisor.fail(
                 app,
                 FailureKind::LoadTimeout,
-                format!("创建主窗口失败：{error}"),
+                lang.main_window_failed(&error.to_string()),
             );
             return;
         }
     };
     let _ = window.set_size(LogicalSize::new(MAIN_SIZE.0, MAIN_SIZE.1));
     let _ = window.center();
-    sync_dock_presence(app, true);
-    {
-        let handle = window.app_handle().clone();
-        window.on_window_event(move |event| {
-            if matches!(event, WindowEvent::Destroyed) {
-                sync_dock_presence(&handle, false);
-            }
-        });
-    }
+    install_close_guard(&window, supervisor);
 
     let sup = Arc::clone(supervisor);
     let handle = app.clone();
@@ -130,10 +126,9 @@ pub fn open_main(app: &AppHandle, supervisor: &Arc<Supervisor>, target: &str) {
             sup.fail(
                 &handle,
                 FailureKind::LoadTimeout,
-                format!(
-                    "主窗口在启动期限（{} 秒）内没有加载完成。\n日志：{}",
+                lang.main_window_timeout(
                     remaining.as_secs().max(1),
-                    log_path.display()
+                    &log_path.display().to_string(),
                 ),
             );
         }
@@ -216,11 +211,32 @@ pub(crate) fn spawn_and_reap(mut command: std::process::Command) -> std::io::Res
     Ok(())
 }
 
-/// Close every console window (main and popups) but keep splash/notice.
+/// 主窗口的关闭按钮就是“退出”：有会话在跑时先确认，取消则窗口原样保留。
+///
+/// 只装在主窗口上；弹窗、splash 的关闭走默认路径。壳自己的拆窗（看门狗、
+/// 失败清理）用 `destroy()`，不会触发这里。
+fn install_close_guard(window: &WebviewWindow, supervisor: &Arc<Supervisor>) {
+    let app = window.app_handle().clone();
+    let supervisor = Arc::clone(supervisor);
+    window.on_window_event(move |event| {
+        let WindowEvent::CloseRequested { api, .. } = event else {
+            return;
+        };
+        // 控制台在跑才需要保护；启动中/失败页关窗就是直接退出。
+        if !supervisor.running() || supervisor.is_quitting() {
+            return;
+        }
+        api.prevent_close();
+        crate::quit::request_quit(&app, &supervisor);
+    });
+}
+
+/// Close every console window (main and popups) but keep splash.
 pub fn close_console_windows(app: &AppHandle) {
     for (label, window) in app.webview_windows() {
-        if label != SPLASH && label != "notice" {
-            let _ = window.close();
+        if label != SPLASH {
+            // destroy 而不是 close：不受关窗确认拦截，也不会发出 CloseRequested。
+            let _ = window.destroy();
         }
     }
 }
@@ -240,65 +256,32 @@ pub fn inject_status_to_splash(app: &AppHandle, supervisor: &Arc<Supervisor>) {
     }
 }
 
-pub fn inject_status(window: &WebviewWindow, view: &StatusView) {
+pub fn inject_status(window: &WebviewWindow, view: &StatusView, lang: Lang) {
     let status = json_string(&view.status);
     let hint = json_option(&view.hint);
     let detail = json_option(&view.detail);
     let log_path = json_option(&view.log_path);
+    let strings = status_strings(lang);
     let _ = window.eval(format!(
-        "window.pistarSetStatus && window.pistarSetStatus({status}, {hint}, {detail}, {}, {log_path});",
+        "{strings}window.pistarSetStatus && window.pistarSetStatus({status}, {hint}, {detail}, {}, {log_path});",
         if view.failed { "true" } else { "false" },
     ));
 }
 
-/// 偏好类操作失败时的可见提示：复用 splash 页，不引入对话框依赖。
-pub fn show_notice(app: &AppHandle, title: &str, detail: &str) {
-    const NOTICE: &str = "notice";
-    let view = StatusView {
-        status: title.to_string(),
-        hint: None,
-        detail: Some(detail.to_string()),
-        failed: false,
-        log_path: None,
-    };
-
-    if let Some(window) = app.get_webview_window(NOTICE) {
-        let _ = window.show();
-        let _ = window.set_focus();
-        inject_status(&window, &view);
-        return;
-    }
-
-    let title_for_load = title.to_string();
-    let detail_for_load = detail.to_string();
-    let Ok(window) = WebviewWindowBuilder::new(app, NOTICE, WebviewUrl::App("index.html".into()))
-        .title("Pi Star")
-        .inner_size(SPLASH_SIZE.0, SPLASH_SIZE.1)
-        .resizable(false)
-        .on_page_load(move |window, _payload| {
-            inject_status(
-                &window,
-                &StatusView {
-                    status: title_for_load.clone(),
-                    hint: None,
-                    detail: Some(detail_for_load.clone()),
-                    failed: false,
-                    log_path: None,
-                },
-            );
-        })
-        .build()
-    else {
-        return;
-    };
-    let _ = window.set_size(LogicalSize::new(SPLASH_SIZE.0, SPLASH_SIZE.1));
-    let _ = window.center();
-    inject_status(&window, &view);
+/// splash 页自己的按钮/前缀文案，随状态一起推给页面；页面只负责渲染。
+fn status_strings(lang: Lang) -> String {
+    format!(
+        "window.pistarSetStrings && window.pistarSetStrings({{retry:{},openLog:{},quit:{},logPrefix:{}}});",
+        json_string(lang.retry()),
+        json_string(lang.open_log()),
+        json_string(lang.quit()),
+        json_string(lang.log_label()),
+    )
 }
 
-pub fn show_fatal(app: &AppHandle, message: &str) {
+pub fn show_fatal(app: &AppHandle, lang: Lang, message: &str) {
     let view = StatusView {
-        status: "启动失败".to_string(),
+        status: lang.fatal_title().to_string(),
         hint: None,
         detail: Some(message.to_string()),
         failed: true,
@@ -309,14 +292,14 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
         .title("Pi Star")
         .inner_size(SPLASH_SIZE.0, SPLASH_SIZE.1)
         .resizable(false)
-        .on_page_load(move |window, _payload| inject_status(&window, &for_load))
+        .on_page_load(move |window, _payload| inject_status(&window, &for_load, lang))
         .build()
     else {
         return;
     };
     let _ = window.set_size(LogicalSize::new(SPLASH_SIZE.0, SPLASH_SIZE.1));
     let _ = window.center();
-    inject_status(&window, &view);
+    inject_status(&window, &view, lang);
 }
 
 fn json_string(value: &str) -> String {
@@ -330,30 +313,25 @@ fn json_option(value: &Option<String>) -> String {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub fn sync_dock_presence(app: &AppHandle, present: bool) {
-    let policy = if present {
-        tauri::ActivationPolicy::Regular
-    } else {
-        tauri::ActivationPolicy::Accessory
-    };
-    if let Err(error) = app.set_activation_policy(policy) {
-        eprintln!("切换 Dock 图标形态失败：{error}");
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn sync_dock_presence(_app: &AppHandle, _present: bool) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn splash_strings_are_pushed_as_json() {
+        let js = status_strings(Lang::ZhCn);
+        assert!(js.contains("window.pistarSetStrings"));
+        assert!(js.contains("重试"));
+        assert!(js.contains("日志："));
+        assert!(status_strings(Lang::En).contains("Open log"));
+    }
+
+    #[test]
     fn marker_script_installs_the_renderer_heartbeat() {
         let script = marker_script(MAIN);
         assert!(script.contains("__PI_STAR__"));
-        assert!(script.contains("/api/desktop/alive?client=main"));
+        assert!(script.contains("/api/desktop/alive?client=main&lang="));
+        assert!(script.contains("pi-locale"));
         assert!(script.contains("setInterval(beat,1000)"));
     }
 }

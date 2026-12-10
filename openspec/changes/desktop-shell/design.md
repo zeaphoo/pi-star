@@ -7,7 +7,7 @@ pi-star 现在是一个独立的 Axum 服务：release 构建从 `ui/dist` 读�
 “frameless + 注入桥”的窗口控制实验，但没有桌面生命周期、安装包和资源内置方案。
 
 本次设计参考 `~/workspace/solidway/solidway/app`：Tauri 只做壳，业务进程独立；壳通过子进程
-标准输出的事件获知监听地址，用 splash 承载启动/失败状态，用托盘管理常驻。与 solidway 的差异是
+标准输出的事件获知监听地址，用 splash 承载启动/失败状态，用关窗确认保护运行中的会话。与 solidway 的差异是
 本项目的 Web 资源编入 pi-star 二进制，因此桌面壳不需要 `frontendDist` 之外的 UI 资源，也不依赖
 `ui/dist` 在安装目录中存在。
 
@@ -127,8 +127,10 @@ app/
     config.rs           data_root、端口、locate_pi_star、health_ok
     supervisor.rs       spawn / 事件解析 / 监控 / 重启 / 清理
     window.rs           splash / main / 状态注入
-    prefs.rs            desktop.toml
-    desktop.rs          自启动、关窗策略、托盘勾选项
+    prefs.rs            desktop.toml（port）
+    desktop.rs          壳自身日志
+    quit.rs             关窗即退出、运行中会话确认、ExitRequested
+    http.rs             子进程只读端点的最小 HTTP 客户端
     commands.rs         desktop_action("retry"|"quit"|"open-log")
   ui/index.html         splash + 错误页（无构建步骤）
 ```
@@ -173,7 +175,7 @@ pi-star --hostname 127.0.0.1 --port <prefs.port> --exit-on-stdin-eof
   写入，避免依赖 JS 打包。
 - 主窗口：原生装饰、标题 `Pi Star`、1280×840、最小 900×600、`visible(false)` 创建；页面
   `PageLoadEvent::Finished` 后 `show` + `set_focus`，关闭 splash。页面加载与握手共享 20 秒启动
-  总期限，剩余时间用完则关闭主窗口并回到失败 splash。`--hidden` 启动成功时不创建/不显示窗口，只留托盘；失败仍创建 splash。
+  总期限，剩余时间用完则关闭主窗口并回到失败 splash。成功路径总是显示主窗口，不提供静默启动。
 - 失败/崩溃：关闭主窗口，确保 splash 存在并注入原因与日志末尾；`retry` 走监督器重启。
 - 配置/数据目录解析失败：仍创建 splash，显示 fatal 错误与退出按钮，避免无窗口静默退出。
 - splash 的“重试 / 退出 / 打开日志”通过自定义命令 `desktop_action` 实现。capability 只对
@@ -200,26 +202,44 @@ Running/Failed ──user retry──▶ Starting（restarts = 0）
 - 窗口操作和子进程派生都通过 `run_on_main_thread` 投递；stdout/monitor 用普通线程（与 solidway
   一致），因为 GTK 只允许主线程操作窗口。
 
-### 9. 托盘、偏好与关闭语义
+### 9. 前台窗口、偏好与退出语义
 
-托盘菜单：状态（disabled）、打开 Pi Star、重启 Pi Star、开机自启动（check）、关闭窗口时最小化
-到托盘（check）、退出。状态变化同时更新菜单文本、托盘 tooltip 和 splash。
+桌面壳是前台应用：没有托盘图标、没有后台常驻形态，窗口就是全部界面。托盘菜单（状态、打开、
+重启、开机自启动、关窗到托盘、退出）整体下线；关窗即退出。
 
 `desktop.toml`（位于 Tauri app data）：
 
 ```toml
-schema = 1
-autostart = false
-close_to_tray = true
+schema = 2
 port = 30151
 ```
 
-- 加载时缺失/缺字段/损坏 → 使用默认值并原子物化写回。
-- 自启动默认关闭（桌面壳不主动注册登录项）；用户在托盘打开后调用 autostart 插件，失败则回滚
-  勾选且不写文件。
-- `close_to_tray = true` 时，`RunEvent::ExitRequested` 只在 `code.is_none()`（关最后一个窗口）
-  时 `prevent_exit()`；托盘“退出”走 `app.exit(0)`，`code` 有值，必须放行。
-- macOS 在窗口创建/销毁时切换 `Regular`/`Accessory` activation policy，并处理 Dock `Reopen`。
+- 加载时缺失/缺字段/损坏 → 使用默认值并原子物化写回；旧版的 `autostart` / `close_to_tray`
+  键被 serde 忽略，下次写回时消失。
+- 启动时若系统里仍有托盘时代注册的登录项，调用一次 `autolaunch().disable()` 摘掉并记日志；
+  应用不再注册开机自启动。
+- 主窗口的 `CloseRequested` 先 `prevent_close()`，在后台线程请求
+  `GET /api/desktop/running`（与心跳共用 `http.rs`，500ms 超时）：
+  - 请求失败或列表为空 → `shutdown()` 清理进程树后 `app.exit(0)`；
+  - 有会话在跑 → 主线程弹 `tauri-plugin-dialog` 原生确认框（对话框由壳调用，主窗口不获得任何
+    capability）；取消则窗口保持原样，确认则同样清理后退出。
+  - 文案语言：壳自带 `i18n` 表（en / zh-CN / zh-TW），splash、状态、失败原因和按钮都从中取。
+    splash 出现在主窗口之前，按系统 locale（`sys-locale`，与 WebView 的 `navigator.language`
+    同源）选语言；splash 页自身只保留英文默认值，按钮和日志前缀由 Rust 随状态一起注入
+    （`pistarSetStrings`），避免两份文案表。
+  - 关窗确认框跟随界面语言（可能不同于系统语言）：注入脚本在同一个 origin 里读
+    `localStorage["pi-locale"]`（没有则 `navigator.language`），随每秒心跳上报，
+    `/api/desktop/running` 原样带回。壳只认得 `zh-TW`/`zh-Hant*`/`zh-HK`、其余 `zh*`、其他，
+    分别映射到 zh-TW、zh-CN、en；服务端对标签做长度和字符白名单校验，只用于选内置文案。
+  - `desktop.log` / `pi-star.log` 的诊断日志保持中文，不作为界面文案。
+- 关窗确认只装在主窗口；弹窗、splash 走默认关闭。壳主动拆窗（看门狗重建、失败页切换）用
+  `destroy()`：失败页/重启路径先建 splash 再拆控制台，避免窗口数归零；看门狗重建期间没有主
+  窗口，`ExitRequested` 只 `prevent_exit()` 不弹框，等窗口重建后继续。
+- `RunEvent::ExitRequested` 只在 `code.is_none()`（平台发起，如 macOS Cmd+Q）时介入：
+  控制台在运行就 `prevent_exit()`，并只在主窗口存在时弹确认；重建中或启动中/失败页按上述规则
+  放行或静默拦下。`RunEvent::Exit` 仍会清理子进程。
+- macOS 不再切换 `Regular`/`Accessory` activation policy：Dock 图标常驻，关窗即退出，不需要
+  Dock `Reopen`。
 
 ### 10. 主窗口不开放远程 IPC
 

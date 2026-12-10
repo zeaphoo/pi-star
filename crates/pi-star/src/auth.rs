@@ -48,6 +48,7 @@ fn is_public_path(path: &str) -> bool {
     path == "/login"
         || path == "/api/web-auth"
         || path == "/api/desktop/alive"
+        || path == "/api/desktop/running"
         || path == "/manifest.webmanifest"
         || path == "/sw.js"
         || path == "/offline.html"

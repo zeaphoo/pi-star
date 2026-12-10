@@ -21,6 +21,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/desktop/alive",
             get(routes::desktop::status).post(routes::desktop::beat),
         )
+        .route("/desktop/running", get(routes::desktop::running))
         .route("/stream", get(crate::stream::ws::handler))
         .route("/sessions", get(routes::sessions::list))
         .route(

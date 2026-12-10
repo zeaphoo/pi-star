@@ -43,7 +43,7 @@ and "Ask in new chat" are kept). The item-by-item comparison, ported scope, and 
 | app-update | ✅ | Configurable release source (`PI_STAR_UPDATE_URL`), 12h cache, supports `PI_STAR_SKIP_VERSION_CHECK=1` |
 | Embedded frontend assets | ✅ | Release embeds `ui/dist` with `rust-embed`; debug reads from disk; `--ui-dir` overrides; health response exposes `assets` |
 | Desktop runtime contract | ✅ | stdout `assets`/`listening`/`bind-failed` events, stderr logs, bind exit code 2, `--exit-on-stdin-eof` |
-| Tauri desktop shell | ✅ | Single instance, locate/launch/health-check, backoff restart, splash/error page, tray, launch at login, close-to-tray, process-tree cleanup |
+| Tauri desktop shell | ✅ | Single instance, locate/launch/health-check, backoff restart, splash/error page, quit confirmation for running sessions, shell copy in en/zh-CN/zh-TW, process-tree cleanup |
 | Desktop webview | ✅ | Native decorations, stable port, zero IPC in the main window, read-only `__PI_STAR__` marker, PWA/SW skipped in desktop mode; same-origin `window.open` becomes a native window, external links go to the system browser |
 | Desktop packaging | ◐ | `package-linux-app/windows/mac` inject `bundle.resources`; installers carry `pi-star`, Node, the pi CLI, and `agent-extension`; Linux deb/AppImage tested, Windows/macOS awaiting on-device acceptance |
 | CI / Release | ◐ | Workflows are in place: CI runs Rust/UI/three-platform checks; Release is triggered by `v*` and aggregates artifacts; has not run on GitHub yet |

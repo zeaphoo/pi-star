@@ -110,8 +110,9 @@ needs no extra steps.
   `127.0.0.1:30151` (loopback only).
 - To pick up existing work, open a project directory; sessions already in `~/.pi/agent` show up
   immediately.
-- Closing the window keeps the app in the tray by default. The tray menu can quit, toggle launch at
-  login, and toggle "close to tray".
+- Closing the window quits the app and stops the local service. If any session is still running, it
+  asks before quitting. There is no tray icon: the app lives in its window, and launching it again
+  starts a fresh instance.
 - A background check looks at GitHub Releases and shows a link when a newer version exists; it never
   installs automatically. To upgrade, install the new package over the old one.
 - Desktop preferences and logs live in `~/.local/share/net.quadhub.pi-star/` on Linux,

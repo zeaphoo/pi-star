@@ -84,7 +84,7 @@ pub struct AppState {
     pub allowed_hosts: Vec<String>,
     pub auth_throttle: Mutex<AuthThrottle>,
     /// Last renderer heartbeat per desktop webview (`routes::desktop`).
-    pub desktop_beats: Mutex<HashMap<String, Instant>>,
+    pub desktop_beats: Mutex<HashMap<String, crate::routes::desktop::Beat>>,
     pub(crate) oauth_flows: Mutex<HashMap<String, PendingOAuth>>,
     pub(crate) mcp_signins: Mutex<HashMap<String, crate::routes::mcp_oauth::McpSignInFlow>>,
     server_port: AtomicU16,
