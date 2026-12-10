@@ -12,6 +12,9 @@ import { DiffHunkRow } from "./DiffHunkRow";
 /** Above this many rows the viewer keeps plain text, as its single column does. */
 const MAX_HIGHLIGHT_LINES = 10_000;
 
+/** Width of the `-`/`+` sign that closes the gutter (see globals.css). */
+const MARKER_WIDTH = 14;
+
 interface Props {
   file: SplitDiffFile;
   language: string;
@@ -89,8 +92,14 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
     );
   };
 
+  // The banner rows open their runs from a strip as wide as this view's gutter:
+  // number column plus the sign that closes it.
+  const gutterWidth = (typeof lineNumberStyle.width === "number" ? lineNumberStyle.width : 44) + MARKER_WIDTH;
   return (
-    <div className="file-diff-split">
+    <div
+      className="file-diff-split"
+      style={{ "--diff-gutter-w": `${gutterWidth}px` } as CSSProperties}
+    >
       {columnHeaders && (
         <div className="file-diff-split-columns">
           <span className="file-diff-split-column" title={columnHeaders.left}>{columnHeaders.left}</span>

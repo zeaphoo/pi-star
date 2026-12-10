@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import {
   parseUnifiedPatch,
   showDiff,
@@ -125,9 +125,12 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
   const rows = useMemo(() => unifiedDiffLines(file), [file]);
   const plan = useMemo(() => buildDiffHighlightPlan(rows), [rows]);
   const highlighted = useHighlightedSegments(plan.segments, language, language !== "text");
+  // Two number columns and the sign: the banner rows open their runs from a
+  // strip as wide as that, so the whole gutter is the target.
+  const gutterWidth = GUTTER_CELL.width * 2 + 16;
 
   return (
-    <>
+    <div style={{ "--diff-gutter-w": `${gutterWidth}px` } as CSSProperties}>
       {rows.map((row, ri) => {
         if (row.type === "hunk") {
           return (
@@ -191,7 +194,7 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
           </div>
         );
       })}
-    </>
+    </div>
   );
 }
 

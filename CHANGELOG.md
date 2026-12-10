@@ -13,7 +13,7 @@
 - **Manual compaction** — clicking Compact no longer reports a stream-timeout error while the compaction is still running and then shows that it succeeded; the compaction's own completion is now the only verdict.
 - **Split diff gutter** — a wrapped line no longer cuts the number column into one-line bands, and the number and the `-`/`+` sign are one gutter column with one wash and one edge, the sign in text colour, instead of the sign sitting among the code.
 - **Diff rows** — drawn as GitHub Desktop draws them: a changed line wears its full-width red or green band, the unchanged lines around it carry a faint wash so the diff reads as a block of code with its changes picked out, and the half of a row a side lacks stays solid gray.
-- **Diff banners** — `@@` headers and the unchanged runs a diff leaves out are light blue banner rows, clear of both the code and the change bands. A short run folds into the header it sits against and opens in one press; a long run keeps its own banner with a chevron for each end, one step per press. The "N lines unchanged" text is gone, and the file's head and tail, which had no marker at all, can be opened too. A run is filled in from a wider diff of the same file, so the rows around it stay put — nothing jumps under the pointer — and a header the revealed lines make redundant is dropped rather than splitting content that now runs on.
+- **Diff banners** — `@@` headers and the unchanged runs a diff leaves out are light blue banner rows, clear of both the code and the change bands. A short run folds into the header it sits against and opens in one press; a long run keeps its own banner with a chevron for each end, stacked in a target as wide as the gutter, one step per press. The "N lines unchanged" text is gone, and the file's head and tail, which had no marker at all, can be opened too. A run is filled in from a wider diff of the same file, so the rows around it stay put — nothing jumps under the pointer — and a header the revealed lines make redundant is dropped rather than splitting content that now runs on.
 
 ### 中文
 
@@ -22,7 +22,7 @@
 - **手动压缩**：点击“压缩”后不会再先弹出事件流超时错误、几秒后又显示压缩成功；现在只以压缩本身的结果为准。
 - **并排 diff 行号栏**：折行不再把行号栏切成一行高的窄条；行号和 `-`/`+` 号合成一列 gutter（同一底色、同一右边界），记号用正文色，不再夹在代码中间。
 - **Diff 行样式**：按 GitHub Desktop 的画法——变更行整栏铺满红/绿底色，未变更行加一层淡底色，diff 看起来是一整块代码、改动被挑出来，某一侧缺失的半行保持实心灰。
-- **Diff 横幅**：`@@` 头和被省略的未改动行都是浅蓝色横幅行，和代码、和红/绿色带都区分得开。未改动行较少时并进它下方那一行 `@@` 头、一次点击全部展开；较多时保留自己的横幅，两端各一个箭头、每次展开一段。不再显示“N 行未改动”文字；文件头、文件尾的未改动行现在也能展开。展开内容从同一文件的更宽 diff 原位补入，周围的行保持不动（指针下的内容不会跳），展开后已经连续的 `@@` 头会自动去掉。
+- **Diff 横幅**：`@@` 头和被省略的未改动行都是浅蓝色横幅行，和代码、和红/绿色带都区分得开。未改动行较少时并进它下方那一行 `@@` 头、一次点击全部展开；较多时保留自己的横幅，两个箭头上下排列、点击区域与 gutter 同宽，每次展开一段。不再显示“N 行未改动”文字；文件头、文件尾的未改动行现在也能展开。展开内容从同一文件的更宽 diff 原位补入，周围的行保持不动（指针下的内容不会跳），展开后已经连续的 `@@` 头会自动去掉。
 
 ## [0.5.0] - 2026-12-08
 
