@@ -3615,7 +3615,7 @@ span.token.table {
 .git-repo-bar {
   display: flex;
   align-items: center;
-  height: 34px;
+  height: var(--top-bar-height);
   flex-shrink: 0;
   padding: 0 6px;
   border-bottom: 1px solid var(--border);

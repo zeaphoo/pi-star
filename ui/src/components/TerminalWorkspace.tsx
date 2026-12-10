@@ -37,7 +37,6 @@ interface Props {
   onChange: (state: TerminalWorkspaceState) => void;
 }
 
-const TOOLBAR_HEIGHT = 34;
 const SASH_SIZE = 5;
 const MIN_PANE_RATIO = 0.12;
 
@@ -629,7 +628,7 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
         style={{
           display: "flex",
           alignItems: "stretch",
-          height: TOOLBAR_HEIGHT,
+          height: "var(--top-bar-height)",
           minWidth: 0,
           flexShrink: 0,
           borderBottom: `1px solid ${chrome.border}`,

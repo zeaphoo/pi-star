@@ -221,17 +221,15 @@ test("New is a split control: a never-dead session button and the projects' menu
   assert.match(source, /t\("sidebar\.recentProjects"\)/);
 });
 
-test("the layout switch is its own cell, divided from search on its right", async () => {
+test("the header's buttons are one block: no lines drawn between them", async () => {
   const css = await readFile(new URL("../app/sidebar.css", import.meta.url), "utf8");
-  // Everything in the header is divided on its right; the search cell's right
-  // is the sidebar's own edge, so the switch carries the line between them.
-  const rule = css.match(/\n\.sidebar-mode-toggle \{([^}]*)\}/);
-  assert.ok(rule, ".sidebar-mode-toggle rule not found");
-  assert.match(rule[1], /border-right: 1px solid var\(--border\);/);
-  // `border-box` keeps the cell at the 36px every icon cell in the header has,
-  // the line inside that width.
-  assert.match(rule[1], /box-sizing: border-box;/);
-  // And the button is in the header, before search.
+  // A line divides blocks, not neighbours: the sidebar edge already divides
+  // this row from the chat's bar, so nothing inside it draws another.
+  assert.doesNotMatch(css, /\n\.sidebar-mode-toggle \{/);
+  const split = css.match(/\n\.sidebar-new-split \{([^}]*)\}/);
+  assert.ok(split, ".sidebar-new-split rule not found");
+  assert.doesNotMatch(split[1], /border/);
+  // The buttons are still in the header, the switch before search.
   const mode = source.indexOf('className={`sidebar-search-toggle sidebar-mode-toggle');
   const search = source.indexOf('ref={searchButtonRef}');
   assert.ok(mode !== -1 && search !== -1 && mode < search, "the switch sits before search");

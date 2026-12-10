@@ -570,7 +570,9 @@ export function CodeWorkspace({
             height: "var(--top-bar-height)",
             padding: 0,
             boxSizing: "border-box",
-            borderBottom: "1px solid var(--border)",
+            // The separator is inside the bar's height, so the tab strip and
+            // the bars beside it end on the same pixel.
+            boxShadow: "inset 0 -1px 0 var(--border)",
             background: "var(--bg-panel)",
             flexShrink: 0,
           }}

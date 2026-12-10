@@ -2565,7 +2565,6 @@ export function AppShell() {
           background: open ? "var(--bg-selected)" : "none",
           border: "none",
           borderTop: open ? "2px solid var(--accent)" : "2px solid transparent",
-          ...(mobile ? { borderRight: "1px solid var(--border)" } : {}),
           color: open ? "var(--text)" : "var(--text-muted)",
           cursor: "pointer", flexShrink: 0, transition: "color 0.1s, background 0.1s",
         }}
@@ -2604,7 +2603,7 @@ export function AppShell() {
           display: "flex", alignItems: "center", justifyContent: "center",
           width: TOP_BAR_ICON_BUTTON_SIZE, height: "100%", padding: 0,
           background: dockVisible ? "var(--bg-selected)" : "none",
-          border: "none", borderLeft: showChat ? "1px solid var(--border)" : "none",
+          border: "none",
           color: dockVisible ? "var(--text)" : "var(--text-muted)",
           cursor: "pointer", flexShrink: 0, transition: "color 0.12s, background 0.12s",
         }}
@@ -2769,7 +2768,6 @@ export function AppShell() {
               alignItems: "stretch",
               height: "100%",
               flexShrink: 0,
-              borderRight: isMobile ? undefined : "1px solid var(--border)",
             }}
           >
           <button
@@ -2779,7 +2777,7 @@ export function AppShell() {
             style={{
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
-              background: "none", border: "none", borderRight: "1px solid var(--border)",
+              background: "none", border: "none",
               color: "var(--text-muted)", cursor: "pointer", flexShrink: 0, transition: "color 0.12s",
             }}
             onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
@@ -2806,7 +2804,6 @@ export function AppShell() {
                   style={{
                     display: "flex", alignItems: "center",
                     minWidth: 0, padding: "0 4px 0 8px",
-                    borderRight: "1px solid var(--border)",
                   }}
                 >
                   {projectContextBarNode("inline")}
@@ -2870,7 +2867,7 @@ export function AppShell() {
                     display: "flex", alignItems: "center", justifyContent: "center",
                     width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
                     background: mobileToolbarMoreOpen ? "var(--bg-selected)" : "none",
-                    border: "none", borderRight: "1px solid var(--border)",
+                    border: "none",
                     color: mobileToolbarMoreOpen ? "var(--text)" : "var(--text-muted)",
                     cursor: "pointer", flexShrink: 0, transition: "color 0.12s, background 0.12s",
                   }}
@@ -2937,7 +2934,6 @@ export function AppShell() {
               height: "100%",
               marginLeft: "auto",
               flexShrink: 0,
-              borderLeft: !isMobile && (showChat || canDock) ? "1px solid var(--border)" : undefined,
             }}
           >
           {!isMobile && (

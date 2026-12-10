@@ -961,8 +961,9 @@ a.session-tree-main {
 }
 
 /* One toolbar row in the cells of the chat's top bar beside it (AppShell):
-   36px with its line, as that bar is, so the two read as one bar. Each cell is divided on its
-   right; the search cell's right is the sidebar's own edge. */
+   36px with its line, as that bar is, so the two read as one bar. Its buttons
+   are one block: a line goes between blocks, not between neighbours, so the
+   only edge drawn here is the sidebar's own. */
 .sidebar-header {
   display: flex;
   flex: none;
@@ -994,15 +995,11 @@ a.session-tree-main {
 }
 
 /* New and its project menu: one cell with two targets, the label's and the
-   caret's. The cell owns the lines on its left and right (the left one laid
-   over the cell before it, as New's was); the buttons inside draw none. */
+   caret's. The split is read from the caret's own glyph, not from a divider. */
 .sidebar-new-split {
   display: flex;
   flex: none;
   align-items: stretch;
-  margin-left: -1px;
-  border-left: 1px solid var(--border);
-  border-right: 1px solid var(--border);
 }
 
 .sidebar-new-split .sidebar-new-button {
@@ -1048,14 +1045,6 @@ a.session-tree-main {
   border-top-color: var(--accent);
   background: var(--bg-selected);
   color: var(--text);
-}
-
-/* The layout switch is a cell of its own, divided from search on its right as
-   New is divided from it on its left. `border-box`: the cell keeps the 36px
-   every icon cell has, the line inside it. */
-.sidebar-mode-toggle {
-  box-sizing: border-box;
-  border-right: 1px solid var(--border);
 }
 
 /* The brand (PiWebTitle) is the panel's typographic anchor, not a cell: no

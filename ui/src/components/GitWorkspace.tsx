@@ -52,7 +52,6 @@ interface Props {
   onChange: (state: GitWorkspaceState) => void;
 }
 
-const BAR_HEIGHT = 34;
 // One sidebar holds the tabs, the changed files and the commit list, so its
 // width is shared by both tabs instead of jumping when the tab changes.
 const SIDEBAR_WIDTH = 300;
@@ -899,7 +898,7 @@ function ChangesRail({
   return (
     <div className="git-file-rail" style={{ paddingBottom: 8 }}>
       {!empty && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", color: "var(--text-muted)", fontSize: 11 }}>
           {status?.untrackedTruncated
             ? t("git.changedItems", { count: summaryCount })
             : t("git.changedFiles", { count: summaryCount })}
@@ -1383,7 +1382,7 @@ function HistoryPane({
             flexShrink: 0,
           } as React.CSSProperties}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 11 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", color: "var(--text-muted)", fontSize: 11 }}>
             {t("git.changedFiles", { count: detail.files.length })}
           </div>
           {detail.files.map((file) => {
@@ -2286,7 +2285,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       style={{
         display: "flex",
         alignItems: "stretch",
-        height: BAR_HEIGHT,
+        height: "var(--top-bar-height)",
         flexShrink: 0,
         borderBottom: "1px solid var(--border)",
       }}
@@ -2333,9 +2332,13 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         alignItems: "stretch",
         minWidth: 0,
         flexShrink: 0,
-        borderBottom: "1px solid var(--border)",
+        // A bar's height includes its separator: the line is drawn inside the
+        // 36px rather than added to it, so this strip and the sidebar's tabs
+        // above it end on the same pixel.
+        height: "var(--top-bar-height)",
+        boxSizing: "border-box",
+        boxShadow: "inset 0 -1px 0 var(--border)",
         background: "var(--bg-panel)",
-        "--top-bar-height": `${BAR_HEIGHT - 4}px`,
       } as React.CSSProperties}
     >
       <TabBar
@@ -2383,7 +2386,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         alignItems: "center",
         justifyContent: "flex-end",
         gap: 8,
-        height: BAR_HEIGHT,
+        height: "var(--top-bar-height)",
         width: "100%",
         minWidth: 0,
         flexShrink: 0,
