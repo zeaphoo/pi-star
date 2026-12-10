@@ -131,7 +131,7 @@ function createRowSink(): RowSink {
       if (rows.length > 0 && rows[rows.length - 1].type !== "gap") {
         // A streaming patch carries no line numbers, so the count, the side it
         // grows into and the change it runs into all stay unknown.
-        rows.push({ type: "gap", count: null, edge: false, anchor: "" });
+        rows.push({ type: "gap", count: null, edge: false, anchor: "", after: "", key: "" });
       }
     },
     finish() {

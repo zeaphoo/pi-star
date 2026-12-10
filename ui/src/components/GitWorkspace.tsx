@@ -16,7 +16,7 @@ import type { GitTab, GitWorkspaceState } from "@/lib/git-workspace";
 import { GitDiffView } from "./GitDiffView";
 import { DiffOptionsMenu } from "./DiffOptionsMenu";
 import { useDiffOptions } from "@/lib/diff-options";
-import { gapExpandStep, type SplitDiffGap } from "@/lib/patch";
+import { FOLD_WIDTH, type DiffFold, type SplitDiffGap } from "@/lib/patch";
 import { ImagePreview } from "./ImagePreview";
 import { getFileExt, isImagePath } from "@/lib/file-types";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
@@ -56,19 +56,16 @@ function railMaxWidth(
   return Math.max(min, Math.min(max, available));
 }
 
-// `git diff` ships three context lines. Expanding a gap asks for enough more to
-// close that gap (`gapExpandStep`), so one click reveals the whole run a user
-// pointed at; the cap matches the backend's own (`context.min(500)`).
+// `git diff` ships three context lines, enough for the diff itself. The first
+// click on a gap fetches the same file with the widest context the backend
+// allows (`context.min(500)`), and from then on opening a run is a local
+// decision: re-folding that patch keeps every other run where it was instead of
+// re-cutting the file's hunks under the pointer.
 const DIFF_CONTEXT_START = 3;
 const DIFF_CONTEXT_STEP = 20;
 const DIFF_CONTEXT_MAX = 500;
 
-/** How much more context a click asks for: enough to close the gap it hit. */
-function contextStep(gap: SplitDiffGap | undefined): number {
-  if (!gap) return DIFF_CONTEXT_STEP;
-  // A tail's length is not in the patch: ask for the cap and let git answer.
-  return gapExpandStep(gap) ?? DIFF_CONTEXT_MAX;
-}
+const NO_GAPS_OPEN: ReadonlySet<string> = new Set();
 
 function isChanged(value: string | undefined): boolean {
   const text = (value ?? "").trim();
@@ -582,7 +579,8 @@ function GitSvgDiff({
   status,
   patch,
   truncated,
-  context,
+  widePatch,
+  fold,
   onExpandContext,
   t,
 }: {
@@ -593,7 +591,8 @@ function GitSvgDiff({
   status?: string;
   patch: string | null;
   truncated?: boolean;
-  context: number;
+  widePatch: string | null;
+  fold: DiffFold;
   onExpandContext?: (gap?: SplitDiffGap) => void;
   t: ReturnType<typeof useI18n>["t"];
 }) {
@@ -653,7 +652,8 @@ function GitSvgDiff({
           <GitDiffView
             patch={patch}
             emptyLabel={t("git.noTextDiff")}
-            context={context}
+            widePatch={widePatch}
+            fold={fold}
             onExpandContext={onExpandContext}
             truncated={truncated}
           />
@@ -675,7 +675,8 @@ function GitSvgDiff({
             <GitDiffView
               patch={patch}
               emptyLabel={t("git.noTextDiff")}
-              context={context}
+              widePatch={widePatch}
+              fold={fold}
               onExpandContext={onExpandContext}
               truncated={truncated}
             />
@@ -893,7 +894,8 @@ function ChangesPane({
   selectedFile,
   diff,
   diffLoading,
-  context,
+  widePatch,
+  fold,
   onExpandContext,
   t,
 }: {
@@ -902,7 +904,8 @@ function ChangesPane({
   selectedFile: { path: string; scope: "staged" | "unstaged" | "all" } | null;
   diff: GitFileDiffResponse | null;
   diffLoading: boolean;
-  context: number;
+  widePatch: string | null;
+  fold: DiffFold;
   onExpandContext?: (gap?: SplitDiffGap) => void;
   t: ReturnType<typeof useI18n>["t"];
 }) {
@@ -931,7 +934,8 @@ function ChangesPane({
             status={diff.status}
             patch={diff.patch ?? null}
             truncated={diff.truncated}
-            context={context}
+            widePatch={widePatch}
+            fold={fold}
             onExpandContext={onExpandContext}
             t={t}
           />
@@ -952,7 +956,7 @@ function ChangesPane({
             emptyLabel={diffEmptyLabel(diff, t)}
             stats={diff?.kind === "text" ? { additions: diff.additions ?? 0, deletions: diff.deletions ?? 0 } : null}
             pathLabel={selectedPathLabel}
-            context={context}
+            fold={fold}
             onExpandContext={onExpandContext}
             loading={diffLoading}
             truncated={diff?.truncated}
@@ -1111,7 +1115,8 @@ function HistoryPane({
   selectedCommitSha,
   selectedFilePath,
   commitDiff,
-  context,
+  widePatch,
+  fold,
   onExpandContext,
   onSelectFile,
   isMobile,
@@ -1124,7 +1129,8 @@ function HistoryPane({
   selectedCommitSha: string | null;
   selectedFilePath: string | null;
   commitDiff: string | null;
-  context: number;
+  widePatch: string | null;
+  fold: DiffFold;
   onExpandContext?: (gap?: SplitDiffGap) => void;
   onSelectFile: (file: GitCommitFile) => void;
   isMobile: boolean;
@@ -1359,9 +1365,10 @@ function HistoryPane({
             <GitDiffView
               patch={commitDiff}
               emptyLabel={selectedFile?.binary ? t("git.binaryDiff") : t("git.noTextDiff")}
+              widePatch={widePatch}
               stats={selectedFile ? { additions: selectedFile.additions, deletions: selectedFile.deletions } : null}
               pathLabel={selectedFile ? renameLabel(root, selectedFile.oldPath, selectedFile.path) : null}
-              context={context}
+              fold={fold}
               onExpandContext={onExpandContext}
             />
           )}
@@ -1381,12 +1388,17 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [diff, setDiff] = useState<GitFileDiffResponse | null>(null);
-  const [diffContext, setDiffContext] = useState(DIFF_CONTEXT_START);
+  // The same file with the widest context: the source an opened run is filled
+  // from. Fetched once, on the first gap the reader opens.
+  const [wideDiff, setWideDiff] = useState<string | null>(null);
+  // The unchanged runs the reader opened, by gap key.
+  const [openDiffGaps, setOpenDiffGaps] = useState<ReadonlySet<string>>(NO_GAPS_OPEN);
   const [commits, setCommits] = useState<GitHistoryCommit[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [detail, setDetail] = useState<GitCommitDetail | null>(null);
   const [commitDiff, setCommitDiff] = useState<string | null>(null);
-  const [commitDiffContext, setCommitDiffContext] = useState(DIFF_CONTEXT_START);
+  const [wideCommitDiff, setWideCommitDiff] = useState<string | null>(null);
+  const [openCommitGaps, setOpenCommitGaps] = useState<ReadonlySet<string>>(NO_GAPS_OPEN);
   const [diffLoading, setDiffLoading] = useState(false);
   const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
   const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
@@ -1426,23 +1438,29 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     widthRef: sidebarWidthRef,
   });
 
-  const expandDiffContext = useCallback(
-    (gap?: SplitDiffGap) =>
-      setDiffContext((context) => Math.min(context + contextStep(gap), DIFF_CONTEXT_MAX)),
-    [],
+  const openGap = useCallback((gap: SplitDiffGap) => {
+    setOpenDiffGaps((open) => (open.has(gap.key) ? open : new Set(open).add(gap.key)));
+  }, []);
+  const openCommitGap = useCallback((gap: SplitDiffGap) => {
+    setOpenCommitGaps((open) => (open.has(gap.key) ? open : new Set(open).add(gap.key)));
+  }, []);
+  const diffFold = useMemo<DiffFold>(
+    () => ({ width: DIFF_CONTEXT_START, expanded: openDiffGaps }),
+    [openDiffGaps],
   );
-  const expandCommitDiffContext = useCallback(
-    (gap?: SplitDiffGap) =>
-      setCommitDiffContext((context) => Math.min(context + contextStep(gap), DIFF_CONTEXT_MAX)),
-    [],
+  const commitFold = useMemo<DiffFold>(
+    () => ({ width: DIFF_CONTEXT_START, expanded: openCommitGaps }),
+    [openCommitGaps],
   );
 
-  // A new file (or scope) starts over at the default context.
+  // A new file (or scope) starts folded again, with no wider patch yet.
   useEffect(() => {
-    setDiffContext(DIFF_CONTEXT_START);
+    setOpenDiffGaps(NO_GAPS_OPEN);
+    setWideDiff(null);
   }, [state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope]);
   useEffect(() => {
-    setCommitDiffContext(DIFF_CONTEXT_START);
+    setOpenCommitGaps(NO_GAPS_OPEN);
+    setWideCommitDiff(null);
   }, [state.selectedRepoPath, state.selectedCommitSha, state.selectedCommitFilePath]);
 
   // Directory expansions and cached patches belong to the repo/refresh they
@@ -1632,7 +1650,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       shownDiffBaseRef.current = null;
       return;
     }
-    const key = [state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, diffContext, diffOptions.hideWhitespace].join("\0");
+    const key = [state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, DIFF_CONTEXT_START, diffOptions.hideWhitespace].join("\0");
     const cached = diffCacheRef.current.get(key);
     if (cached) {
       setDiff(cached);
@@ -1650,7 +1668,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       cwd: state.selectedRepoPath,
       path: state.selectedFilePath,
       scope: state.selectedFileScope,
-      context: String(diffContext),
+      context: String(DIFF_CONTEXT_START),
     });
     if (selectedOriginalPath) params.set("oldPath", selectedOriginalPath);
     if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
@@ -1684,7 +1702,31 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         if (!controller.signal.aborted) setDiffLoading(false);
       });
     return () => controller.abort();
-  }, [active, state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, state.tab, refreshToken, t, diffContext, diffOptions.hideWhitespace]);
+  }, [active, state.selectedRepoPath, state.selectedFilePath, selectedOriginalPath, state.selectedFileScope, state.tab, refreshToken, t, diffOptions.hideWhitespace]);
+
+  // The patch an opened run is filled from: the same file, widest context.
+  const wantsWideDiff = openDiffGaps.size > 0 && wideDiff === null && !diffLoading;
+  useEffect(() => {
+    if (!wantsWideDiff || !active || !state.selectedRepoPath || !state.selectedFilePath || state.tab !== "changes") return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      cwd: state.selectedRepoPath,
+      path: state.selectedFilePath,
+      scope: state.selectedFileScope,
+      context: String(DIFF_CONTEXT_MAX),
+    });
+    if (selectedOriginalPath) params.set("oldPath", selectedOriginalPath);
+    if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
+    apiFetch(`/api/git/diff?${params.toString()}`, { signal: controller.signal })
+      .then((response) => readJson<GitFileDiffResponse>(response, t("git.loadDiffFailed")))
+      .then((next) => {
+        if (!controller.signal.aborted) setWideDiff(next.patch ?? null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setWideDiff(null);
+      });
+    return () => controller.abort();
+  }, [wantsWideDiff, active, state.selectedRepoPath, state.selectedFilePath, state.selectedFileScope, selectedOriginalPath, state.tab, diffOptions.hideWhitespace, t]);
 
   // Load history for the selected repository.
   useEffect(() => {
@@ -1754,7 +1796,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       path: selectedCommitFile.path,
     });
     if (selectedCommitFile.oldPath) params.set("oldPath", selectedCommitFile.oldPath);
-    params.set("context", String(commitDiffContext));
+    params.set("context", String(DIFF_CONTEXT_START));
     if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
     apiFetch(`/api/git/commit-diff?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<{ patch: string }>(response, t("git.loadDiffFailed")))
@@ -1763,7 +1805,31 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         if (!controller.signal.aborted) setCommitDiff(null);
       });
     return () => controller.abort();
-  }, [active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, t, commitDiffContext, diffOptions.hideWhitespace]);
+  }, [active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, t, diffOptions.hideWhitespace]);
+
+  // A commit's file: the same wide patch, for the runs a reader opens.
+  const wantsWideCommitDiff = openCommitGaps.size > 0 && wideCommitDiff === null && commitDiff !== null;
+  useEffect(() => {
+    if (!wantsWideCommitDiff || !active || !state.selectedRepoPath || !state.selectedCommitSha || !selectedCommitFile || state.tab !== "history") return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      cwd: state.selectedRepoPath,
+      sha: state.selectedCommitSha,
+      path: selectedCommitFile.path,
+      context: String(DIFF_CONTEXT_MAX),
+    });
+    if (selectedCommitFile.oldPath) params.set("oldPath", selectedCommitFile.oldPath);
+    if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
+    apiFetch(`/api/git/commit-diff?${params.toString()}`, { signal: controller.signal })
+      .then((response) => readJson<{ patch: string }>(response, t("git.loadDiffFailed")))
+      .then((data) => {
+        if (!controller.signal.aborted) setWideCommitDiff(data.patch ?? null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setWideCommitDiff(null);
+      });
+    return () => controller.abort();
+  }, [wantsWideCommitDiff, active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, diffOptions.hideWhitespace, t]);
 
   // Refresh when the window returns to the foreground while the Git tab is open.
   useEffect(() => {
@@ -2050,9 +2116,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                 selectedFile={state.selectedFilePath ? { path: state.selectedFilePath, scope: state.selectedFileScope } : null}
                 diff={diff}
                 diffLoading={diffLoading}
-                context={diffContext}
+                widePatch={wideDiff}
+                fold={diffFold}
                 t={t}
-                onExpandContext={diffContext < DIFF_CONTEXT_MAX ? expandDiffContext : undefined}
+                onExpandContext={openGap}
               />
             ) : (
               <HistoryPane
@@ -2063,9 +2130,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                 selectedFilePath={state.selectedCommitFilePath ?? selectedCommitFile?.path ?? null}
                 commitDiff={commitDiff}
                 isMobile={isMobile}
-                context={commitDiffContext}
+                widePatch={wideCommitDiff}
+                fold={commitFold}
                 t={t}
-                onExpandContext={commitDiffContext < DIFF_CONTEXT_MAX ? expandCommitDiffContext : undefined}
+                onExpandContext={openCommitGap}
                 onSelectFile={(file) => update({ selectedCommitFilePath: file.path })}
               />
             )}

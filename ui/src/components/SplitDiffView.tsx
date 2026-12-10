@@ -5,7 +5,13 @@ import { useI18n } from "@/hooks/useI18n";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
 import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
 import { splitDiffRows } from "@/lib/diff-split";
-import { diffGapText, type ExpandGapHandler, type SplitDiffCell, type SplitDiffFile } from "@/lib/patch";
+import {
+  changeCellAnchor,
+  diffGapText,
+  type ExpandGapHandler,
+  type SplitDiffCell,
+  type SplitDiffFile,
+} from "@/lib/patch";
 
 /** Above this many rows the viewer keeps plain text, as its single column does. */
 const MAX_HIGHLIGHT_LINES = 10_000;
@@ -58,7 +64,9 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
     const html = slot === null ? null : diffLineHtml(unified[slot], slot, plan, highlighted);
     const marker = value.type === "added" ? "+" : value.type === "removed" ? "-" : " ";
     return (
-      <div key={side} className={className}>
+      // The change's line number names the cell, so a wider patch can keep it
+      // where it is while the rows around it move.
+      <div key={side} className={className} data-diff-change={changeCellAnchor(value) ?? undefined}>
         <span
           className="file-diff-split-number"
           style={{ ...lineNumberStyle, background: gutterBackground(value.type) }}
@@ -101,7 +109,7 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
               key={index}
               type="button"
               className="file-diff-split-gap is-button"
-              data-diff-gap={row.anchor}
+              data-diff-gap={row.key}
               onClick={(event) => onExpandContext(row, event.currentTarget)}
               title={t("diff.expandContext")}
             >

@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import {
   diffGapText,
   parseUnifiedPatch,
+  showDiff,
   unifiedDiffLines,
-  withTrailingGap,
+  type DiffFold,
   type SplitDiffFile,
   type SplitDiffGap,
 } from "@/lib/patch";
@@ -23,12 +24,14 @@ interface Props {
   patch: string | null;
   emptyLabel: string;
   /**
-   * The context the patch was cut with (`git diff -U<n>`), so a tail the patch
-   * left out can be marked as expandable.
+   * The same file diffed with the widest context the backend allows. A gap the
+   * reader opens is filled from it, so this patch's rows stay where they are.
    */
-  context?: number;
-  /** When set, a gap row is a button that asks for more context lines. */
-  onExpandContext?: (gap?: SplitDiffGap) => void;
+  widePatch?: string | null;
+  /** Which unchanged runs the reader has opened. Omitted where none can open. */
+  fold?: DiffFold;
+  /** When set, a gap row is a button that opens the run it stands for. */
+  onExpandContext?: (gap: SplitDiffGap) => void;
   /** The selected file's patch is still in flight. */
   loading?: boolean;
   /** The server cut the patch at its byte cap. */
@@ -86,14 +89,16 @@ function gutterBackground(added: boolean, removed: boolean): string {
   return "var(--code-gutter-bg)";
 }
 
-function GitDiffFile({ file, context, onExpandGap }: { file: SplitDiffFile; context?: number; onExpandGap?: (gap: SplitDiffGap, row: HTMLElement) => void }) {
+function GitDiffFile({ file, wide, fold, onExpandGap }: { file: SplitDiffFile; wide: SplitDiffFile | null; fold?: DiffFold; onExpandGap?: (gap: SplitDiffGap, row: HTMLElement) => void }) {
   const { display } = useDiffOptions();
   const language = useMemo(
     () => languageForPath(file.newPath ?? file.oldPath ?? ""),
     [file.newPath, file.oldPath],
   );
-  // The tail the patch cut off is only known from the context it asked for.
-  const shown = useMemo(() => (context ? withTrailingGap(file, context) : file), [file, context]);
+  const shown = useMemo(
+    () => (fold ? showDiff(file, wide, fold) : file),
+    [file, wide, fold],
+  );
   if (display === "split") {
     return (
       <SplitDiffView
@@ -164,7 +169,7 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
               type="button"
               onClick={(event) => onExpandContext(row, event.currentTarget)}
               title={t("diff.expandContext")}
-              data-diff-gap={row.anchor}
+              data-diff-gap={row.key}
               onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; }}
               onMouseLeave={(event) => { event.currentTarget.style.background = gapStyle.background; }}
               style={{
@@ -189,7 +194,13 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
         const gutterBg = gutterBackground(added, removed);
         const html = diffLineHtml(row, ri, plan, highlighted);
         return (
-          <div key={ri} style={gitDiffLineStyle(added, removed)}>
+          // A change's line number names the row, so a wider patch can hold the
+          // rows the clicked gap revealed in place. Context rows carry none.
+          <div
+            key={ri}
+            data-diff-change={added ? `a${row.newLineNo}` : removed ? `r${row.oldLineNo}` : undefined}
+            style={gitDiffLineStyle(added, removed)}
+          >
             <span style={{ ...GUTTER_CELL, background: gutterBg }}>
               {row.oldLineNo ?? ""}
             </span>
@@ -225,47 +236,17 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
 }
 
 /** A compact unified diff for the Git tab, using the same parser as the file viewer. */
-export function GitDiffView({ patch, emptyLabel, context, onExpandContext, loading, truncated, stats, pathLabel }: Props) {
+export function GitDiffView({ patch, emptyLabel, widePatch, fold, onExpandContext, loading, truncated, stats, pathLabel }: Props) {
   const { t } = useI18n();
   const menu = useContextMenu();
   const files = patch ? parseUnifiedPatch(patch) : null;
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  // Where the clicked gap sat, so the wider patch can put it back there.
-  const anchorRef = useRef<{ anchor: string; offset: number } | null>(null);
-
-  const expandGap = useCallback((gap: SplitDiffGap, row: HTMLElement) => {
-    if (!onExpandContext) return;
-    const scroller = scrollerRef.current;
-    if (scroller) {
-      anchorRef.current = {
-        anchor: gap.anchor,
-        offset: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
-      };
-    }
-    onExpandContext(gap);
-  }, [onExpandContext]);
-
-  // Asking for more context replaces every hunk of the file, so without this the
-  // clicked row would jump; only the rows the gap revealed move instead.
-  useLayoutEffect(() => {
-    const pending = anchorRef.current;
-    const scroller = scrollerRef.current;
-    if (!pending || !scroller) return;
-    anchorRef.current = null;
-    const row = scroller.querySelector<HTMLElement>(`[data-diff-gap="${pending.anchor}"]`);
-    // The gap closed: nothing is left to hold, and the scroll stays put.
-    if (!row) return;
-    const offset = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    scroller.scrollTop += offset - pending.offset;
-  }, [patch]);
-
+  const wide = widePatch ? parseUnifiedPatch(widePatch) : null;
   const openDiffMenu = (event) => {
     if (!patch) return;
     if (!event.piStarSyntheticMenu && hasNonEmptySelection()) return;
     event.preventDefault();
     event.stopPropagation();
     const items = [{ id: "copy-patch", label: t("menu.copyPatch"), onSelect: () => { void copyText(patch); } }];
-    if (onExpandContext) items.push({ id: "expand", label: t("diff.expandContext"), onSelect: () => onExpandContext() });
     menu.open({
       anchor: { kind: "point", x: event.clientX, y: event.clientY },
       items,
@@ -302,7 +283,6 @@ export function GitDiffView({ patch, emptyLabel, context, onExpandContext, loadi
 
   return (
     <div
-      ref={scrollerRef}
       data-context-menu="diff"
       onContextMenu={openDiffMenu}
       style={{ height: "100%", overflow: "auto", background: "var(--code-bg)", ...CODE_STYLE }}
@@ -353,7 +333,7 @@ export function GitDiffView({ patch, emptyLabel, context, onExpandContext, loadi
                 </span>
               )}
             </div>
-            <GitDiffFile file={file} context={context} onExpandGap={onExpandContext ? expandGap : undefined} />
+            <GitDiffFile file={file} wide={wide?.[fi] ?? null} fold={fold} onExpandGap={onExpandContext} />
           </div>
         );
       })}

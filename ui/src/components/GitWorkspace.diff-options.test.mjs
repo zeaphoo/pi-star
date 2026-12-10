@@ -5,14 +5,15 @@ import test from "node:test";
 const source = await readFile(new URL("./GitWorkspace.tsx", import.meta.url), "utf8");
 
 test("the Git panel's diff requests and cache follow the Diff Options", () => {
-  // Both the working-tree diff and the commit diff ask git to ignore
-  // whitespace, and the LRU key separates the two answers.
+  // The working-tree and commit diffs each ask git to ignore whitespace, both
+  // for the patch on screen and for the wider one an opened run is filled from;
+  // the LRU key separates the answers.
   assert.equal(
     (source.match(/if \(diffOptions\.hideWhitespace\) params\.set\("whitespace", "ignore"\);/g) ?? []).length,
-    2,
+    4,
   );
-  assert.match(source, /diffContext, diffOptions\.hideWhitespace\]\.join\("\\0"\)/);
-  assert.match(source, /\[active, state\.selectedRepoPath, state\.selectedFilePath, selectedOriginalPath, state\.selectedFileScope, state\.tab, refreshToken, t, diffContext, diffOptions\.hideWhitespace\]/);
+  assert.match(source, /DIFF_CONTEXT_START, diffOptions\.hideWhitespace\]\.join\("\\0"\)/);
+  assert.match(source, /\[active, state\.selectedRepoPath, state\.selectedFilePath, selectedOriginalPath, state\.selectedFileScope, state\.tab, refreshToken, t, diffOptions\.hideWhitespace\]/);
   // One entry point for both tabs.
   assert.match(source, /<DiffOptionsMenu \/>/);
 });

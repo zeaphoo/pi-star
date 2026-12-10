@@ -15,9 +15,11 @@ export type SplitDiffRow =
    * no line numbers to compute it from; `edge` marks the runs at the file's
    * head or tail, which only one side of the diff grows into; `anchor` names
    * the change the run runs into (or, at the file's end, the last change it
-   * follows), a position that asking for more context never moves.
+   * follows) and `after` the change above it, both positions that asking for
+   * more context never moves. `after` is empty at the file's head. `key` names
+   * the row itself: a head and a tail gap can share a neighbour.
    */
-  | { type: "gap"; count: number | null; edge: boolean; anchor: string }
+  | { type: "gap"; count: number | null; edge: boolean; anchor: string; after: string; key: string }
   | { type: "line"; left: SplitDiffCell; right: SplitDiffCell };
 
 export type SplitDiffGap = Extract<SplitDiffRow, { type: "gap" }>;
@@ -114,7 +116,7 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
         // unchanged lines out, and their count is exact (the hunk names it).
         const headGap = Math.min(oldStart, newStart) - 1;
         if (headGap > 0) {
-          current.rows.push({ type: "gap", count: headGap, edge: true, anchor: "" });
+          current.rows.push({ type: "gap", count: headGap, edge: true, anchor: "", after: "", key: "" });
         }
       }
       if (prevHunkEnd) {
@@ -126,6 +128,8 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
             count: oldGap === newGap ? oldGap : null,
             edge: false,
             anchor: "",
+            after: "",
+            key: "",
           });
         }
       }
@@ -173,19 +177,28 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
   return parsed.length > 0 ? parsed : null;
 }
 
-/** The name a change answers to: its line number on the side that has it. */
-function changeAnchor(row: SplitDiffRow): string | null {
-  if (row.type !== "line") return null;
-  if (row.left.type === "removed") return `r${row.left.lineNo}`;
-  if (row.right.type === "added") return `a${row.right.lineNo}`;
+/** The name a changed cell answers to: its line number on the side that has it. */
+export function changeCellAnchor(cell: SplitDiffCell): string | null {
+  if (cell.type === "removed") return `r${cell.lineNo}`;
+  if (cell.type === "added") return `a${cell.lineNo}`;
   return null;
 }
 
 /**
- * Name each gap after the change it runs into — or, when it is the file's tail,
- * the last change it follows. A change keeps its line numbers however much
- * context an expansion asks for, so its gap row can be found again once the
- * wider patch replaces the one on screen.
+ * The name a row full of changes answers to. The new side wins, so a replaced
+ * line is named by its added half: that is the row an expanded run starts after.
+ */
+function changeAnchor(row: SplitDiffRow): string | null {
+  if (row.type !== "line") return null;
+  return changeCellAnchor(row.right) ?? changeCellAnchor(row.left);
+}
+
+/**
+ * Name each gap after the changes around it: the one it runs into and the one
+ * above. A change keeps its line numbers however much context an expansion
+ * asks for, so a gap's rows can be found again once the wider patch replaces
+ * the one on screen — and the content it reveals starts where its uncovered
+ * neighbour ends.
  */
 function connectGaps(rows: SplitDiffRow[]): void {
   // Gaps wait for the change below them; a tail has none, so it takes the last
@@ -195,49 +208,116 @@ function connectGaps(rows: SplitDiffRow[]): void {
   for (const row of rows) {
     const anchor = changeAnchor(row);
     if (anchor) {
-      previous = anchor;
-      for (const gap of pending) gap.anchor = anchor;
+      for (const gap of pending) {
+        gap.anchor = anchor;
+        gap.after = previous ?? "";
+        gap.key = `${previous ? "b" : "h"}:${anchor}`;
+      }
       pending.length = 0;
+      previous = anchor;
       continue;
     }
     if (row.type === "gap") pending.push(row);
   }
-  if (previous) for (const gap of pending) gap.anchor = previous;
-}
-
-/**
- * The file's tail, when the patch cut it off: `git diff -U<n>` stops after `n`
- * unchanged lines, so a last hunk that ends on a full run of them leaves more
- * behind. Their number is not in the patch, hence an unknown count.
- */
-export function withTrailingGap(file: SplitDiffFile, context: number): SplitDiffFile {
-  if (context <= 0) return file;
-  let trailing = 0;
-  for (let index = file.rows.length - 1; index >= 0; index -= 1) {
-    const row = file.rows[index];
-    if (row.type === "line" && row.left.type === "context" && row.right.type === "context") {
-      trailing += 1;
-      continue;
+  if (previous) {
+    for (const gap of pending) {
+      gap.anchor = previous;
+      gap.after = previous;
+      gap.key = `t:${previous}`;
     }
-    // "\ No newline at end of file": the hunk ends where the file does.
-    if (row.type === "hunk" && row.text.startsWith("\\ ")) return file;
-    break;
   }
-  if (trailing < context) return file;
-  const rows: SplitDiffRow[] = [...file.rows, { type: "gap", count: null, edge: true, anchor: "" }];
-  connectGaps(rows);
-  return { ...file, rows };
+}
+
+/** Unchanged lines kept each side of a run a patch was cut at. */
+export const FOLD_WIDTH = 3;
+
+/** A patch to show, and the unchanged runs the reader has opened. */
+export interface DiffFold {
+  /** Context the patch on screen was cut with, which bounds its tail. */
+  width: number;
+  /** The `key` of every gap the reader opened. */
+  expanded: ReadonlySet<string>;
+}
+
+function isContextRow(row: SplitDiffRow): boolean {
+  return row.type === "line" && row.left.type === "context" && row.right.type === "context";
+}
+
+function gapRow(count: number | null, edge: boolean): SplitDiffRow {
+  return { type: "gap", count, edge, anchor: "", after: "", key: "" };
 }
 
 /**
- * The extra context a click on `gap` should ask for: enough to close it. A run
- * at the file's head or tail grows on one side only; one between two hunks
- * grows on both, so half its length does it. Null when the patch never learned
- * the run's length, where the caller can only ask for the cap.
+ * The rows a gap hid, lifted out of a wider patch of the same file: everything
+ * between the changes on either side, less the context lines this patch already
+ * shows next to the gap. A run the wider patch could not reach keeps its own
+ * gap row in the middle.
  */
-export function gapExpandStep(gap: SplitDiffGap): number | null {
-  if (gap.count === null) return null;
-  return gap.edge ? gap.count : Math.ceil(gap.count / 2);
+function revealedRows(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[]): SplitDiffRow[] | null {
+  const gap = rows[index];
+  if (gap.type !== "gap") return null;
+  const ids = wide.map(changeAnchor);
+  const tail = gap.key.startsWith("t:");
+  const start = gap.after ? ids.lastIndexOf(gap.after) : -1;
+  if (gap.after && start < 0) return null;
+  const end = tail ? -1 : ids.indexOf(gap.anchor, start + 1);
+  if (!tail && end < 0) return null;
+  const slice = wide
+    .slice(start + 1, end < 0 ? undefined : end)
+    // Hunk headers of the wider patch have no place among these rows.
+    .filter((row) => row.type !== "hunk");
+
+  // The context rows this patch already shows on each side of the gap keep
+  // their place: the wider patch holds them too, at the ends of the run.
+  let before = 0;
+  for (let at = index - 1; at >= 0 && isContextRow(rows[at]); at -= 1) before += 1;
+  let after = 0;
+  for (let at = index + 1; at < rows.length; at += 1) {
+    if (rows[at].type === "hunk") continue;
+    if (!isContextRow(rows[at])) break;
+    after += 1;
+  }
+  const upto = slice.length - (tail ? 0 : after);
+  const trimmed = slice.slice(before, Math.max(before, upto));
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * The file as the reader should see it. Gaps stay folded — one row each — until
+ * they are opened, and an opened one is filled from a wider patch of the same
+ * file. Filling in place is what keeps the view still: the rows above the click
+ * are the very same rows afterwards, where asking git for a wider `-U<n>`
+ * re-cuts every hunk of the file at once.
+ *
+ * `-U<n>` stops after `n` unchanged lines, so a last hunk that ends on a full
+ * run of them leaves more behind; their number is not in the patch, so the tail
+ * marker carries none.
+ */
+export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: DiffFold): SplitDiffFile {
+  const folded: SplitDiffRow[] = [...base.rows];
+  const last = folded[folded.length - 1];
+  if (fold.width > 0 && last && isContextRow(last)) {
+    let trailing = 0;
+    for (let index = folded.length - 1; index >= 0 && isContextRow(folded[index]); index -= 1) trailing += 1;
+    if (trailing >= fold.width) folded.push(gapRow(null, true));
+  }
+  // Name the rows the base patch already has before filling any of them in.
+  connectGaps(folded);
+  if (!wide) return { ...base, rows: folded };
+
+  const rows: SplitDiffRow[] = [];
+  folded.forEach((row, index) => {
+    if (row.type === "gap" && fold.expanded.has(row.key)) {
+      const revealed = revealedRows(folded, index, wide.rows);
+      if (revealed) {
+        rows.push(...revealed);
+        return;
+      }
+    }
+    rows.push(row);
+  });
+  connectGaps(rows);
+  return { ...base, rows };
 }
 
 /** One line of a single-column diff: old and new numbering, whichever applies. */

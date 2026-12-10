@@ -96,7 +96,7 @@ test("a gap row names the change an expansion runs into", () => {
   ]);
   const html = render(file, { onExpandContext() {} });
 
-  assert.match(html, /class="file-diff-split-gap is-button" data-diff-gap="r20"/);
+  assert.match(html, /class="file-diff-split-gap is-button" data-diff-gap="h:a20"/);
   // Lines 1-19 are left out of the patch, and the button says so.
   assert.match(html, /⋯ .*19/);
 });
