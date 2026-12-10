@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
+
+const cssSource = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
 
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
@@ -56,6 +59,29 @@ test("the old and new sides render side by side with their own line numbers", ()
   // Hunk headers and the gap span both columns; the gap is the expand button.
   assert.match(html, /class="file-diff-split-hunk">@@ -1,2 \+1,2 @@/);
   assert.match(html, /class="file-diff-split-gap is-button"/);
+});
+
+test("a changed row's gutter carries the row's own tint", () => {
+  const file = fileOf([
+    "--- a/a.txt",
+    "+++ b/a.txt",
+    "@@ -1,1 +1,1 @@",
+    "-old",
+    "+new",
+  ]);
+  const html = render(file);
+
+  assert.match(html, /class="file-diff-split-number"[^>]*background:rgba\(240, 60, 60, 0\.18\)/);
+  assert.match(html, /class="file-diff-split-number"[^>]*background:rgba\(0, 200, 80, 0\.16\)/);
+});
+
+// A wrapped line makes its row several line boxes tall. The number column must
+// span that row instead of shrinking to one line, which cut the gutter into
+// bands with gaps between them; the number still sits on the first line.
+test("the number column spans the row a wrapped line made tall", () => {
+  const rule = cssSource.match(/\.file-diff-split-cell \{[^}]*\}/)?.[0] ?? "";
+  assert.match(rule, /align-items: stretch/);
+  assert.doesNotMatch(rule, /align-items: flex-start/);
 });
 
 test("an unpaired addition leaves the other side as an empty cell", () => {

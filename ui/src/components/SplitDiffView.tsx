@@ -21,6 +21,17 @@ interface Props {
 }
 
 /**
+ * The gutter of a changed row is tinted a shade stronger than its code, the way
+ * the single-column view draws it: a gutter that only carries digits reads as a
+ * separate stripe, especially once a wrapped row makes it several lines tall.
+ */
+function gutterBackground(type: SplitDiffCell["type"]): string {
+  if (type === "added") return "rgba(0, 200, 80, 0.16)";
+  if (type === "removed") return "rgba(240, 60, 60, 0.18)";
+  return "var(--code-gutter-bg)";
+}
+
+/**
  * The old file beside the new one, from the rows the chat's patch cards parse.
  * Both cells highlight from the file's single-column plan, so multi-line
  * strings and comments tokenise exactly as they do in the unified view.
@@ -48,7 +59,12 @@ export function SplitDiffView({ file, language, lineNumberStyle, columnHeaders, 
     const marker = value.type === "added" ? "+" : value.type === "removed" ? "-" : " ";
     return (
       <div key={side} className={className}>
-        <span className="file-diff-split-number" style={lineNumberStyle}>{value.lineNo ?? ""}</span>
+        <span
+          className="file-diff-split-number"
+          style={{ ...lineNumberStyle, background: gutterBackground(value.type) }}
+        >
+          {value.lineNo ?? ""}
+        </span>
         <span className="file-diff-split-marker">{marker}</span>
         {html !== null ? (
           <span

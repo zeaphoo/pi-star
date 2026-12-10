@@ -4398,7 +4398,10 @@ span.token.table {
 
 .file-diff-split-cell {
   display: flex;
-  align-items: flex-start;
+  /* The gutter spans the whole row: a wrapped line must not cut its number
+     column into one-line bands, nor open gaps between them. The number itself
+     still sits on the row's first line. */
+  align-items: stretch;
   min-width: 0;
   border-left: 3px solid transparent;
 }
