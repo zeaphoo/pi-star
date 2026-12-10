@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- **Changes pane** — the pane no longer reloads whenever the window merely regains focus, as it does when a screenshot tool or an overlay comes and goes; it refreshes when the tab is actually brought back to the front, and a refresh keeps the unchanged runs that were open, re-reading them from the file as it is now.
 - **Manual compaction** — clicking Compact no longer reports a stream-timeout error while the compaction is still running and then shows that it succeeded; the compaction's own completion is now the only verdict.
 - **Split diff gutter** — a wrapped line no longer cuts the number column into one-line bands, and the number and the `-`/`+` sign are one gutter column with one wash and one edge, the sign in text colour, instead of the sign sitting among the code.
 - **Diff rows** — drawn as GitHub Desktop draws them: a changed line wears its full-width red or green band, the unchanged lines around it carry a faint wash so the diff reads as a block of code with its changes picked out, and the half of a row a side lacks stays solid gray.
@@ -29,6 +30,7 @@
 
 **修复**
 
+- **变更面板**：窗口只是重新获得焦点时（截屏工具、系统浮层来了又走）不再重新加载整个面板，只有真的切回这个标签页才刷新；刷新时也会保留已经展开的未改动行，并按文件当前的样子重新读取。
 - **手动压缩**：点击“压缩”后不会再先弹出事件流超时错误、几秒后又显示压缩成功；现在只以压缩本身的结果为准。
 - **并排 diff 行号栏**：折行不再把行号栏切成一行高的窄条；行号和 `-`/`+` 号合成一列 gutter（同一底色、同一右边界），记号用正文色，不再夹在代码中间。
 - **Diff 行样式**：按 GitHub Desktop 的画法——变更行整栏铺满红/绿底色，未变更行加一层淡底色，diff 看起来是一整块代码、改动被挑出来，某一侧缺失的半行保持实心灰。

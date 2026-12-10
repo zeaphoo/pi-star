@@ -1674,8 +1674,14 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     setViews({});
     scrollMemoryRef.current.clear();
   }, [state.selectedRepoPath]);
+  // A refresh re-reads the file, so the wide patch an opened run was filled
+  // from is re-read with it; the runs stay open, since one that is no longer
+  // there simply has no lines to show.
   useEffect(() => {
-    setViews({});
+    setViews((prev) => {
+      if (!Object.values(prev).some((view) => view.wide !== null)) return prev;
+      return Object.fromEntries(Object.entries(prev).map(([key, view]) => [key, { ...view, wide: null }]));
+    });
   }, [refreshToken]);
 
   // Keep `onChange` in a ref: callers (the right dock) pass an inline arrow, so
@@ -2156,12 +2162,17 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     return () => controller.abort();
   }, [wantsWideCommitDiff, active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, diffOptions.hideWhitespace, t, patchView]);
 
-  // Refresh when the window returns to the foreground while the Git tab is open.
+  // Refresh when the tab comes back to the foreground while the Git view is
+  // open. Not on `focus`: a window that merely regains focus — a screenshot
+  // tool, an overlay, a click on it after another window — never left the page,
+  // and reloading the diff under the reader is not what coming back means.
   useEffect(() => {
     if (!active) return;
-    const refresh = () => setRefreshToken((token) => token + 1);
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    const refresh = () => {
+      if (document.visibilityState === "visible") setRefreshToken((token) => token + 1);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
   }, [active]);
 
   const selectedRepo = repos.find((repo) => repo.path === state.selectedRepoPath) ?? null;

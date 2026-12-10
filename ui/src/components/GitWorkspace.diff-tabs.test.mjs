@@ -34,6 +34,8 @@ test("a tab's runs are kept for when the reader comes back", () => {
   // Views outlive their tab, so a file glanced at and closed opens again where
   // it stopped; only a repository change throws them away.
   assert.match(source, /const patchView = useCallback\(\(key: string \| null, change: \(view: TabView\) => TabView\) => \{/);
-  assert.match(source, /setViews\(\{\}\);\n\s+\}, \[refreshToken\]\);/);
+  // A refresh re-reads the wide patch but leaves the runs open.
+  assert.match(source, /\[key, \{ \.\.\.view, wide: null \}\]/);
+  assert.match(source, /\}, \[refreshToken\]\);/);
   assert.match(source, /scrollMemoryRef\.current\.set\(key, scroller\.scrollTop\)/);
 });
