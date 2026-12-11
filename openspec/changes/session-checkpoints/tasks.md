@@ -45,17 +45,17 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 
 ## 2. fodelta 进程适配（只读工作区）
 
-- [ ] 2.1 新增 `crates/pi-star-core/src/checkpoints/fodelta.rs`：二进制解析
+- [x] 2.1 新增 `crates/pi-star-core/src/checkpoints/fodelta.rs`：二进制解析
       （`FODELTA_BIN` → `pi-runtime/bin` → `PATH`）、版本探测、固定
       `--color never --jobs 2`
-- [ ] 2.2 命令白名单枚举：只允许 `init/commit/diff/log/show/status`；不存在
+- [x] 2.2 命令白名单枚举：只允许 `init/commit/diff/log/show/status`；不存在
       `restore`/`rollback` 分支，新增命令需显式改代码；`init` 使用默认 Git exclude 行为
-- [ ] 2.3 无 shell 的 capped runner：stdout/stderr 上限、超时杀进程、`-z` 尾部半条记录
+- [x] 2.3 无 shell 的 capped runner：stdout/stderr 上限、超时杀进程、`-z` 尾部半条记录
       丢弃、退出码与 stderr 尾部 8 KiB 保留
-- [ ] 2.4 设置 `FODELTA_AUTHOR_NAME/EMAIL`，清理继承的 `FODELTA_*`；错误脱敏
+- [x] 2.4 设置 `FODELTA_AUTHOR_NAME/EMAIL`，清理继承的 `FODELTA_*`；错误脱敏
 - [ ] 2.5 单测：正常/超时/超字节/非零退出/二进制/`-z` 截断/版本过旧；断言命令白名单没有
       restore/rollback；工作区文件哈希前后一致
-- [ ] 2.6 增加一个静态断言/测试：全仓库 `checkpoints` 代码不出现 `restore`/`rollback` 调用
+- [x] 2.6 增加一个静态断言/测试：全仓库 `checkpoints` 代码不出现 `restore`/`rollback` 调用
 
 ## 3. 目录级仓库与生命周期
 
