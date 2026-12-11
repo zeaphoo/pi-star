@@ -497,7 +497,9 @@ impl PiRpcSession {
                 match crate::routes::blocking(move || {
                     let tools = persisted_tool_selection(&cwd)
                         .unwrap_or_else(|| pi_star_core::prompt::default_tool_names(&config, &cwd));
-                    pi_star_core::prompt::build_system_prompt(&config, &cwd, &tools)
+                    // No model identity is known here: this fallback renders the
+                    // sections only, for a session whose extension never answered.
+                    pi_star_core::prompt::build_system_prompt(&config, &cwd, &tools, None)
                 })
                 .await
                 {

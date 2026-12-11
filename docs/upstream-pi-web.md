@@ -21,8 +21,8 @@ only records what was borrowed, adapted or deliberately not adopted.
   `side-tab-state.ts`, `side-chat-client.ts`, `favicon-badge.ts`, `html-sandbox-polyfill.ts`,
   `panel-tab-order.ts`, and removes `SubagentViewer.tsx`, `subagent-viewer-state.ts`.
 - 0.15 also bumps the dependency from pi 1.4.0 to **pi 1.5.0** (Next 16.3.8 → 16.4.4, irrelevant to
-  pi-star). pi-star now packages **pi 1.8.0** (`packaging/pi-runtime.json`); see the
-  "pi 1.5.0 → 1.6.0" section at the end.
+  pi-star). pi-star now packages **pi 1.9.1** (`packaging/pi-runtime.json`); see the
+  "pi 1.8.0 → 1.9.1" and "pi 1.5.0 → 1.6.0" sections at the end.
 - How this was verified: copy the sync script to a temporary directory, point `PI_WEB_DIR` at
   worktrees of `v0.13.0` / `v0.15.0`, run it against each, then `diff -rq`. The conclusion does not
   depend on upstream git history.
@@ -297,6 +297,43 @@ Key implementation points for pi-star:
 - **`lib/extension-ui-theme.ts` server half**: requires executing pi's TS extensions in-process;
   pi-star's `docs/status.md` already lists "Node/TS extension execution" as a runtime boundary. The
   client palette (A.11) can land first.
+
+## pi 1.8.0 → 1.9.1 (done)
+
+pi-web 0.22 depends on pi 1.9.0; pi-star packages **pi 1.9.1**, the newer patch release.
+The bump changed the pins file, re-ran `scripts/prepare-pi-runtime.mjs`, and regenerated the model
+catalog (`node scripts/generate-model-catalog.mjs`: 43 providers, 1703 chat models, +59 / −22).
+
+What was checked against the staged 1.9.1 runtime:
+
+- RPC: `docs/rpc.md`'s command set is byte-identical to 1.8.0's, so `crates/pi-star/src/pi_rpc.rs`
+  needed no change. A spawned `pi --mode rpc` session answers `get_state` with the same fields.
+- CLI flags `pi-star` passes: `--mode`, `--session`, `--session-id`, `--tools`, `--name`,
+  `--model`, `--thinking`, `--extension`, `--append-system-prompt`, `--no-skills`,
+  `--no-extensions`, `--no-mcp` all still exist.
+- Extension API: the events and members `agent-extension/` uses (`session_start`, `agent_start`,
+  `agent_settled`, `turn_end`, `message_end`, `tool_call`, `registerTool`, `getActiveTools`,
+  `getAllTools`, `sendMessage`, `appendEntry`, `appendUsage`, `registerProvider`) are unchanged;
+  a session with the extension loads it without an `extension_error`.
+- `engines.node >= 22.19.0` — the bundled Node 22.20.0 satisfies it.
+
+Version-specific points that touch pi-star:
+
+- 1.9.0 rewrites the codemode prompt (an `api()` lookup, a `codemode` section, `inlineBudget`
+  default 0). QuickPI has no codemode and refuses a profile that asks for one, so only the RPC
+  engine sees it; nothing to port.
+- `getAllTools()` now reports `outputSchema` (additive; `pi-star` reads name/tool schemas only).
+- The model catalog gained Google AI Ultra plan models, more Bedrock and Baseten entries, and lost
+  retired OpenRouter/OpenCode rows. Radius's default became `deepseek-v4.1-flash`; `balanced` was
+  retired.
+- 1.9.1 names the model in a `<model>` system prompt section, after the skills and before the
+  `cwd`, so a model switch rewrites one section: `You are powered by the model <name> (id: …,
+  provider: …)`. QuickPI composes its own prompt (`crates/pi-star-core/src/prompt.rs`), so it now
+  renders the same section, and a `set_model` rebuilds it — without this the two engines described
+  the model differently.
+
+Not covered by this check: an actual streamed model turn, the session export path, and the
+Windows/macOS installers; run those before a release.
 
 ## pi 1.5.0 → 1.6.0 (done)
 

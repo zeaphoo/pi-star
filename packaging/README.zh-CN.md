@@ -25,7 +25,7 @@ Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Win
 ```json
 {
   "node": "22.20.0",
-  "pi": "1.8.0",
+  "pi": "1.9.1",
   "python": "3.13.18",
   "pythonBuild": "20261210",
   "fd": "10.5.2",

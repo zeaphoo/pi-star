@@ -84,6 +84,9 @@ pub struct HarnessBackend {
     model: parking_lot::RwLock<Option<ModelDef>>,
     thinking: parking_lot::RwLock<String>,
     system_prompt: parking_lot::RwLock<String>,
+    /// The visible tool names, kept so a prompt rebuild (a model switch) renders
+    /// the same `<tools>` section without asking the harness.
+    active_tools: parking_lot::RwLock<Vec<String>>,
     queue: parking_lot::RwLock<(Vec<String>, Vec<String>)>,
     auto_compaction: AtomicBool,
     /// The registry that owns this runtime, for the subagent controller (Stop
@@ -241,6 +244,9 @@ impl HarnessBackend {
             }
         }
         let active_tool_names = harness_tool_names(&visible_tools);
+        // The same list the prompt's `<tools>` section renders, kept for a
+        // rebuild after a model switch.
+        let visible_for_prompt: Vec<String> = visible_tool_names(&active_tool_names);
         let system_prompt = match system_prompt {
             Some(prompt) => prompt,
             None => {
@@ -248,12 +254,19 @@ impl HarnessBackend {
                 let prompt_cwd = cwd.clone();
                 let prompt_tools = visible_tools.clone();
                 let prompt_resources = resources.prompt.clone();
+                let prompt_model = (model_def.id.clone(), model_def.name.clone(), model_def.provider.clone());
                 tokio::task::spawn_blocking(move || {
+                    let model = crate::prompt::PromptModel {
+                        id: &prompt_model.0,
+                        name: &prompt_model.1,
+                        provider: &prompt_model.2,
+                    };
                     crate::prompt::build_system_prompt_with(
                         &prompt_config,
                         &prompt_cwd,
                         &prompt_tools,
                         &prompt_resources,
+                        Some(&model),
                     )
                 })
                 .await
@@ -349,11 +362,29 @@ impl HarnessBackend {
             model: parking_lot::RwLock::new(Some(model_def)),
             thinking: parking_lot::RwLock::new(thinking),
             system_prompt: parking_lot::RwLock::new(stored_prompt),
+            active_tools: parking_lot::RwLock::new(visible_for_prompt),
             queue: parking_lot::RwLock::new((Vec::new(), Vec::new())),
             auto_compaction: AtomicBool::new(true),
             registry,
             resources,
         }))
+    }
+
+    /// The prompt this session would render now: its current tools and model.
+    fn system_prompt_for(&self, tools: &[String]) -> String {
+        let def = self.model.read().clone();
+        let model = def.as_ref().map(|def| crate::prompt::PromptModel {
+            id: &def.id,
+            name: &def.name,
+            provider: &def.provider,
+        });
+        crate::prompt::build_system_prompt_with(
+            &self.config,
+            &self.cwd,
+            tools,
+            &self.resources.prompt,
+            model.as_ref(),
+        )
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Value> {
@@ -833,6 +864,14 @@ impl HarnessBackend {
                     .await
                     .map_err(|error| anyhow!(error.to_string()))?;
                 *self.model.write() = Some(def.clone());
+                // The prompt names the model it is sent to, so a switch rewrites it.
+                let tools = self.active_tools.read().clone();
+                let prompt = self.system_prompt_for(&tools);
+                self.harness
+                    .set_system_prompt(Some(prompt.clone()))
+                    .await
+                    .map_err(|error| anyhow!(error.to_string()))?;
+                *self.system_prompt.write() = prompt;
                 Ok(json!({ "provider": def.provider, "id": def.id }))
             }
             "set_thinking_level" => {
@@ -873,12 +912,8 @@ impl HarnessBackend {
                     .map_err(|error| anyhow!(error.to_string()))?;
                 // A subagent's profile prompt (replace/append, skills, MCP) must
                 // survive a tool-selection change; rebuild with its resources.
-                let prompt = crate::prompt::build_system_prompt_with(
-                    &self.config,
-                    &self.cwd,
-                    &names,
-                    &self.resources.prompt,
-                );
+                *self.active_tools.write() = names.clone();
+                let prompt = self.system_prompt_for(&names);
                 self.harness
                     .set_system_prompt(Some(prompt.clone()))
                     .await
@@ -2098,6 +2133,66 @@ mod tests {
         std::fs::create_dir_all(&config.agent_dir).unwrap();
         std::fs::write(config.settings_path(), r#"{"defaultThinkingLevel":"low"}"#).unwrap();
         assert_eq!(resolve_thinking(&config, &cwd), "low");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_system_prompt_names_the_model_and_follows_a_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let repo = V3SessionRepo::new(config.clone(), &cwd);
+        let storage = repo.create(&SessionCreateOptions::default()).await.unwrap();
+        let id = storage.metadata().id.clone();
+        drop(storage);
+        let path = crate::config::session_file_for_id(&config.sessions_dir, &id).unwrap();
+        let script = FauxScript::new();
+        let provider = FauxProvider::new(script);
+        let model = provider.default_model().clone();
+        let def = |id: &str, name: &str| ModelDef {
+            id: id.into(),
+            name: name.into(),
+            provider: model.provider.clone(),
+            api: "faux".into(),
+            base_url: model.base_url.clone(),
+            api_key: None,
+            reasoning: false,
+            input: vec!["text".into()],
+            context_window: Some(model.context_window),
+            max_tokens: Some(model.max_tokens),
+            cost: json!({}),
+            thinking_level_map: BTreeMap::new(),
+            compat: Value::Null,
+        };
+        let backend = HarnessBackend::build(
+            &config,
+            Arc::new(AllowedRoots::new()),
+            &path,
+            cwd,
+            id,
+            def(&model.id, "Faux One"),
+            vec![provider as Arc<dyn Provider>],
+            None,
+            Weak::new(),
+            HarnessResources::default(),
+        )
+        .await
+        .unwrap();
+
+        // The prompt pi-star renders names the model the session runs on.
+        let prompt = backend.state_json(true)["systemPrompt"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        assert!(prompt.contains("<model>"), "{prompt}");
+        assert!(prompt.contains("You are powered by the model Faux One"), "{prompt}");
+        assert!(prompt.find("<model>").unwrap() < prompt.find("<cwd>").unwrap());
+
+        // A model switch renders the section again with the new model.
+        *backend.model.write() = Some(def("faux-two", "Faux Two"));
+        let rebuilt = backend.system_prompt_for(&["read".to_string()]);
+        assert!(rebuilt.contains("You are powered by the model Faux Two"), "{rebuilt}");
+        assert!(!rebuilt.contains("Faux One"), "{rebuilt}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

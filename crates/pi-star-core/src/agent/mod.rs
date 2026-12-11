@@ -300,8 +300,10 @@ impl SessionRuntime {
             "lastUsage": {},
         });
         if include_prompt {
+            // A session that never started has no live model, so it renders the
+            // prompt without the model section.
             value["systemPrompt"] =
-                Value::String(build_system_prompt(&self.config, &self.cwd, &tool_names()));
+                Value::String(build_system_prompt(&self.config, &self.cwd, &tool_names(), None));
         }
         value
     }
@@ -485,8 +487,13 @@ fn tool_names() -> Vec<String> {
     .collect()
 }
 
-pub(crate) fn build_system_prompt(config: &Config, cwd: &Path, tools: &[String]) -> String {
-    crate::prompt::build_system_prompt(config, cwd, tools)
+pub(crate) fn build_system_prompt(
+    config: &Config,
+    cwd: &Path,
+    tools: &[String],
+    model: Option<&crate::prompt::PromptModel>,
+) -> String {
+    crate::prompt::build_system_prompt(config, cwd, tools, model)
 }
 
 pub(crate) fn prompt_tool_guidelines(name: &str) -> &'static [&'static str] {

@@ -91,6 +91,26 @@ fn section(name: &str, content: &str) -> String {
     format!("<{name}>\n{content}\n</{name}>")
 }
 
+/// Identity of the model a system prompt is sent to: pi names it in a `model`
+/// section, which follows model switches. Some models (Qwen4) reason far less
+/// on agent turns when the prompt does not name them.
+#[derive(Debug, Clone)]
+pub struct PromptModel<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub provider: &'a str,
+}
+
+/// pi's wording: the name, then how to identify it.
+fn model_section(model: &PromptModel) -> String {
+    let details = if model.name == model.id {
+        format!("provider: {}", model.provider)
+    } else {
+        format!("id: {}, provider: {}", model.id, model.provider)
+    };
+    format!("You are powered by the model {} ({details}).", model.name)
+}
+
 fn build_rules(tools: &[String]) -> String {
     let has_bash = tools.iter().any(|tool| tool == "bash");
     let has_powershell = tools.iter().any(|tool| tool == "powershell");
@@ -437,8 +457,13 @@ pub fn default_tool_names(config: &Config, cwd: &Path) -> Vec<String> {
 
 /// Render the QuickPI system prompt for a session. `active_tools` is the
 /// loadout after `pi-star:tool-selection` and `set_tools` are applied.
-pub fn build_system_prompt(config: &Config, cwd: &Path, active_tools: &[String]) -> String {
-    build_system_prompt_with(config, cwd, active_tools, &PromptResources::default())
+pub fn build_system_prompt(
+    config: &Config,
+    cwd: &Path,
+    active_tools: &[String],
+    model: Option<&PromptModel>,
+) -> String {
+    build_system_prompt_with(config, cwd, active_tools, &PromptResources::default(), model)
 }
 
 /// The prompt for a subagent: a profile may replace it, append to it, hide the
@@ -448,6 +473,7 @@ pub fn build_system_prompt_with(
     cwd: &Path,
     active_tools: &[String],
     resources: &PromptResources,
+    model: Option<&PromptModel>,
 ) -> String {
     if let Some(exact) = &resources.replace {
         return exact.trim().to_string();
@@ -514,6 +540,10 @@ pub fn build_system_prompt_with(
             }
         }
     }
+    // pi puts the model last before the cwd, so a switch rewrites one section.
+    if let Some(model) = model {
+        sections.push(section("model", &model_section(model)));
+    }
     sections.push(section("cwd", &cwd.to_string_lossy().replace('\\', "/")));
     sections.join("\n\n")
 }
@@ -528,7 +558,7 @@ mod tests {
         let config = Config::new(Some(temp.path().join("agent")), None).unwrap();
         let cwd = temp.path().join("project");
         std::fs::create_dir_all(&cwd).unwrap();
-        let prompt = build_system_prompt(&config, &cwd, &["read".to_string(), "bash".to_string()]);
+        let prompt = build_system_prompt(&config, &cwd, &["read".to_string(), "bash".to_string()], None);
         assert!(prompt.starts_with(DEFAULT_PREAMBLE));
         assert!(prompt.contains("<tools>"));
         assert!(prompt.contains("- read: Read file contents"));
@@ -551,7 +581,7 @@ mod tests {
         std::fs::write(agent.join("APPEND_SYSTEM.md"), "APPENDED\n").unwrap();
         std::fs::write(cwd.join("AGENTS.md"), "project notes\n").unwrap();
         let config = Config::new(Some(agent), None).unwrap();
-        let prompt = build_system_prompt(&config, &cwd, &["read".to_string()]);
+        let prompt = build_system_prompt(&config, &cwd, &["read".to_string()], None);
         assert!(prompt.starts_with("CUSTOM PROMPT"));
         assert!(!prompt.contains("<tools>"));
         assert!(prompt.contains("<addendum>\nAPPENDED\n</addendum>"));
@@ -569,6 +599,47 @@ mod subagent_prompt_tests {
     }
 
     #[test]
+    fn the_prompt_names_the_model_it_is_sent_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config_for(dir.path());
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let tools = vec!["read".to_string()];
+        let prompt = build_system_prompt(
+            &config,
+            &cwd,
+            &tools,
+            Some(&PromptModel {
+                id: "claude-sonnet-4",
+                name: "Claude Sonnet 4",
+                provider: "anthropic",
+            }),
+        );
+        // pi's wording: the name, then how to identify it.
+        assert!(prompt.contains(
+            "<model>\nYou are powered by the model Claude Sonnet 4 (id: claude-sonnet-4, provider: anthropic).\n</model>"
+        ));
+        // Last before the cwd, so a switch rewrites one section.
+        assert!(prompt.find("<model>").unwrap() < prompt.find("<cwd>").unwrap());
+        // An id that is its own name needs no repeat.
+        let anonymous = build_system_prompt(
+            &config,
+            &cwd,
+            &tools,
+            Some(&PromptModel {
+                id: "qwen3:8b",
+                name: "qwen3:8b",
+                provider: "local",
+            }),
+        );
+        assert!(anonymous.contains("(provider: local)."));
+        // A session that knows no model (a file opened before its first run)
+        // renders no model section at all.
+        let without = build_system_prompt(&config, &cwd, &tools, None);
+        assert!(!without.contains("<model>"));
+    }
+
+    #[test]
     fn prompt_mode_replace_uses_only_the_profile_prompt() {
         let dir = tempfile::tempdir().unwrap();
         let config = config_for(dir.path());
@@ -582,6 +653,7 @@ mod subagent_prompt_tests {
                 replace: Some("Only this.".into()),
                 ..PromptResources::default()
             },
+            None,
         );
         assert_eq!(prompt, "Only this.");
     }
@@ -600,6 +672,7 @@ mod subagent_prompt_tests {
                 append: vec!["Extra rules.".into()],
                 ..PromptResources::default()
             },
+            None,
         );
         assert!(prompt.contains(DEFAULT_PREAMBLE));
         assert!(prompt.contains("Extra rules."));
@@ -630,6 +703,7 @@ mod subagent_prompt_tests {
                 include_skills: true,
                 ..PromptResources::default()
             },
+            None,
         );
         assert!(with_skills.contains("<available_skills>"));
         let without = build_system_prompt_with(
@@ -640,6 +714,7 @@ mod subagent_prompt_tests {
                 include_skills: false,
                 ..PromptResources::default()
             },
+            None,
         );
         assert!(!without.contains("<available_skills>"));
     }
@@ -667,6 +742,7 @@ mod subagent_prompt_tests {
                 skills: Some(vec!["review".into(), "missing".into()]),
                 ..PromptResources::default()
             },
+            None,
         );
         assert!(prompt.contains("Review body here."));
         assert!(!prompt.contains("<available_skills>"));

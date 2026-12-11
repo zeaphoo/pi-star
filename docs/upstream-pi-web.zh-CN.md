@@ -19,7 +19,8 @@ pi-web 是**参考与移植来源，不是严格意义上的 upstream**：pi-sta
   `side-tab-state.ts`、`side-chat-client.ts`、`favicon-badge.ts`、`html-sandbox-polyfill.ts`、
   `panel-tab-order.ts`，删除 `SubagentViewer.tsx`、`subagent-viewer-state.ts`。
 - 0.15 同时把依赖从 pi 1.4.0 升到 **pi 1.5.0**（Next 16.3.8 → 16.4.4，与 pi-star 无关）。
-  pi-star 现在打包 **pi 1.8.0**（`packaging/pi-runtime.json`），见文末「pi 1.5.0 → 1.6.0」一节。
+  pi-star 现在打包 **pi 1.9.1**（`packaging/pi-runtime.json`），见文末「pi 1.8.0 → 1.9.1」与
+  「pi 1.5.0 → 1.6.0」两节。
 - 复核方式：把 sync 脚本复制到临时目录，用 `PI_WEB_DIR` 指向 `v0.13.0` / `v0.15.0` 的
   worktree 各跑一次，再 `diff -rq`。结论不依赖上游 git 历史。
 
@@ -257,6 +258,39 @@ pi-star 落地要点：
   优先用 `pi --export`，会随 pi 升级自动受益；Rust 的简化导出没有这段补丁，无需动作。
 - **`lib/extension-ui-theme.ts` 服务端一半**：需要进程内执行 pi 的 TS 扩展；pi-star 的
   `docs/status.zh-CN.md` 已把「Node/TS 扩展执行」列为运行时边界。客户端配色（A.11）可以先上。
+
+## pi 1.8.0 → 1.9.1（已完成）
+
+pi-web 0.22 依赖 pi 1.9.0；pi-star 打包的是更新的补丁版 **pi 1.9.1**。本次升级改了 pins 文件、重跑
+`scripts/prepare-pi-runtime.mjs`，并重新生成模型目录
+（`node scripts/generate-model-catalog.mjs`：43 个 provider、1703 个对话模型，+59 / −22）。
+
+对 staged 的 1.9.1 运行时核对过的内容：
+
+- RPC：`docs/rpc.md` 的命令集与 1.8.0 完全一致，`crates/pi-star/src/pi_rpc.rs` 无需改动；实际拉起
+  `pi --mode rpc` 会话，`get_state` 返回的字段也一致。
+- pi-star 使用的命令行参数（`--mode`、`--session`、`--session-id`、`--tools`、`--name`、`--model`、
+  `--thinking`、`--extension`、`--append-system-prompt`、`--no-skills`、`--no-extensions`、
+  `--no-mcp`）全部仍在。
+- 扩展 API：`agent-extension/` 用到的 `session_start`、`agent_start`、`agent_settled`、`turn_end`、
+  `message_end`、`tool_call` 事件，以及 `registerTool`、`getActiveTools`、`getAllTools`、
+  `sendMessage`、`appendEntry`、`appendUsage`、`registerProvider` 均未变；带扩展启动不会出现
+  `extension_error`。
+- `engines.node >= 22.19.0`，内置 Node 22.20.0 满足。
+
+与 pi-star 相关的版本差异：
+
+- 1.9.0 重写了 codemode 提示（`api()` 查找、独立的 `codemode` 段落、`inlineBudget` 默认 0）。
+  QuickPI 没有 codemode，也会拒绝要求开启它的 profile，因此只有 RPC 引擎受影响，无需移植。
+- `getAllTools()` 新增 `outputSchema`（附加字段，pi-star 只读名称与 schema）。
+- 模型目录新增 Google AI Ultra 套餐模型、更多 Bedrock 与 Baseten 条目，移除已下线的
+  OpenRouter/OpenCode 行；Radius 默认模型改为 `deepseek-v4.1-flash`，`balanced` 已退役。
+- 1.9.1 在系统提示里用 `<model>` 段落点名模型，位置在 skills 之后、`cwd` 之前，模型切换只重写这一段：
+  `You are powered by the model <name> (id: …, provider: …)`。QuickPI 自己组装提示
+  （`crates/pi-star-core/src/prompt.rs`），现在也渲染同一段，`set_model` 会重建它——否则两个引擎
+  对模型的描述不一致。
+
+本次未覆盖：真实的模型流式对话、会话导出路径、Windows/macOS 安装包；发版前补跑。
 
 ## pi 1.5.0 → 1.6.0（已完成）
 

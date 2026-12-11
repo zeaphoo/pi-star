@@ -18,6 +18,7 @@
 
 ### Changed
 
+- **Bundled pi 1.9.1** — the agent runtime inside the desktop app moves to pi 1.9.1, with its newer model catalog and upstream fixes: Google AI Ultra plan models, more Bedrock and Baseten entries, and the retired OpenRouter/OpenCode rows gone. The session format, RPC surface and extension API this app uses are unchanged, and the prompt now names the model it is sent to in both engines.
 - **A sub-agent runs on its parent's model** — a child whose profile and call name no model now runs on the model and thinking level its parent is using, and a `provider/model:level` reference carries that level. Before, it fell back to the configured default, so a session switched to another model delegated to a different one.
 - **A read-only session cannot delegate a write** — a session whose tools can only read refuses a sub-agent whose profile gives it `bash`, `powershell`, `edit` or `write`, so the restriction cannot be handed off; `explore` and `plan` still run, and so does any child of a session that may write.
 - **Kept file tabs** — the three files shown most recently in the code view and the artifacts pane keep their viewer mounted while another tab is on screen, so going back is instant and a large file is not read again. Files that play (audio and video) are never kept, and a hidden viewer stops watching its file until it is shown again.
@@ -44,6 +45,7 @@
 
 **变更**
 
+- **内置 pi 1.9.1**：桌面版内置的 agent 运行时升级到 pi 1.9.1，带来更新的模型目录与上游修复：新增 Google AI Ultra 套餐模型、更多 Bedrock 与 Baseten 条目，已下线的 OpenRouter/OpenCode 条目移除。本应用用到的会话格式、RPC 接口与扩展 API 均未变动；两个引擎的提示现在都会点名所用的模型。
 - **子代理跑在父会话的模型上**：profile 和调用都没指定模型时，子代理现在用父会话当前的模型和思考等级，`provider/model:level` 这种写法会把等级一起带上。此前它会退回配置里的默认模型，于是切到别的模型的会话会派给另一个模型。
 - **只读会话不能派出写操作**：只能读的会话（工具只有读的）会拒绝工具能写的子代理，限制不会被转交出去；`explore`、`plan` 依然可用，能写的会话派任何子代理也照旧。
 - **保留文件标签**：代码视图和文件面板里最近显示的三个文件，切走后视图仍然挂在后台，切回来是瞬间的，大文件不会重读一遍。音频、视频这类会播放的文件不保留；被隐藏的标签也不再监听文件变化，直到它重新显示。

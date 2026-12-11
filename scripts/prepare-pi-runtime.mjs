@@ -60,6 +60,17 @@ const localNode = arg("node", process.env.PI_RUNTIME_NODE || "");
 const localPiDir = arg("pi-dir", process.env.PI_RUNTIME_PI_DIR || "");
 const localPythonDir = arg("python-dir", process.env.PI_RUNTIME_PYTHON_DIR || "");
 
+// A local input that lives inside the output is the output: staging clears its
+// destination first, so `--pi-dir app/pi-runtime/pi` deletes the very tree it
+// was asked to copy from.
+for (const [flag, dir] of [["--node", localNode], ["--pi-dir", localPiDir], ["--python-dir", localPythonDir]]) {
+  if (!dir) continue;
+  const resolved = resolve(dir);
+  if (resolved === outDir || resolved.startsWith(outDir + sep)) {
+    throw new Error(`${flag} ${dir} is inside the output directory; point it at the source copy, not at ${outDir}`);
+  }
+}
+
 if (!["linux", "darwin", "win32"].includes(platform)) {
   throw new Error(`unsupported platform: ${platform}`);
 }
