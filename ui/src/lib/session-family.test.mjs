@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-const { getAgentsBadge, getFoldedMoreAgentsBadge, getSessionFamily, listSessionFamilies } =await createJiti(import.meta.url).import("./session-family.ts");
+const { canDeleteSubagent, getAgentsBadge, getFoldedMoreAgentsBadge, getSessionFamily, listSessionFamilies } =
+  await createJiti(import.meta.url).import("./session-family.ts");
 
 function session(id, modified, relation) {
   return {
@@ -80,4 +81,21 @@ test("a folded More button carries the Agents badge only while subagents run", (
   assert.equal(getFoldedMoreAgentsBadge({ count: 2, running: true }, true), null);
   assert.equal(getFoldedMoreAgentsBadge({ count: 3, running: false }, false), null);
   assert.equal(getFoldedMoreAgentsBadge(null, false), null);
+});
+
+test("only a settled subagent is deletable, and never while it runs", () => {
+  const subagent = (status) => session("child", "2026-01-01T00:00:00.000Z", {
+    kind: "subagent", parentSessionId: "main", profile: "explore", description: "Explore", status,
+  });
+  for (const status of ["completed", "failed", "aborted", "interrupted"]) {
+    assert.equal(canDeleteSubagent(subagent(status), new Set()), true, status);
+  }
+  for (const status of ["starting", "queued", "running"]) {
+    assert.equal(canDeleteSubagent(subagent(status), new Set()), false, status);
+  }
+  // The running poll wins over a stale settled status in the catalog.
+  assert.equal(canDeleteSubagent(subagent("completed"), new Set(["child"])), false);
+  // A main session is the sidebar's to delete, not the Agents panel's.
+  assert.equal(canDeleteSubagent(session("main", "2026-01-01T00:00:00.000Z"), new Set()), false);
+  assert.equal(canDeleteSubagent(session("main", "2026-01-01T00:00:00.000Z", { kind: "fork" }), new Set()), false);
 });

@@ -1668,6 +1668,29 @@ export function AppShell() {
     if (isMobile) setSidebarOpen(false);
   }, [isMobile]);
 
+  /**
+   * The Agents panel's Delete: a settled subagent's session goes, and the
+   * server takes its own children with it. A chat showing it goes back to the
+   * parent; its transcript tab closes with it.
+   */
+  const handleDeleteSubagent = useCallback(async (session: SessionInfo) => {
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
+      if (!res.ok) return;
+    } catch {
+      // The row stays; the next refresh shows what happened.
+      return;
+    }
+    setSubagentDialog((current) => (current?.sessionId === session.id ? null : current));
+    const parentId = session.relation?.kind === "subagent" ? session.relation.parentSessionId : null;
+    const parent = parentId ? sessionCatalog.find((entry) => entry.id === parentId) : undefined;
+    if (selectedSessionRef.current?.id === session.id) {
+      if (parent) handleSelectSession(parent);
+      else handleSessionDeleted(session.id);
+    }
+    setRefreshKey((k) => k + 1);
+  }, [handleSelectSession, handleSessionDeleted, sessionCatalog]);
+
   const handleOpenArtifactFile = useCallback((
     filePath: string,
     target?: FileLinkTarget,
@@ -2983,6 +3006,7 @@ export function AppShell() {
                   onSelectSession={handleSelectSession}
                   openSubagentSessionId={subagentDialog?.sessionId ?? null}
                   onToggleSubagentTab={handleToggleSubagent}
+                  onDeleteSubagent={handleDeleteSubagent}
                 />
               )}
               {activeTopPanel === "context" && selectedSession && (

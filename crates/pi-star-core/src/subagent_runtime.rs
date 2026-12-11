@@ -47,6 +47,14 @@ pub const DEFAULT_MAX_CONCURRENT: usize = 10;
 pub const MAX_MAX_CONCURRENT: usize = 32;
 /// A foreground call's default wait, matching pi-web's 30 minutes.
 pub const DEFAULT_WAIT_MS: u64 = 30 * 60 * 1000;
+/// How long `stop_subagent` waits for a stopped run to settle, worktree cleanup
+/// included.
+pub const SUBAGENT_STOP_WAIT_MS: u64 = 60 * 1000;
+/// Tools that can change files or run commands; a read-only pin has none.
+pub const WRITE_CAPABLE_TOOLS: [&str; 4] = ["bash", "powershell", "edit", "write"];
+/// What a profile without a `tools:` list gives a child, so it can write.
+pub const DEFAULT_CHILD_TOOLS: [&str; 4] = ["read", "bash", "edit", "write"];
+const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const TURN_LIMIT_INSTRUCTION: &str =
     "You have reached your turn limit. Wrap up immediately and provide your final answer now.";
 const PARENT_IDLE_POLL_MS: u64 = 200;
@@ -433,6 +441,34 @@ impl SubagentController {
             .unwrap_or("general-purpose")
             .to_string();
         let resources = subagent_resources(&profile, &parent.cwd)?;
+        // A Read-only session may not hand its work to a child that can write.
+        refuse_write_capable_child(&parent, &profile)?;
+        let (parent_model, parent_thinking) = inherited_model(&parent);
+        let (model, model_thinking) = request
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|reference| !reference.is_empty())
+            .map(split_model_reference)
+            .or_else(|| {
+                profile
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|reference| !reference.is_empty())
+                    .map(split_model_reference)
+            })
+            .map_or((parent_model, None), |(model, level)| {
+                (Some(model), level)
+            });
+        // The profile's thinking wins over a level on its own model reference.
+        let thinking = profile
+            .get("thinking")
+            .and_then(Value::as_str)
+            .filter(|level| *level != "off")
+            .map(str::to_owned)
+            .or(model_thinking)
+            .or(parent_thinking);
         let max_turns = profile
             .get("maxTurns")
             .and_then(Value::as_i64)
@@ -488,17 +524,14 @@ impl SubagentController {
         .map_err(|error| anyhow!("write subagent metadata: {error}"))??;
 
         let child = self.registry.open_path_with(&path, resources)?;
-        if let Some(model) = request
-            .model
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
+        if let Some(model) = model.as_deref()
             && let Some((provider, model_id)) = model.split_once('/')
         {
             let _ = child
                 .send(&json!({"type": "set_model", "provider": provider, "modelId": model_id}))
                 .await;
         }
-        if let Some(thinking) = profile.get("thinking").and_then(Value::as_str) {
+        if let Some(thinking) = thinking.as_deref() {
             let _ = child
                 .send(&json!({"type": "set_thinking_level", "level": thinking}))
                 .await;
@@ -578,6 +611,219 @@ impl SubagentController {
                 return Ok(this.get(&info.session_id).unwrap_or(info));
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Continue a settled subagent: the same session, profile, model and
+    /// context, with a new task. Two parallel resumes of one child must not both
+    /// prompt it, so the run is claimed in the live map before anything else.
+    pub async fn resume(
+        self: &Arc<Self>,
+        parent: Arc<SessionRuntime>,
+        id: &str,
+        request: StartRequest,
+    ) -> Result<RunInfo> {
+        let previous = self
+            .get(id)
+            .ok_or_else(|| anyhow!("Subagent not found: {id}"))?;
+        if !previous.status.is_terminal() {
+            return Err(anyhow!(
+                "Subagent {id} is {}. Stop it with stop_subagent before resuming, or start a new subagent.",
+                previous.status.as_str()
+            ));
+        }
+        if !previous.parent_session_id.is_empty() && previous.parent_session_id != parent.id {
+            return Err(anyhow!("Subagent {id} belongs to another session."));
+        }
+        let path = PathBuf::from(&previous.session_path);
+        if !path.exists() {
+            return Err(anyhow!(
+                "Subagent {id}'s session file is missing ({}). Start a new subagent instead.",
+                previous.session_path
+            ));
+        }
+        let cwd = read_session(&path)
+            .map(|session| PathBuf::from(session.cwd()))
+            .unwrap_or_default();
+        if cwd.as_os_str().is_empty() || !cwd.exists() {
+            return Err(anyhow!(
+                "Subagent {id}'s working directory is gone. Start a new subagent instead."
+            ));
+        }
+        let profile = resolve_profile(&self.config, &parent.cwd, &previous.profile)?;
+        refuse_write_capable_child(&parent, &profile)?;
+        let resources = subagent_resources(&profile, &parent.cwd)?;
+        let child = self.registry.open_path_with(&path, resources)?;
+        let (parent_model, parent_thinking) = inherited_model(&parent);
+        let (model, model_thinking) = request
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|reference| !reference.is_empty())
+            .map(split_model_reference)
+            .or_else(|| {
+                profile
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|reference| !reference.is_empty())
+                    .map(split_model_reference)
+            })
+            .map_or((parent_model, None), |(model, level)| {
+                (Some(model), level)
+            });
+        let thinking = profile
+            .get("thinking")
+            .and_then(Value::as_str)
+            .filter(|level| *level != "off")
+            .map(str::to_owned)
+            .or(model_thinking)
+            .or(parent_thinking);
+        if let Some(model) = model.as_deref()
+            && let Some((provider, model_id)) = model.split_once('/')
+        {
+            let _ = child
+                .send(&json!({"type": "set_model", "provider": provider, "modelId": model_id}))
+                .await;
+        }
+        if let Some(thinking) = thinking.as_deref() {
+            let _ = child
+                .send(&json!({"type": "set_thinking_level", "level": thinking}))
+                .await;
+        }
+        if let Some(tools) = profile.get("tools").and_then(Value::as_array) {
+            let names: Vec<&str> = tools.iter().filter_map(Value::as_str).collect();
+            if !names.is_empty() {
+                let _ = child
+                    .send(&json!({"type": "set_tools", "toolNames": names}))
+                    .await;
+            }
+        }
+
+        let profile_name = profile
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(&previous.profile)
+            .to_string();
+        let description = if request.description.trim().is_empty() {
+            previous.description.clone()
+        } else {
+            request.description.trim().to_string()
+        };
+        let run_in_background = request.run_in_background.unwrap_or(previous.run_in_background);
+        let max_turns = profile
+            .get("maxTurns")
+            .and_then(Value::as_i64)
+            .filter(|value| *value > 0);
+        let info = RunInfo {
+            session_id: id.to_string(),
+            session_path: previous.session_path.clone(),
+            parent_session_id: parent.id.clone(),
+            profile: profile_name,
+            description: description.clone(),
+            task: request.task.clone(),
+            status: RunStatus::Queued,
+            run_in_background,
+            created_at: now_iso(),
+            completed_at: None,
+            result: None,
+            error: None,
+        };
+        // The claim is one synchronous step: a second resume of this child finds
+        // it and answers, instead of prompting the same child twice.
+        {
+            let mut runs = self.runs.lock();
+            if runs.contains_key(id) {
+                return Err(anyhow!(
+                    "Subagent {id} is already running; wait for it or stop it before resuming."
+                ));
+            }
+            runs.insert(
+                id.to_string(),
+                StoredRun {
+                    info: info.clone(),
+                    runtime: child.clone(),
+                    turn_limit_reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                },
+            );
+        }
+        self.write_status(&info, RunStatus::Queued);
+        // A new description renames the child, as a spawn names it.
+        if description != previous.description {
+            let path = path.clone();
+            let name = description.clone();
+            let _ = tokio::task::spawn_blocking(move || append_session_info(&path, &name)).await;
+        }
+
+        let prompt = match profile.get("inheritContext").and_then(Value::as_bool) {
+            Some(true) => {
+                let context = inherit_parent_context(&parent.path, 12_000);
+                if context.is_empty() {
+                    request.task.clone()
+                } else {
+                    format!("{context}\n\n---\n\n{}", request.task)
+                }
+            }
+            _ => request.task.clone(),
+        };
+        let this = self.clone();
+        let task = {
+            let this = this.clone();
+            let parent = parent.clone();
+            let info = info.clone();
+            async move {
+                this.run_to_completion(parent, info, prompt, max_turns)
+                    .await;
+            }
+        };
+        if run_in_background {
+            tokio::spawn(task);
+            return Ok(info);
+        }
+        tokio::spawn(task);
+        let deadline = Instant::now() + Duration::from_millis(request.wait_ms.max(1));
+        loop {
+            if let Some(current) = this.get(&info.session_id) {
+                if current.status.is_terminal() {
+                    return Ok(current);
+                }
+            } else {
+                return Ok(info);
+            }
+            if Instant::now() >= deadline {
+                return Ok(this.get(&info.session_id).unwrap_or(info));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Stop one run the way the child's own Stop does, and wait up to
+    /// [`SUBAGENT_STOP_WAIT_MS`] for it to settle. The result is marked collected,
+    /// so no completion report follows the tool result.
+    pub async fn stop(self: &Arc<Self>, parent_id: &str, id: &str) -> Result<RunInfo> {
+        let info = self
+            .get(id)
+            .ok_or_else(|| anyhow!("Subagent not running: {id}"))?;
+        if info.status.is_terminal() {
+            return Err(anyhow!("Subagent not running: {id}"));
+        }
+        // A child of another session is not this session's to stop.
+        if !info.parent_session_id.is_empty() && info.parent_session_id != parent_id {
+            return Err(anyhow!("Subagent {id} belongs to another session."));
+        }
+        self.abort(id).await?;
+        let deadline = Instant::now() + Duration::from_millis(SUBAGENT_STOP_WAIT_MS);
+        loop {
+            let current = self.get(id).unwrap_or(info.clone());
+            if current.status.is_terminal() {
+                self.mark_consumed(&current);
+                return Ok(current);
+            }
+            if Instant::now() >= deadline {
+                return Ok(current);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 
@@ -835,6 +1081,87 @@ impl SubagentController {
             info.status = RunStatus::Interrupted;
         }
     }
+}
+
+/// A pin, naming at least one tool, none of which can write. No pin means the
+/// session follows its configured loadout, which is not a read-only decision.
+pub fn is_read_only_selection(tools: Option<&[String]>) -> bool {
+    tools.is_some_and(|names| {
+        !names.is_empty() && !names.iter().any(|name| WRITE_CAPABLE_TOOLS.contains(&name.as_str()))
+    })
+}
+
+/// A profile's tools: its own list, or the defaults a profile without one
+/// leaves a child with (which can write).
+fn profile_tools(profile: &Value) -> Vec<String> {
+    match profile.get("tools").and_then(Value::as_array) {
+        Some(list) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        None => DEFAULT_CHILD_TOOLS.iter().map(|name| (*name).to_string()).collect(),
+    }
+}
+
+/// Refuse a child whose tools can write while the parent's pin is read-only:
+/// the child would do what the pin keeps the parent from doing.
+fn refuse_write_capable_child(parent: &SessionRuntime, profile: &Value) -> Result<()> {
+    // The pin is the decision; without one the session follows its configured
+    // loadout, which is the same list the harness resolves at open.
+    let selection = crate::agent::harness_backend::stored_tool_selection(&parent.path)
+        .unwrap_or_else(|| crate::prompt::default_tool_names(&parent.config, &parent.cwd));
+    if !is_read_only_selection(Some(&selection)) {
+        return Ok(());
+    }
+    let writing: Vec<String> = profile_tools(profile)
+        .into_iter()
+        .filter(|name| WRITE_CAPABLE_TOOLS.contains(&name.as_str()))
+        .collect();
+    if writing.is_empty() {
+        return Ok(());
+    }
+    let name = profile
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("general-purpose");
+    Err(anyhow!(
+        "This session uses a read-only tool selection, so it cannot run the \"{name}\" subagent, whose tools can change files or run commands ({}). Use a read-only profile such as \"explore\" or \"plan\", or switch the session to a preset that allows changes.",
+        writing.join(", ")
+    ))
+}
+
+/// The parent's current model and thinking level, so a child whose profile and
+/// call name neither runs on what the parent runs on. A session that is not
+/// open has no live state: its file's last model change and thinking level are
+/// what it would run with, and neither is guessed from a default.
+fn inherited_model(parent: &SessionRuntime) -> (Option<String>, Option<String>) {
+    if let Some(state) = parent.live_state() {
+        let model = state.get("model").and_then(|model| {
+            let provider = model.get("provider").and_then(Value::as_str)?;
+            let id = model.get("id").and_then(Value::as_str)?;
+            Some(format!("{provider}/{id}"))
+        });
+        let thinking = state
+            .get("thinkingLevel")
+            .and_then(Value::as_str)
+            .filter(|level| *level != "off")
+            .map(str::to_owned);
+        return (model, thinking);
+    }
+    let entries = parent.entries_snapshot();
+    let (thinking, model) = crate::session::session_settings(&entries, None);
+    let reference = model.map(|model| format!("{}/{}", model.provider, model.model_id));
+    (reference, Some(thinking).filter(|level| level != "off"))
+}
+
+/// `provider/model:level`, as pi's `--model` reads it: the whole reference is
+/// tried as a model first, and a suffix that is no level stays part of the id.
+fn split_model_reference(reference: &str) -> (String, Option<String>) {
+    let reference = reference.trim();
+    if let Some((model, suffix)) = reference.rsplit_once(':')
+        && !model.is_empty()
+        && THINKING_LEVELS.contains(&suffix.trim())
+    {
+        return (model.to_string(), Some(suffix.trim().to_string()));
+    }
+    (reference.to_string(), None)
 }
 
 fn resolve_profile(config: &Config, cwd: &Path, name: &str) -> Result<Value> {
@@ -1383,6 +1710,261 @@ mod tests {
         );
         assert!(resolve_profile(&config, &cwd, "nope").is_err());
     }
+
+    fn run_info(id: &str, parent: &str, status: RunStatus, path: &str) -> RunInfo {
+        RunInfo {
+            session_id: id.into(),
+            session_path: path.into(),
+            parent_session_id: parent.into(),
+            profile: "explore".into(),
+            description: "look".into(),
+            task: "t".into(),
+            status,
+            run_in_background: false,
+            created_at: "now".into(),
+            completed_at: None,
+            result: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn a_pin_without_write_tools_is_read_only() {
+        let pin = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect::<Vec<_>>();
+        assert!(is_read_only_selection(Some(&pin(&["read", "grep", "find", "ls"]))));
+        assert!(!is_read_only_selection(Some(&pin(&["read", "bash"]))));
+        assert!(!is_read_only_selection(Some(&pin(&["read", "powershell"]))));
+        // No pin, or an empty one: the session follows its loadout.
+        assert!(!is_read_only_selection(None));
+        assert!(!is_read_only_selection(Some(&pin(&[]))));
+    }
+
+    #[test]
+    fn a_model_reference_carries_its_thinking_level() {
+        assert_eq!(
+            split_model_reference("local/qwen3:8b"),
+            ("local/qwen3:8b".to_string(), None)
+        );
+        assert_eq!(
+            split_model_reference("openai/gpt-5:high"),
+            ("openai/gpt-5".to_string(), Some("high".to_string()))
+        );
+        // A trailing level is a level even without a provider: `qwen3:8b` is an
+        // id, its `:low` suffix is not part of it.
+        assert_eq!(
+            split_model_reference("gpt-5:high"),
+            ("gpt-5".to_string(), Some("high".to_string()))
+        );
+        assert_eq!(
+            split_model_reference("qwen3:8b:low"),
+            ("qwen3:8b".to_string(), Some("low".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_read_only_pin_refuses_a_writable_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let path = crate::session::create_session_file(&config, &cwd).unwrap();
+        let registry = Arc::new(AgentRegistry::new(
+            config.clone(),
+            Arc::new(crate::file_access::AllowedRoots::new()),
+        ));
+        let parent = registry.open_path(&path).unwrap();
+        let writable = json!({"name": "general-purpose", "tools": ["read", "bash", "edit", "write"]});
+        let readonly = json!({"name": "explore", "tools": ["read", "grep", "find", "ls"]});
+        // A session that never pinned follows settings.json, which allows writes.
+        assert!(refuse_write_capable_child(&parent, &writable).is_ok());
+
+        append_lines(
+            &path,
+            &[custom_entry(
+                "pi-star:tool-selection",
+                json!({"version": 1, "tools": ["read", "grep", "find", "ls"]}),
+            )],
+        )
+        .unwrap();
+        let error = refuse_write_capable_child(&parent, &writable).unwrap_err().to_string();
+        assert!(error.contains("read-only tool selection"), "{error}");
+        assert!(error.contains("\"general-purpose\""), "{error}");
+        assert!(error.contains("bash, edit, write"), "{error}");
+        // A read-only profile still runs, and so does one without a tools list
+        // only while the parent may write.
+        assert!(refuse_write_capable_child(&parent, &readonly).is_ok());
+        let unnamed = json!({"name": "custom"});
+        assert!(refuse_write_capable_child(&parent, &unnamed).is_err());
+    }
+
+    #[test]
+    fn a_closed_session_still_offers_its_recorded_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let path = crate::session::create_session_file(&config, &cwd).unwrap();
+        let model_change = new_entry(
+            "model_change",
+            None,
+            [
+                ("provider".to_string(), Value::String("local".into())),
+                ("modelId".to_string(), Value::String("qwen3:8b".into())),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        // The branch slice follows parent ids, so the level change chains onto
+        // the model change as a session's entries do.
+        let model_change_id = model_change["id"].as_str().unwrap_or("").to_string();
+        let thinking = new_entry(
+            "thinking_level_change",
+            Some(&model_change_id),
+            [("thinkingLevel".to_string(), Value::String("high".into()))]
+                .into_iter()
+                .collect(),
+        );
+        append_lines(&path, &[model_change, thinking]).unwrap();
+        let registry = Arc::new(AgentRegistry::new(
+            config.clone(),
+            Arc::new(crate::file_access::AllowedRoots::new()),
+        ));
+        let parent = registry.open_path(&path).unwrap();
+        // The harness never opened, so nothing is read from a live default.
+        assert!(parent.live_state().is_none());
+        assert_eq!(
+            inherited_model(&parent),
+            (Some("local/qwen3:8b".to_string()), Some("high".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_configured_read_only_loadout_refuses_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        std::fs::create_dir_all(&config.agent_dir).unwrap();
+        std::fs::write(
+            config.settings_path(),
+            r#"{"defaultTools":["read","grep","find","ls"]}"#,
+        )
+        .unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let path = crate::session::create_session_file(&config, &cwd).unwrap();
+        let registry = Arc::new(AgentRegistry::new(
+            config.clone(),
+            Arc::new(crate::file_access::AllowedRoots::new()),
+        ));
+        let parent = registry.open_path(&path).unwrap();
+        let writable = json!({"name": "general-purpose", "tools": ["read", "bash"]});
+        let readonly = json!({"name": "explore", "tools": ["read", "grep", "find", "ls"]});
+        assert!(refuse_write_capable_child(&parent, &writable).is_err());
+        assert!(refuse_write_capable_child(&parent, &readonly).is_ok());
+    }
+
+    #[tokio::test]
+    async fn stop_refuses_an_idle_id_and_another_sessions_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let registry = Arc::new(AgentRegistry::new(
+            config.clone(),
+            Arc::new(crate::file_access::AllowedRoots::new()),
+        ));
+        let controller = SubagentController::new(registry, config, 4);
+        let unknown = controller.stop("parent", "nope").await.unwrap_err();
+        assert!(unknown.to_string().contains("Subagent not running"));
+
+        // A live run of another parent is not this session's to stop.
+        let path = dir.path().join("child.jsonl");
+        write_session(
+            &path,
+            &[json!({"type":"session","id":"child","timestamp":"t","cwd":dir.path()})],
+        );
+        let child = controller
+            .registry
+            .open_path(&path)
+            .expect("open the child session");
+        controller.runs.lock().insert(
+            "child".into(),
+            StoredRun {
+                info: run_info("child", "someone-else", RunStatus::Running, &path.to_string_lossy()),
+                runtime: child,
+                turn_limit_reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            },
+        );
+        let foreign = controller.stop("parent", "child").await.unwrap_err();
+        assert!(foreign.to_string().contains("belongs to another session"));
+        controller.runs.lock().remove("child");
+    }
+
+    #[tokio::test]
+    async fn resume_refuses_an_unknown_id_a_missing_file_and_a_live_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let parent_path = crate::session::create_session_file(&config, &cwd).unwrap();
+        let registry = Arc::new(AgentRegistry::new(
+            config.clone(),
+            Arc::new(crate::file_access::AllowedRoots::new()),
+        ));
+        let controller = SubagentController::new(registry.clone(), config, 4);
+        let parent = registry.open_path(&parent_path).unwrap();
+        let request = || StartRequest {
+            profile: "explore".into(),
+            task: "next".into(),
+            description: "again".into(),
+            run_in_background: None,
+            model: None,
+            wait_ms: 1000,
+        };
+        let unknown = controller
+            .resume(parent.clone(), "nope", request())
+            .await
+            .unwrap_err();
+        assert!(unknown.to_string().contains("Subagent not found"));
+
+        // A settled run whose session file was removed cannot be resumed.
+        controller.runs.lock().insert(
+            "gone".into(),
+            StoredRun {
+                info: run_info(
+                    "gone",
+                    &parent.id,
+                    RunStatus::Completed,
+                    &dir.path().join("missing.jsonl").to_string_lossy(),
+                ),
+                runtime: parent.clone(),
+                turn_limit_reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            },
+        );
+        let missing = controller
+            .resume(parent.clone(), "gone", request())
+            .await
+            .unwrap_err();
+        assert!(missing.to_string().contains("session file is missing"), "{missing}");
+        controller.runs.lock().remove("gone");
+
+        // Two parallel resumes: whichever claims the child first wins, and the
+        // other is answered instead of prompting the same child twice.
+        controller.runs.lock().insert(
+            "busy".into(),
+            StoredRun {
+                info: run_info("busy", &parent.id, RunStatus::Running, &parent_path.to_string_lossy()),
+                runtime: parent.clone(),
+                turn_limit_reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            },
+        );
+        let busy = controller
+            .resume(parent, "busy", request())
+            .await
+            .unwrap_err();
+        assert!(busy.to_string().contains("is running"), "{busy}");
+        controller.runs.lock().remove("busy");
+    }
 }
 
 #[cfg(test)]
@@ -1533,5 +2115,4 @@ mod resource_tests {
         let small = inherit_parent_context(&path, "recent answer".len() + 16);
         assert!(small.contains("recent answer"));
         assert!(!small.contains("old question"));
-    }
-}
+    }}

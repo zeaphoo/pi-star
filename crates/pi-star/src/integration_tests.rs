@@ -4018,6 +4018,13 @@ async fn pi_rpc_backend_full_e2e_with_fake_model() {
             .iter()
             .any(|tool| tool["name"] == "get_subagent_result")
     );
+    assert!(
+        tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "stop_subagent")
+    );
     let mut events = session.subscribe();
     let response = session
         .send(&json!({"type": "prompt", "message": "Use the bash tool for the E2E"}))

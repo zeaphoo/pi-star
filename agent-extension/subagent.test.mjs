@@ -4,7 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { resolveExtensionArg, resolvePiInvocation } from "./subagent.js";
+import {
+    childArguments,
+    isReadOnlySelection,
+    parentModelReference,
+    pinnedTools,
+    readOnlyParentTools,
+    refuseWriteCapableChild,
+    registerSubagentTools,
+    resolveExtensionArg,
+    resolvePiInvocation,
+} from "./subagent.js";
 import piStarSubagentChild from "./subagent-child.js";
 
 const args = ["--mode", "rpc", "--session-id", "child"];
@@ -251,5 +261,211 @@ test("a profile's extensions list resolves an installed package by name", () => 
         if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
         else process.env.PI_CODING_AGENT_DIR = previous;
         rmSync(root, { recursive: true, force: true });
+    }
+});
+
+// ── Read-only parents, model inheritance, resume and stop ──────────────────
+
+const selectionEntry = (tools) => ({
+    type: "custom",
+    customType: "pi-star:tool-selection",
+    data: { version: 1, tools },
+});
+
+test("a pin without write-capable tools is a read-only selection", () => {
+    assert.equal(isReadOnlySelection(["read", "grep", "find", "ls"]), true);
+    assert.equal(isReadOnlySelection(["read", "bash"]), false);
+    assert.equal(isReadOnlySelection(["read", "powershell"]), false);
+    // No pin, or an empty one, is not read-only: the session follows its loadout.
+    assert.equal(isReadOnlySelection(undefined), false);
+    assert.equal(isReadOnlySelection([]), false);
+});
+
+test("the newest tool selection wins, and a cleared one pins nothing", () => {
+    const ctx = { sessionManager: { getEntries: () => [selectionEntry(["read", "bash"]), selectionEntry(["read", "ls"])] } };
+    assert.deepEqual(pinnedTools(ctx), ["read", "ls"]);
+    const cleared = {
+        sessionManager: {
+            getEntries: () => [selectionEntry(["read"]), { type: "custom", customType: "pi-star:tool-selection", data: { version: 1, cleared: true } }],
+        },
+    };
+    assert.equal(pinnedTools(cleared), undefined);
+    assert.equal(pinnedTools(undefined), undefined);
+});
+
+test("a read-only parent refuses a child that can write, and runs a read-only one", () => {
+    const ctx = { sessionManager: { getEntries: () => [selectionEntry(["read", "grep", "find", "ls"])] } };
+    const pi = { getActiveTools: () => ["read"] };
+    assert.throws(
+        () => refuseWriteCapableChild(ctx, { name: "general-purpose", tools: ["read", "bash", "edit", "write"] }, pi),
+        /read-only tool selection.*"general-purpose".*"explore" or "plan"/s,
+    );
+    // A profile with no tools list would get write tools, so it is refused too.
+    assert.throws(
+        () => refuseWriteCapableChild(ctx, { name: "custom", tools: undefined }, pi),
+        /read-only tool selection/,
+    );
+    assert.doesNotThrow(() => refuseWriteCapableChild(ctx, { name: "explore", tools: ["read", "grep", "find", "ls"] }, pi));
+    // Without a read-only pin nothing is refused.
+    const writable = { getActiveTools: () => ["read", "bash"] };
+    assert.doesNotThrow(() => refuseWriteCapableChild({ sessionManager: { getEntries: () => [] } }, { name: "general-purpose" }, writable));
+});
+
+test("a parent that never pinned its tools is read-only when it can only read", () => {
+    const ctx = { sessionManager: { getEntries: () => [] } };
+    const general = { name: "general-purpose", tools: ["read", "bash"] };
+    // A child spawned with `--tools read,grep` has no pin: its active set decides.
+    assert.throws(
+        () => refuseWriteCapableChild(ctx, general, { getActiveTools: () => ["read", "grep", "find", "ls"] }),
+        /read-only tool selection/,
+    );
+    // A configured loadout that can write, or one this code cannot classify, runs.
+    assert.doesNotThrow(() => refuseWriteCapableChild(ctx, general, { getActiveTools: () => ["read", "bash"] }));
+    assert.doesNotThrow(() => refuseWriteCapableChild(ctx, general, { getActiveTools: () => ["read", "mcp__github__create_issue"] }));
+    assert.equal(readOnlyParentTools(ctx, { getActiveTools: () => [] }), undefined);
+    // A writable pin wins over a read-only active set.
+    const pinned = { sessionManager: { getEntries: () => [selectionEntry(["read", "bash"])] } };
+    assert.equal(readOnlyParentTools(pinned, { getActiveTools: () => ["read", "grep"] }), undefined);
+});
+
+test("a child without a model of its own runs on the parent's", () => {
+    assert.equal(parentModelReference({ model: { provider: "anthropic", id: "claude-sonnet-4" } }), "anthropic/claude-sonnet-4");
+    assert.equal(parentModelReference({}), undefined);
+    assert.equal(parentModelReference(undefined), undefined);
+
+    const profile = { name: "explore", tools: ["read"], loadSkills: false, loadExtensions: false, mcp: "off", promptMode: "append" };
+    const run = { id: "child", description: "look", parentSessionId: "p", parentSessionPath: "/p.jsonl" };
+    const flags = (argv) => {
+        const model = argv.indexOf("--model");
+        const thinking = argv.indexOf("--thinking");
+        return { model: model >= 0 ? argv[model + 1] : undefined, thinking: thinking >= 0 ? argv[thinking + 1] : undefined };
+    };
+    // The parent's model and thinking level are the fallbacks.
+    const inherited = flags(childArguments({ profile, run, sessionPath: "/child.jsonl", model: "openai/gpt-5", thinking: "high" }));
+    assert.deepEqual(inherited, { model: "openai/gpt-5", thinking: "high" });
+    // The profile's own choices win over the parent's.
+    const own = flags(childArguments({ profile: { ...profile, model: "local/qwen3:8b", thinking: "low" }, run, model: "openai/gpt-5", thinking: "high" }));
+    assert.deepEqual(own, { model: "local/qwen3:8b", thinking: "low" });
+    // The call's own reference wins over both.
+    const called = flags(childArguments({ profile: { ...profile, model: "local/qwen3:8b" }, run, params: { model: "openai/gpt-5" }, model: "anthropic/x", thinking: "high" }));
+    assert.equal(called.model, "openai/gpt-5");
+});
+
+test("a resumed child opens its existing session file instead of creating one", () => {
+    const profile = { name: "explore", tools: ["read"], loadSkills: false, loadExtensions: false, mcp: "off", promptMode: "append" };
+    const run = { id: "child", description: "look", parentSessionId: "p", parentSessionPath: "/p.jsonl" };
+    const fresh = childArguments({ profile, run });
+    assert.deepEqual(fresh.slice(0, 2), ["--mode", "rpc"]);
+    assert.equal(fresh[2], "--session-id");
+    assert.equal(fresh[3], "child");
+    const resumed = childArguments({ profile, run, sessionPath: "/sessions/child.jsonl" });
+    assert.equal(resumed[2], "--session");
+    assert.equal(resumed[3], "/sessions/child.jsonl");
+    assert.equal(resumed.includes("--session-id"), false);
+});
+
+/** The tool map a fake `pi` hands back, for tools that need a session. */
+function fakePi(agent, settings) {
+    const tools = new Map();
+    const pi = {
+        on() {},
+        sendMessage() {},
+        getActiveTools: () => ["read"],
+        registerTool: (tool) => tools.set(tool.name, tool),
+    };
+    return { pi, tools, agent, settings };
+}
+
+function registerInTempAgent() {
+    const root = mkdtempSync(join(tmpdir(), "pi-star-subagent-tools-"));
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    const agent = join(root, "agent");
+    mkdirSync(join(agent, "agents"), { recursive: true });
+    writeFileSync(join(agent, "agents", "settings.json"), JSON.stringify({ builtInEnabled: true }));
+    process.env.PI_CODING_AGENT_DIR = agent;
+    const sessionFile = join(root, "parent.jsonl");
+    writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "parent", cwd: root })}\n`);
+    return { root, agent, sessionFile, restore: () => (previous === undefined ? delete process.env.PI_CODING_AGENT_DIR : (process.env.PI_CODING_AGENT_DIR = previous)) };
+}
+
+test("stop_subagent refuses another session's child and an idle id", async () => {
+    const { pi, tools, agent, settings } = fakePi();
+    const env = registerInTempAgent();
+    try {
+        registerSubagentTools(pi);
+        assert.ok(tools.has("stop_subagent"));
+        const ctx = { sessionManager: { getFile: () => env.sessionFile, getSessionFile: () => env.sessionFile, getEntries: () => [] } };
+        const unknown = await tools.get("stop_subagent").execute("call", { agent_id: "nope" }, undefined, () => {}, ctx);
+        assert.equal(unknown.isError, true);
+        assert.match(unknown.content[0].text, /Subagent not running: nope/);
+
+        // A live run of another parent is not this session's to stop.
+        const runs = globalThis[Symbol.for("pi-star.subagent.runs")] ?? new Map();
+        globalThis[Symbol.for("pi-star.subagent.runs")] = runs;
+        runs.set("foreign", { id: "foreign", parentSessionId: "someone-else", status: "running", proc: { stdin: { write() {} } } });
+        const foreign = await tools.get("stop_subagent").execute("call", { agent_id: "foreign" }, undefined, () => {}, ctx);
+        assert.equal(foreign.isError, true);
+        assert.match(foreign.content[0].text, /belongs to another session/);
+        runs.delete("foreign");
+    } finally {
+        env.restore();
+        rmSync(env.root, { recursive: true, force: true });
+        void agent;
+        void settings;
+    }
+});
+
+test("resuming an id that finds nothing names the session's own subagents", async () => {
+    const { pi, tools } = fakePi();
+    const env = registerInTempAgent();
+    try {
+        registerSubagentTools(pi);
+        const ctx = {
+            sessionManager: {
+                getFile: () => env.sessionFile,
+                getSessionFile: () => env.sessionFile,
+                getEntries: () => [],
+            },
+        };
+        const result = await tools.get("Agent").execute("call", { prompt: "keep going", description: "again", resume: "missing" }, undefined, () => {}, ctx);
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /Subagent not found: missing/);
+    } finally {
+        env.restore();
+        rmSync(env.root, { recursive: true, force: true });
+    }
+});
+
+test("two resumes of one child cannot both prompt it", async () => {
+    const { pi, tools } = fakePi();
+    const env = registerInTempAgent();
+    const runs = globalThis[Symbol.for("pi-star.subagent.runs")] ?? new Map();
+    globalThis[Symbol.for("pi-star.subagent.runs")] = runs;
+    try {
+        registerSubagentTools(pi);
+        const ctx = { sessionManager: { getFile: () => env.sessionFile, getSessionFile: () => env.sessionFile, getEntries: () => [] } };
+        // A settled run whose session file is gone cannot be resumed at all.
+        globalThis[Symbol.for("pi-star.subagent.settled")] = new Map([["gone", {
+            id: "gone", parentSessionId: "parent", parentSessionPath: env.sessionFile, profile: "explore",
+            description: "gone", status: "completed", completedAt: "t", path: join(env.root, "missing.jsonl"),
+            assistantMessages: [], waiters: [],
+        }]]);
+        const missingFile = await tools.get("Agent").execute("call", { prompt: "next", description: "again", resume: "gone" }, undefined, () => {}, ctx);
+        assert.equal(missingFile.isError, true);
+        assert.match(missingFile.content[0].text, /session file is missing/);
+
+        // A child already running answers the same way, before anything is spawned.
+        runs.set("busy", {
+            id: "busy", parentSessionId: "parent", parentSessionPath: env.sessionFile, profile: "explore",
+            description: "busy", status: "running", path: env.sessionFile, assistantMessages: [], waiters: [],
+        });
+        const busy = await tools.get("Agent").execute("call", { prompt: "next", description: "again", resume: "busy" }, undefined, () => {}, ctx);
+        assert.equal(busy.isError, true);
+        assert.match(busy.content[0].text, /is running/);
+        runs.delete("busy");
+    } finally {
+        globalThis[Symbol.for("pi-star.subagent.settled")] = new Map();
+        env.restore();
+        rmSync(env.root, { recursive: true, force: true });
     }
 });

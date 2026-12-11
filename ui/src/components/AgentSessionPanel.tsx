@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { countRunningSubagents } from "@/lib/session-family";
+import { canDeleteSubagent, countRunningSubagents } from "@/lib/session-family";
 import type { SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
@@ -18,6 +18,8 @@ interface Props {
   openSubagentSessionId: string | null;
   /** Opens a subagent's read-only transcript dialog, or closes it when it shows this one. */
   onToggleSubagentTab: (sessionId: string, label: string) => void;
+  /** Deletes a settled subagent's session; the panel asks first. */
+  onDeleteSubagent: (session: SessionInfo) => void;
 }
 
 const STATS_POLL_MS = 3000;
@@ -174,6 +176,7 @@ function AgentRow({
   onSelect,
   tabShown,
   onToggleTab,
+  onDelete,
 }: {
   session: SessionInfo;
   main?: boolean;
@@ -183,6 +186,8 @@ function AgentRow({
   onSelect: () => void;
   tabShown?: boolean;
   onToggleTab?: () => void;
+  /** Only a settled subagent has one: a run still in progress is not deleted. */
+  onDelete?: () => void;
 }) {
   const { locale, t } = useI18n();
   const relation = session.relation?.kind === "subagent" ? session.relation : null;
@@ -288,13 +293,34 @@ function AgentRow({
           </svg>
         </button>
       )}
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          title={t("agentSwitcher.deleteTitle")}
+          aria-label={t("agentSwitcher.delete")}
+          style={{ width: 36, display: "grid", placeItems: "center", border: "none", background: "none", color: "var(--text-muted)", cursor: "pointer", flexShrink: 0 }}
+          onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--danger)"; }}
+          onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+          </svg>
+        </button>
+      )}
     </div>
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentSessionId, onToggleSubagentTab }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentSessionId, onToggleSubagentTab, onDeleteSubagent }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
+  const askDelete = (session: SessionInfo) => {
+    const relation = session.relation?.kind === "subagent" ? session.relation : null;
+    const name = relation?.description || sessionTitle(session);
+    if (!window.confirm(t("agentSwitcher.deleteConfirm", { name }))) return;
+    onDeleteSubagent(session);
+  };
   const sortedSubagents = useMemo(() => [...subagents].sort((a, b) => {
     const aRunning = runningSessionIds.has(a.id);
     const bRunning = runningSessionIds.has(b.id);
@@ -403,6 +429,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
               usage={usage[session.id]}
               onSelect={() => onSelectSession(session)}
               tabShown={openSubagentSessionId === session.id}
+              onDelete={canDeleteSubagent(session, runningSessionIds) ? () => askDelete(session) : undefined}
               onToggleTab={() => {
                 const relation = session.relation?.kind === "subagent" ? session.relation : null;
                 onToggleSubagentTab(session.id, relation?.description || relation?.profile || sessionTitle(session));

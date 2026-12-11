@@ -11,9 +11,14 @@
 ### Added
 
 - **Korean and Russian interface** — the interface now speaks 한국어 and Русский as well: the language list offers both, the browser's own language picks one on first run, and a saved choice survives a reload. Their wording comes from Pi Web's translations where the two products share a string, and from this release where they do not.
+- **Deleting a finished sub-agent** — a settled row in the Agents panel has Delete, with the sidebar's confirmation; a run still in progress has none, since its session file is what the run writes. The chat showing it goes back to the parent and its transcript tab closes.
+- **Stopping a sub-agent** — the model has `stop_subagent`, so it can end a queued or running child it started instead of waiting it out: the child stops the way its own Stop does, no completion report follows, and the session stays for `resume`.
+- **Resuming a sub-agent** — `Agent` takes `resume`, continuing a settled child on its own session, profile, model and context with a new task. Two resumes of one child cannot both prompt it: the first claims it and the second is told it is already running.
 
 ### Changed
 
+- **A sub-agent runs on its parent's model** — a child whose profile and call name no model now runs on the model and thinking level its parent is using, and a `provider/model:level` reference carries that level. Before, it fell back to the configured default, so a session switched to another model delegated to a different one.
+- **A read-only session cannot delegate a write** — a session whose tools can only read refuses a sub-agent whose profile gives it `bash`, `powershell`, `edit` or `write`, so the restriction cannot be handed off; `explore` and `plan` still run, and so does any child of a session that may write.
 - **Kept file tabs** — the three files shown most recently in the code view and the artifacts pane keep their viewer mounted while another tab is on screen, so going back is instant and a large file is not read again. Files that play (audio and video) are never kept, and a hidden viewer stops watching its file until it is shown again.
 - **One bar height** — every bar in the window (the chat's top bar, the session sidebar's header, file tabs, the Git tabs and their diff tabs, the terminal's toolbar and the right panel's header) is now the same height, 36px on a desktop and 44px on a touch screen, and that height includes its separating line. Bars beside each other end on the same pixel, at any window size and in both touch layouts.
 - **Fewer dividers** — a vertical line now marks where one block ends and the next begins instead of surrounding every button: the lines between neighbouring buttons in the top bar, in the session sidebar's header, in the right panel's header are gone, and so is the line under the file count above a list of changes.
@@ -29,10 +34,15 @@
 
 **新增**
 
+- **删除已结束的子代理**：Agents 面板里已结束的子代理行有「删除」，沿用侧栏的确认；仍在运行的行没有，因为运行的正是那个会话文件。正在查看它的对话会退回父会话，它的记录标签也会关掉。
+- **停止子代理**：模型多了 `stop_subagent`，可以结束自己启动的排队中或运行中的子代理，而不必干等：子代理按它自己的「停止」结束，之后不会再补一条完成报告，会话保留以便 `resume` 继续。
+- **继续子代理**：`Agent` 新增 `resume`，在已结束的子代理自己的会话、profile、模型和上下文上继续一个新任务。同一个子代理被并行 resume 两次时只有一次生效，另一次会被告知它已在运行。
 - **韩语与俄语界面**：界面现在也支持 한국어 和 Русский：语言列表里可以选，首次运行会跟随浏览器语言，已保存的选择在重新加载后保留。两个产品共有的文案沿用 Pi Web 的翻译，其余为本次新增。
 
 **变更**
 
+- **子代理跑在父会话的模型上**：profile 和调用都没指定模型时，子代理现在用父会话当前的模型和思考等级，`provider/model:level` 这种写法会把等级一起带上。此前它会退回配置里的默认模型，于是切到别的模型的会话会派给另一个模型。
+- **只读会话不能派出写操作**：只能读的会话（工具只有读的）会拒绝工具能写的子代理，限制不会被转交出去；`explore`、`plan` 依然可用，能写的会话派任何子代理也照旧。
 - **保留文件标签**：代码视图和文件面板里最近显示的三个文件，切走后视图仍然挂在后台，切回来是瞬间的，大文件不会重读一遍。音频、视频这类会播放的文件不保留；被隐藏的标签也不再监听文件变化，直到它重新显示。
 - **统一 bar 高度**：窗口里的每一根 bar（对话顶栏、侧栏头部、文件标签、Git 标签和 diff 标签、终端工具栏、右侧面板头部）现在是同一个高度，桌面 36px、触屏 44px，且这个高度包含它自己的分隔线。并排的 bar 在任何窗口尺寸、两种触控布局下都收在同一像素上。
 - **更少的竖线**：竖线只标出一个区块的结束和下一个区块的开始，不再围着每个按钮画：顶栏、侧栏头部、右侧面板头部里相邻按钮之间的线，以及变更列表上方文件计数下的横线，都已去掉。

@@ -260,6 +260,12 @@ impl SessionRuntime {
             .unwrap_or(false)
     }
 
+    /// The open harness's state, else `None`: a session that never started has
+    /// no live model or thinking level, only what its file recorded.
+    pub fn live_state(&self) -> Option<Value> {
+        self.harness.get().map(|harness| harness.state_json(false))
+    }
+
     pub fn entries_snapshot(&self) -> Vec<Value> {
         read_session(&self.path)
             .map(|session| session.entries)

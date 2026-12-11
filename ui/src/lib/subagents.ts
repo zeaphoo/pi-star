@@ -15,7 +15,7 @@ import type { SessionEntry, SubagentSessionStatus } from "./types";
 export const SUBAGENT_META_TYPE = "pi-star:subagent";
 export const SUBAGENT_STATUS_TYPE = "pi-star:subagent-status";
 export const SUBAGENT_RESULT_TYPE = "pi-star:subagent-result";
-export const SUBAGENT_CONTROL_TOOL_NAMES = ["Agent", "get_subagent_result", "steer_subagent"] as const;
+export const SUBAGENT_CONTROL_TOOL_NAMES = ["Agent", "get_subagent_result", "steer_subagent", "stop_subagent"] as const;
 
 export type SubagentStatus = SubagentSessionStatus;
 export type SubagentCodemode = "inherit" | "on" | "off";

@@ -227,7 +227,12 @@ impl HarnessBackend {
         // them on first. An explicit tool selection still wins.
         let mut visible_tools: Vec<String> = visible_tools;
         if !has_explicit_selection && crate::settings::subagent_settings(config).built_in_enabled {
-            for name in ["subagent", "get_subagent_result", "steer_subagent"] {
+            for name in [
+                "subagent",
+                "get_subagent_result",
+                "steer_subagent",
+                "stop_subagent",
+            ] {
                 if tool_names.iter().any(|known| known == name)
                     && !visible_tools.iter().any(|known| known == name)
                 {
@@ -1210,7 +1215,7 @@ fn visible_tool_names(names: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn stored_tool_selection(path: &Path) -> Option<Vec<String>> {
+pub(crate) fn stored_tool_selection(path: &Path) -> Option<Vec<String>> {
     let session = read_session(path).ok()?;
     for entry in session.entries.iter().rev() {
         if entry.get("type").and_then(Value::as_str) != Some("custom")
@@ -1291,6 +1296,10 @@ async fn build_tools(
             parent_path.to_path_buf(),
         ))));
         tools.push(HarnessTool::new(Arc::new(SteerSubagentTool::new(
+            registry.clone(),
+            parent_path.to_path_buf(),
+        ))));
+        tools.push(HarnessTool::new(Arc::new(StopSubagentTool::new(
             registry,
             parent_path.to_path_buf(),
         ))));
@@ -1458,6 +1467,10 @@ impl AgentToolRs {
                         "model": {
                             "type": "string",
                             "description": "Optional provider/model override."
+                        },
+                        "resume": {
+                            "type": "string",
+                            "description": "Settled subagent session ID to continue: its profile, model and context are kept, and the prompt becomes its next task."
                         }
                     },
                     "required": ["prompt", "description"]
@@ -1500,6 +1513,12 @@ impl AgentTool for AgentToolRs {
         }
         let controller = self.base.controller()?;
         let parent = self.base.parent().await?;
+        let resume = params
+            .get("resume")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned);
         let wait_ms = params
             .get("wait_timeout")
             .and_then(Value::as_f64)
@@ -1525,10 +1544,11 @@ impl AgentTool for AgentToolRs {
                 .map(str::to_owned),
             wait_ms,
         };
-        let info = controller
-            .start(parent, request)
-            .await
-            .map_err(|error| AgentError::tool(error.to_string()))?;
+        let info = match resume {
+            Some(id) => controller.resume(parent, &id, request).await,
+            None => controller.start(parent, request).await,
+        }
+        .map_err(|error| AgentError::tool(error.to_string()))?;
         let text = info.final_text();
         let mut details = info.details();
         if info.run_in_background {
@@ -1744,6 +1764,87 @@ impl AgentTool for SteerSubagentTool {
                 text_signature: None,
             })],
             details: Value::Null,
+            usage: None,
+            added_tool_names: Vec::new(),
+            terminate: false,
+        })
+    }
+}
+
+struct StopSubagentTool {
+    schema: Tool,
+    base: SubagentToolBase,
+}
+
+impl StopSubagentTool {
+    fn new(registry: Weak<AgentRegistry>, parent_path: PathBuf) -> Self {
+        Self {
+            schema: Tool {
+                name: "stop_subagent".into(),
+                description: "Stop a queued or running subagent this session started. Waits up to 60 seconds for the run to settle, and marks the result collected so no completion report follows it. The child's session is kept: `subagent` with `resume` continues it.".into(),
+                parameters: Schema::new(json!({
+                    "type": "object",
+                    "properties": {
+                        "agent_id": {
+                            "type": "string",
+                            "description": "Subagent session ID."
+                        }
+                    },
+                    "required": ["agent_id"]
+                })),
+                constrained_sampling: None,
+            },
+            base: SubagentToolBase {
+                registry,
+                parent_path,
+            },
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl AgentTool for StopSubagentTool {
+    fn schema(&self) -> &Tool {
+        &self.schema
+    }
+
+    fn label(&self) -> &str {
+        "stop_subagent"
+    }
+
+    async fn execute(
+        &self,
+        _tool_call_id: &str,
+        params: Value,
+        _signal: tokio_util::sync::CancellationToken,
+        _on_update: Arc<dyn Fn(pi_star_agent::types::ToolResultPartial) + Send + Sync>,
+    ) -> Result<AgentToolResult, AgentError> {
+        let id = params
+            .get("agent_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if id.is_empty() {
+            return Err(AgentError::tool("agent_id is required"));
+        }
+        let controller = self.base.controller()?;
+        let parent = self.base.parent().await?;
+        let info = controller
+            .stop(&parent.id, &id)
+            .await
+            .map_err(|error| AgentError::tool(error.to_string()))?;
+        let text = info.final_text();
+        if info.status == crate::subagent_runtime::RunStatus::Failed {
+            return Err(AgentError::tool(text));
+        }
+        Ok(AgentToolResult {
+            content: vec![TextContentOrImage::Text(TextContent {
+                kind: Default::default(),
+                text,
+                text_signature: None,
+            })],
+            details: info.details(),
             usage: None,
             added_tool_names: Vec::new(),
             terminate: false,
@@ -2063,6 +2164,7 @@ mod tests {
         assert!(names.contains(&"read"));
         assert!(names.contains(&"bash"));
         assert!(names.contains(&"subagent"));
+        assert!(names.contains(&"stop_subagent"));
         assert!(!names.iter().any(|name| name.starts_with("mcp__")));
 
         let mut events = backend.subscribe();

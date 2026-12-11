@@ -22,6 +22,17 @@ const REPORTS_KEY = Symbol.for("pi-star.subagent.reports");
 const SETTLED_KEY = Symbol.for("pi-star.subagent.settled");
 const TERMINAL = new Set(["completed", "failed", "aborted", "interrupted"]);
 const DEFAULT_WAIT_MS = 30 * 60 * 1000;
+/** How long `stop_subagent` waits for a stopped run to settle, worktree cleanup included. */
+export const SUBAGENT_STOP_WAIT_MS = 60 * 1000;
+/** Tools that can change files or run commands; a read-only session has none of them. */
+export const WRITE_CAPABLE_TOOLS = new Set(["bash", "powershell", "edit", "write"]);
+/** What a profile without a `tools:` list gives a child, so it can write. */
+const DEFAULT_CHILD_TOOLS = ["read", "bash", "edit", "write"];
+/** Every tool a read-only session may have; anything else means it may write. */
+const READ_ONLY_TOOL_NAMES = new Set([
+    "read", "grep", "find", "ls",
+    "Agent", "get_subagent_result", "steer_subagent", "stop_subagent",
+]);
 const DEFAULT_MAX_CONCURRENT = 10;
 const MAX_MAX_CONCURRENT = 32;
 const TURN_LIMIT_INSTRUCTION = "You have reached your turn limit. Wrap up immediately and provide your final answer now.";
@@ -625,6 +636,178 @@ async function deliverReport(run) {
     run.pendingSteerTimer = timer;
 }
 
+/** Whether a run wait for a slot: the parent's queue is full. */
+function queuedFor(run) {
+    return parentQueue(run.parentSessionId).active >= readSettings().maxConcurrent;
+}
+
+function errorResult(text) {
+    return { content: [{ type: "text", text }], details: undefined, isError: true };
+}
+
+/**
+ * Stop one run the way the child's own Stop does. A queued child never reached
+ * its prompt: its queue entry is cancelled instead. Kept on the run so both the
+ * caller's abort signal and `stop_subagent` reach the same child.
+ */
+function abortRun(run, dispatch) {
+    if (run.stopped || TERMINAL.has(run.status))
+        return;
+    run.stopped = true;
+    if (run.status === "queued") {
+        for (const item of parentQueue(run.parentSessionId).items) {
+            if (item.dispatch === dispatch)
+                item.cancelled = true;
+        }
+        if (settle(run, "aborted", undefined, "Subagent was stopped before it started"))
+            onTerminal(run);
+        try {
+            run.proc?.kill();
+        }
+        catch { /* already gone */ }
+        return;
+    }
+    try {
+        run.proc?.stdin.write(`${JSON.stringify({ type: "abort" })}\n`);
+    }
+    catch { /* already gone */ }
+}
+
+/**
+ * Start a run's child, queue it or dispatch it, and wire the caller's abort
+ * signal. A queued child is spawned at once so its session file exists and says
+ * "queued"; only its prompt waits for a slot. That survives a restart as
+ * "interrupted" instead of vanishing.
+ */
+function launchRun(pi, { run, profile, params, signal, queued, spawnOptions = {} }) {
+    const queue = parentQueue(run.parentSessionId);
+    run.status = queued ? "queued" : "starting";
+    run.proc = spawnChild(run, profile, params, queued, spawnOptions);
+    lineLoop(run);
+    const dispatch = () => {
+        if (run.stopped || TERMINAL.has(run.status))
+            return;
+        run.status = "running";
+        const inherited = profile.inheritContext
+            ? inheritContextText(run.parentSessionPath)
+            : "";
+        const message = inherited
+            ? `${inherited}\n\n---\n\n${run.task}`
+            : run.task;
+        run.proc.stdin.write(`${JSON.stringify({
+            id: `prompt-${run.id}`,
+            type: "prompt",
+            message,
+        })}\n`);
+    };
+    run.abort = () => abortRun(run, dispatch);
+    if (queued) {
+        queue.items.push({ dispatch, cancelled: false });
+    }
+    else {
+        queue.active += 1;
+        dispatch();
+    }
+
+    // A Stop of the parent ends its subagents too: they are part of the same
+    // run, not independently controlled.
+    if (signal) {
+        const onAbort = () => run.abort?.();
+        if (signal.aborted)
+            onAbort();
+        else
+            signal.addEventListener("abort", onAbort, { once: true });
+        run.abortCleanup = () => signal.removeEventListener("abort", onAbort);
+    }
+}
+
+/** A session file's recorded working directory, read from its header. */
+function sessionCwd(path) {
+    try {
+        const first = readFileSync(path, "utf8").split("\n", 1)[0];
+        const header = JSON.parse(first);
+        return typeof header?.cwd === "string" ? header.cwd : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+
+/**
+ * Continue a settled subagent: the same session, profile, model and context,
+ * with a new task. Two parallel resumes of one child must not both prompt it, so
+ * the run is claimed in the live map before anything is spawned — the check and
+ * the claim are one synchronous step.
+ */
+async function resumeSubagent(pi, id, params, signal, ctx) {
+    const parent = parentIdentity(ctx);
+    const previous = findRun(id);
+    if (!previous)
+        return errorResult(withSubagentCandidates(`Subagent not found: ${id}`, ctx?.sessionManager));
+    if (!TERMINAL.has(previous.status))
+        return errorResult(`Subagent ${id} is ${previous.status}. Stop it with stop_subagent before resuming, or start a new subagent.`);
+    if (previous.parentSessionId && parent.id && previous.parentSessionId !== parent.id)
+        return errorResult(`Subagent ${id} belongs to another session.`);
+    const profile = resolveProfile(previous.profile);
+    refuseWriteCapableChild(ctx, profile, pi);
+    const path = previous.path;
+    if (!path || !existsSync(path))
+        return errorResult(`Subagent ${id}'s session file is missing (${path ?? "unknown"}). Start a new subagent instead.`);
+    const cwd = sessionCwd(path);
+    if (!cwd || !existsSync(cwd))
+        return errorResult(`Subagent ${id}'s working directory is gone. Start a new subagent instead.`);
+    if (runs().has(id))
+        return errorResult(`Subagent ${id} is already running; wait for it or stop it before resuming.`);
+    const task = String(params.prompt || "").trim();
+    if (!task)
+        return errorResult("prompt is required: say what the subagent should do next.");
+    const run = {
+        id,
+        pi,
+        parentSessionId: previous.parentSessionId,
+        parentSessionPath: previous.parentSessionPath,
+        profile: profile.name,
+        description: String(params.description || previous.description || profile.displayName || "Subagent"),
+        task,
+        status: "queued",
+        runInBackground: params.run_in_background ?? previous.runInBackground ?? false,
+        createdAt: new Date().toISOString(),
+        turns: 0,
+        maxTurns: profile.maxTurns,
+        assistantMessages: [],
+        waiters: [],
+        pendingSteer: false,
+        path,
+    };
+    const queued = queuedFor(run);
+    runs().set(run.id, run);
+    try {
+        launchRun(pi, {
+            run, profile, params, signal, queued,
+            spawnOptions: { sessionPath: path, model: parentModelReference(ctx), thinking: ctx?.thinkingLevel },
+        });
+    }
+    catch (error) {
+        runs().delete(run.id);
+        throw error;
+    }
+    if (run.runInBackground) {
+        return {
+            content: [{ type: "text", text: `Subagent ${run.id} resumed in background. Its report arrives when it completes; no need to poll.` }],
+            details: details(run),
+        };
+    }
+    const timeoutMs = Number.isFinite(params.wait_timeout) && params.wait_timeout > 0
+        ? Number(params.wait_timeout) * 1000
+        : DEFAULT_WAIT_MS;
+    await waitFor(run, timeoutMs);
+    return {
+        content: [{ type: "text", text: finalText(run) }],
+        details: details(run),
+        ...(run.status === "failed" ? { isError: true } : {}),
+    };
+}
+
 export function registerSubagentTools(pi) {
     const settings = readSettings();
     // Matches pi-web: the factory is always present so a reload can apply the
@@ -666,22 +849,27 @@ export function registerSubagentTools(pi) {
     pi.registerTool({
         name: "Agent",
         label: "Agent",
-        description: `Delegate a focused task to a subagent. Each subagent runs as a separate inspectable Pi session. Use background mode for independent work and foreground mode when the result is needed immediately. Foreground completion waits default to 30 minutes; set wait_timeout (seconds) for longer tasks. If the wait budget is exhausted, the child keeps running and reports its completion automatically.\n\nAvailable agent types: ${available}`,
+        description: `Delegate a focused task to a subagent. Each subagent runs as a separate inspectable Pi session. Use background mode for independent work and foreground mode when the result is needed immediately. Foreground completion waits default to 30 minutes; set wait_timeout (seconds) for longer tasks. If the wait budget is exhausted, the child keeps running and reports its completion automatically. Pass resume with a settled subagent's session ID to continue that subagent instead of starting a new one.\n\nAvailable agent types: ${available}`,
         parameters: {
             type: "object",
             properties: {
                 subagent_type: { type: "string", description: `Configured agent profile. Available types: ${available}. Default: general-purpose.` },
-                prompt: { type: "string", description: "The complete task for the subagent." },
+                prompt: { type: "string", description: "The complete task for the subagent; with resume, what to do next." },
                 description: { type: "string", description: "Short activity label shown in the UI." },
                 run_in_background: { type: "boolean", description: "Return immediately and notify this session when complete." },
                 wait_timeout: { type: "number", description: "Seconds to wait for a foreground subagent. Default: 1800." },
                 model: { type: "string", description: "Optional provider/model override." },
+                resume: { type: "string", description: "Settled subagent session ID to continue: its profile, model and context are kept, and the prompt becomes its next task." },
             },
             required: ["prompt", "description"],
         },
         async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-            const maxConcurrent = readSettings().maxConcurrent;
+            const resumeId = typeof params.resume === "string" ? params.resume.trim() : "";
+            if (resumeId)
+                return resumeSubagent(pi, resumeId, params, signal, ctx);
             const profile = resolveProfile(String(params.subagent_type || "general-purpose"));
+            // A Read-only session may not hand its work to a child that can write.
+            refuseWriteCapableChild(ctx, profile, pi);
             // The call's flag wins; otherwise the profile decides, as pi-web does.
             const runInBackground = params.run_in_background ?? profile.runInBackground ?? false;
             const parent = parentIdentity(ctx);
@@ -705,14 +893,8 @@ export function registerSubagentTools(pi) {
             };
             runs().set(run.id, run);
 
-            // A queued child is spawned at once so its session file exists and
-            // says "queued"; only its prompt waits for a slot. That survives a
-            // restart as "interrupted" instead of vanishing.
-            const queue = parentQueue(run.parentSessionId);
-            const queued = queue.active >= maxConcurrent;
-            run.status = queued ? "queued" : "starting";
             try {
-                run.proc = spawnChild(run, profile, params, queued);
+                launchRun(pi, { run, profile, params, signal, queued: queuedFor(run), spawnOptions: { model: parentModelReference(ctx), thinking: ctx?.thinkingLevel } });
             }
             catch (error) {
                 // An unusable profile (a Code mode the engine cannot provide, an
@@ -720,49 +902,6 @@ export function registerSubagentTools(pi) {
                 // session: nothing was started, so nothing is reported.
                 runs().delete(run.id);
                 throw error;
-            }
-            lineLoop(run);
-            const dispatch = () => {
-                if (run.stopped || TERMINAL.has(run.status)) return;
-                run.status = "running";
-                const inherited = profile.inheritContext
-                    ? inheritContextText(run.parentSessionPath)
-                    : "";
-                const message = inherited
-                    ? `${inherited}\n\n---\n\n${run.task}`
-                    : run.task;
-                run.proc.stdin.write(`${JSON.stringify({
-                    id: `prompt-${run.id}`,
-                    type: "prompt",
-                    message,
-                })}\n`);
-            };
-            if (queued) {
-                queue.items.push({ dispatch, cancelled: false });
-            }
-            else {
-                queue.active += 1;
-                dispatch();
-            }
-
-            // A Stop of the parent ends its subagents too: they are part of the
-            // same run, not independently controlled.
-            const onAbort = () => {
-                run.stopped = true;
-                if (run.status === "queued") {
-                    for (const item of parentQueue(run.parentSessionId).items) {
-                        if (item.dispatch === dispatch) item.cancelled = true;
-                    }
-                    if (settle(run, "aborted", undefined, "Subagent was stopped before it started")) onTerminal(run);
-                    try { run.proc?.kill(); } catch { /* already gone */ }
-                    return;
-                }
-                try { run.proc?.stdin.write(`${JSON.stringify({ type: "abort" })}\n`); } catch { /* already gone */ }
-            };
-            if (signal) {
-                if (signal.aborted) onAbort();
-                else signal.addEventListener("abort", onAbort, { once: true });
-                run.abortCleanup = () => signal.removeEventListener("abort", onAbort);
             }
 
             if (runInBackground) {
@@ -843,6 +982,43 @@ export function registerSubagentTools(pi) {
             catch (error) {
                 return { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], details: undefined, isError: true };
             }
+        },
+    });
+
+    pi.registerTool({
+        name: "stop_subagent",
+        label: "Stop agent",
+        description: "Stop a queued or running subagent this session started. Waits up to 60 seconds for the run to settle, and marks the result collected so no completion report follows it. The child's session is kept: Agent resume continues it.",
+        parameters: {
+            type: "object",
+            properties: {
+                agent_id: { type: "string", description: "Subagent session ID." },
+            },
+            required: ["agent_id"],
+        },
+        async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+            const id = String(params.agent_id);
+            const run = runs().get(id);
+            if (!run || TERMINAL.has(run.status))
+                return errorResult(`Subagent not running: ${id}`);
+            // A child of another session is not this session's to stop.
+            const parent = parentIdentity(ctx);
+            if (run.parentSessionId && parent.id && run.parentSessionId !== parent.id)
+                return errorResult(`Subagent ${id} belongs to another session.`);
+            try {
+                run.abort?.();
+            }
+            catch (error) {
+                return errorResult(error instanceof Error ? error.message : String(error));
+            }
+            const settled = await waitFor(run, SUBAGENT_STOP_WAIT_MS);
+            if (TERMINAL.has(settled.status))
+                markConsumed(settled);
+            return {
+                content: [{ type: "text", text: finalText(settled) }],
+                details: details(settled),
+                ...(settled.status === "failed" ? { isError: true } : {}),
+            };
         },
     });
 }
@@ -1095,16 +1271,27 @@ function inheritContextText(parentPath, maxChars = 12_000) {
     return `Context from the parent conversation (for reference; the task below is what you must do):\n\n${kept.join("\n")}`;
 }
 
-function spawnChild(run, profile, params, queued = false) {
-    const args = ["--mode", "rpc", "--session-id", run.id, "--name", run.description.slice(0, 80)];
-    if (typeof params.model === "string" && params.model.trim()) {
-        args.push("--model", params.model.trim());
+/**
+ * A child's command line. A new run names its id, so pi creates the session; a
+ * resumed one opens the session file it already has and appends to it.
+ */
+export function childArguments({ profile, run, params = {}, sessionPath, model, thinking }) {
+    const args = ["--mode", "rpc"];
+    if (sessionPath) {
+        args.push("--session", sessionPath);
     }
-    else if (profile.model) {
-        args.push("--model", profile.model);
+    else {
+        args.push("--session-id", run.id);
     }
-    if (profile.thinking) {
-        args.push("--thinking", profile.thinking);
+    args.push("--name", run.description.slice(0, 80));
+    // The call's reference wins, then the profile's, then the parent's own model.
+    const reference = (typeof params.model === "string" && params.model.trim()) || profile.model || model;
+    if (reference) {
+        args.push("--model", String(reference).trim());
+    }
+    const level = profile.thinking || thinking;
+    if (level) {
+        args.push("--thinking", level);
     }
     if (Array.isArray(profile.tools) && profile.tools.length > 0) {
         args.push("--tools", profile.tools.join(","));
@@ -1173,6 +1360,11 @@ function spawnChild(run, profile, params, queued = false) {
     for (const text of appendPrompts)
         args.push("--append-system-prompt", text);
     args.push("--extension", CHILD_EXTENSION);
+    return args;
+}
+
+function spawnChild(run, profile, params, queued = false, options = {}) {
+    const args = childArguments({ profile, run, params, ...options });
     const invocation = resolvePiInvocation(args);
     const meta = {
         version: 1,
@@ -1207,6 +1399,87 @@ function spawnChild(run, profile, params, queued = false) {
     }
     catch { /* the child may have exited */ }
     return proc;
+}
+
+/**
+ * The parent's pinned tool selection, read from its session file entries like
+ * the server does. `undefined` means the session follows its configured
+ * loadout, which is not a pin and never counts as read-only.
+ */
+export function pinnedTools(ctx) {
+    try {
+        const entries = ctx?.sessionManager?.getEntries?.() ?? [];
+        for (let index = entries.length - 1; index >= 0; index -= 1) {
+            const entry = entries[index];
+            if (entry?.type !== "custom" || entry.customType !== "pi-star:tool-selection")
+                continue;
+            const data = entry.data;
+            if (data?.version !== 1)
+                continue;
+            if (data.cleared === true)
+                return undefined;
+            if (!Array.isArray(data.tools))
+                continue;
+            return data.tools.filter((name) => typeof name === "string");
+        }
+    }
+    catch {
+        // An unreadable session has no pin.
+    }
+    return undefined;
+}
+
+/** A pin, naming at least one tool, none of which can write. */
+export function isReadOnlySelection(tools) {
+    return Array.isArray(tools) && tools.length > 0 && !tools.some((name) => WRITE_CAPABLE_TOOLS.has(name));
+}
+
+/**
+ * The parent's read-only tools: its pin when it has one, else the tools it
+ * actually runs (a child spawned with `--tools read,grep` has no pin, and its
+ * active set is the only record). A set with any other tool — MCP, codemode,
+ * an extension's — could write, so it is not read-only.
+ */
+export function readOnlyParentTools(ctx, pi) {
+    const pinned = pinnedTools(ctx);
+    if (pinned !== undefined)
+        return isReadOnlySelection(pinned) ? pinned : undefined;
+    const active = pi?.getActiveTools?.();
+    if (!Array.isArray(active) || active.length === 0)
+        return undefined;
+    return active.every((name) => READ_ONLY_TOOL_NAMES.has(name)) ? active : undefined;
+}
+
+/**
+ * A Read-only session keeps the `Agent` tool, so it refuses a child whose tools
+ * can write: the child would do what the pin keeps the parent from doing.
+ * Read-only profiles (explore, plan) run, and so does a profile without a
+ * `tools:` list only while the parent may write.
+ */
+export function refuseWriteCapableChild(ctx, profile, pi) {
+    if (!readOnlyParentTools(ctx, pi))
+        return;
+    const tools = Array.isArray(profile.tools) ? profile.tools : DEFAULT_CHILD_TOOLS;
+    const writing = tools.filter((name) => WRITE_CAPABLE_TOOLS.has(name));
+    if (writing.length === 0)
+        return;
+    throw new Error(`This session uses a read-only tool selection, so it cannot run the "${profile.name}" subagent, whose tools can change files or run commands (${writing.join(", ")}). Use a read-only profile such as "explore" or "plan", or switch the session to a preset that allows changes.`);
+}
+
+/**
+ * The parent's current model as a `provider/model` reference, so a child whose
+ * profile and call name none runs on what the parent runs on, not on the
+ * configured default model.
+ */
+export function parentModelReference(ctx) {
+    const model = ctx?.model;
+    if (!model)
+        return undefined;
+    const provider = typeof model.provider === "string" ? model.provider : undefined;
+    const id = typeof model.id === "string" ? model.id : undefined;
+    if (!id)
+        return undefined;
+    return provider ? `${provider}/${id}` : id;
 }
 
 function waitFor(run, timeoutMs) {

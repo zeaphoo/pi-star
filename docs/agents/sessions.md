@@ -48,6 +48,26 @@ that open one session from another.
 - The Agents panel lists the families' children, opens a transcript, trace or
   report, and switches to one without leaving the chat. A child's state word is
   the same in the panel and the report (`ui/src/lib/status-labels.ts`).
+- A settled child's row has Delete (`canDeleteSubagent()`, `lib/session-family.ts`):
+  never for `starting`, `queued`, `running`, or one the running poll lists, since
+  those belong to the parent's turn. Deleting goes through the sidebar's own
+  `DELETE /api/sessions/{id}`, which takes the child's subagents too; a chat
+  showing it goes back to the parent and its tab closes.
+- `stop_subagent` lets the model stop a child it started, queued or running,
+  through the child's own `abort()`. A child of another session is refused; no
+  completion report follows the tool result (the run's result is marked
+  collected). The session is kept, so `Agent` `resume` continues it.
+- `Agent` `resume` continues a settled child: same session file, profile, model
+  and context, a new task. Its claim on the child is one synchronous step in the
+  live-run map, so two parallel resumes cannot prompt the same child twice; a
+  live, missing-file or gone-cwd child is answered instead.
+- A read-only session (a tool pin, or a configured loadout, with no write-capable
+  tool) refuses a child whose profile gives it `bash`, `powershell`, `edit` or
+  `write`; read-only profiles such as `explore`/`plan` still run. The same rule
+  covers a child, since a profile's `tools` pin the child's own session.
+- A child with no model named by the call or profile runs on the parent's current
+  model and thinking level, and a `provider/model:level` reference carries its
+  level. `provider/model` is also what the Agents panel shows per row.
 - Side chats (`/side`) are **not implemented** and are not planned here: the
   hidden-kind machinery exists in the tree only as far as subagents need it.
 

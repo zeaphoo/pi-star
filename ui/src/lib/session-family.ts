@@ -1,4 +1,4 @@
-import type { SessionInfo } from "./types";
+import type { SessionInfo, SubagentSessionStatus } from "./types";
 
 /** Relation kinds that hide a session as a family member instead of a sidebar row. */
 export type HiddenRelation = Extract<SessionInfo["relation"], { kind: "subagent" }>;
@@ -113,4 +113,22 @@ export function getFoldedMoreAgentsBadge(
   moreOpen: boolean,
 ): { count: number; running: true } | null {
   return badge?.running && !moreOpen ? { count: badge.count, running: true } : null;
+}
+
+const SETTLED_SUBAGENT_STATUSES: readonly SubagentSessionStatus[] = ["completed", "failed", "aborted", "interrupted"];
+
+/**
+ * Whether a subagent row may be deleted. A run still part of its parent's turn
+ * (starting, queued, running, or listed by the running poll) is not: the
+ * session file is what the run writes, and deleting it mid-run would leave the
+ * parent's report pointing at nothing.
+ */
+export function canDeleteSubagent(
+  session: SessionInfo,
+  runningSessionIds: ReadonlySet<string>,
+): boolean {
+  const relation = session.relation;
+  if (relation?.kind !== "subagent") return false;
+  if (runningSessionIds.has(session.id)) return false;
+  return SETTLED_SUBAGENT_STATUSES.includes(relation.status);
 }
