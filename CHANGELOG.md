@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Korean and Russian interface** — the interface now speaks 한국어 and Русский as well: the language list offers both, the browser's own language picks one on first run, and a saved choice survives a reload. Their wording comes from Pi Web's translations where the two products share a string, and from this release where they do not.
+
 ### Changed
 
 - **Kept file tabs** — the three files shown most recently in the code view and the artifacts pane keep their viewer mounted while another tab is on screen, so going back is instant and a large file is not read again. Files that play (audio and video) are never kept, and a hidden viewer stops watching its file until it is shown again.
@@ -22,6 +26,10 @@
 - **A queued sub-agent's state** — the Agents panel and a sub-agent's report now say "Queued" instead of showing the message's internal key, and the trace rail's tooltip says how many events a slot holds.
 
 ### 中文
+
+**新增**
+
+- **韩语与俄语界面**：界面现在也支持 한국어 和 Русский：语言列表里可以选，首次运行会跟随浏览器语言，已保存的选择在重新加载后保留。两个产品共有的文案沿用 Pi Web 的翻译，其余为本次新增。
 
 **变更**
 

@@ -24,15 +24,23 @@ test("uses the first supported browser language and falls back to English", () =
   assert.equal(resolveBrowserLocale(["zh-MO", "en-US"]), "zh-TW");
   assert.equal(resolveBrowserLocale(["en-US", "zh-CN"]), "en");
   assert.equal(resolveBrowserLocale(["fr-FR", "zh-CN"]), "zh-CN");
+  assert.equal(resolveBrowserLocale(["ko-KR", "en-US"]), "ko");
+  assert.equal(resolveBrowserLocale(["ko"]), "ko");
+  assert.equal(resolveBrowserLocale(["ru-RU"]), "ru");
+  assert.equal(resolveBrowserLocale(["ru", "en-US"]), "ru");
   assert.equal(resolveBrowserLocale(["fr-FR"]), "en");
   assert.equal(resolveBrowserLocale([]), "en");
 });
 
 test("returns only registered locales", () => {
-  assert.deepEqual(getSupportedLocales(), ["en", "zh-CN", "zh-TW"]);
+  assert.deepEqual(getSupportedLocales(), ["en", "zh-CN", "zh-TW", "ko", "ru"]);
   assert.equal(getLocalePlugin("en").id, "en");
   assert.equal(getLocalePlugin("zh-TW")?.label, "繁體中文");
   assert.equal(getLocalePlugin("zh-TW")?.messages["common.language"], "語言");
+  assert.equal(getLocalePlugin("ko")?.label, "한국어");
+  assert.equal(getLocalePlugin("ru")?.label, "Русский");
+  assert.equal(getLocalePlugin("ko")?.messages["common.language"], "언어");
+  assert.equal(getLocalePlugin("ru")?.messages["common.language"], "Язык");
   assert.equal(getLocalePlugin("missing"), undefined);
 });
 

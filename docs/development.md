@@ -245,8 +245,8 @@ responsible for:
   restarting with 1/2/4/8/16 second backoff;
 - the splash/error page and the natively decorated main window (no tray: closing the window quits);
 - asking for confirmation before quitting while a session is still running;
-- localizing its own copy (splash, status, failures) into English, Simplified Chinese, and
-  Traditional Chinese from the system locale, with the quit dialog following the in-app language;
+- localizing its own copy (splash, status, failures) into English, Simplified Chinese,
+  Traditional Chinese, Korean and Russian from the system locale, with the quit dialog following the in-app language;
 - cleaning up pi-star and its Node/PTY child process tree on exit.
 
 Installers bundle Node, the pi CLI (`@earendil-works/pi-coding-agent`), and `agent-extension/`;
