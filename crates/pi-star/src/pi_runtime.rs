@@ -103,6 +103,31 @@ fn from_dir(dir: &Path) -> Option<PiRuntime> {
     })
 }
 
+/// The staged runtime's own pi version, read once from its `package.json`.
+/// `None` when no runtime is staged (a system `pi` from `PI_STAR_PI_CLI` has a
+/// version this process cannot know without running it).
+pub fn version() -> Option<&'static str> {
+    static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            let runtime = resolve()?;
+            package_version(&runtime.package_dir)
+        })
+        .as_deref()
+}
+
+/// A pi package directory's `version`, as the CLI it holds reports it.
+fn package_version(package_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(package_dir.join("package.json")).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
+    manifest
+        .get("version")
+        .and_then(|version| version.as_str())
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .map(str::to_owned)
+}
+
 fn node_name() -> &'static str {
     if cfg!(windows) { "node.exe" } else { "node" }
 }
@@ -430,6 +455,31 @@ fn prepend_git_path(git: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_runtime_version_comes_from_its_manifest() {
+        let root = std::env::temp_dir().join(format!(
+            "pistar-version-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("package.json"),
+            r#"{"name":"@earendil-works/pi-coding-agent","version":"1.9.1"}"#,
+        )
+        .unwrap();
+        assert_eq!(package_version(&root).as_deref(), Some("1.9.1"));
+        // An unreadable or versionless manifest has no version to report.
+        std::fs::write(root.join("package.json"), r#"{"name":"pi"}"#).unwrap();
+        assert_eq!(package_version(&root), None);
+        std::fs::write(root.join("package.json"), "not json").unwrap();
+        assert_eq!(package_version(&root), None);
+        std::fs::remove_file(root.join("package.json")).unwrap();
+        assert_eq!(package_version(&root), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn bundled_layout_is_recognized() {

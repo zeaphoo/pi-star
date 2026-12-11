@@ -15,6 +15,12 @@ what a route answered, and a route is the only place that reads or writes a file
   place** when that trust changes, rather than remounting and dropping a draft.
 - Escape closes the sheet; a dialog above it takes Escape first (capture phase,
   marked handled), so one Escape closes one thing.
+- The version line at the bottom of the sidebar reads `GET /api/health` when the
+  sheet opens: `version` is the binary that answered, `piVersion` the pi it found
+  on disk (`null` for a system `pi`). `lib/build-versions.ts` holds the bundle's
+  own constants as the first-render fallback — never as the answer, since Vite
+  injects them once at build or dev-server start and a long-lived dev server would
+  otherwise report the numbers it booted with.
 
 ## Models and providers
 

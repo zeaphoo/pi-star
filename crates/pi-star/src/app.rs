@@ -268,6 +268,10 @@ async fn health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "ok": true,
         "name": "pi-star",
         "version": env!("CARGO_PKG_VERSION"),
+        // What the running binary sees on disk, not what it was built against:
+        // the Settings panel shows this so a rebuilt or bumped runtime is never
+        // reported as the one it started with. `null` when no runtime is staged.
+        "piVersion": crate::pi_runtime::version(),
         "uptimeMs": state.started.elapsed().as_millis() as u64,
         "sessions": state.agents.running_ids().len() + state.pi_rpc.running_ids().len(),
         "assets": {

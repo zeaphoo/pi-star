@@ -18,6 +18,8 @@ import {
 } from "@/hooks/useChatAppearance";
 import { useEnterSendMode, setEnterSendMode } from "@/hooks/useEnterSendMode";
 import { clearStoredDrafts } from "@/lib/draft-store";
+import { versionsFromHealth, type AppVersions } from "@/lib/app-versions";
+import { BUILD_APP_VERSIONS } from "@/lib/build-versions";
 import { useFileIconStyle } from "@/hooks/useFileIconStyle";
 import { useFileIconTheme } from "@/hooks/useFileIconTheme";
 import { TerminalSettings } from "./TerminalSettings";
@@ -150,8 +152,21 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const [webAuthEnabled, setWebAuthEnabled] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
-  const appVersion = import.meta.env.VITE_APP_VERSION ?? "0.0.0";
-  const piVersion = import.meta.env.VITE_PI_VERSION ?? "0.0.0";
+  // Read on open, not baked in at build: a dev server started before a version
+  // bump, or a runtime restaged under a running binary, must not report the
+  // numbers it started with. The bundle's own constants fill the first render.
+  const [versions, setVersions] = useState<AppVersions>(BUILD_APP_VERSIONS);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/health", { signal: controller.signal, cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: unknown) => {
+        if (!controller.signal.aborted) setVersions((current) => versionsFromHealth(data, current));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     setThinkingExpanded(isThinkingExpandedByDefault());
@@ -816,9 +831,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
           <div className="settings-sidebar-version">
             <div className="settings-sidebar-version-label">{t("settings.version")}</div>
             <p className="settings-version-line">
-              <span>{t("settings.appVersion", { version: appVersion })}</span>
+              <span>{t("settings.appVersion", { version: versions.appVersion })}</span>
               <span aria-hidden="true">·</span>
-              <span>{t("settings.piVersion", { version: piVersion })}</span>
+              <span>{t("settings.piVersion", { version: versions.piVersion })}</span>
             </p>
           </div>
         </ConfigSidebar>

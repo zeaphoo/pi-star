@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- **The version line reports what is running** — Settings reads pi-star's version and the pi it finds on disk from the server (`/api/health`) instead of the constants injected when the bundle or dev server was built, so a dev server started before a release, or a runtime restaged under a running binary, no longer shows the numbers it booted with.
 - **One tab per file on Windows** — a file opened from the changed-files list and from the tree no longer becomes two tabs written with different separators, and a rename or move in the tree now carries both.
 - **The TUI's cursor marker** — an extension widget's text no longer shows the marker pi's terminal uses for the cursor cell.
 - **A queued sub-agent's state** — the Agents panel and a sub-agent's report now say "Queued" instead of showing the message's internal key, and the trace rail's tooltip says how many events a slot holds.
@@ -50,6 +51,7 @@
 
 **修复**
 
+- **版本行显示实际运行的版本**：设置页改为从服务端（`/api/health`）读取 pi-star 的版本和它实际在磁盘上找到的 pi，不再用打包或 dev server 启动时注入的常量，因此比发布更早启动的 dev server、或在运行中重新 staging 的 runtime，都不会再显示启动时的旧数字。
 - **Windows 上一个文件一个标签**：从变更列表和从文件树打开同一个文件，不会因为分隔符不同变成两个标签；在树里重命名或移动后，两个都能跟上。
 - **终端的游标标记**：扩展 widget 的文字里不再出现 pi 终端用来表示光标所在格的那个标记。
 - **排队中的子代理状态**：Agents 面板和子代理报告现在显示「排队中」，不再露出文案的内部 key；轨迹侧边栏的提示会说明一个格子包含多少事件。
