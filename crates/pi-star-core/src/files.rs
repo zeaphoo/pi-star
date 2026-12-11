@@ -1395,12 +1395,25 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         std::fs::write(root.join("a.txt"), "x").unwrap();
-        // The same file under a second spelling (a hard link stands in for a
-        // case-insensitive disk where `a.txt` and `A.txt` are one file).
-        std::fs::hard_link(root.join("a.txt"), root.join("A.txt")).unwrap();
         let first = file_identity(&root.join("a.txt"));
-        assert_eq!(first, file_identity(&root.join("A.txt")));
         assert!(first.is_some());
+        // The same file under a second spelling, which is what a case-insensitive
+        // disk makes of `a.txt` and `A.txt`. Unix needs a hard link to stand in
+        // for it; Windows already is such a disk, and refuses the link because
+        // the second spelling names the file that is there.
+        #[cfg(unix)]
+        {
+            std::fs::hard_link(root.join("a.txt"), root.join("A.txt")).unwrap();
+            assert_eq!(first, file_identity(&root.join("A.txt")));
+        }
+        #[cfg(windows)]
+        {
+            // A folder explicitly made case-sensitive has no second spelling to
+            // compare; on the usual one `A.txt` reads the same file.
+            if root.join("A.txt").exists() {
+                assert_eq!(first, file_identity(&root.join("A.txt")));
+            }
+        }
         // Nothing there, or a folder, has no identity to collide with.
         assert!(file_identity(&root.join("missing.txt")).is_none());
         assert!(file_identity(root).is_none());
