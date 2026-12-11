@@ -212,7 +212,6 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
             </div>
           )}
         </div>
-        <span className="dock-header-divider" aria-hidden="true" />
         <button
           type="button"
           className="dock-header-button"

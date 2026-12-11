@@ -6,6 +6,20 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
+## [Unreleased]
+
+### Changed
+
+- **One bar height** — every bar in the window (the chat's top bar, the session sidebar's header, file tabs, the Git tabs and their diff tabs, the terminal's toolbar and the right panel's header) is now the same height, 36px on a desktop and 44px on a touch screen, and that height includes its separating line. Bars beside each other end on the same pixel, at any window size and in both touch layouts.
+- **Fewer dividers** — a vertical line now marks where one block ends and the next begins instead of surrounding every button: the lines between neighbouring buttons in the top bar, in the session sidebar's header, in the right panel's header are gone, and so is the line under the file count above a list of changes.
+
+### 中文
+
+**变更**
+
+- **统一 bar 高度**：窗口里的每一根 bar（对话顶栏、侧栏头部、文件标签、Git 标签和 diff 标签、终端工具栏、右侧面板头部）现在是同一个高度，桌面 36px、触屏 44px，且这个高度包含它自己的分隔线。并排的 bar 在任何窗口尺寸、两种触控布局下都收在同一像素上。
+- **更少的竖线**：竖线只标出一个区块的结束和下一个区块的开始，不再围着每个按钮画：顶栏、侧栏头部、右侧面板头部里相邻按钮之间的线，以及变更列表上方文件计数下的横线，都已去掉。
+
 ## [0.6.0] - 2026-12-11
 
 ### Added

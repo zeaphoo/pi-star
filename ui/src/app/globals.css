@@ -4050,11 +4050,6 @@ span.token.table {
   flex: 1;
   min-width: 0;
 }
-.dock-header-divider {
-  width: 1px;
-  margin: 6px 0;
-  background: var(--border);
-}
 .dock-header-button {
   display: flex;
   align-items: center;
@@ -4063,7 +4058,6 @@ span.token.table {
   width: var(--top-bar-height);
   padding: 0;
   border: 0;
-  border-left: 1px solid var(--border);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
