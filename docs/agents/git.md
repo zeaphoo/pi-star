@@ -1,0 +1,61 @@
+# Git: the Diff view, its tabs and its folds
+
+The project's Git state as the Diff view shows it: repositories, the changes and
+history lists, the diff itself (unified or split, folded or expanded) and the
+per-file tabs that hold what was opened.
+
+## Repositories and scope
+
+- The repo picker scans the top two levels of the project directory
+  (`/api/git/repos`), remembers the selected repo per project, and says so when
+  nothing is found. A subdirectory of a repository is never widened into the
+  repository: paths are scoped to the project.
+- The sidebar is one column shared by Changes and History, so switching tabs never
+  jumps its width; the width is persisted per project.
+
+## Changes and History
+
+- Changes groups files into conflicts / staged / unstaged / untracked, and a
+  directory row expands into its files (untracked directories arrive folded from
+  `git status --porcelain=v2`, and the expansion reads them on demand).
+- The list is capped (`filesTruncated`, `untrackedTruncated`); the panel says how
+  many it shows instead of pretending it has everything.
+- History lists commits (50 at a time) and shows a commit's message and files;
+  selecting a file in a commit opens its diff in the same pane, with its own tab.
+- Refresh happens when the Diff tab is actually brought to the front, not when the
+  window merely regains focus; a refresh keeps the runs a diff had expanded,
+  re-reading them from the file as it is now.
+
+## The diff
+
+- The same pane serves the working tree, a commit and a single file's diff; the
+  pipeline is `GitDiffView` → `SplitDiffView` (paired rows) with `diff-split.ts`
+  pairing additions and deletions and `diff-highlight.ts` marking the changed
+  words inside a line.
+- Rows are GitHub Desktop's: a changed line wears a full-width band, the unchanged
+  lines around it carry a faint wash, and the half a side lacks stays solid grey.
+- `@@` headers and the runs a diff leaves out are banner rows (`DiffHunkRow`,
+  `DiffGapRow`): a run of twenty lines or fewer opens whole, a longer one offers a
+  step from either side, and the lines filled in belong to the hunk they were cut
+  from. A header that still hides a run keeps its arrow.
+- Diff options are remembered (`diff-options.ts`, `DiffOptionsMenu`): unified or
+  split, and hide whitespace changes. The layout does not change with the panel's
+  width; a narrow panel shows the same choice, scrolled.
+- "Expand all" opens every unchanged run of the file at once and folds them back
+  again; a tab keeps the runs it had opened and the line it was scrolled to.
+- Binary files show that there is no text diff; an image diff shows the two images
+  and their size delta. A patch that is too large says so rather than truncating
+  silently.
+
+## Tabs in the diff pane
+
+- The file a diff shows is a tab in the diff's own header row; Changes and History
+  share that strip. One file open reads as its path and line totals; several
+  shorten to their file names, with the totals of the one on screen.
+- A single click opens a slanted preview tab that the next single click takes the
+  place of; a double click keeps it. A tab closes with × or a middle click, and its
+  neighbour takes over. Closing the last tab returns to "select a file".
+- A tab's id is the file's path (`lib/diff-tabs.ts`); the same file from Changes
+  and from a commit is one tab, and a revision change remounts it.
+
+Files: `ui/src/components/GitWorkspace.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/SplitDiffView.tsx`, `ui/src/components/DiffHunkRow.tsx`, `ui/src/components/DiffGapRow.tsx`, `ui/src/components/DiffFoldGlyph.tsx`, `ui/src/components/DiffOptionsMenu.tsx`, `ui/src/lib/diff-split.ts`, `ui/src/lib/diff-highlight.ts`, `ui/src/lib/diff-options.ts`, `ui/src/lib/diff-tabs.ts`, `ui/src/lib/git-workspace.ts`, `ui/src/lib/git-panel-layout.ts`, `ui/src/lib/git-types.ts`

@@ -1,0 +1,64 @@
+# Sessions: the sidebar, families, forks, subagents
+
+The session catalog and the shapes built on it: the tree, pins and the archive,
+forking and branches, worktrees, subagents and the Agents panel, and the links
+that open one session from another.
+
+## The tree is derived, never stored
+
+- `SessionTree` renders rows computed from the catalog (`lib/session-tree.ts`);
+  grouping, date bands, pins, the archive index and the search all derive from the
+  same input. A row's menu, drag and rename write through handlers, not by
+  mutating the model.
+- A family (a session and its subagents or branches) folds as one row; its badge
+  counts what is running and what awaits input. Pinned and archived state belongs
+  to the family, and a project's pin/archive is UI state, not a session file
+  change.
+- Archive is UI state with an Undo toast: `set archived` through
+  `lib/session-ui-state`, in chunks (`chunkForSessionUiRequests`), with the
+  unread markers removed and restored with it. A running family is never archived
+  (it would come straight back).
+- "Archive all sessions" and "Archive sessions older than 7 days" are per project;
+  both respect running sessions and carry the same undo.
+- Unread markers and the favicon badge derive from the same counts
+  (`lib/favicon-badge.ts`); a session that finished while the tab was hidden stays
+  badged until the tab is opened.
+
+## Forks, branches, worktrees
+
+- "Fork from here" creates an independent session file from an earlier message
+  (`lib/session-fork-name.ts`, the server's fork route); "edit and resend" is the
+  same fork followed by a new user turn.
+- `BranchNavigator` switches between a session's leaves in place; the branch is a
+  property of the session file, not a separate session.
+- Worktrees group under their clone: `ProjectWorktreePicker` lists them,
+  `WorktreeCreateForm` creates one, and a session remembers the one it was started
+  in. A removed worktree's folder makes its session say so and start new chats in
+  the project root.
+- A session opened from a link is resolved through `lib/session-links.ts` and the
+  initial navigation (`getInitialNavigation`), so a deep link, a browser back and
+  a reload all land on the same selection.
+
+## Subagents and the Agents panel
+
+- A subagent is a child session the model dispatches; its run state
+  (`starting`, `queued`, `running`, `completed`, `failed`, `aborted`,
+  `interrupted`) comes from the agent extension and the session file, and the
+  status words live in `ui/src/lib/status-labels.ts`.
+- The Agents panel lists the families' children, opens a transcript, trace or
+  report, and switches to one without leaving the chat. A child's state word is
+  the same in the panel and the report (`ui/src/lib/status-labels.ts`).
+- Side chats (`/side`) are **not implemented** and are not planned here: the
+  hidden-kind machinery exists in the tree only as far as subagents need it.
+
+## Conversation context and the sidebar's actions
+
+- Session context (`SessionContextPanel`) shows the system prompt and the tool
+  list the agent is sent; it is read from the session, never composed in the UI.
+- A `#` reference quotes another session's bounded transcript into the message;
+  the picker and the quote budget are `lib/session-reference.ts`. A reference's
+  title drops backticks and brackets so an odd one cannot open a code span.
+- Session stats (tokens, cost, context use, cache) come from `session-stats.ts`;
+  the same numbers feed the composer's gauges and the trace summary.
+
+Files: `ui/src/components/SessionSidebar.tsx`, `ui/src/components/SessionTree.tsx`, `ui/src/components/SessionSearch.tsx`, `ui/src/components/SessionContextPanel.tsx`, `ui/src/components/SessionVitals.tsx`, `ui/src/components/AgentSessionPanel.tsx`, `ui/src/components/SubagentDialog.tsx`, `ui/src/components/SubagentViewer.tsx`, `ui/src/components/SubagentReport.tsx`, `ui/src/components/SubagentTrace.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/components/ProjectWorktreePicker.tsx`, `ui/src/components/WorktreeCreateForm.tsx`, `ui/src/components/NewSessionContextBar.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/lib/session-tree.ts`, `ui/src/lib/session-family.ts`, `ui/src/lib/session-ui-state-shared.ts`, `ui/src/lib/session-links.ts`, `ui/src/lib/session-reference.ts`, `ui/src/lib/session-stats.ts`, `ui/src/lib/session-metrics.ts`, `ui/src/lib/session-artifacts.ts`, `ui/src/lib/session-fork-name.ts`, `ui/src/lib/favicon-badge.ts`, `ui/src/lib/new-session-context.ts`, `ui/src/lib/worktree.ts`, `ui/src/lib/subagents.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/lib/status-labels.ts`, `ui/src/lib/session-row-context-menu.ts`

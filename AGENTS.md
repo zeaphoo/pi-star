@@ -29,12 +29,40 @@ written down (`ui/src/app/chrome-rules.test.mjs`):
    categorical palettes (terminal ANSI colours, the favicon badge, the
    reasoning-level scale) are not status.
 
+## Topic notes
+
+Design decisions and traps live in `docs/agents/`, one note per area. Read every
+note whose files a change touches before making it; add a decision to the note of
+its area, not here.
+
+- [chrome.md](docs/agents/chrome.md): the shell's bars, dividers, status colours and
+  theme palettes — the rules this file's UI section states, with the files under
+  them.
+- [files.md](docs/agents/files.md): the file tree and viewer, one tab id per file,
+  the three kept tabs, viewer state, in-place editing, drafts and file watching.
+- [chat.md](docs/agents/chat.md): the transcript, streaming over the stream bus,
+  lazy history, notices, compaction, quoting and the composer.
+- [sessions.md](docs/agents/sessions.md): the sidebar tree, families, archive,
+  forks, branches and worktrees, subagents and the Agents panel.
+- [git.md](docs/agents/git.md): repositories, Changes and History, the diff
+  pipeline and its folds, diff options and the diff's own tabs.
+- [terminal.md](docs/agents/terminal.md): per-project workspaces, tabs and splits,
+  the PTY behind them, input encoding and appearance.
+- [settings.md](docs/agents/settings.md): the Settings sections, models and
+  providers, MCP reads and writes, skills, plugins, agents and project trust.
+- [i18n.md](docs/agents/i18n.md): typed message keys, the five locales,
+  placeholders and run-time key maps.
+
+The notes' `Files:` lines are checked: `ui/src/app/agent-docs.test.mjs` fails when a
+note names a file that no longer exists, or a note exists that this list does not
+link.
+
 ## Messages
 
 Every user-facing string is a key in `ui/src/lib/i18n/messages/en.ts`, and that
 file's keys are `MessageKey`. `t()` accepts only those keys, and the other
 locales are typed as `Record<MessageKey, string>`, so a key that only exists in
-English fails `tsc`. Add a message to all three locales at once. Where a
+English fails `tsc`. Add a message to all five locales at once. Where a
 component picks a key from data, type the map `Record<X, MessageKey>` rather
 than passing a `string`.
 

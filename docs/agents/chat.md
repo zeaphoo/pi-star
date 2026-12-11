@@ -1,0 +1,85 @@
+# The chat: transcript, streaming, composer
+
+How a session is rendered and driven: the message list, the streaming reply, the
+history pages above it, the notices under a turn, and the composer that sends.
+
+## The transport is the stream bus, not SSE
+
+- One WebSocket per browser profile (a SharedWorker; a leader tab with Web Locks
+  plus BroadcastChannel where a worker is unavailable; the old per-feature SSE
+  endpoints only as a last resort). Components subscribe to a channel:
+  `agent:<sid>`, `terminal:<id>`, `file:<path>`, `auth:<provider>` — and never see
+  a socket (`lib/stream-bus.ts`).
+- The agent channel carries a `seq`; the bus remembers the last one so a
+  re-subscription resumes rather than repeats. Commands go back over the same
+  connection (`sendCommand`), which is why an agent command and its answer cannot
+  be split by a lost stream.
+- A hidden page releases its terminal and file channels after a 30-second grace
+  (the agent channel stays, so a run is never cut by a backgrounded tab); the same
+  watchdog surfaces a full connection pool to the Debug panel.
+
+## Transcript and history
+
+- The chat renders the last `visibleCount` rows and pages older ones in with a
+  sentinel above them (`lib/chat-lazy-load.ts`, `ChatWindow.tsx`). The cursor is
+  held until another one renders, so a page is never requested twice; a failed or
+  cursor-changed page can be asked for again.
+- Older pages keep the reader's position: growth and scroll restoration run in
+  layout effects, before paint.
+- The minimap numbers turns from the branch's first, not the loaded page's; a
+  loaded turn keeps its number as older pages land.
+- The scroll position is saved per session and restored when it is opened again
+  (`lib/chat-scroll-position.ts`). Loading history does not move the reader.
+
+## Streaming
+
+- A reply streams through `lib/streaming-message.ts`, and one socket per browser profile
+is checked by `lib/stream-outlets.test.mjs`; the
+  view keeps a stable token rate rather than recomputing on every chunk.
+- Live user entries and tool results come from `message-keys.ts` /
+  `message-display.ts`, so a message's React identity never changes mid-run.
+- `ChatWindow` keeps a phase label (`chat-phase-label.ts`) and a retry banner
+  (`retry-banner`, `send-recovery`) for a run that failed or was cut.
+
+## Notices and compaction
+
+- The transcript's notices are computed from the session entries
+  (`lib/transcript-notices.ts`, `TranscriptNotices.tsx`): cache misses, cache
+  warming, compaction costs, dropped reasoning. The warning colour is the theme's
+  `--warning`, not a literal amber.
+- Manual compaction is a blocking POST; `isCompacting` follows its own completion,
+  not a stream timeout. A reply cut at the output limit carries its own Compact
+  context button.
+- Auto-compaction is a setting; when on, the composer shows the threshold and the
+  context gauge warns past 90%.
+
+## The composer
+
+- The field grows to 30% of the viewport at most (`ChatInput`), and its draft is
+  per session; a fresh composer carries the model and reasoning picks from the
+  bar above it once.
+- `/` commands, `@` file index (with server search when the index is truncated),
+  `#` session references, paste/drop images and files, and Enter-to-send are
+  decided in the input's own handlers; a menu's highlighted item is kept while the
+  list changes under it.
+- Tool presets (read-only / chat only / default / full / custom) and the reasoning
+  level are session settings; changing them applies at the next request. The
+  engine (native PI over Node, or QuickPI in Rust) is per session, switchable
+  while idle, and locked while it runs.
+- Quoting a selection inserts only the quoted text as a blockquote; the branch
+  origin is a separate action ("Fork from here"), and the quote caret is placed
+  after the quote, not inside it.
+
+## Rendering Markdown and tool output
+
+- `MarkdownBody` renders `mermaid` fences as diagrams (preview by default) and
+  `svg` fences as images; every other fence is `CodeBlock` with the same
+  highlighter, and an unfinished stream re-parses only its last block.
+- ANSI text (extension widgets, tool output) goes through `AnsiText`: `ansi_up`
+  with class-based 16-colour output, HTML escaped, OSC 8 links opened in a new tab,
+  and the TUI's cursor marker (`ESC_pi:c BEL`) stripped before rendering.
+- Bash output that was truncated offers a full-output view rather than re-running
+  the command; a huge message renders as click-to-reveal plain text
+  (`SafeMarkdownBody`, 100k chars).
+
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`

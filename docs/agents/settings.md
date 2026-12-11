@@ -1,0 +1,81 @@
+# Settings: models, MCP, skills, plugins, trust
+
+The Settings sheet and the served data behind it. The rule is that a panel shows
+what a route answered, and a route is the only place that reads or writes a file.
+
+## Sections and navigation
+
+- Sections: **General** (Appearance, Terminal, Code, Chat), **Models**, **Skills**,
+  **Agents**, **Plugins**, **MCP**. `lib/settings-navigation.ts` is the one place
+  deciding which section needs a project (`skills`, `agents`, `plugins`) — the
+  tabs, the phone picker and the fall-back-to-General effect all read it. MCP does
+  not need one: it lists the global `mcp.json` alone.
+- Settings keeps every visited section mounted (hidden), so its state survives a
+  section switch; a section whose answer depends on project trust reloads **in
+  place** when that trust changes, rather than remounting and dropping a draft.
+- Escape closes the sheet; a dialog above it takes Escape first (capture phase,
+  marked handled), so one Escape closes one thing.
+
+## Models and providers
+
+- The model catalog is read from the server and cached; "refresh catalog" asks
+  again and says what moved, so a stale panel never hides a provider's models.
+- A provider is configured with a key or a sign-in (OAuth via browser or device
+  code, with a paste panel for the redirect); the provider's own models can be
+  enabled individually, and a model's context window and image limits come from
+  the catalog, not from a guess.
+- A model is picked per session (the composer's selector) and a default per
+  project; the reasoning level follows the same scoping. Changing either while a
+  run is active applies at the next request.
+- The engine is per session and selected in the composer's engine menu:
+  **native PI** (the `pi` CLI over Node RPC, full extension/MCP support) or
+  **QuickPI** (the Rust runtime, no extensions and no Code mode). The choice is
+  recorded in the session file, switchable while idle, and locked while running.
+
+## MCP
+
+- Reading `mcp.json` never spawns a server, runs a `!command`, or resolves a
+  secret: the listing is a file read, and a project's file is read only after its
+  folder is trusted. Values are masked by `lib/mcp-secrets.ts` before they reach
+  the browser; names, commands and URLs are shown, values are not.
+- A write goes through the server's own writer (lock, temp file beside the real
+  file, atomic rename), never a plain write from the browser. A project file is
+  refused if its real path leaves the allowed roots or a link dangles.
+- Test and sign-in are explicit actions: they report what a session would see
+  (connected, needs-auth, failed) without turning the listing into a launch.
+- Undo covers a removal for a short window; the entry comes back, unless a server
+  restart in between drops the pending undo.
+
+## Skills, plugins, agents
+
+- A skill is installed from a source and is switched on or off per project and
+  globally; a bulk switch reports the ones it could not change instead of
+  pretending they moved.
+- A plugin (a pi extension package) is installed, enabled, disabled and removed.
+  Disabling a package with resource filters would drop those filters, so its own
+  switch is the way; a bulk switch says which packages it left on for that reason.
+- Agents configures the built-in subagent profiles: model, tools, parallelism and
+  the read-only or chat-only modes. A profile that needs extensions cannot start
+  on QuickPI, and the panel says so.
+
+## Trust
+
+- Trust is per project and stored in `trust.json`, with inheritance from a parent
+  folder; a fresh folder that requires no trust is not "untrusted", so the
+  distinction must be kept. Trusting is a dialog that lists what the project's
+  `.pi/mcp.json` and settings would load before it is trusted.
+- A running session keeps the services it started with: trust is recorded
+  immediately but reloaded once the folder has no run.
+
+## Strings, styles and tool presets
+
+- Every label is an i18n key (see `i18n.md`); a key chosen at run time lives in a
+  literal map typed `Record<X, MessageKey>`, so a missing translation fails `tsc`.
+- Settings styles are `.settings-*` / `.config-*` in `app/settings.css`; the
+  shared blocks (`SettingsUi`) are the only place a row, switch or detail grid is
+  defined.
+- Tool presets (`read-only`, `chat only`, `default`, `full`, custom) decide which
+  built-in tools a new session is allowed; the switch list and the preset labels
+  live in `lib/tool-presets.ts`.
+
+Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`
