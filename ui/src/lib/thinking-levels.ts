@@ -3,6 +3,8 @@
  * default. The ids are sent to the backend and stored in settings.json; only
  * their titles and descriptions are localized.
  */
+
+import type { MessageKey } from "@/lib/i18n/types";
 export const THINKING_LEVEL_IDS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevelId = typeof THINKING_LEVEL_IDS[number];
 
@@ -13,7 +15,7 @@ export type ConcreteThinkingLevelId = typeof CONCRETE_THINKING_LEVEL_IDS[number]
 /** pi's own fallback when settings.json has no defaultThinkingLevel. */
 export const DEFAULT_THINKING_LEVEL: ConcreteThinkingLevelId = "medium";
 
-export const THINKING_LEVEL_LABEL_KEYS: Record<ThinkingLevelId, string> = {
+export const THINKING_LEVEL_LABEL_KEYS: Record<ThinkingLevelId, MessageKey> = {
   auto: "chat.thinkingLevelAuto",
   off: "chat.thinkingLevelOff",
   minimal: "chat.thinkingLevelMinimal",
@@ -24,7 +26,7 @@ export const THINKING_LEVEL_LABEL_KEYS: Record<ThinkingLevelId, string> = {
   max: "chat.thinkingLevelMax",
 };
 
-export const THINKING_LEVEL_DESC_KEYS: Record<ThinkingLevelId, string> = {
+export const THINKING_LEVEL_DESC_KEYS: Record<ThinkingLevelId, MessageKey> = {
   auto: "chat.thinkingUseDefault",
   off: "chat.thinkingOff",
   minimal: "chat.thinkingMinimal",

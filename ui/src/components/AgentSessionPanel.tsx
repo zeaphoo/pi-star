@@ -5,6 +5,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { countRunningSubagents } from "@/lib/session-family";
 import type { SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
+import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 
 interface Props {
@@ -265,7 +266,7 @@ function AgentRow({
           ) : (
             <>
               <StatusIcon status={status} />
-              <span>{t(`agentSwitcher.status.${status}`)}</span>
+              <span>{t(SUBAGENT_STATUS_KEYS[status])}</span>
             </>
           )}
         </span>

@@ -1,7 +1,7 @@
-import type { LocalePlugin } from "../types";
+import type { LocalePlugin, MessageKey } from "../types";
 
 /** Pi Star 內建繁體中文語系。 */
-export const zhTWLocale: LocalePlugin = {
+export const zhTWLocale = {
   id: "zh-TW",
   label: "繁體中文",
   messages: {
@@ -264,6 +264,7 @@ export const zhTWLocale: LocalePlugin = {
     "agentSwitcher.search": "搜尋 Agents",
     "agentSwitcher.noMatches": "找不到相符的 Agent",
     "agentSwitcher.status.starting": "正在啟動",
+    "agentSwitcher.status.queued": "排隊中",
     "agentSwitcher.status.running": "執行中",
     "agentSwitcher.status.completed": "已完成",
     "agentSwitcher.status.failed": "失敗",
@@ -2096,6 +2097,7 @@ export const zhTWLocale: LocalePlugin = {
     "trace.badge.user": "使用者",
     "trace.value.empty": "—",
     "trace.lane.input": "輸入",
+    "trace.rail.group": "{count} 個事件",
     "trace.lane.model": "模型",
     "trace.lane.tool": "工具",
     "trace.filter.duration": "時長",
@@ -2238,5 +2240,5 @@ export const zhTWLocale: LocalePlugin = {
     "code.selectProject": "選擇一個專案以瀏覽檔案",
     "code.noFileOpen": "沒有開啟的檔案",
     "code.noFileHint": "從檔案樹中選擇一個檔案開始瀏覽。",
-  },
-};
+  } satisfies Record<MessageKey, string>,
+} satisfies LocalePlugin;

@@ -1,7 +1,7 @@
 import type { LocalePlugin } from "../types";
 
-/** Pi Star 内置英语语言包。 */
-export const enLocale: LocalePlugin = {
+/** Pi Star 内置英语语言包；它也是其余语言包的 key 清单。 */
+export const enLocale = {
   id: "en",
   label: "English",
   messages: {
@@ -264,6 +264,7 @@ export const enLocale: LocalePlugin = {
     "agentSwitcher.search": "Search agents",
     "agentSwitcher.noMatches": "No matching agents",
     "agentSwitcher.status.starting": "Starting",
+    "agentSwitcher.status.queued": "Queued",
     "agentSwitcher.status.running": "Running",
     "agentSwitcher.status.completed": "Completed",
     "agentSwitcher.status.failed": "Failed",
@@ -2096,6 +2097,7 @@ export const enLocale: LocalePlugin = {
     "trace.badge.user": "User",
     "trace.value.empty": "—",
     "trace.lane.input": "In",
+    "trace.rail.group": "{count} events",
     "trace.lane.model": "Model",
     "trace.lane.tool": "Tool",
     "trace.filter.duration": "Duration",
@@ -2239,4 +2241,7 @@ export const enLocale: LocalePlugin = {
     "code.noFileOpen": "No file open",
     "code.noFileHint": "Choose a file from the tree to start browsing.",
   },
-};
+} satisfies LocalePlugin;
+
+/** 每一个界面文案的 key：英语包即清单，别处缺一条就是类型错误。 */
+export type MessageKey = keyof typeof enLocale.messages;

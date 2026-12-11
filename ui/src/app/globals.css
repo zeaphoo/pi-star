@@ -1601,10 +1601,18 @@ button.extension-widget-trigger:focus-visible {
   }
 }
 
-/* The chat's top bar, the sidebar's toolbar row and the file panel's tab bar
-   share one height, so they read as one bar. A phone or touch screen gets a
-   finger's 44px; its icon buttons stay square. The file tree's rows
-   (FileExplorer) grow to 36px there, their row buttons with them. */
+/* One bar, one height. Every bar in the window — the chat's top bar, the
+   sidebar's toolbar row, the file panel's tab strip, the Git tabs and the diff
+   tabs, the terminal's toolbar and the right panel's header — is exactly
+   `--top-bar-height`, so bars beside each other end on the same pixel.
+
+   That height INCLUDES the bar's 1px separator (every element is border-box,
+   and a bar that wraps a TabBar draws its line with an inset shadow rather than
+   a border added below it). A bar never adds its line to the height.
+
+   A phone or touch screen gets a finger's 44px; its icon buttons stay square.
+   The file tree's rows (FileExplorer) grow to 36px there, their row buttons
+   with them. */
 :root {
   --top-bar-height: 36px;
   --file-row-height: 24px;

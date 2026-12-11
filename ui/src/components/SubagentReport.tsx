@@ -5,6 +5,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { copyText } from "@/lib/clipboard";
 import { formatActiveDuration } from "@/lib/session-stats-format";
 import { shortSubagentId, subagentReportPreview, type SubagentReport } from "@/lib/subagent-report";
+import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
 import { StatusIcon, statusColor } from "./AgentSessionPanel";
 import { SafeMarkdownBody } from "./SafeMarkdownBody";
 
@@ -36,7 +37,7 @@ export function SubagentReportView({ report, cwd, onOpenFile, onOpenSubagent }: 
   const preview = subagentReportPreview(report.body);
   const failed = report.status === "failed" || report.status === "aborted" || report.status === "interrupted";
   const copyValue = report.body || report.error || "";
-  const statusLabel = t(`agentSwitcher.status.${report.status}`);
+  const statusLabel = t(SUBAGENT_STATUS_KEYS[report.status]);
 
   const copyReport = () => {
     if (!copyValue) return;

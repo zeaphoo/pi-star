@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
 import { terminalFontSize, useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
@@ -81,7 +82,7 @@ export function TerminalAppearancePreview() {
   );
 }
 
-const CURSOR_LABELS: Record<TerminalCursorStyle, string> = {
+const CURSOR_LABELS: Record<TerminalCursorStyle, MessageKey> = {
   block: "settings.terminalCursorBlock",
   underline: "settings.terminalCursorUnderline",
   bar: "settings.terminalCursorBar",

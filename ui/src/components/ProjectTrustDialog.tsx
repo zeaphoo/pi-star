@@ -25,6 +25,7 @@ import {
   revealHiddenCharacters,
 } from "@/lib/mcp-server-display";
 import { openStackedDialog } from "@/lib/stacked-dialog";
+import type { MessageKey } from "@/lib/i18n/types";
 
 /** How long the dialog waits for the listing before it stops holding Trust back. */
 export const MCP_LISTING_TIMEOUT_MS = 10_000;
@@ -85,7 +86,7 @@ export function projectTrustListingFrom(
 }
 
 /** Why the dialog no longer offers Trust: the folder's trust changed since the page read it. */
-function settledTrustNotice(status: ProjectTrustStatus | undefined): string | undefined {
+function settledTrustNotice(status: ProjectTrustStatus | undefined): MessageKey | undefined {
   if (!status) return undefined;
   if (!status.requiresTrust) return "mcp.reason.trust-not-required";
   if (status.trusted) return "trust.alreadyTrusted";
@@ -287,11 +288,12 @@ export function ProjectTrustDialogView({
 /** Why trusting failed: the translated reason, or for an internal or network failure its diagnostic. */
 function ProjectTrustError({ error }: { error: ProjectTrustFailure }) {
   const { t } = useI18n();
-  const translated = error.reason !== undefined && error.reason !== "internal";
+  // "internal" has no words of its own: its diagnostic is shown as it came.
+  const reason = error.reason === "internal" ? undefined : error.reason;
   return (
     <div role="alert" className="project-trust-error">
-      {translated ? t(`mcp.reason.${error.reason}`) : t("trust.trustFailed")}
-      {!translated && <code className="project-trust-error-detail">{revealHiddenCharacters(error.error)}</code>}
+      {reason ? t(`mcp.reason.${reason}`) : t("trust.trustFailed")}
+      {!reason && <code className="project-trust-error-detail">{revealHiddenCharacters(error.error)}</code>}
     </div>
   );
 }

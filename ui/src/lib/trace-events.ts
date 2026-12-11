@@ -16,6 +16,7 @@
  */
 
 import { stripAnsi } from "./ansi";
+import type { MessageKey } from "@/lib/i18n/types";
 
 /** Rail column a row belongs to. */
 export type TraceLane = "input" | "model" | "tool" | "meta";
@@ -97,23 +98,26 @@ export const TRACE_FILTER_ALL: TraceFilter = {
 
 /** Badges the UI has a `trace.badge.*` message for; anything else (a role this
  *  build does not know) is shown verbatim. */
-export const TRACE_BADGE_KEYS: ReadonlySet<string> = new Set([
-  "assistant",
-  "branch_summary",
-  "compaction",
-  "context_edit",
-  "custom",
-  "custom_message",
-  "label",
-  "model",
-  "session_info",
-  "system",
-  "thinking",
-  "thinking_level",
-  "tool",
-  "tools",
-  "user",
-]);
+export const TRACE_BADGE_LABELS: Readonly<Record<string, MessageKey>> = {
+  assistant: "trace.badge.assistant",
+  branch_summary: "trace.badge.branch_summary",
+  compaction: "trace.badge.compaction",
+  context_edit: "trace.badge.context_edit",
+  custom: "trace.badge.custom",
+  custom_message: "trace.badge.custom_message",
+  label: "trace.badge.label",
+  model: "trace.badge.model",
+  session_info: "trace.badge.session_info",
+  system: "trace.badge.system",
+  thinking: "trace.badge.thinking",
+  thinking_level: "trace.badge.thinking_level",
+  tool: "trace.badge.tool",
+  tools: "trace.badge.tools",
+  user: "trace.badge.user",
+};
+
+/** The badges that have a message, for a caller that only asks whether one has. */
+export const TRACE_BADGE_KEYS: ReadonlySet<string> = new Set(Object.keys(TRACE_BADGE_LABELS));
 
 const SUBAGENT_DETAILS_KIND = "pi-star-subagent";
 /** `(仅工具调用)` for an assistant message that only issues calls. */

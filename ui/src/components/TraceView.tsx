@@ -33,6 +33,7 @@ import {
 } from "@/lib/trace-view-state";
 import type { ToolEntry } from "@/lib/tool-presets";
 import { useI18n } from "@/hooks/useI18n";
+import type { MessageKey } from "@/lib/i18n/types";
 
 interface Props {
   sessionId: string | null;
@@ -75,7 +76,7 @@ function entryIdOf(entry: unknown): string {
   return typeof id === "string" ? id : "";
 }
 
-const FILTERS: Array<{ id: keyof TraceFilter; label: string }> = [
+const FILTERS: Array<{ id: keyof TraceFilter; label: MessageKey }> = [
   { id: "duration", label: "trace.filter.duration" },
   { id: "turns", label: "trace.filter.turns" },
   { id: "tools", label: "trace.filter.tools" },

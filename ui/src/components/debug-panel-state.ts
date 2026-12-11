@@ -16,6 +16,7 @@ import type {
 } from "@/lib/debug-types";
 import { listTrackedEventSources, readHttpProtocol, readPageVisibility, readRunningPoll } from "@/lib/page-debug";
 import { busSnapshot } from "@/lib/stream-bus";
+import type { MessageKey, TranslationParams } from "@/lib/i18n/types";
 import { projectNameOf } from "@/lib/session-tree";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import { isHiddenRelation } from "@/lib/session-family";
@@ -30,7 +31,7 @@ import { MCP_SESSION_STATE_KEYS } from "./mcp-config-helpers";
  * Nothing here opens, renews or reconnects anything.
  */
 
-export type Translate = (key: string, params?: Record<string, string | number>) => string;
+export type Translate = (key: MessageKey, params?: TranslationParams) => string;
 
 /** The page's own state is read this often while the panel is open. */
 export const DEBUG_TICK_MS = 1000;
@@ -41,56 +42,56 @@ export const DEBUG_POLL_TIMEOUT_MS = 5000;
 
 // ── Keys chosen at run time (literal maps, so the translation tests find them) ──
 
-export const DEBUG_STREAM_STATE_KEYS: Record<DebugEventStreamState, string> = {
+export const DEBUG_STREAM_STATE_KEYS: Record<DebugEventStreamState, MessageKey> = {
   idle: "debug.stream.state.idle",
   connecting: "debug.stream.state.connecting",
   connected: "debug.stream.state.connected",
   retrying: "debug.stream.state.retrying",
 };
 
-export const DEBUG_STREAM_ERROR_KEYS: Record<"ready_timeout" | "startup_error" | "error" | "stale", string> = {
+export const DEBUG_STREAM_ERROR_KEYS: Record<"ready_timeout" | "startup_error" | "error" | "stale", MessageKey> = {
   ready_timeout: "debug.stream.error.readyTimeout",
   startup_error: "debug.stream.error.startup",
   error: "debug.stream.error.error",
   stale: "debug.stream.error.stale",
 };
 
-export const DEBUG_REATTACH_REASON_KEYS: Record<"visible" | "activity", string> = {
+export const DEBUG_REATTACH_REASON_KEYS: Record<"visible" | "activity", MessageKey> = {
   visible: "debug.stream.reattach.visible",
   activity: "debug.stream.reattach.activity",
 };
 
-export const DEBUG_SOURCE_KIND_KEYS: Record<DebugTrackedEventSourceKind, string> = {
+export const DEBUG_SOURCE_KIND_KEYS: Record<DebugTrackedEventSourceKind, MessageKey> = {
   agent: "debug.page.source.agent",
   "file-watch": "debug.page.source.fileWatch",
   terminal: "debug.page.source.terminal",
 };
 
-export const DEBUG_SOURCE_STATE_KEYS: Record<DebugTrackedEventSource["state"], string> = {
+export const DEBUG_SOURCE_STATE_KEYS: Record<DebugTrackedEventSource["state"], MessageKey> = {
   connecting: "debug.page.source.connecting",
   open: "debug.page.source.open",
 };
 
-export const DEBUG_LEASE_OUTCOME_KEYS: Record<"reply" | "unanswered" | "error", string> = {
+export const DEBUG_LEASE_OUTCOME_KEYS: Record<"reply" | "unanswered" | "error", MessageKey> = {
   reply: "debug.lease.outcome.reply",
   unanswered: "debug.lease.outcome.unanswered",
   error: "debug.lease.outcome.error",
 };
 
-export const DEBUG_SESSION_STATE_KEYS: Record<DebugSessionSummary["state"], string> = {
+export const DEBUG_SESSION_STATE_KEYS: Record<DebugSessionSummary["state"], MessageKey> = {
   alive: "debug.state.alive",
   closing: "debug.state.closing",
   none: "debug.state.none",
 };
 
-export const DEBUG_EXTENSIONS_KEYS: Record<DebugWrapperSnapshot["extensions"], string> = {
+export const DEBUG_EXTENSIONS_KEYS: Record<DebugWrapperSnapshot["extensions"], MessageKey> = {
   binding: "debug.server.extensions.binding",
   bound: "debug.server.extensions.bound",
   failed: "debug.server.extensions.failed",
   none: "debug.server.extensions.none",
 };
 
-export const DEBUG_POLL_FAILURE_KEYS: Record<DebugPollFailure["kind"], string> = {
+export const DEBUG_POLL_FAILURE_KEYS: Record<DebugPollFailure["kind"], MessageKey> = {
   timeout: "debug.poll.timeout",
   http: "debug.poll.http",
   network: "debug.poll.network",
@@ -98,7 +99,7 @@ export const DEBUG_POLL_FAILURE_KEYS: Record<DebugPollFailure["kind"], string> =
 };
 
 /** A subagent run's status: the agent switcher's words, and "unknown" for one the server could not read. */
-export const DEBUG_RUN_STATUS_KEYS: Record<SubagentSessionStatus | "unknown", string> = {
+export const DEBUG_RUN_STATUS_KEYS: Record<SubagentSessionStatus | "unknown", MessageKey> = {
   starting: "agentSwitcher.status.starting",
   queued: "debug.run.status.queued",
   running: "agentSwitcher.status.running",
@@ -109,7 +110,7 @@ export const DEBUG_RUN_STATUS_KEYS: Record<SubagentSessionStatus | "unknown", st
   unknown: "debug.unknown",
 };
 
-export const DEBUG_CLOSE_REASON_KEYS: Record<DebugStreamCloseReason, string> = {
+export const DEBUG_CLOSE_REASON_KEYS: Record<DebugStreamCloseReason, MessageKey> = {
   released: "debug.stream.close.released",
   grace_end: "debug.stream.close.graceEnd",
   send_failed: "debug.stream.close.sendFailed",
@@ -125,7 +126,7 @@ export const DEBUG_CLOSE_REASON_KEYS: Record<DebugStreamCloseReason, string> = {
  * A code the panel shows (a server's string, a close reason): its word from one of the maps above,
  * else the code as it came, so a value newer than the map still reads as itself.
  */
-export function translateDebugCode(code: string, keys: Readonly<Record<string, string>>, t: Translate): string {
+export function translateDebugCode(code: string, keys: Readonly<Record<string, MessageKey>>, t: Translate): string {
   return Object.prototype.hasOwnProperty.call(keys, code) ? t(keys[code]) : code;
 }
 
@@ -552,7 +553,7 @@ export function holderGroupLabel(name: string, holders: readonly (string | null)
 /** What a session's status slot shows: awaiting input wins over running, as in the sidebar. */
 export type DebugStatusState = "running" | "awaiting" | "alive" | "closing" | "none" | "starting";
 
-export const DEBUG_STATUS_KEYS: Record<DebugStatusState, string> = {
+export const DEBUG_STATUS_KEYS: Record<DebugStatusState, MessageKey> = {
   running: "debug.overlay.running",
   awaiting: "debug.overlay.awaiting",
   alive: "debug.state.alive",

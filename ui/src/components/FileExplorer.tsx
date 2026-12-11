@@ -40,6 +40,7 @@ import { copyText } from "@/lib/clipboard";
 import { SidebarToast, type SidebarToastData } from "./SidebarToast";
 import { loadFileManagerSupport, revealApplies, revealMenuLabelKey } from "@/lib/context-menu/file-manager.js";
 import { desktopPlatform } from "@/lib/desktop";
+import type { MessageKey } from "@/lib/i18n/types";
 type Translate = ReturnType<typeof useI18n>["t"];
 
 /** Why a listed entry is normally left out; only listings with `hidden=1` report it. */
@@ -160,7 +161,7 @@ async function fetchGitStatus(cwd: string): Promise<GitStatusResponse> {
   return res.json() as Promise<GitStatusResponse>;
 }
 
-const GIT_STATUS_KEYS: Record<GitFileStatusKind, string> = {
+const GIT_STATUS_KEYS: Record<GitFileStatusKind, MessageKey> = {
   modified: "files.modified",
   added: "files.added",
   deleted: "files.deleted",

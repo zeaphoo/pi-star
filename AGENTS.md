@@ -1,5 +1,35 @@
 # Agent instructions
 
+## UI rules
+
+The window's chrome is one thing, not a pile of components that each pick a
+height. Two rules hold it together, and both are checked rather than only
+written down (`ui/src/app/chrome-rules.test.mjs`):
+
+1. **One bar height.** Every bar — the chat's top bar, the sidebar's header,
+   file tabs, the Git tabs and their diff tabs, the terminal's toolbar, the
+   right panel's header — is `--top-bar-height` (36px; 44px on a phone or touch
+   screen), and that height **includes** the bar's 1px separator. A bar never
+   adds its line to the height: bars are border-box, and one that wraps a
+   `TabBar` draws its line with an inset shadow and owns its height, so the
+   `TabBar` fills it. A bar that wraps a `TabBar` and also adds a border below
+   it is 1px taller than the bar beside it — do not reintroduce the pattern.
+2. **A line divides blocks, not neighbours.** A vertical line marks a panel's
+   edge (the sidebar's `border-right`, the dock's `border-left`). Buttons side
+   by side in one bar are separated by spacing, hover and the selected state;
+   never by `border-left` / `border-right` on the button. A list's count row
+   (`N changed files`) draws no rule either: the group heading below it does
+   that job.
+
+## Messages
+
+Every user-facing string is a key in `ui/src/lib/i18n/messages/en.ts`, and that
+file's keys are `MessageKey`. `t()` accepts only those keys, and the other
+locales are typed as `Record<MessageKey, string>`, so a key that only exists in
+English fails `tsc`. Add a message to all three locales at once. Where a
+component picks a key from data, type the map `Record<X, MessageKey>` rather
+than passing a `string`.
+
 ## Changelog and releases
 
 Every user-visible change must be recorded in the `Unreleased` section of `CHANGELOG.md`.

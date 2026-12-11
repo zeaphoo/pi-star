@@ -8,6 +8,7 @@ import { StatusIcon, statusColor } from "./AgentSessionPanel";
 import { buildToolResultsMap, EMPTY_TRANSCRIPT, mergeTailPage, prependOlderPage, type SubagentTranscript } from "./subagent-viewer-state";
 import { useI18n } from "@/hooks/useI18n";
 import type { SessionInfo } from "@/lib/types";
+import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
 
 interface Props {
   sessionId: string;
@@ -240,7 +241,7 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
           title={relation?.description}
         >
           <StatusIcon status={status} />
-          <span>{t(`agentSwitcher.status.${status}`)}</span>
+          <span>{t(SUBAGENT_STATUS_KEYS[status])}</span>
         </span>
         <button
           type="button"

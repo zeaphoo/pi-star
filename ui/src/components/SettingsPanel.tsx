@@ -32,6 +32,16 @@ import {
   type NoticeSettings,
 } from "@/lib/transcript-notices";
 import type { ProjectTrustStatus, QueueModesSetting, QueueModeValue, ToolSettingsResponse } from "@/lib/api-types";
+import type { MessageKey } from "@/lib/i18n/types";
+import type { NoticeSettingKey as NoticeLabelKey } from "@/lib/transcript-notices";
+
+/** Each notice switch's own line of words. */
+const NOTICE_LABEL_KEYS: Record<NoticeLabelKey, MessageKey> = {
+  cacheMisses: "settings.noticeCacheMisses",
+  cacheWarming: "settings.noticeCacheWarming",
+  compactionCosts: "settings.noticeCompactionCosts",
+  reasoningDrops: "settings.noticeReasoningDrops",
+};
 import { SETTINGS_BUILTIN_TOOLS } from "@/lib/tool-presets";
 import {
   setLastSettingsSection,
@@ -580,11 +590,11 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         <div className="settings-chat-options">
           {NOTICE_SETTING_KEYS.map((key) => (
             <div className="settings-chat-option settings-chat-switch-option" key={key}>
-              <span>{t(`settings.notice${key[0].toUpperCase()}${key.slice(1)}`)}</span>
+              <span>{t(NOTICE_LABEL_KEYS[key])}</span>
               <ConfigSwitch
                 checked={notices?.[key] === true}
                 loading={(notices === null && !noticesError) || noticeSaving === key}
-                label={t(`settings.notice${key[0].toUpperCase()}${key.slice(1)}`)}
+                label={t(NOTICE_LABEL_KEYS[key])}
                 describedBy="settings-notices-description"
                 onChange={(enabled) => void toggleNotice(key, enabled)}
               />

@@ -1,7 +1,7 @@
-import type { LocalePlugin } from "../types";
+import type { LocalePlugin, MessageKey } from "../types";
 
 /** Pi Star 内置简体中文语言包。 */
-export const zhCNLocale: LocalePlugin = {
+export const zhCNLocale = {
   id: "zh-CN",
   label: "简体中文",
   messages: {
@@ -264,6 +264,7 @@ export const zhCNLocale: LocalePlugin = {
     "agentSwitcher.search": "搜索 Agents",
     "agentSwitcher.noMatches": "没有匹配的 Agent",
     "agentSwitcher.status.starting": "正在启动",
+    "agentSwitcher.status.queued": "排队中",
     "agentSwitcher.status.running": "运行中",
     "agentSwitcher.status.completed": "已完成",
     "agentSwitcher.status.failed": "失败",
@@ -2096,6 +2097,7 @@ export const zhCNLocale: LocalePlugin = {
     "trace.badge.user": "用户",
     "trace.value.empty": "—",
     "trace.lane.input": "输入",
+    "trace.rail.group": "{count} 个事件",
     "trace.lane.model": "模型",
     "trace.lane.tool": "工具",
     "trace.filter.duration": "时长",
@@ -2238,5 +2240,5 @@ export const zhCNLocale: LocalePlugin = {
     "code.selectProject": "选择一个项目以浏览文件",
     "code.noFileOpen": "没有打开的文件",
     "code.noFileHint": "从文件树中选择一个文件开始浏览。",
-  },
-};
+  } satisfies Record<MessageKey, string>,
+} satisfies LocalePlugin;

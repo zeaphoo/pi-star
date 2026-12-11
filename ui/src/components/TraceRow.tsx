@@ -2,7 +2,7 @@
 
 import { memo } from "react";
 import type { TraceEvent } from "@/lib/trace-events";
-import { TRACE_BADGE_KEYS, formatTraceDuration } from "@/lib/trace-events";
+import { TRACE_BADGE_LABELS, formatTraceDuration } from "@/lib/trace-events";
 import { useI18n } from "@/hooks/useI18n";
 
 interface Props {
@@ -33,7 +33,8 @@ export const TraceRow = memo(function TraceRow({
 }: Props) {
   const { t } = useI18n();
   const isTool = event.lane === "tool";
-  const badge = TRACE_BADGE_KEYS.has(event.badge) ? t(`trace.badge.${event.badge}`) : event.badge;
+  const badgeLabel = TRACE_BADGE_LABELS[event.badge];
+  const badge = badgeLabel ? t(badgeLabel) : event.badge;
   return (
     <button
       type="button"

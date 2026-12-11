@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
 import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
 import type { McpExposure } from "@earendil-works/pi-coding-agent";
 import type {
@@ -1757,7 +1758,7 @@ function McpStatusLines({ status, showState, entryCwd }: { status: McpServerStat
 }
 
 /** A status's state word, before its summary. */
-function McpStatusStateWord({ view }: { view: { key: string; tone: McpStateTone } }) {
+function McpStatusStateWord({ view }: { view: { key: MessageKey; tone: McpStateTone } }) {
   const { t } = useI18n();
   return <><span className={`mcp-config-state is-${view.tone}`}>{t(view.key)}</span>{" "}</>;
 }

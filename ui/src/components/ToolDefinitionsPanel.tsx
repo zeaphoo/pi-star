@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { ToolEntry } from "@/lib/tool-presets";
+import type { MessageKey, TranslationParams } from "@/lib/i18n/types";
 
-type Translate = (key: string, params?: Record<string, string | number>) => string;
+type Translate = (key: MessageKey, params?: TranslationParams) => string;
 
 interface Props {
   loading: boolean;

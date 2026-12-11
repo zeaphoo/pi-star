@@ -66,8 +66,8 @@ export function TerminalThemePicker() {
         <span className="terminal-theme-card-hint">{t("settings.terminalThemeAutoHint")}</span>
       </button>
 
-      {[{ kind: "dark", heading: "settings.terminalThemeDark", presets: dark },
-        { kind: "light", heading: "settings.terminalThemeLight", presets: light }].map((group) => (
+      {([{ kind: "dark", heading: "settings.terminalThemeDark", presets: dark },
+        { kind: "light", heading: "settings.terminalThemeLight", presets: light }] as const).map((group) => (
         <div key={group.kind} className="terminal-theme-group">
           <div className="terminal-theme-group-title">{t(group.heading)}</div>
           <div className="terminal-theme-grid">

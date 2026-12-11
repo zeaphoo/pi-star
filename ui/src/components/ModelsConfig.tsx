@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
 import { useState, useEffect, useCallback, useId, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import { subscribe } from "@/lib/stream-bus";
 import { useI18n } from "@/hooks/useI18n";
@@ -205,7 +206,7 @@ function isOverridesOnly(entry: ProviderEntry): boolean {
 
 const API_OPTIONS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"] as const;
 
-const PROVIDER_ENTRY_MESSAGES: Record<ProviderEntryProblem, string> = {
+const PROVIDER_ENTRY_MESSAGES: Record<ProviderEntryProblem, MessageKey> = {
   empty: "models.providerIncomplete",
   baseUrl: "models.providerNeedsBaseUrl",
 };

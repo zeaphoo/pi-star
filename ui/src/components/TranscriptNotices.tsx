@@ -2,6 +2,7 @@
 
 import { memo } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import type { MessageKey, TranslationParams } from "@/lib/i18n/types";
 import {
   formatCacheWarmCost,
   formatNoticeCost,
@@ -13,7 +14,7 @@ import {
 // pi's TUI draws these lines in its warning color, cache warming dim (#1265).
 export const TRANSCRIPT_NOTICE_WARNING_COLOR = "#d97706";
 
-type Translate = (key: string, params?: Record<string, string | number>) => string;
+type Translate = (key: MessageKey, params?: TranslationParams) => string;
 
 function costSuffix(t: Translate, cost: number): string {
   const formatted = formatNoticeCost(cost);

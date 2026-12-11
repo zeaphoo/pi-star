@@ -54,6 +54,7 @@ import {
   type FileViewerDisplayMode as DisplayMode,
   type FileViewerState,
 } from "@/lib/file-viewer-state";
+import type { MessageKey } from "@/lib/i18n/types";
 
 export type { FileViewerState } from "@/lib/file-viewer-state";
 
@@ -105,7 +106,7 @@ const SOURCE_HIGHLIGHT_MAX_LINES = 10_000;
 // it for short views; a 10,000-row file scrolls with a plain gutter instead.
 const SOURCE_PINNED_MAX_LINES = 1_000;
 
-const EDIT_BLOCK_KEYS: Record<string, string> = {
+const EDIT_BLOCK_KEYS: Record<string, MessageKey> = {
   size: "files.notEditableSize",
   encoding: "files.notEditableEncoding",
   binary: "files.notEditableBinary",

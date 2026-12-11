@@ -1,4 +1,6 @@
-type Translate = (key: string, params?: Record<string, string | number>) => string;
+import type { MessageKey, TranslationParams } from "@/lib/i18n/types";
+
+type Translate = (key: MessageKey, params?: TranslationParams) => string;
 
 interface Props {
   loading: boolean;

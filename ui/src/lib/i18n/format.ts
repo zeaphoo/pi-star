@@ -1,4 +1,4 @@
-import type { Locale, TranslationParams } from "./types";
+import type { Locale, MessageKey, TranslationParams } from "./types";
 
 type MessagesByLocale = Record<string, Record<string, string>>;
 
@@ -25,7 +25,7 @@ export function interpolateMessage(message: string, params: TranslationParams = 
  */
 export function translateMessage(
   locale: Locale,
-  key: string,
+  key: MessageKey,
   messages: MessagesByLocale,
   params: TranslationParams = {},
 ): string {

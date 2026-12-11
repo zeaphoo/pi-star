@@ -45,6 +45,7 @@ import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { AgentBackendSelector, type AgentBackendOption } from "./AgentBackendSelector";
 import { SessionVitals, type ContextUsageInfo, type SessionTokenTotals } from "./SessionVitals";
+import type { MessageKey } from "@/lib/i18n/types";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -177,7 +178,7 @@ const TOOL_PRESET_MAP: Record<ToolPresetLabel, ToolPreset> = {
   full: "full",
 };
 // Preset ids stay stable in settings and session files; only their display names are localized.
-const TOOL_PRESET_LABEL_KEYS: Record<ToolPresetLabel, string> = {
+const TOOL_PRESET_LABEL_KEYS: Record<ToolPresetLabel, MessageKey> = {
   configured: "chat.toolPresetConfigured",
   "chat-only": "chat.toolPresetChatOnly",
   "read-only": "chat.toolPresetReadOnly",
@@ -452,7 +453,7 @@ export function stacksComposerLayout(compact: boolean, isMobile: boolean, isStre
 
 const SLASH_SOURCES: SlashCommandSource[] = ["builtin", "extension", "prompt", "skill"];
 
-const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, string> = {
+const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, MessageKey> = {
   builtin: "chat.builtIn",
   extension: "chat.extensions",
   prompt: "chat.prompts",
