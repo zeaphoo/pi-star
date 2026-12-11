@@ -272,6 +272,8 @@ async fn health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         // the Settings panel shows this so a rebuilt or bumped runtime is never
         // reported as the one it started with. `null` when no runtime is staged.
         "piVersion": crate::pi_runtime::version(),
+        // The bundled CPython's version, `null` when the runtime carries none.
+        "pythonVersion": crate::pi_runtime::python_version(),
         "uptimeMs": state.started.elapsed().as_millis() as u64,
         "sessions": state.agents.running_ids().len() + state.pi_rpc.running_ids().len(),
         "assets": {

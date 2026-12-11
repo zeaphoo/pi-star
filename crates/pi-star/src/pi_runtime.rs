@@ -7,6 +7,7 @@
 //!   node(.exe)
 //!   pi/                    @earendil-works/pi-coding-agent + node_modules
 //!   agent-extension/       pi-star's host extension
+//!   python/                CPython (python-build-standalone), for MCP servers
 //!   bin/                   pi launcher, fd + rg (on PATH for pi-star)
 //! ```
 //!
@@ -28,6 +29,9 @@ pub struct PiRuntime {
     pub extension: Option<PathBuf>,
     /// Bundled `fd`/`rg` binaries used by pi's `find`/`grep` tools.
     pub bin: Option<PathBuf>,
+    /// The bundled CPython interpreter, for MCP servers and skills that run
+    /// `python`/`python3` on a machine that has none.
+    pub python: Option<PathBuf>,
     /// Bundled PortableGit root (Windows only).
     pub git: Option<PathBuf>,
     /// `git/bin/bash.exe` or `git/usr/bin/bash.exe`.
@@ -86,6 +90,10 @@ fn from_dir(dir: &Path) -> Option<PiRuntime> {
         .find(|path| path.is_file());
     let bin_dir = dir.join("bin");
     let bin = bin_dir.is_dir().then_some(bin_dir);
+    let python = ["python/bin/python3", "python/bin/python", "python/python.exe"]
+        .iter()
+        .map(|relative| dir.join(relative))
+        .find(|path| path.is_file());
     let git_dir = dir.join("git");
     let git_bash = ["bin/bash.exe", "usr/bin/bash.exe"]
         .iter()
@@ -98,6 +106,7 @@ fn from_dir(dir: &Path) -> Option<PiRuntime> {
         package_dir,
         extension,
         bin,
+        python,
         git: git_bash.as_ref().map(|_| git_dir),
         git_bash,
     })
@@ -112,6 +121,21 @@ pub fn version() -> Option<&'static str> {
         .get_or_init(|| {
             let runtime = resolve()?;
             package_version(&runtime.package_dir)
+        })
+        .as_deref()
+}
+
+/// The bundled Python's version, as the staging script recorded it.
+pub fn python_version() -> Option<&'static str> {
+    static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            let interpreter = resolve()?.python?;
+            let dir = interpreter.parent()?.parent()?;
+            std::fs::read_to_string(dir.join("PYTHON-VERSION"))
+                .ok()
+                .map(|text| text.trim().to_string())
+                .filter(|version| !version.is_empty())
         })
         .as_deref()
 }
@@ -188,6 +212,17 @@ pub fn apply_env() {
     // directory keeps grep/find working without network access.
     if let Some(bin) = &runtime.bin {
         prepend_paths(std::slice::from_ref(bin));
+    }
+    // MCP servers and skills reach for `python`/`python3`, which a fresh
+    // Windows or macOS has none of. Windows prepends: the Store's `python.exe`
+    // app-execution alias sits earlier on PATH and opens the Store instead of
+    // running. Elsewhere the system interpreter stays first, so a machine with
+    // its own python keeps it and the bundle answers only when there is none.
+    if let Some(python) = &runtime.python {
+        set_if_absent("PI_STAR_PYTHON", python);
+        if let Some((dir, front)) = python_path(&runtime) {
+            set_path(std::slice::from_ref(&dir), front);
+        }
     }
     #[cfg(windows)]
     if let Some(git) = &runtime.git {
@@ -425,21 +460,60 @@ fn set_if_absent(name: &str, value: &Path) {
     }
 }
 
-/// Prepend `dirs` to PATH, preserving the existing entries and dropping
-/// duplicates.
-fn prepend_paths(dirs: &[PathBuf]) {
-    let mut all = dirs.to_vec();
-    if let Some(existing) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&existing) {
-            if !all.iter().any(|candidate| candidate == &dir) {
-                all.push(dir);
-            }
+/// The bundled interpreter's PATH directory, and whether it goes in front:
+/// Windows must beat the Store's `python.exe` alias, which opens the Store;
+/// elsewhere a machine's own python keeps precedence and the bundle answers
+/// only when there is none.
+fn python_path(runtime: &PiRuntime) -> Option<(PathBuf, bool)> {
+    let dir = runtime.python.as_ref()?.parent()?.to_path_buf();
+    Some((dir, cfg!(windows)))
+}
+
+/// `dirs` placed before or after `existing`, one copy of each entry.
+fn ordered_path(dirs: &[PathBuf], existing: &[PathBuf], front: bool) -> Vec<PathBuf> {
+    fn push(all: &mut Vec<PathBuf>, dir: &PathBuf) {
+        if !all.iter().any(|candidate| candidate == dir) {
+            all.push(dir.clone());
         }
     }
-    if let Ok(path) = std::env::join_paths(all) {
+    let mut all: Vec<PathBuf> = Vec::new();
+    if front {
+        for dir in dirs {
+            push(&mut all, dir);
+        }
+        for dir in existing {
+            push(&mut all, dir);
+        }
+    } else {
+        for dir in existing {
+            push(&mut all, dir);
+        }
+        for dir in dirs {
+            push(&mut all, dir);
+        }
+    }
+    all
+}
+
+fn set_path(dirs: &[PathBuf], front: bool) {
+    let existing: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    if let Ok(path) = std::env::join_paths(ordered_path(dirs, &existing, front)) {
         // SAFETY: called once from `main` before any worker thread is started.
         unsafe { std::env::set_var("PATH", path) };
     }
+}
+
+/// Prepend `dirs` to PATH, preserving the existing entries and dropping
+/// duplicates.
+fn prepend_paths(dirs: &[PathBuf]) {
+    set_path(dirs, true);
+}
+
+/// Append `dirs` to PATH, after every existing entry and without duplicates.
+fn append_paths(dirs: &[PathBuf]) {
+    set_path(dirs, false);
 }
 
 #[cfg(windows)]
@@ -508,7 +582,42 @@ mod tests {
         assert_eq!(runtime.bin, Some(root.join("bin")));
         assert!(runtime.git.is_some());
         assert_eq!(runtime.git_bash.unwrap(), root.join("git/bin/bash.exe"));
+        // A runtime without a bundled python reports none; one with it does.
+        assert_eq!(runtime.python, None);
+        let python = if cfg!(windows) {
+            root.join("python/python.exe")
+        } else {
+            root.join("python/bin/python3")
+        };
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(&python, b"").unwrap();
+        std::fs::write(root.join("python/PYTHON-VERSION"), "3.13.18\n").unwrap();
+        let runtime = from_dir(&root).expect("runtime");
+        assert_eq!(runtime.python.as_deref(), Some(python.as_path()));
+        assert_eq!(
+            python_path(&runtime),
+            Some((python.parent().unwrap().to_path_buf(), cfg!(windows)))
+        );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_bundled_python_goes_where_the_system_one_cannot_shadow_it() {
+        // Windows: the Store's python.exe app-execution alias comes first on
+        // PATH and would open the Store, so the bundled one must precede it.
+        // Elsewhere a machine's own python keeps precedence.
+        let entries = ordered_path(&[PathBuf::from("/bundle/python/bin")], &[PathBuf::from("/usr/bin")], cfg!(windows));
+        assert_eq!(
+            entries,
+            if cfg!(windows) {
+                vec![PathBuf::from("/bundle/python/bin"), PathBuf::from("/usr/bin")]
+            } else {
+                vec![PathBuf::from("/usr/bin"), PathBuf::from("/bundle/python/bin")]
+            }
+        );
+        // An entry already present is not added twice.
+        let entries = ordered_path(&[PathBuf::from("/bundle/bin")], &[PathBuf::from("/bundle/bin")], true);
+        assert_eq!(entries, vec![PathBuf::from("/bundle/bin")]);
     }
 
     #[test]

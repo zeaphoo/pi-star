@@ -123,13 +123,13 @@ async fn health_and_static_spa() {
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
     // The version of the pi the binary finds on disk, or null without a staged
     // runtime: never a value compiled in at build time.
-    // The version of the pi the binary finds on disk, or null without a staged
-    // runtime: never a value compiled in at build time.
-    assert!(
-        body["piVersion"].is_null() || body["piVersion"].as_str().is_some(),
-        "piVersion must be a string or null: {}",
-        body["piVersion"]
-    );
+    for key in ["piVersion", "pythonVersion"] {
+        assert!(
+            body[key].is_null() || body[key].as_str().is_some(),
+            "{key} must be a string or null: {}",
+            body[key]
+        );
+    }
     assert_eq!(body["assets"]["source"], "disk");
     assert!(body["assets"]["files"].as_u64().unwrap() >= 2);
 

@@ -13,6 +13,7 @@ installer contains:
 | pi CLI | `pi-runtime/pi/` (`@earendil-works/pi-coding-agent` + production dependencies) |
 | pi-star extension | `pi-runtime/agent-extension/` (`index.js`, `subagent.js`, `subagent-child.js`, `package.json`) |
 | `pi` launcher (`pi`, `pi.cmd` on Windows) + fd + ripgrep | `pi-runtime/bin/` (prepended to PATH) |
+| CPython (pip, venv) | `pi-runtime/python/` (`python3`/`python.exe`; appended to PATH on Linux/macOS, prepended on Windows, also `PI_STAR_PYTHON`) |
 | MinGit (Windows only) | `pi-runtime/git/` (Git Bash, git, coreutils) |
 
 Linux installs to `/usr/lib/PiStar/`, macOS to `Contents/Resources/`, and Windows to the install
@@ -26,7 +27,9 @@ needed after installing.
 ```json
 {
   "node": "22.20.0",
-  "pi": "1.7.0",
+  "pi": "1.8.0",
+  "python": "3.13.18",
+  "pythonBuild": "20261210",
   "fd": "10.5.2",
   "ripgrep": "16.0.0",
   "minGit": "2.56.0.4",
@@ -34,7 +37,10 @@ needed after installing.
 }
 ```
 
-Update this file and re-package when upgrading pi/Node/fd/ripgrep/MinGit. Windows targets do not
+`pythonBuild` is the [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+release the interpreter comes from; its `install_only_stripped` archive is unpacked, and `share/`,
+tkinter/idle and their Tcl/Tk data are dropped afterwards (about 19 MB, and no MCP server uses them).
+Update this file and re-package when upgrading pi/Node/Python/fd/ripgrep/MinGit. Windows targets do not
 need Git for Windows preinstalled; `pi-star` uses `pi-runtime/git/bin/bash.exe` and adds `git`/`cmd`/`usr/bin` and
 similar directories to the child process PATH. `scripts/check-desktop-version.sh` verifies
 `app/Cargo.toml`, `app/tauri.conf.json`, and the workspace version; release tags must be

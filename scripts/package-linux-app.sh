@@ -36,7 +36,7 @@ fi
 if [[ "${SKIP_PI_RUNTIME:-0}" != "1" ]]; then
     node "$ROOT/scripts/prepare-pi-runtime.mjs" --out "$RUNTIME_DIR" --platform linux --arch "$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')"
 fi
-for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg" "$RUNTIME_DIR/bin/fd" "$RUNTIME_DIR/bin/pi"; do
+for path in "$RUNTIME_DIR/node" "$RUNTIME_DIR/pi/package.json" "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/bin/rg" "$RUNTIME_DIR/bin/fd" "$RUNTIME_DIR/bin/pi" "$RUNTIME_DIR/python/bin/python3"; do
     [[ -e "$path" ]] || { echo "pi 运行时缺少 $path；先执行 scripts/prepare-pi-runtime.mjs" >&2; exit 1; }
 done
 
@@ -57,6 +57,7 @@ const resources = {
   [`${runtime}/node`]: "pi-runtime/node",
   [`${runtime}/pi`]: "pi-runtime/pi",
   [`${runtime}/agent-extension`]: "pi-runtime/agent-extension",
+  [`${runtime}/python`]: "pi-runtime/python",
   [`${runtime}/bin`]: "pi-runtime/bin",
   [`${runtime}/pi-runtime.json`]: "pi-runtime/pi-runtime.json",
   [`${runtime}/NODE-LICENSE`]: "pi-runtime/NODE-LICENSE",
@@ -65,7 +66,7 @@ const resources = {
   [`${root}/LICENSE`]: "LICENSE",
   [`${root}/NOTICE`]: "NOTICE",
 }
-for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt", "tool-licenses"]) {
+for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt", "tool-licenses", "PYTHON-LICENSE.txt", "PYTHON-NOTICE.txt"]) {
   if (fsExists(`${runtime}/${extra}`)) resources[`${runtime}/${extra}`] = `pi-runtime/${extra}`
 }
 fs.writeFileSync(out, JSON.stringify({ bundle: { resources } }))
@@ -141,7 +142,7 @@ for file in "${debs[@]}"; do
         exit 1
     fi
     listing="$(dpkg-deb -c "$out")"
-    for path in usr/lib/PiStar/pi-star usr/lib/PiStar/pi-runtime/node usr/lib/PiStar/pi-runtime/pi/package.json usr/lib/PiStar/pi-runtime/agent-extension/index.js usr/lib/PiStar/pi-runtime/agent-extension/subagent-child.js; do
+    for path in usr/lib/PiStar/pi-star usr/lib/PiStar/pi-runtime/node usr/lib/PiStar/pi-runtime/pi/package.json usr/lib/PiStar/pi-runtime/agent-extension/index.js usr/lib/PiStar/pi-runtime/agent-extension/subagent-child.js usr/lib/PiStar/pi-runtime/python/bin/python3; do
         grep -q "$path$" <<<"$listing" || { echo "deb 缺少 $path" >&2; exit 1; }
     done
     rm -f "$file"

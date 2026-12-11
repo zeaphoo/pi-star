@@ -222,8 +222,11 @@ PI_WEB_DIR=/path/to/pi-web node scripts/sync-ui-from-pi-web.mjs
 - 壳自己的文案（splash、状态、失败原因）按系统语言提供英文/简中/繁中，关窗确认框跟随界面语言；
 - 退出时清理 pi-star 及其 Node/PTY 子进程树。
 
-安装包同时内置 Node、pi CLI（`@earendil-works/pi-coding-agent`）和 `agent-extension/`；
-Windows 还内置 MinGit，安装后不需要单独安装 Node、pi 或 Git for Windows。版本固定在
+安装包同时内置 Node、pi CLI（`@earendil-works/pi-coding-agent`）、`agent-extension/` 和一份
+CPython（`python-build-standalone`，带 pip 与 venv）；Windows 还内置 MinGit，安装后不需要单独
+安装 Node、pi、Python 或 Git for Windows。内置的解释器通过 `PATH` 提供给 pi 的工具和 MCP 服务器：
+Linux 与 macOS 追加在末尾（机器自带的 `python3` 优先），Windows 放在最前（否则会命中应用商店的
+`python.exe` 别名而弹出商店）；`PI_STAR_PYTHON` 给出它的绝对路径。版本固定在
 `packaging/pi-runtime.json`。升级该版本后，用 `node scripts/generate-model-catalog.mjs` 重新
 生成 pi-star 自带的模型目录（`crates/pi-star-core/assets/pi-model-catalog.json`）；`--check`
 会在提交的副本过期时报错。

@@ -12,6 +12,7 @@ Pi Star 只发布**桌面应用**，不再提供单独的 Linux 服务包。每�
 | pi CLI | `pi-runtime/pi/`（`@earendil-works/pi-coding-agent` + 生产依赖） |
 | pi-star 扩展 | `pi-runtime/agent-extension/`（`index.js`、`subagent.js`、`subagent-child.js`、`package.json`） |
 | `pi` 启动器（Windows 另有 `pi.cmd`）与 fd + ripgrep | `pi-runtime/bin/`（前置到 PATH） |
+| CPython（含 pip、venv） | `pi-runtime/python/`（`python3`/`python.exe`；Linux/macOS 追加到 PATH，Windows 前置，另有 `PI_STAR_PYTHON`） |
 | MinGit（仅 Windows） | `pi-runtime/git/`（Git Bash、git、coreutils） |
 
 Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Windows 为安装目录。
@@ -24,7 +25,9 @@ Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Win
 ```json
 {
   "node": "22.20.0",
-  "pi": "1.7.0",
+  "pi": "1.8.0",
+  "python": "3.13.18",
+  "pythonBuild": "20261210",
   "fd": "10.5.2",
   "ripgrep": "16.0.0",
   "minGit": "2.56.0.4",
@@ -32,7 +35,9 @@ Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Win
 }
 ```
 
-升级 pi/Node/fd/ripgrep/MinGit 时同时更新此文件并重新打包。Windows 目标机器不需要预装
+`pythonBuild` 是 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+的发布号；解压其 `install_only_stripped` 包后会删掉 `share/`、tkinter/idle 及其 Tcl/Tk 数据
+（约 19 MB，MCP 服务器用不到）。升级 pi/Node/Python/fd/ripgrep/MinGit 时同时更新此文件并重新打包。Windows 目标机器不需要预装
 Git for Windows；`pi-star` 会使用 `pi-runtime/git/bin/bash.exe`，并把 `git`/`cmd`/`usr/bin` 等目录
 加入子进程 PATH。`scripts/check-desktop-version.sh` 校验
 `app/Cargo.toml`、`app/tauri.conf.json` 与 workspace 版本；发布 tag 必须是 `v<version>`。

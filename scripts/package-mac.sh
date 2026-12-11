@@ -68,6 +68,7 @@ const resources = {
   [`${runtime}/node`]: "pi-runtime/node",
   [`${runtime}/pi`]: "pi-runtime/pi",
   [`${runtime}/agent-extension`]: "pi-runtime/agent-extension",
+  [`${runtime}/python`]: "pi-runtime/python",
   [`${runtime}/bin`]: "pi-runtime/bin",
   [`${runtime}/pi-runtime.json`]: "pi-runtime/pi-runtime.json",
   [`${runtime}/NODE-LICENSE`]: "pi-runtime/NODE-LICENSE",
@@ -76,7 +77,7 @@ const resources = {
   [`${root}/LICENSE`]: "LICENSE",
   [`${root}/NOTICE`]: "NOTICE",
 }
-for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt", "tool-licenses"]) {
+for (const extra of ["git", "GIT-LICENSE.txt", "GIT-NOTICE.txt", "tool-licenses", "PYTHON-LICENSE.txt", "PYTHON-NOTICE.txt"]) {
   if (fsExists(`${runtime}/${extra}`)) resources[`${runtime}/${extra}`] = `pi-runtime/${extra}`
 }
 fs.writeFileSync(out, JSON.stringify({ bundle: { resources } }))
@@ -95,6 +96,7 @@ for path in \
     "Contents/Resources/pi-runtime/pi/package.json" \
     "Contents/Resources/pi-runtime/agent-extension/index.js" \
     "Contents/Resources/pi-runtime/agent-extension/subagent-child.js" \
+    "Contents/Resources/pi-runtime/python/bin/python3" \
     "Contents/Resources/pi-runtime/bin/rg" \
     "Contents/Resources/pi-runtime/bin/fd" \
     "Contents/Resources/pi-runtime/bin/pi"; do

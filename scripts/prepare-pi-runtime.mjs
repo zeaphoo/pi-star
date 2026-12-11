@@ -7,6 +7,7 @@
  *     node(.exe)             official Node.js runtime
  *     pi/                    @earendil-works/pi-coding-agent + prod deps
  *     agent-extension/       pi-star's host extension (index.js, subagent.js)
+ *     python/                CPython + pip (python-build-standalone)
  *     bin/                   pi launcher + fd + ripgrep (on PATH for pi-star)
  *     tool-licenses/         fd/ripgrep license files
  *     pi-runtime.json        pinned versions / target
@@ -21,13 +22,16 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { launcherFiles } from "./pi-launcher.mjs";
@@ -46,12 +50,15 @@ const arch = arg("arch", process.arch);
 const force = process.argv.includes("--force");
 const nodeVersion = arg("node-version", pins.node);
 const piVersion = arg("pi-version", pins.pi);
+const pythonVersion = arg("python-version", pins.python || "");
+const pythonBuild = arg("python-build", pins.pythonBuild || "");
 const fdVersion = arg("fd-version", pins.fd);
 const ripgrepVersion = arg("ripgrep-version", pins.ripgrep);
 const minGit = arg("min-git", pins.minGit || "");
 const minGitTag = arg("min-git-tag", pins.minGitTag || `v${minGit}.windows.1`);
 const localNode = arg("node", process.env.PI_RUNTIME_NODE || "");
 const localPiDir = arg("pi-dir", process.env.PI_RUNTIME_PI_DIR || "");
+const localPythonDir = arg("python-dir", process.env.PI_RUNTIME_PYTHON_DIR || "");
 
 if (!["linux", "darwin", "win32"].includes(platform)) {
   throw new Error(`unsupported platform: ${platform}`);
@@ -71,6 +78,8 @@ const required = [
   join(outDir, "bin", binName("fd")),
   join(outDir, "bin", binName("rg")),
   join(outDir, "bin", "pi"),
+  join(outDir, pythonInterpreter()),
+  join(outDir, "python/PYTHON-VERSION"),
   join(outDir, "TOOLS-NOTICE.txt"),
 ];
 if (platform === "win32") {
@@ -92,6 +101,8 @@ const fresh =
   meta &&
   meta.node === nodeVersion &&
   meta.pi === piVersion &&
+  meta.python === pythonVersion &&
+  meta.pythonBuild === pythonBuild &&
   meta.fd === fdVersion &&
   meta.rg === ripgrepVersion &&
   meta.platform === platform &&
@@ -168,6 +179,129 @@ function findFile(dir, name) {
 
 function binName(name) {
   return platform === "win32" ? `${name}.exe` : name;
+}
+
+/**
+ * Rewrite a copied tree's symlinks so they resolve inside the copy.
+ *
+ * `cpSync` resolves a symlink's target and writes it back as an absolute path
+ * in the *source* tree, which would freeze the staging directory into the
+ * bundle: pi's interpreter must resolve under `pi-runtime/python` wherever the
+ * installer puts it (an AppImage mount, a .app, Program Files).
+ */
+function relativiseSymlinks(dir, sourceRoot) {
+  const source = resolve(sourceRoot);
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (lstatSync(path).isSymbolicLink()) {
+        const target = readlinkSync(path);
+        const absolute = isAbsolute(target) ? resolve(target) : resolve(current, target);
+        const inside = absolute.startsWith(source + sep)
+          ? join(dir, relative(source, absolute))
+          : absolute;
+        const link = relative(current, inside) || ".";
+        try {
+          rmSync(path);
+          symlinkSync(link, path);
+        } catch (error) {
+          throw new Error(`cannot rewrite the symlink ${path}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        continue;
+      }
+      if (entry.isDirectory()) walk(path);
+    }
+  };
+  if (platform === "win32") return;
+  walk(dir);
+}
+
+/** The interpreter as it sits inside `pi-runtime/`. */
+function pythonInterpreter() {
+  return platform === "win32" ? "python/python.exe" : "python/bin/python3";
+}
+
+// python-build-standalone's target triples for the platforms we ship.
+function pythonTarget() {
+  const archStr = arch === "arm64" ? "aarch64" : "x86_64";
+  if (platform === "darwin") return `${archStr}-apple-darwin`;
+  if (platform === "linux") return `${archStr}-unknown-linux-gnu`;
+  return `${archStr}-pc-windows-msvc`;
+}
+
+function pythonArchiveName() {
+  // `stripped` drops tests and debug symbols: 31 MB instead of 46 MB, and no
+  // MCP server needs either.
+  return `cpython-${pythonVersion}+${pythonBuild}-${pythonTarget()}-install_only_stripped.tar.gz`;
+}
+
+function pythonReleaseUrl() {
+  return `https://github.com/astral-sh/python-build-standalone/releases/download/${pythonBuild}/${pythonArchiveName()}`;
+}
+
+/**
+ * A CPython for machines that have none: Windows, a fresh macOS, a slim Linux
+ * image. MCP servers are routinely configured as `python -m …`, and without
+ * this they fail before the server starts.
+ *
+ * `share/`, the GUI toolkit and the two Python programs that only drive it are
+ * removed afterwards (about 19 MB installed, no MCP server uses tkinter);
+ * pip, venv, ssl and sqlite stay, so `python -m venv` and `pip install` work
+ * from an install directory the user can write to.
+ */
+function installPython(pythonDir, work) {
+  rmSync(pythonDir, { recursive: true, force: true });
+  if (localPythonDir) {
+    cpSync(localPythonDir, pythonDir, { recursive: true });
+    relativiseSymlinks(pythonDir, localPythonDir);
+    console.log(`python runtime copied from ${localPythonDir}`);
+  } else {
+    if (!pythonVersion || !pythonBuild) {
+      throw new Error("packaging/pi-runtime.json is missing python / pythonBuild");
+    }
+    const archive = join(work, pythonArchiveName());
+    downloadSync(pythonReleaseUrl(), archive);
+    const extracted = join(work, "python");
+    rmSync(extracted, { recursive: true, force: true });
+    extract(archive, extracted);
+    const staged = join(extracted, "python");
+    if (!existsSync(staged)) throw new Error(`${pythonArchiveName()} did not contain a python/ directory`);
+    cpSync(staged, pythonDir, { recursive: true });
+    relativiseSymlinks(pythonDir, staged);
+    const windows = platform === "win32";
+    const stdlib = windows ? "Lib" : `lib/python${pythonVersion.split(".").slice(0, 2).join(".")}`;
+    const binDir = windows ? "Scripts" : "bin";
+    const removable = [
+      "share",
+      `${stdlib}/tkinter`,
+      `${stdlib}/idlelib`,
+      `${stdlib}/turtledemo`,
+      "tcl",
+      "tk",
+      "lib/tcl9.0",
+      "lib/tk9.0",
+      `${binDir}/idle3`,
+      `${binDir}/idle3.13`,
+    ];
+    for (const relative of removable) {
+      rmSync(join(pythonDir, relative), { recursive: true, force: true });
+    }
+  }
+
+  writeFileSync(join(pythonDir, "PYTHON-VERSION"), `${pythonVersion}\n`);
+  const license = [
+    "lib/python3/LICENSE.txt",
+    `lib/python${pythonVersion.split(".").slice(0, 2).join(".")}/LICENSE.txt`,
+    "LICENSE.txt",
+    "LICENSE",
+  ]
+    .map((relative) => join(pythonDir, relative))
+    .find(existsSync);
+  if (license) cpSync(license, join(outDir, "PYTHON-LICENSE.txt"));
+  writeFileSync(
+    join(outDir, "PYTHON-NOTICE.txt"),
+    `CPython ${pythonVersion} (python-build-standalone ${pythonBuild})\nhttps://github.com/astral-sh/python-build-standalone\n\nPython is licensed under the PSF License Agreement (see PYTHON-LICENSE.txt).\n`,
+  );
 }
 
 // Shared by fd and ripgrep; mirrors pi's tools-manager release targets.
@@ -389,6 +523,8 @@ async function stage() {
     installMinGit(gitDir, work);
   }
 
+  installPython(join(outDir, "python"), work);
+
   installTools(join(outDir, "bin"), work);
   installLaunchers(join(outDir, "bin"));
 
@@ -407,6 +543,8 @@ async function stage() {
       {
         node: nodeVersion,
         pi: piVersion,
+        python: pythonVersion,
+        pythonBuild,
         fd: fdVersion,
         rg: ripgrepVersion,
         git: platform === "win32" ? minGit : null,

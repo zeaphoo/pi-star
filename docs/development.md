@@ -249,9 +249,12 @@ responsible for:
   Traditional Chinese, Korean and Russian from the system locale, with the quit dialog following the in-app language;
 - cleaning up pi-star and its Node/PTY child process tree on exit.
 
-Installers bundle Node, the pi CLI (`@earendil-works/pi-coding-agent`), and `agent-extension/`;
-Windows also bundles MinGit, so users do not need Node, pi, or Git for Windows. Versions are pinned
-in `packaging/pi-runtime.json`. After bumping that pin, regenerate the model catalog pi-star carries
+Installers bundle Node, the pi CLI (`@earendil-works/pi-coding-agent`), `agent-extension/`, and a
+CPython (`python-build-standalone`, with pip and venv); Windows also bundles MinGit, so users do not
+need Node, pi, Python, or Git for Windows. Versions are pinned in `packaging/pi-runtime.json`. The
+bundled interpreter reaches `pi`'s tools and MCP servers through `PATH`: appended on Linux and macOS,
+so a machine's own `python3` keeps precedence, and prepended on Windows, where the Store's
+`python.exe` alias would otherwise open the Store. `PI_STAR_PYTHON` names it absolutely. After bumping that pin, regenerate the model catalog pi-star carries
 (`crates/pi-star-core/assets/pi-model-catalog.json`) with
 `node scripts/generate-model-catalog.mjs`; `--check` fails when the committed copy is stale.
 

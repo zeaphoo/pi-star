@@ -11,6 +11,7 @@
 ### Added
 
 - **Korean and Russian interface** — the interface now speaks 한국어 and Русский as well: the language list offers both, the browser's own language picks one on first run, and a saved choice survives a reload. Their wording comes from Pi Web's translations where the two products share a string, and from this release where they do not.
+- **Python in the desktop installers** — a CPython 3.13 (pip and venv included) ships inside every installer, so an MCP server or a skill that runs `python -m …` works on a machine that has no Python at all: the bundled one is on `PATH` for the agent's tools and reaches `PI_STAR_PYTHON` as an absolute path. Linux and macOS keep their own `python3` first on `PATH`; Windows puts the bundled one in front of the Store alias that would otherwise open the Store.
 - **Deleting a finished sub-agent** — a settled row in the Agents panel has Delete, with the sidebar's confirmation; a run still in progress has none, since its session file is what the run writes. The chat showing it goes back to the parent and its transcript tab closes.
 - **Stopping a sub-agent** — the model has `stop_subagent`, so it can end a queued or running child it started instead of waiting it out: the child stops the way its own Stop does, no completion report follows, and the session stays for `resume`.
 - **Resuming a sub-agent** — `Agent` takes `resume`, continuing a settled child on its own session, profile, model and context with a new task. Two resumes of one child cannot both prompt it: the first claims it and the second is told it is already running.
@@ -35,6 +36,7 @@
 
 **新增**
 
+- **桌面安装包内置 Python**：每个安装包里都带一份 CPython 3.13（含 pip 与 venv），所以在完全没有 Python 的机器上，`python -m …` 形式的 MCP 服务器或 skill 也能用：它出现在 agent 工具的 `PATH` 上，绝对路径也可从 `PI_STAR_PYTHON` 取。Linux 与 macOS 上机器自带的 `python3` 仍排在前面；Windows 上内置的排在应用商店别名之前，否则会弹出商店。
 - **删除已结束的子代理**：Agents 面板里已结束的子代理行有「删除」，沿用侧栏的确认；仍在运行的行没有，因为运行的正是那个会话文件。正在查看它的对话会退回父会话，它的记录标签也会关掉。
 - **停止子代理**：模型多了 `stop_subagent`，可以结束自己启动的排队中或运行中的子代理，而不必干等：子代理按它自己的「停止」结束，之后不会再补一条完成报告，会话保留以便 `resume` 继续。
 - **继续子代理**：`Agent` 新增 `resume`，在已结束的子代理自己的会话、profile、模型和上下文上继续一个新任务。同一个子代理被并行 resume 两次时只有一次生效，另一次会被告知它已在运行。
