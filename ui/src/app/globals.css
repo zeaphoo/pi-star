@@ -460,6 +460,30 @@ html[data-theme="zenburn"],
   --code-tag: #dfaf8f;
 }
 
+
+/* Status colours for text and borders: an error, a warning, a success. Each one
+   reads at WCAG AA (4.5:1) on every theme's background and panel — the light
+   palettes take the darker set, every dark palette the lighter one, and zenburn
+   its own (its grey is neither). A filled background behind white text keeps its
+   own colour; this is for words, marks and lines. Checked by
+   app/status-color-contrast.test.mjs. */
+:root {
+  --danger: #b71c1c;
+  --warning: #9a4a00;
+  --success: #166534;
+}
+html.dark {
+  --danger: #ff8a8a;
+  --warning: #fbbf24;
+  --success: #4ade80;
+}
+html[data-theme="zenburn"],
+[data-theme="zenburn"] {
+  --danger: #ecb3b3;
+  --warning: #dfaf8f;
+  --success: #afd8af;
+}
+
 /* Code themes chosen in Settings › Appearance › Code highlighting. The
    attribute lives on <html>; :root[...] out-specifies every [data-theme] block,
    so a palette replaces the appearance theme's code colours, background too. */
@@ -991,13 +1015,13 @@ html.dark {
 .web-login-error {
   min-height: 17px;
   margin: 7px 4px 0;
-  color: #dc2626;
+  color: var(--danger);
   font-size: 11px;
   line-height: 17px;
 }
 
 html.dark .web-login-error {
-  color: #f87171;
+  color: var(--danger);
 }
 
 .web-login-form button {
@@ -4199,7 +4223,7 @@ span.token.table {
   color: var(--text);
 }
 .dock-leaf-close:hover {
-  color: #dc2626;
+  color: var(--danger);
 }
 .dock-empty {
   display: flex;

@@ -47,7 +47,7 @@ test("the context panel maps the window, what is left and auto-compaction", () =
   assert.match(html, /Auto-compaction/);
   assert.match(html, />off</);
   assert.match(html, /Compacting is suggested past 90%/);
-  assert.match(html, /#ef4444/, "past 90% the gauge turns red");
+  assert.match(html, /var\(--danger\)/, "past 90% the gauge turns red");
   assert.match(html, /Full usage/);
 });
 

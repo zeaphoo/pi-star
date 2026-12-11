@@ -21,5 +21,5 @@ test("context colours switch at the top bar's thresholds", () => {
   assert.equal(contextUsageColor(70), "var(--text-muted)");
   assert.equal(contextUsageColor(70.1), "rgba(234,179,8,0.95)");
   assert.equal(contextUsageColor(90), "rgba(234,179,8,0.95)");
-  assert.equal(contextUsageColor(90.1), "#ef4444");
+  assert.equal(contextUsageColor(90.1), "var(--danger)");
 });

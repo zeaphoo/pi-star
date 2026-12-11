@@ -511,7 +511,7 @@ export function TraceView({ sessionId, running, tools, isMobile, active, revisio
           ))}
           <span className="trace-toolbar-spacer" />
           {counts.errors > 0 && (
-            <span className="trace-summary" style={{ color: "#dc2626" }}>
+            <span className="trace-summary" style={{ color: "var(--danger)" }}>
               {t("trace.summary.errors", { count: counts.errors })}
             </span>
           )}

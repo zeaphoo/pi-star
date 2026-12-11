@@ -52,7 +52,7 @@ const highlightStyle = HighlightStyle.define([
   { tag: [tags.meta, tags.annotation], color: "var(--code-meta)" },
   { tag: [tags.punctuation, tags.bracket, tags.separator], color: "var(--code-punctuation)" },
   { tag: tags.operator, color: "var(--code-fg)" },
-  { tag: tags.invalid, color: "var(--danger, #f87171)" },
+  { tag: tags.invalid, color: "var(--danger, var(--danger))" },
 ]);
 
 function editorTheme(dark: boolean): Extension {

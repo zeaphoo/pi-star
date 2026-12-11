@@ -176,7 +176,7 @@
 }
 
 .config-sidebar-group-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .config-sidebar-item {
@@ -424,7 +424,7 @@
 }
 
 .enabled-models-switch-error {
-  color: #ef4444;
+  color: var(--danger);
   font-size: 11px;
 }
 
@@ -452,7 +452,7 @@
   padding: 7px 9px;
   border: 1px solid rgba(239, 68, 68, 0.3);
   border-radius: 5px;
-  color: #ef4444;
+  color: var(--danger);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -521,7 +521,7 @@
 }
 
 .model-context-input::placeholder { color: var(--text-dim); }
-.model-context-input[aria-invalid="true"] { border-color: #ef4444; }
+.model-context-input[aria-invalid="true"] { border-color: var(--danger); }
 .model-context-input:disabled { opacity: 0.6; }
 
 .enabled-models-row-text {
@@ -611,7 +611,7 @@
 }
 
 .agents-feature-copy > .agents-feature-reload-notice {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .agents-feature-actions {
@@ -649,7 +649,7 @@
 }
 
 .config-sidebar-message.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .config-sidebar-message.is-empty {
@@ -924,7 +924,7 @@
 }
 
 .config-detail-grid-value.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .config-detail-grid-value.is-mono {
@@ -1064,7 +1064,7 @@
 }
 
 .config-add-source-error {
-  color: #ef4444;
+  color: var(--danger);
   font-size: 12px;
   white-space: pre-wrap;
 }
@@ -1156,11 +1156,11 @@
 }
 
 .skill-update-status.is-success {
-  color: #16a34a;
+  color: var(--success);
 }
 
 .skill-update-status.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .skill-description {
@@ -1182,7 +1182,7 @@
 }
 
 .skill-instructions-status.is-error {
-  color: #ef4444;
+  color: var(--danger);
   overflow-wrap: anywhere;
 }
 
@@ -1211,11 +1211,11 @@
 }
 
 .config-footer-status-summary.is-warning {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .config-footer-status-summary.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .config-footer-status-details summary {
@@ -1290,7 +1290,7 @@
 .config-button-danger {
   border-color: rgba(239, 68, 68, 0.35);
   background: rgba(239, 68, 68, 0.06);
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .config-button-ghost {
@@ -1327,7 +1327,7 @@
 }
 
 .config-button-primary.is-success {
-  border-color: #16a34a;
+  border-color: var(--success);
   background: #16a34a;
   animation: saved-pop 0.45s ease;
 }
@@ -2222,7 +2222,7 @@
 
 .settings-general-error {
   margin: 8px 0 0;
-  color: #ef4444;
+  color: var(--danger);
   font-size: 11px;
 }
 
@@ -2383,11 +2383,11 @@
 }
 
 .mcp-sidebar-badge.is-warning {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .mcp-sidebar-badge.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .mcp-sidebar-group-empty {
@@ -2444,7 +2444,7 @@
 }
 
 .mcp-config-line.is-warning {
-  color: #d97706;
+  color: var(--warning);
 }
 
 /* Secondary lines keep the pane's one text size; only the color steps back. */
@@ -2453,7 +2453,7 @@
 }
 
 .mcp-config-line.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .mcp-config-state {
@@ -2470,11 +2470,11 @@
 }
 
 .mcp-config-state.is-warning {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .mcp-config-state.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .mcp-config-chips {
@@ -2647,11 +2647,11 @@ select.mcp-add-input {
 }
 
 .mcp-add-note.is-warning {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .mcp-add-note.is-error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .mcp-add-field {
@@ -2759,7 +2759,7 @@ select.mcp-add-input {
   max-height: 30vh;
   padding: 0 18px 10px;
   overflow: auto;
-  color: #ef4444;
+  color: var(--danger);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -2840,7 +2840,7 @@ select.mcp-add-input {
 }
 
 .project-trust-mcp-line.is-warning {
-  color: #d97706;
+  color: var(--warning);
 }
 
 .project-trust-mcp-line.is-dim {

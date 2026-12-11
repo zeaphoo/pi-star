@@ -23,7 +23,7 @@ export function cacheHitRate(tokens: CacheTokens | null | undefined): number | n
  * so one number never reads calm in one place and alarming in another.
  */
 export function contextUsageColor(percent: number | null): string {
-  if (percent !== null && percent > 90) return "#ef4444";
+  if (percent !== null && percent > 90) return "var(--danger)";
   if (percent !== null && percent > 70) return "rgba(234,179,8,0.95)";
   return "var(--text-muted)";
 }

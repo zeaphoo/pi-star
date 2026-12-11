@@ -326,7 +326,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
           <div
             className="directory-picker-error"
             role="alert"
-            style={{ flexShrink: 0, padding: "8px 14px", borderBottom: "1px solid var(--border)", background: "var(--bg-panel)", color: "#dc2626", fontSize: 11, lineHeight: 1.35, overflowWrap: "anywhere" }}
+            style={{ flexShrink: 0, padding: "8px 14px", borderBottom: "1px solid var(--border)", background: "var(--bg-panel)", color: "var(--danger)", fontSize: 11, lineHeight: 1.35, overflowWrap: "anywhere" }}
           >
             {loadError ?? error}
           </div>
@@ -524,7 +524,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
                   className="directory-picker-path"
                   style={{ ...textInputStyle, width: "100%", boxSizing: "border-box" }}
                 />
-                {createError && <div style={{ marginTop: 7, color: "#dc2626", fontSize: 11, lineHeight: 1.35 }}>{createError}</div>}
+                {createError && <div style={{ marginTop: 7, color: "var(--danger)", fontSize: 11, lineHeight: 1.35 }}>{createError}</div>}
                 <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
                   <button
                     className="directory-picker-action"

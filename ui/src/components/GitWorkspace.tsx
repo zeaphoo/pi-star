@@ -434,7 +434,7 @@ function GitImageSide({
         maxWidth: compact || wide ? "100%" : "calc(50% - 8px)",
       }}
     >
-      <div style={{ textAlign: "center", color: tone === "added" ? "#3fb950" : "#f85149", fontSize: 11, fontWeight: 600 }}>
+      <div style={{ textAlign: "center", color: tone === "added" ? "var(--success)" : "var(--danger)", fontSize: 11, fontWeight: 600 }}>
         {label}
       </div>
       <div
@@ -450,7 +450,7 @@ function GitImageSide({
         }}
       >
         {failed ? (
-          <span style={{ color: "#f85149", fontSize: 12 }}>{t("git.imageLoadFailed")}</span>
+          <span style={{ color: "var(--danger)", fontSize: 12 }}>{t("git.imageLoadFailed")}</span>
         ) : (
           <ImagePreview src={src} alt={label}>
             <img
@@ -553,7 +553,7 @@ function ImageDiff({
           <div
             style={{
               textAlign: "center",
-              color: delta >= 0 ? "#3fb950" : "#f85149",
+              color: delta >= 0 ? "var(--success)" : "var(--danger)",
               fontFamily: "var(--font-mono)",
               fontSize: 11,
             }}
@@ -872,7 +872,7 @@ function ChangesRail({
               </div>
             )}
             {expansion.error && (
-              <div style={{ display: "flex", gap: 8, padding: "4px 10px 4px 28px", color: "#f87171", fontSize: 10 }}>
+              <div style={{ display: "flex", gap: 8, padding: "4px 10px 4px 28px", color: "var(--danger)", fontSize: 10 }}>
                 <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{expansion.error}</span>
                 <button type="button" onClick={() => onToggleDirectory(file.filePath)} style={{ border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", fontSize: 10 }}>
                   {t("git.retry")}
@@ -1311,8 +1311,8 @@ function HistoryPane({
           <span>{detail.shortSha}</span>
           <span>{detail.author}</span>
           <span>{formatDate(detail.date)}</span>
-          <span style={{ color: "#4ade80" }}>+{detail.additions}</span>
-          <span style={{ color: "#f87171" }}>-{detail.deletions}</span>
+          <span style={{ color: "var(--success)" }}>+{detail.additions}</span>
+          <span style={{ color: "var(--danger)" }}>-{detail.deletions}</span>
         </div>
         {detail.body && detail.body.trim() !== detail.subject && (
           <pre style={{ margin: "8px 0 0", color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 11, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
@@ -1429,8 +1429,8 @@ function HistoryPane({
                 <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
                 {!file.binary && (
                   <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 9 }}>
-                    <span style={{ color: "#3fb950" }}>+{file.additions}</span>{" "}
-                    <span style={{ color: "#f85149" }}>-{file.deletions}</span>
+                    <span style={{ color: "var(--success)" }}>+{file.additions}</span>{" "}
+                    <span style={{ color: "var(--danger)" }}>-{file.deletions}</span>
                   </span>
                 )}
               </button>
@@ -2369,8 +2369,8 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
             fontSize: 10,
           }}
         >
-          <span style={{ color: "#3fb950" }}>+{activeStats.additions}</span>
-          <span style={{ color: "#f85149" }}>-{activeStats.deletions}</span>
+          <span style={{ color: "var(--success)" }}>+{activeStats.additions}</span>
+          <span style={{ color: "var(--danger)" }}>-{activeStats.deletions}</span>
         </span>
       )}
     </div>
@@ -2419,8 +2419,8 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
             </svg>
             {selectedStatus.branch ?? t("git.detached")}
           </span>
-          {(selectedStatus.ahead ?? 0) > 0 && <span style={{ color: "#4ade80" }}>↑{selectedStatus.ahead}</span>}
-          {(selectedStatus.behind ?? 0) > 0 && <span style={{ color: "#f87171" }}>↓{selectedStatus.behind}</span>}
+          {(selectedStatus.ahead ?? 0) > 0 && <span style={{ color: "var(--success)" }}>↑{selectedStatus.ahead}</span>}
+          {(selectedStatus.behind ?? 0) > 0 && <span style={{ color: "var(--danger)" }}>↓{selectedStatus.behind}</span>}
           {changedFilesCount > 0 && <span style={{ color: "var(--text)" }}>● {changedFilesLabel}</span>}
         </div>
       )}
@@ -2428,7 +2428,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         <span style={{ flexShrink: 0, color: "var(--text)", fontSize: 10, fontFamily: "var(--font-mono)" }}>● {changedFilesLabel}</span>
       )}
 
-      {error && <span title={error} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#f87171", fontSize: 10 }}>{error}</span>}
+      {error && <span title={error} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--danger)", fontSize: 10 }}>{error}</span>}
       <IconButton label={t("git.refresh")} onClick={() => setRefreshToken((token) => token + 1)}>
         <RefreshIcon />
       </IconButton>

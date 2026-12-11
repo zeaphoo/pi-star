@@ -20,6 +20,14 @@ written down (`ui/src/app/chrome-rules.test.mjs`):
    never by `border-left` / `border-right` on the button. A list's count row
    (`N changed files`) draws no rule either: the group heading below it does
    that job.
+3. **Status is a token, not a colour.** An error, a warning and a success are
+   `--danger`, `--warning` and `--success` — never a literal red, amber or green
+   in a `color`, `stroke` or border. The tokens are defined once per palette
+   (light set, dark set, zenburn's own) and each reads at WCAG AA on every
+   theme's background and panel, checked by `ui/src/app/status-color-contrast.test.mjs`.
+   A filled background behind white text keeps its own colour, and the
+   categorical palettes (terminal ANSI colours, the favicon badge, the
+   reasoning-level scale) are not status.
 
 ## Messages
 

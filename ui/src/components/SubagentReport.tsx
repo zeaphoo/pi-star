@@ -149,7 +149,7 @@ export function SubagentReportView({ report, cwd, onOpenFile, onOpenSubagent }: 
                   {report.body}
                 </SafeMarkdownBody>
               ) : report.error ? (
-                <span style={{ color: "#dc2626", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{report.error}</span>
+                <span style={{ color: "var(--danger)", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{report.error}</span>
               ) : (
                 <span style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("subagent.report.noOutput")}</span>
               )}
@@ -182,7 +182,7 @@ export function SubagentReportView({ report, cwd, onOpenFile, onOpenSubagent }: 
               data-subagent-report-preview=""
               style={{
                 padding: "6px 10px 8px",
-                color: report.error && !report.body ? "#dc2626" : "var(--text-dim)",
+                color: report.error && !report.body ? "var(--danger)" : "var(--text-dim)",
                 fontSize: 12,
                 lineHeight: 1.5,
                 maxHeight: 40,

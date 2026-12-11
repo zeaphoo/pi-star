@@ -711,8 +711,9 @@ test("without a chat or with a reader that throws, the panel says so and still s
 });
 
 test("the panel keeps to the theme and to Safari 16.2: tokens, the three state colors, no :has or nesting", () => {
+  // Every state colour is a token now: the panel names no colour of its own.
   const colors = new Set((panelSource.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).map((color) => color.toLowerCase()));
-  assert.deepEqual([...colors].sort(), ["#16a34a", "#d97706", "#ef4444"]);
+  assert.deepEqual([...colors].sort(), []);
   assert.doesNotMatch(panelSource, /AbortSignal\.(any|timeout)|\(\?<[=!]/, "Safari 16.2");
   const css = panelSource.slice(panelSource.indexOf("const DEBUG_PANEL_CSS"));
   assert.doesNotMatch(css, /:has\(|&|transition/);

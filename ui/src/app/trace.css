@@ -19,7 +19,7 @@
   --trace-tool: color-mix(in srgb, #d9822b 76%, var(--text));
   --trace-tool-bg: color-mix(in srgb, #d9822b 14%, transparent);
   --trace-meta: var(--text-muted);
-  --trace-error: color-mix(in srgb, #ef4444 84%, var(--text));
+  --trace-error: color-mix(in srgb, var(--danger) 84%, var(--text));
 
   display: flex;
   flex: 1;
@@ -698,12 +698,12 @@
 }
 
 .trace-badge-error {
-  color: #dc2626;
+  color: var(--danger);
   font-weight: 600;
 }
 
 .trace-badge-ok {
-  color: #16a34a;
+  color: var(--success);
   font-weight: 600;
 }
 
