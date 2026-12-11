@@ -32,14 +32,14 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 
 ## 1. 运行时分发
 
-- [ ] 1.1 `packaging/pi-runtime.json` 固定 fodelta 0.3.2 与各平台 SHA256；
+- [x] 1.1 `packaging/pi-runtime.json` 固定 fodelta 0.3.2 与各平台 SHA256；
       `scripts/prepare-pi-runtime.mjs` 下载/解压/校验 `fodelta`/`fodelta.exe` 到 `bin/`，
       支持 `PI_RUNTIME_FODELTA` 本地调试
-- [ ] 1.2 `prepare-pi-runtime.mjs` 的 `required` 与 fresh 检查加入 fodelta；版本不符或
+- [x] 1.2 `prepare-pi-runtime.mjs` 的 `required` 与 fresh 检查加入 fodelta；版本不符或
       默认 `init` 不可用时 staging 失败
-- [ ] 1.3 三平台打包脚本的必需文件、resources、portable/安装包断言加入 fodelta；macOS
+- [x] 1.3 三平台打包脚本的必需文件、resources、portable/安装包断言加入 fodelta；macOS
       嵌套签名列表包含它
-- [ ] 1.4 `TOOLS-NOTICE.txt`、`FODELTA-LICENSE` 记录 Apache-2.0、版本与来源
+- [x] 1.4 `TOOLS-NOTICE.txt`、`FODELTA-LICENSE` 记录 Apache-2.0、版本与来源
 - [ ] 1.5 CI 在三平台运行 `fodelta --version` 与 `fodelta init --help` 探测，并断言打包产物
       含 fodelta
 

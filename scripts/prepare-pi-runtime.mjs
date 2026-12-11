@@ -8,8 +8,8 @@
  *     pi/                    @earendil-works/pi-coding-agent + prod deps
  *     agent-extension/       pi-star's host extension (index.js, subagent.js)
  *     python/                CPython + pip (python-build-standalone)
- *     bin/                   pi launcher + fd + ripgrep (on PATH for pi-star)
- *     tool-licenses/         fd/ripgrep license files
+ *     bin/                   pi launcher + fd + ripgrep + fodelta (on PATH for pi-star)
+ *     tool-licenses/         fd/ripgrep/fodelta license files
  *     pi-runtime.json        pinned versions / target
  *     NODE-LICENSE, PI-NOTICE, TOOLS-NOTICE.txt
  *
@@ -18,7 +18,9 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   chmodSync,
   cpSync,
   existsSync,
@@ -54,16 +56,18 @@ const pythonVersion = arg("python-version", pins.python || "");
 const pythonBuild = arg("python-build", pins.pythonBuild || "");
 const fdVersion = arg("fd-version", pins.fd);
 const ripgrepVersion = arg("ripgrep-version", pins.ripgrep);
+const fodeltaVersion = arg("fodelta-version", pins.fodelta || "");
 const minGit = arg("min-git", pins.minGit || "");
 const minGitTag = arg("min-git-tag", pins.minGitTag || `v${minGit}.windows.1`);
 const localNode = arg("node", process.env.PI_RUNTIME_NODE || "");
 const localPiDir = arg("pi-dir", process.env.PI_RUNTIME_PI_DIR || "");
 const localPythonDir = arg("python-dir", process.env.PI_RUNTIME_PYTHON_DIR || "");
+const localFodelta = arg("fodelta", process.env.PI_RUNTIME_FODELTA || "");
 
 // A local input that lives inside the output is the output: staging clears its
 // destination first, so `--pi-dir app/pi-runtime/pi` deletes the very tree it
 // was asked to copy from.
-for (const [flag, dir] of [["--node", localNode], ["--pi-dir", localPiDir], ["--python-dir", localPythonDir]]) {
+for (const [flag, dir] of [["--node", localNode], ["--pi-dir", localPiDir], ["--python-dir", localPythonDir], ["--fodelta", localFodelta]]) {
   if (!dir) continue;
   const resolved = resolve(dir);
   if (resolved === outDir || resolved.startsWith(outDir + sep)) {
@@ -88,6 +92,7 @@ const required = [
   join(outDir, "agent-extension/subagent-child.js"),
   join(outDir, "bin", binName("fd")),
   join(outDir, "bin", binName("rg")),
+  join(outDir, "bin", binName("fodelta")),
   join(outDir, "bin", "pi"),
   join(outDir, pythonInterpreter()),
   join(outDir, "python/PYTHON-VERSION"),
@@ -116,6 +121,7 @@ const fresh =
   meta.pythonBuild === pythonBuild &&
   meta.fd === fdVersion &&
   meta.rg === ripgrepVersion &&
+  meta.fodelta === fodeltaVersion &&
   meta.platform === platform &&
   meta.arch === arch &&
   (platform === "win32" ? meta.git === minGit : !meta.git);
@@ -401,6 +407,83 @@ function copyLicenseFiles(dir, dest) {
   }
 }
 
+function fodeltaTarget() {
+  const archStr = arch === "arm64" ? "aarch64" : "x86_64";
+  if (platform === "darwin") return `${archStr}-apple-darwin`;
+  if (platform === "linux") return `${archStr}-unknown-linux-musl`;
+  return `${archStr}-pc-windows-msvc`;
+}
+
+function fodeltaAssetName() {
+  const suffix = platform === "win32" ? ".zip" : ".tar.gz";
+  return `fodelta-${fodeltaVersion}-${fodeltaTarget()}${suffix}`;
+}
+
+function fileSha256(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+// fodelta is the directory-level checkpoint store the Diff view reads. Its
+// release archive carries the binary plus LICENSE and docs; stage only the
+// binary and license, and fail closed on a missing or mismatched checksum.
+function installFodelta(binDir, work) {
+  if (!fodeltaVersion) throw new Error("packaging/pi-runtime.json is missing fodelta");
+  const target = fodeltaTarget();
+  const name = binName("fodelta");
+  const dest = join(binDir, name);
+
+  if (localFodelta) {
+    if (!existsSync(localFodelta)) throw new Error(`fodelta not found: ${localFodelta}`);
+    cpSync(localFodelta, dest);
+    const localLicense = join(dirname(localFodelta), "LICENSE");
+    if (existsSync(localLicense)) cpSync(localLicense, join(outDir, "FODELTA-LICENSE"));
+    console.log(`fodelta copied from ${localFodelta}`);
+  } else {
+    const asset = fodeltaAssetName();
+    const expected = pins.fodeltaSha256?.[target];
+    if (!expected) throw new Error(`packaging/pi-runtime.json is missing fodeltaSha256.${target}`);
+    const archive = join(work, asset);
+    downloadSync(
+      `https://github.com/zeaphoo/fodelta/releases/download/v${fodeltaVersion}/${asset}`,
+      archive,
+    );
+    const actual = fileSha256(archive);
+    if (actual.toLowerCase() !== expected.toLowerCase()) {
+      throw new Error(`fodelta checksum mismatch for ${asset}: got ${actual}, expected ${expected}`);
+    }
+    const extracted = join(work, "fodelta");
+    rmSync(extracted, { recursive: true, force: true });
+    if (asset.endsWith(".zip")) {
+      extractZip(archive, extracted);
+    } else {
+      extract(archive, extracted);
+    }
+    const found = findFile(extracted, name);
+    if (!found) throw new Error(`${name} not found in ${asset}`);
+    cpSync(found, dest);
+    const license = findFile(extracted, "LICENSE");
+    if (license) cpSync(license, join(outDir, "FODELTA-LICENSE"));
+    copyLicenseFiles(extracted, join(outDir, "tool-licenses", "fodelta"));
+  }
+
+  if (platform !== "win32") chmodSync(dest, 0o755);
+  if (platform === process.platform && arch === process.arch) {
+    const result = spawnSync(dest, ["--version"], { encoding: "utf8" });
+    if (result.status !== 0) {
+      throw new Error(`bundled fodelta failed: ${result.stderr || result.stdout}`);
+    }
+    const version = (result.stdout || "").trim().split(/\s+/).pop();
+    if (version !== fodeltaVersion) {
+      throw new Error(`bundled fodelta is ${version}, expected ${fodeltaVersion}`);
+    }
+  }
+
+  appendFileSync(
+    join(outDir, "TOOLS-NOTICE.txt"),
+    `fodelta ${fodeltaVersion}\nhttps://github.com/zeaphoo/fodelta\nLicense: Apache-2.0 (see tool-licenses/fodelta)\n\n`,
+  );
+}
+
 // pi's grep/find tools look for rg/fd on PATH and otherwise download them on
 // first use. Shipping the pinned binaries keeps packaged installs working
 // offline (and behind firewalls that block GitHub releases).
@@ -537,6 +620,7 @@ async function stage() {
   installPython(join(outDir, "python"), work);
 
   installTools(join(outDir, "bin"), work);
+  installFodelta(join(outDir, "bin"), work);
   installLaunchers(join(outDir, "bin"));
 
   const piLicense = ["LICENSE", "LICENSE.md", "NOTICE"]
@@ -558,6 +642,7 @@ async function stage() {
         pythonBuild,
         fd: fdVersion,
         rg: ripgrepVersion,
+        fodelta: fodeltaVersion,
         git: platform === "win32" ? minGit : null,
         platform,
         arch,
@@ -589,6 +674,12 @@ async function stage() {
       }
       console.log(`bundled ${tool.name} ready: ${(toolResult.stdout || "").trim().split(/\r?\n/)[0]}`);
     }
+    const fodelta = join(outDir, "bin", binName("fodelta"));
+    const fodeltaResult = spawnSync(fodelta, ["--version"], { encoding: "utf8" });
+    if (fodeltaResult.status !== 0) {
+      throw new Error(`bundled fodelta failed: ${fodeltaResult.stderr || fodeltaResult.stdout}`);
+    }
+    console.log(`bundled fodelta ready: ${(fodeltaResult.stdout || "").trim().split(/\r?\n/)[0]}`);
   }
   if (platform === process.platform && arch === process.arch) {
     for (const name of platform === "win32" ? ["pi.cmd", "pi"] : ["pi"]) {

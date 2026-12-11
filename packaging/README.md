@@ -12,7 +12,7 @@ installer contains:
 | Node runtime | `pi-runtime/node` (`node.exe` on Windows) |
 | pi CLI | `pi-runtime/pi/` (`@earendil-works/pi-coding-agent` + production dependencies) |
 | pi-star extension | `pi-runtime/agent-extension/` (`index.js`, `subagent.js`, `subagent-child.js`, `package.json`) |
-| `pi` launcher (`pi`, `pi.cmd` on Windows) + fd + ripgrep | `pi-runtime/bin/` (prepended to PATH) |
+| `pi` launcher (`pi`, `pi.cmd` on Windows) + fd + ripgrep + fodelta | `pi-runtime/bin/` (prepended to PATH) |
 | CPython (pip, venv) | `pi-runtime/python/` (`python3`/`python.exe`; appended to PATH on Linux/macOS, prepended on Windows, also `PI_STAR_PYTHON`) |
 | MinGit (Windows only) | `pi-runtime/git/` (Git Bash, git, coreutils) |
 
@@ -32,6 +32,7 @@ needed after installing.
   "pythonBuild": "20261210",
   "fd": "10.5.2",
   "ripgrep": "16.0.0",
+  "fodelta": "0.3.2",
   "minGit": "2.56.0.4",
   "minGitTag": "v2.56.0.windows.4"
 }
@@ -40,7 +41,7 @@ needed after installing.
 `pythonBuild` is the [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
 release the interpreter comes from; its `install_only_stripped` archive is unpacked, and `share/`,
 tkinter/idle and their Tcl/Tk data are dropped afterwards (about 19 MB, and no MCP server uses them).
-Update this file and re-package when upgrading pi/Node/Python/fd/ripgrep/MinGit. Windows targets do not
+Update this file and re-package when upgrading pi/Node/Python/fd/ripgrep/fodelta/MinGit. Windows targets do not
 need Git for Windows preinstalled; `pi-star` uses `pi-runtime/git/bin/bash.exe` and adds `git`/`cmd`/`usr/bin` and
 similar directories to the child process PATH. `scripts/check-desktop-version.sh` verifies
 `app/Cargo.toml`, `app/tauri.conf.json`, and the workspace version; release tags must be
@@ -83,14 +84,14 @@ node scripts/prepare-pi-runtime.mjs --out app/pi-runtime --platform darwin --arc
 
 It downloads the pinned Node version from nodejs.org, runs `npm pack` for the pinned pi version,
 installs production dependencies with `npm install --omit=dev`, copies `agent-extension/`, and
-downloads the pinned fd/ripgrep release binaries into `bin/` and writes the `pi`/`pi.cmd`
+downloads the pinned fd/ripgrep/fodelta release binaries into `bin/` and writes the `pi`/`pi.cmd`
 launchers next to them; on Windows it also extracts MinGit.
 `pi-star` prepends `pi-runtime/bin` to the child PATH, so pi's `grep`/`find` tools use the bundled
 binaries instead of downloading them on first use (which fails offline or behind firewalls). It
 skips automatically when the staging directory is already prepared with matching metadata. MinGit
 is GPL-2.0; installers include `GIT-LICENSE.txt`/`GIT-NOTICE.txt` and the source URL
 <https://github.com/git-for-windows/git>.
-The fd/ripgrep licenses are staged under `pi-runtime/tool-licenses/`, with versions and upstream
+The fd/ripgrep/fodelta licenses are staged under `pi-runtime/tool-licenses/`, with versions and upstream
 URLs in `TOOLS-NOTICE.txt`.
 Installers also carry the project `LICENSE` (Apache-2.0) and `NOTICE` (with the pi-web/pi-rust MIT
 attributions and font licenses) in the resources directory (Linux `/usr/lib/PiStar/`, macOS

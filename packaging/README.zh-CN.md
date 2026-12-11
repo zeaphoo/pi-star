@@ -11,7 +11,7 @@ Pi Star 只发布**桌面应用**，不再提供单独的 Linux 服务包。每�
 | Node 运行时 | `pi-runtime/node`（Windows `node.exe`） |
 | pi CLI | `pi-runtime/pi/`（`@earendil-works/pi-coding-agent` + 生产依赖） |
 | pi-star 扩展 | `pi-runtime/agent-extension/`（`index.js`、`subagent.js`、`subagent-child.js`、`package.json`） |
-| `pi` 启动器（Windows 另有 `pi.cmd`）与 fd + ripgrep | `pi-runtime/bin/`（前置到 PATH） |
+| `pi` 启动器（Windows 另有 `pi.cmd`）、fd、ripgrep 与 fodelta | `pi-runtime/bin/`（前置到 PATH） |
 | CPython（含 pip、venv） | `pi-runtime/python/`（`python3`/`python.exe`；Linux/macOS 追加到 PATH，Windows 前置，另有 `PI_STAR_PYTHON`） |
 | MinGit（仅 Windows） | `pi-runtime/git/`（Git Bash、git、coreutils） |
 
@@ -30,6 +30,7 @@ Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Win
   "pythonBuild": "20261210",
   "fd": "10.5.2",
   "ripgrep": "16.0.0",
+  "fodelta": "0.3.2",
   "minGit": "2.56.0.4",
   "minGitTag": "v2.56.0.windows.4"
 }
@@ -37,7 +38,7 @@ Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Win
 
 `pythonBuild` 是 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
 的发布号；解压其 `install_only_stripped` 包后会删掉 `share/`、tkinter/idle 及其 Tcl/Tk 数据
-（约 19 MB，MCP 服务器用不到）。升级 pi/Node/Python/fd/ripgrep/MinGit 时同时更新此文件并重新打包。Windows 目标机器不需要预装
+（约 19 MB，MCP 服务器用不到）。升级 pi/Node/Python/fd/ripgrep/fodelta/MinGit 时同时更新此文件并重新打包。Windows 目标机器不需要预装
 Git for Windows；`pi-star` 会使用 `pi-runtime/git/bin/bash.exe`，并把 `git`/`cmd`/`usr/bin` 等目录
 加入子进程 PATH。`scripts/check-desktop-version.sh` 校验
 `app/Cargo.toml`、`app/tauri.conf.json` 与 workspace 版本；发布 tag 必须是 `v<version>`。
@@ -75,12 +76,12 @@ node scripts/prepare-pi-runtime.mjs --out app/pi-runtime --platform darwin --arc
 ```
 
 它从 nodejs.org 下载固定版本 Node，`npm pack` 固定版本 pi，`npm install --omit=dev`
-安装生产依赖，复制 `agent-extension/`，下载固定版本的 fd/ripgrep 放进 `bin/`，并在同目录生成
+安装生产依赖，复制 `agent-extension/`，下载固定版本的 fd/ripgrep/fodelta 放进 `bin/`，并在同目录生成
 `pi` / `pi.cmd` 启动器；Windows 上
 还会解压 MinGit。`pi-star` 会把 `pi-runtime/bin` 前置到子进程 PATH，pi 的 `grep`/`find` 直接
 使用内置二进制，不再在首次调用时联网下载（离线或防火墙环境会失败）。已准备且元数据一致时
 自动跳过。MinGit 采用 GPL-2.0，安装包内附带 `GIT-LICENSE.txt`/`GIT-NOTICE.txt`，源码地址
-为 <https://github.com/git-for-windows/git>。fd/ripgrep 的许可证位于
+为 <https://github.com/git-for-windows/git>。fd/ripgrep/fodelta 的许可证位于
 `pi-runtime/tool-licenses/`，版本与上游地址记录在 `TOOLS-NOTICE.txt`。安装包同时带上项目的
 `LICENSE`（Apache-2.0）与 `NOTICE`（含 pi-web、pi-rust 的 MIT 署名和字体许可），落在资源目录
 （Linux `/usr/lib/PiStar/`、macOS `Contents/Resources/`、Windows 与主程序同目录）。

@@ -6,5 +6,13 @@
   "fd": "10.5.2",
   "ripgrep": "16.0.0",
   "minGit": "2.56.0.4",
-  "minGitTag": "v2.56.0.windows.4"
+  "minGitTag": "v2.56.0.windows.4",
+  "fodelta": "0.3.2",
+  "fodeltaSha256": {
+    "aarch64-apple-darwin": "132f426195d74665f122d51bdb52902da9301e7f78637d23efa4ea49871d2cf5",
+    "aarch64-unknown-linux-musl": "89cf341327992f604bf320a4998c6ee8a60a5f5ee7e10bd179d7c9d517b56015",
+    "x86_64-apple-darwin": "84dc0321981a9aeac81a42da4c869bdfba7c68552f8c627937409391ab55cec4",
+    "x86_64-pc-windows-msvc": "23dddc66a7ad06d8274c5052fd6f3b380149489d8837681f6b5ba8fb6fe340b8",
+    "x86_64-unknown-linux-musl": "ba0326c23d6664d36cfc55348b50eec08e73b2bed022a35b22b20f0474045285"
+  }
 }
