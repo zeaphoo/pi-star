@@ -1,8 +1,26 @@
 import type { FileLineRange } from "@/lib/file-links";
+import { normalizeFilePathSlashes } from "../lib/file-paths";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { Tab } from "./TabBar";
 
 const AGENT_TAB_PREFIX = "agent:";
+
+/**
+ * How many file viewers stay mounted while their tab is not the one on screen.
+ * One per recent tab is enough to make going back instant, and leaving the
+ * rest unmounted keeps a project of large files cheap.
+ */
+export const MAX_KEPT_FILE_TABS = 3;
+
+/**
+ * A file tab's id: one spelling per file, whatever separator the caller had.
+ * A changed-files row opens the server's `C:\p\a.ts` while the tree writes
+ * `C:/p/a.ts`; without this the same file would get two tabs, and neither would
+ * follow a move in the tree (which writes the tree's spelling).
+ */
+export function fileTabId(filePath: string): string {
+  return `file:${normalizeFilePathSlashes(filePath)}`;
+}
 
 /**
  * A stored tab that used to show a sub-agent's transcript (before the
@@ -35,12 +53,13 @@ function lineLinkViewerState(previous?: FileViewerState): FileViewerState {
 }
 
 export function openFileTab(tabs: Tab[], input: OpenFileTabInput): Tab[] {
+  const filePath = normalizeFilePathSlashes(input.filePath);
   const existing = tabs.find((tab) => tab.id === input.tabId);
   if (!existing) {
     return [...tabs, {
       id: input.tabId,
       label: input.fileName,
-      filePath: input.filePath,
+      filePath,
       sourceSessionId: input.sourceSessionId,
       initialDisplayMode: input.modeHint,
       page: input.page,
@@ -120,16 +139,43 @@ export function saveFileViewerState(
  * keyed by the old path), so only the paths move.
  */
 export function rewriteFileTabPaths(tabs: Tab[], from: string, to: string): Tab[] {
-  const prefix = from.endsWith("/") ? from : `${from}/`;
+  const source = normalizeFilePathSlashes(from);
+  const target = normalizeFilePathSlashes(to);
+  const prefix = source.endsWith("/") ? source : `${source}/`;
   return tabs.map((tab) => {
     if (!tab.filePath) return tab;
-    if (tab.filePath !== from && !tab.filePath.startsWith(prefix)) return tab;
-    const filePath = `${to}${tab.filePath.slice(from.length)}`;
+    const current = normalizeFilePathSlashes(tab.filePath);
+    if (current !== source && !current.startsWith(prefix)) return tab;
+    const filePath = `${target}${current.slice(source.length)}`;
     return {
       ...tab,
-      id: `file:${filePath}`,
+      id: fileTabId(filePath),
       filePath,
       label: filePath.slice(filePath.lastIndexOf("/") + 1) || tab.label,
     };
   });
+}
+
+/**
+ * The tabs whose viewers stay mounted: the active one always, then the most
+ * recently shown (the order `currentIds` already holds), up to `maxKept`.
+ * A tab that left the list, or a media tab, is never kept.
+ */
+export function updateKeptFileTabIds(
+  currentIds: readonly string[],
+  openTabs: readonly Tab[],
+  activeTabId: string | null,
+  maxKept = MAX_KEPT_FILE_TABS,
+): string[] {
+  const openIds = new Set(openTabs.map((tab) => tab.id));
+  const next: string[] = [];
+  if (activeTabId && openIds.has(activeTabId) && maxKept > 0) next.push(activeTabId);
+  for (const id of currentIds) {
+    if (next.length >= maxKept) break;
+    if (openIds.has(id) && !next.includes(id)) next.push(id);
+  }
+  if (next.length === currentIds.length && next.every((id, index) => id === currentIds[index])) {
+    return currentIds as string[];
+  }
+  return next;
 }

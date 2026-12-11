@@ -68,6 +68,12 @@ test("OSC 8 hyperlinks open in a new tab", () => {
   );
 });
 
+test("the TUI's cursor marker is stripped, not shown", () => {
+  // pi's TUI marks the cursor cell with ESC_pi:c BEL; it means nothing outside
+  // a terminal, and would otherwise sit in the middle of a widget's text.
+  assert.equal(toHtml("a\x1b_pi:c\x07b"), "<span>ab</span>");
+});
+
 test("link-like text stays escaped", () => {
   const html = toHtml('<a href="https://example.com/">x</a>');
   assert.doesNotMatch(html, /<a /);

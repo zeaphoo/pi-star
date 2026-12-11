@@ -1,3 +1,4 @@
+import { normalizeFilePathSlashes } from "./file-paths";
 import { isRecord } from "./is-record";
 import type { Tab } from "@/components/TabBar";
 import { openFileTab, rewriteFileTabPaths } from "@/components/file-tab-state";
@@ -175,7 +176,7 @@ export function openCodeFileTab(
   fileName: string,
   target: { page?: number; lines?: FileLineRange; modeHint?: "diff" } = {},
 ): CodeWorkspaceState {
-  const tabId = `code:${filePath}`;
+  const tabId = `code:${normalizeFilePathSlashes(filePath)}`;
   const tabs = openFileTab(state.tabs, {
     fileName,
     filePath,

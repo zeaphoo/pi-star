@@ -38,7 +38,8 @@ import {
   type CodeWorkspaceState,
   type MainView,
 } from "@/lib/code-workspace";
-import { agentTabSessionId, openFileTab, rewriteFileTabPaths, saveFileViewerState } from "./file-tab-state";
+import { agentTabSessionId, fileTabId, openFileTab, rewriteFileTabPaths, saveFileViewerState } from "./file-tab-state";
+import { normalizeFilePathSlashes } from "@/lib/file-paths";
 import { sessionDeepLink } from "@/lib/session-links";
 import type { FileLineRange, FileLinkTarget } from "@/lib/file-links";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
@@ -1673,11 +1674,12 @@ export function AppShell() {
     sourceSessionId?: string | null,
   ) => {
     if (!artifactPaneKey) return;
-    const tabId = `file:${filePath}`;
+    const filePathInTreeForm = normalizeFilePathSlashes(filePath);
+    const tabId = fileTabId(filePathInTreeForm);
     updateArtifactPane((current) => ({
       tabs: openFileTab(current.tabs, {
-        fileName: getFileName(filePath),
-        filePath,
+        fileName: getFileName(filePathInTreeForm),
+        filePath: filePathInTreeForm,
         page: target?.page,
         lines: target?.lines,
         sourceSessionId: sourceSessionId ?? selectedSession?.id ?? null,

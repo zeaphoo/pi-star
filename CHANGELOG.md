@@ -10,24 +10,30 @@
 
 ### Changed
 
+- **Kept file tabs** — the three files shown most recently in the code view and the artifacts pane keep their viewer mounted while another tab is on screen, so going back is instant and a large file is not read again. Files that play (audio and video) are never kept, and a hidden viewer stops watching its file until it is shown again.
 - **One bar height** — every bar in the window (the chat's top bar, the session sidebar's header, file tabs, the Git tabs and their diff tabs, the terminal's toolbar and the right panel's header) is now the same height, 36px on a desktop and 44px on a touch screen, and that height includes its separating line. Bars beside each other end on the same pixel, at any window size and in both touch layouts.
 - **Fewer dividers** — a vertical line now marks where one block ends and the next begins instead of surrounding every button: the lines between neighbouring buttons in the top bar, in the session sidebar's header, in the right panel's header are gone, and so is the line under the file count above a list of changes.
 - **Readable status colours** — errors, warnings and successes take one of three theme colours instead of a hard-coded red, amber or green, so a message, a mark or a diff count reads on every theme: light, dark, both contrast themes and zenburn. The old red fell under 3:1 on the light palettes.
 
 ### Fixed
 
+- **One tab per file on Windows** — a file opened from the changed-files list and from the tree no longer becomes two tabs written with different separators, and a rename or move in the tree now carries both.
+- **The TUI's cursor marker** — an extension widget's text no longer shows the marker pi's terminal uses for the cursor cell.
 - **A queued sub-agent's state** — the Agents panel and a sub-agent's report now say "Queued" instead of showing the message's internal key, and the trace rail's tooltip says how many events a slot holds.
 
 ### 中文
 
 **变更**
 
+- **保留文件标签**：代码视图和文件面板里最近显示的三个文件，切走后视图仍然挂在后台，切回来是瞬间的，大文件不会重读一遍。音频、视频这类会播放的文件不保留；被隐藏的标签也不再监听文件变化，直到它重新显示。
 - **统一 bar 高度**：窗口里的每一根 bar（对话顶栏、侧栏头部、文件标签、Git 标签和 diff 标签、终端工具栏、右侧面板头部）现在是同一个高度，桌面 36px、触屏 44px，且这个高度包含它自己的分隔线。并排的 bar 在任何窗口尺寸、两种触控布局下都收在同一像素上。
 - **更少的竖线**：竖线只标出一个区块的结束和下一个区块的开始，不再围着每个按钮画：顶栏、侧栏头部、右侧面板头部里相邻按钮之间的线，以及变更列表上方文件计数下的横线，都已去掉。
 - **状态色可读**：错误、警告、成功统一取三套主题色，不再写死红/橙/绿，因此在每一套主题（浅色、深色、两套高对比、zenburn）上都能读清；原来的红在浅色主题上不到 3:1。
 
 **修复**
 
+- **Windows 上一个文件一个标签**：从变更列表和从文件树打开同一个文件，不会因为分隔符不同变成两个标签；在树里重命名或移动后，两个都能跟上。
+- **终端的游标标记**：扩展 widget 的文字里不再出现 pi 终端用来表示光标所在格的那个标记。
 - **排队中的子代理状态**：Agents 面板和子代理报告现在显示「排队中」，不再露出文案的内部 key；轨迹侧边栏的提示会说明一个格子包含多少事件。
 
 ## [0.6.0] - 2026-12-11

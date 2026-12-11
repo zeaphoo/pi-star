@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createJiti } from "jiti";
 
-import { agentTabSessionId, openFileTab, rewriteFileTabPaths, saveFileViewerState } from "./file-tab-state.ts";
+// jiti resolves the module's own imports (`../lib/file-paths`), which plain
+// strip-types cannot.
+const jiti = createJiti(import.meta.url);
+const {
+  agentTabSessionId,
+  fileTabId,
+  openFileTab,
+  rewriteFileTabPaths,
+  saveFileViewerState,
+  updateKeptFileTabIds,
+} = await jiti.import("./file-tab-state.ts");
 
 const tabA = {
   id: "file:/repo/a.ts",
@@ -183,4 +194,49 @@ test("a moved or renamed entry takes the open tabs with it", () => {
     rewriteFileTabPaths(tabs, "/repo/s", "/repo/x").map((tab) => tab.filePath),
     tabs.map((tab) => tab.filePath),
   );
+});
+
+test("one file has one tab id, whatever separator the caller wrote", () => {
+  // A changed-files row opens the server's C:\p\a.ts; the tree and chat links
+  // write C:/p/a.ts. Two ids would mean two tabs of one file, and neither would
+  // follow a move in the tree.
+  assert.equal(fileTabId("C:\\project\\a.ts"), "file:C:/project/a.ts");
+  assert.equal(fileTabId("C:/project/a.ts"), "file:C:/project/a.ts");
+  assert.equal(fileTabId("//host/share/a.ts"), "file://host/share/a.ts");
+  // A POSIX path is left alone: its backslash, if any, is a file name.
+  assert.equal(fileTabId("/repo/a\\b.ts"), "file:/repo/a\\b.ts");
+
+  const fromServer = openFileTab([], { fileName: "a.ts", filePath: "C:\\project\\a.ts", tabId: fileTabId("C:\\project\\a.ts") });
+  assert.equal(fromServer[0].filePath, "C:/project/a.ts");
+  const fromTree = openFileTab(fromServer, { fileName: "a.ts", filePath: "C:/project/a.ts", tabId: fileTabId("C:/project/a.ts") });
+  assert.equal(fromTree.length, 1, "the second spelling of one file opens no second tab");
+});
+
+test("a move written in the tree's spelling carries tabs opened in the server's", () => {
+  const tabs = openFileTab([], { fileName: "a.ts", filePath: "C:\\project\\a.ts", tabId: fileTabId("C:\\project\\a.ts") });
+  const moved = rewriteFileTabPaths(tabs, "C:/project", "C:/other");
+  assert.equal(moved[0].filePath, "C:/other/a.ts");
+  assert.equal(moved[0].id, "file:C:/other/a.ts");
+});
+
+test("the last three shown file tabs stay mounted, and the rest do not", () => {
+  const tabs = ["a", "b", "c", "d"].map((name) => ({ id: `file:/repo/${name}.ts`, label: name, filePath: `/repo/${name}.ts` }));
+  // Opening a, b, c, then d: the three most recently shown survive, the fourth
+  // (a) is evicted and remounts from its saved state when it is shown again.
+  let kept = updateKeptFileTabIds([], tabs, "file:/repo/a.ts");
+  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/b.ts");
+  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/c.ts");
+  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/d.ts");
+  assert.deepEqual(kept, ["file:/repo/d.ts", "file:/repo/c.ts", "file:/repo/b.ts"]);
+  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/a.ts");
+  assert.deepEqual(kept, ["file:/repo/a.ts", "file:/repo/d.ts", "file:/repo/c.ts"]);
+  // A closed tab leaves the list; the active tab is kept even when it is the
+  // only one left; nothing is kept with no tab open.
+  assert.deepEqual(updateKeptFileTabIds(["file:/repo/a.ts", "file:/repo/b.ts"], tabs.slice(2), null), []);
+  assert.deepEqual(updateKeptFileTabIds([], tabs, "file:/repo/d.ts"), ["file:/repo/d.ts"]);
+  assert.deepEqual(updateKeptFileTabIds([], tabs, null), []);
+  // The same list is returned by identity when nothing moved, so the caller's
+  // effect does not loop.
+  const stable = ["file:/repo/d.ts"];
+  assert.equal(updateKeptFileTabIds(stable, tabs, "file:/repo/d.ts"), stable);
 });

@@ -9,7 +9,8 @@ import { useI18n } from "@/hooks/useI18n";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { getFileName } from "@/lib/file-paths";
 import { movePanelTab } from "@/lib/panel-tab-order";
-import { saveFileViewerState } from "./file-tab-state";
+import { saveFileViewerState, updateKeptFileTabIds } from "./file-tab-state";
+import { isMediaPath } from "@/lib/file-types";
 import { loadShowIgnoredFiles, saveShowIgnoredFiles } from "@/lib/sidebar-prefs";
 import { EyeIcon, FolderPlusIcon, SearchIcon, UploadIcon } from "./SidebarIcons";
 import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
@@ -238,6 +239,27 @@ export function CodeWorkspace({
     () => state?.tabs.find((tab) => tab.id === state.activeTabId) ?? null,
     [state],
   );
+
+  // The last few file viewers stay mounted, hidden, so switching between open
+  // files is instant. A played file is never kept (its sound would go on with
+  // no control in sight); an evicted tab remounts from the state it saved.
+  const [keptTabIds, setKeptTabIds] = useState<string[]>([]);
+  const keptFileTabs = useMemo(
+    () => (state?.tabs ?? []).filter((tab) => tab.id === state?.activeTabId || !tab.filePath || !isMediaPath(tab.filePath)),
+    [state],
+  );
+  const effectiveKeptTabIds = useMemo(
+    () => updateKeptFileTabIds(keptTabIds, keptFileTabs, state?.activeTabId ?? null),
+    [keptFileTabs, keptTabIds, state?.activeTabId],
+  );
+  useEffect(() => {
+    if (effectiveKeptTabIds !== keptTabIds) setKeptTabIds(effectiveKeptTabIds);
+  }, [effectiveKeptTabIds, keptTabIds]);
+  const mountedFileTabs = useMemo(() => {
+    const kept = new Set(effectiveKeptTabIds);
+    // In the tab bar's order, so showing or hiding one never reorders the DOM.
+    return (state?.tabs ?? []).filter((tab) => Boolean(tab.filePath) && kept.has(tab.id));
+  }, [effectiveKeptTabIds, state]);
 
   // An empty browser is unusable while the tree is hidden: there is nothing to
   // look at and no file to choose. Dock leaves start with the tree closed, so
@@ -622,29 +644,37 @@ export function CodeWorkspace({
         </div>
 
         <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-          {activeTab ? (
-            <FileViewer
-              key={`${projectKey ?? root}:${activeTab.id}:${activeTab.viewerRevision ?? 0}`}
-              filePath={activeTab.filePath}
-              cwd={root ?? undefined}
-              sourceSessionId={null}
-              refreshKey={refreshKey + fileRefreshKey}
-              gitRefreshKey={refreshKey + fileRefreshKey}
-              initialDisplayMode={activeTab.initialDisplayMode}
-              initialPage={activeTab.page}
-              initialLines={activeTab.lines}
-              initialState={activeTab.viewerState}
-              watchEnabled={active}
-              onStateChange={(viewerState) => handleStateChange(
-                activeTab.id,
-                activeTab.viewerRevision ?? 0,
-                viewerState,
-              )}
-              onMentionLines={onMentionLines}
-              onAtMention={onAtMention}
-              onOpenFile={(filePath, target) => openFile(filePath, getFileName(filePath), target?.page, target?.lines)}
-            />
-          ) : (
+          {mountedFileTabs.length > 0 ? mountedFileTabs.map((tab) => {
+            const visible = tab.id === state?.activeTabId;
+            return (
+              <div
+                key={`${projectKey ?? root}:${tab.id}:${tab.viewerRevision ?? 0}`}
+                style={{ display: visible ? "flex" : "none", flexDirection: "column", height: "100%", minHeight: 0 }}
+              >
+                <FileViewer
+                  filePath={tab.filePath ?? ""}
+                  cwd={root ?? undefined}
+                  sourceSessionId={null}
+                  refreshKey={refreshKey + fileRefreshKey}
+                  gitRefreshKey={refreshKey + fileRefreshKey}
+                  initialDisplayMode={tab.initialDisplayMode}
+                  initialPage={tab.page}
+                  initialLines={tab.lines}
+                  initialState={tab.viewerState}
+                  // A hidden viewer stops watching and re-reads on the way back.
+                  watchEnabled={active && visible}
+                  onStateChange={(viewerState) => handleStateChange(
+                    tab.id,
+                    tab.viewerRevision ?? 0,
+                    viewerState,
+                  )}
+                  onMentionLines={onMentionLines}
+                  onAtMention={onAtMention}
+                  onOpenFile={(filePath, target) => openFile(filePath, getFileName(filePath), target?.page, target?.lines)}
+                />
+              </div>
+            );
+          }) : (
             <CodeEmptyState projectName={projectName} />
           )}
         </div>

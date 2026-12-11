@@ -1,6 +1,7 @@
 const ANSI_ESCAPE_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))/g;
 const ANSI_ESCAPE_AT_START_RE = /^\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))/;
-const TUI_CURSOR_MARKER_RE = /\x1B_pi:c\x07/g;
+/** The TUI's own cursor cell marker: it belongs to the terminal, not the text. */
+export const TUI_CURSOR_MARKER_RE = /\x1B_pi:c\x07/g;
 
 export function stripAnsi(text: string): string {
   // Called on whole streamed replies: text with no ESC skips both scans.

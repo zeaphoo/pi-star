@@ -65,6 +65,11 @@ export function getVideoMime(filePath: string): string | null {
   return Object.prototype.hasOwnProperty.call(VIDEO_EXT_TO_MIME, ext) ? VIDEO_EXT_TO_MIME[ext] : null;
 }
 
+/** A file the viewer plays: keeping one mounted while it is hidden would keep playing it. */
+export function isMediaPath(filePath: string): boolean {
+  return getAudioMime(filePath) !== null || getVideoMime(filePath) !== null;
+}
+
 export function getDocumentMime(filePath: string): string | null {
   const ext = getFileExt(filePath) as DocumentPreviewKind;
   return Object.prototype.hasOwnProperty.call(DOCUMENT_EXT_TO_MIME, ext) ? DOCUMENT_EXT_TO_MIME[ext] : null;

@@ -1,9 +1,11 @@
 "use client";
 
-import { forwardRef, useRef, useState, type CSSProperties } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { copyText } from "@/lib/clipboard";
 import { getFileName } from "@/lib/file-paths";
+import { isMediaPath } from "@/lib/file-types";
+import { updateKeptFileTabIds } from "./file-tab-state";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
@@ -127,6 +129,27 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
   const showList = activeTab === null;
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The last few file viewers stay mounted, hidden, so going back to a tab is
+  // instant. A played file is never kept: its sound would go on with no control
+  // in sight. An evicted tab remounts from the viewer state it saved.
+  const [keptTabIds, setKeptTabIds] = useState<string[]>([]);
+  const keptFileTabs = useMemo(
+    () => pane.tabs.filter((tab) => tab.id === pane.activeTabId || !tab.filePath || !isMediaPath(tab.filePath)),
+    [pane.activeTabId, pane.tabs],
+  );
+  const effectiveKeptTabIds = useMemo(
+    () => updateKeptFileTabIds(keptTabIds, keptFileTabs, pane.activeTabId),
+    [keptFileTabs, keptTabIds, pane.activeTabId],
+  );
+  useEffect(() => {
+    if (effectiveKeptTabIds !== keptTabIds) setKeptTabIds(effectiveKeptTabIds);
+  }, [effectiveKeptTabIds, keptTabIds]);
+  const mountedFileTabs = useMemo(() => {
+    const kept = new Set(effectiveKeptTabIds);
+    // In the tab bar's own order, so showing or hiding one never reorders the
+    // DOM (an iframe or a PDF inside would reload).
+    return pane.tabs.filter((tab) => Boolean(tab.filePath) && kept.has(tab.id));
+  }, [effectiveKeptTabIds, pane.tabs]);
 
   const copyPath = (filePath: string) => {
     void copyText(filePath).then(() => {
@@ -262,23 +285,32 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
               );
             })}
           </div>
-        ) : activeTab ? (
-          <FileViewer
-            key={`${sessionId ?? ""}:${activeTab.id}:${activeTab.viewerRevision ?? 0}`}
-            filePath={activeTab.filePath}
-            cwd={cwd ?? undefined}
-            sourceSessionId={activeTab.sourceSessionId ?? sessionId}
-            initialDisplayMode={activeTab.initialDisplayMode}
-            initialPage={activeTab.page}
-            initialLines={activeTab.lines}
-            initialState={activeTab.viewerState}
-            watchEnabled
-            onStateChange={(state) => onViewerStateChange(activeTab.id, activeTab.viewerRevision ?? 0, state)}
-            onOpenFile={(filePath, target) => onOpenFile(filePath, target, activeTab.sourceSessionId ?? sessionId)}
-            onAtMention={onAtMention}
-            onMentionLines={onMentionLines}
-          />
-        ) : null}
+        ) : mountedFileTabs.map((tab) => {
+          const visible = tab.id === pane.activeTabId;
+          return (
+            <div
+              key={`${sessionId ?? ""}:${tab.id}:${tab.viewerRevision ?? 0}`}
+              style={{ display: visible ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0 }}
+            >
+              <FileViewer
+                filePath={tab.filePath ?? ""}
+                cwd={cwd ?? undefined}
+                sourceSessionId={tab.sourceSessionId ?? sessionId}
+                initialDisplayMode={tab.initialDisplayMode}
+                initialPage={tab.page}
+                initialLines={tab.lines}
+                initialState={tab.viewerState}
+                // A hidden viewer stops watching: it re-reads on the way back
+                // instead of reloading a file nobody is looking at.
+                watchEnabled={visible}
+                onStateChange={(state) => onViewerStateChange(tab.id, tab.viewerRevision ?? 0, state)}
+                onOpenFile={(filePath, target) => onOpenFile(filePath, target, tab.sourceSessionId ?? sessionId)}
+                onAtMention={onAtMention}
+                onMentionLines={onMentionLines}
+              />
+            </div>
+          );
+        })}
       </div>
     </div>
   );
