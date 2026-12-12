@@ -927,6 +927,7 @@ export const ruLocale = {
     "settings.noticeCompactionCosts": "Стоимость сжатия",
     "settings.noticeReasoningDrops": "Пропуск рассуждений",
     "chat.filesWritten": "Изменены файлы",
+    "chat.moreFiles": "Ещё {count}",
     "chat.openWrittenFile": "Открыть {name}",
     "chat.loadEarlier": "Прокрутите вверх, чтобы загрузить предыдущие сообщения",
     "chat.scrollToLatest": "Прокрутить к последнему",

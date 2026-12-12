@@ -19,7 +19,7 @@ export type GitDiffKind =
 export interface GitFileStatus {
   filePath: string;
   status: GitFileStatusKind;
-  code: "M" | "A" | "D" | "R" | "U" | "C";
+  code: "M" | "A" | "D" | "R" | "T" | "U" | "C";
   indexStatus: string;
   worktreeStatus: string;
   /** Renames only: the path the file moved from. */
@@ -91,4 +91,42 @@ export interface GitFileDiffResponse {
   deletions?: number;
   /** The patch was cut at the server's byte cap. */
   truncated?: boolean;
+  source?: "git" | "checkpoint";
+  rev?: string;
+}
+
+/** One turn's commit metadata, from the session's checkpoint list. */
+export interface CheckpointTurn {
+  oid: string;
+  shortOid: string;
+  parent?: string | null;
+  turn: number;
+  afterEntryId?: string | null;
+  kind: "baseline" | "turn";
+  createdAt: string;
+  message: string;
+}
+
+export interface CheckpointListResponse {
+  enabled: boolean;
+  state:
+    | "ready"
+    | "initializing"
+    | "foreign-repository"
+    | "ancestor-repository"
+    | "unsupported"
+    | "error";
+  cwd: string;
+  baseline?: string | null;
+  latest?: string | null;
+  turn: number;
+  turns: CheckpointTurn[];
+  truncated: boolean;
+  error?: string | null;
+}
+
+/** A checkpoint diff needs the session and turn oid, not the Git working tree. */
+export interface CheckpointDiffSource {
+  sessionId: string;
+  oid: string;
 }

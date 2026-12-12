@@ -10,6 +10,8 @@
 
 ### Added
 
+- **Per-turn file changes** — each finished answer lists the files that turn changed, including edits made by tools other than write/edit; selecting one opens its turn diff in the artifacts pane, with additions, deletions, renames and before/after images.
+- **Bundled fodelta** — the desktop installers ship the directory-scoped checkpoint tool, so turn changes work without Git and without modifying the project's Git history or files.
 - **Korean and Russian interface** — the interface now speaks 한국어 and Русский as well: the language list offers both, the browser's own language picks one on first run, and a saved choice survives a reload. Their wording comes from Pi Web's translations where the two products share a string, and from this release where they do not.
 - **Python in the desktop installers** — a CPython 3.13 (pip and venv included) ships inside every installer, so an MCP server or a skill that runs `python -m …` works on a machine that has no Python at all: the bundled one is on `PATH` for the agent's tools and reaches `PI_STAR_PYTHON` as an absolute path. Linux and macOS keep their own `python3` first on `PATH`; Windows puts the bundled one in front of the Store alias that would otherwise open the Store.
 - **Deleting a finished sub-agent** — a settled row in the Agents panel has Delete, with the sidebar's confirmation; a run still in progress has none, since its session file is what the run writes. The chat showing it goes back to the parent and its transcript tab closes.
@@ -32,11 +34,16 @@
 - **One tab per file on Windows** — a file opened from the changed-files list and from the tree no longer becomes two tabs written with different separators, and a rename or move in the tree now carries both.
 - **The TUI's cursor marker** — an extension widget's text no longer shows the marker pi's terminal uses for the cursor cell.
 - **A queued sub-agent's state** — the Agents panel and a sub-agent's report now say "Queued" instead of showing the message's internal key, and the trace rail's tooltip says how many events a slot holds.
+- **An HTML preview loads the file's own assets** — scripts, stylesheets, images and fonts in a previewed HTML file now resolve against that file's directory instead of the app's address, so relative and `/`-absolute URLs reach the project and a module script loads inside the preview's sandbox. A built site previews the way it opens locally; a page that still needs its dev server to transform JSX or TypeScript needs that server, as it would in a browser.
+- **Toolbar text gives way in order** — when the chat column narrows, the action labels on the left — title, context, Agents and the branch switcher — collapse to their icons before the centre Chat/Code/Git/terminal switch loses its labels, so the switch keeps its words while the bar still has room for them. Only the labels go: the Agents count badge stays. The decision follows the toolbar's own measured width, so an open dock or file panel narrows it correctly even in a wide window, and the compact buttons now line up with the icon buttons on the right.
+- **The file viewer's diff is the diff view's** — the Changes tab of a file, in the artifacts pane and in the code view, now draws the same rows as the Git panel: two number columns with the `-`/`+` sign in a tinted gutter, `@@` headers and the runs of unchanged lines as banner rows, arrows that open such a run a step at a time, and Expand All beside the Diff Options. A press fills the lines from the widest patch the server cuts instead of re-cutting the hunk, and Split, Hide whitespace and the wrap choice are the ones the two panes already share.
 
 ### 中文
 
 **新增**
 
+- **每轮对话的文件变更**：每条完成的回答下方列出这一轮改动的文件，包括 write/edit 之外的工具所做的修改；点击后在 artifacts 面板查看该轮 diff，支持新增、删除、重命名和图片前后对比。
+- **内置 fodelta**：桌面安装包带上目录级 checkpoint 工具，不依赖 Git，也不会修改项目的 Git 历史或文件。
 - **桌面安装包内置 Python**：每个安装包里都带一份 CPython 3.13（含 pip 与 venv），所以在完全没有 Python 的机器上，`python -m …` 形式的 MCP 服务器或 skill 也能用：它出现在 agent 工具的 `PATH` 上，绝对路径也可从 `PI_STAR_PYTHON` 取。Linux 与 macOS 上机器自带的 `python3` 仍排在前面；Windows 上内置的排在应用商店别名之前，否则会弹出商店。
 - **删除已结束的子代理**：Agents 面板里已结束的子代理行有「删除」，沿用侧栏的确认；仍在运行的行没有，因为运行的正是那个会话文件。正在查看它的对话会退回父会话，它的记录标签也会关掉。
 - **停止子代理**：模型多了 `stop_subagent`，可以结束自己启动的排队中或运行中的子代理，而不必干等：子代理按它自己的「停止」结束，之后不会再补一条完成报告，会话保留以便 `resume` 继续。
@@ -59,6 +66,9 @@
 - **Windows 上一个文件一个标签**：从变更列表和从文件树打开同一个文件，不会因为分隔符不同变成两个标签；在树里重命名或移动后，两个都能跟上。
 - **终端的游标标记**：扩展 widget 的文字里不再出现 pi 终端用来表示光标所在格的那个标记。
 - **排队中的子代理状态**：Agents 面板和子代理报告现在显示「排队中」，不再露出文案的内部 key；轨迹侧边栏的提示会说明一个格子包含多少事件。
+- **HTML 预览加载文件自己的资源**：预览 HTML 里的脚本、样式、图片和字体改为相对文件所在目录解析，而不是应用自己的地址，相对路径和 `/` 开头的绝对路径都能取到工程里的文件，模块脚本也能在预览的沙箱源里加载。构建好的站点预览效果与本地打开一致；仍要靠 dev server 转换 JSX/TypeScript 的页面，还是需要那个 dev server，浏览器里也一样。
+- **工具栏文字按优先级让位**：聊天栏变窄时，左侧的操作按钮——标题、上下文、Agents 和分支切换——先收成图标，之后中间的 Chat/Code/Git/终端 切换才去掉文字，因此在还有空间时切换仍保留文字。只收文字：Agents 的数字徽标仍保留。判断依据是工具栏自身测得的宽度，所以窗口很宽但打开了侧栏或文件面板时也能正确收窄；收起后的按钮与右侧的图标按钮对齐。
+- **文件查看器的 diff 与 diff 视图是同一套**：文件（artifacts 面板与代码视图）的「变更」页现在画的是和 Git 面板一样的行：两列行号，`-`/`+` 落在带底色的行号槽里，`@@` 与未改动的行是横幅行，箭头可以逐段展开一段未改动的行，Diff Options 旁边还有「全部展开」。按下时那些行用服务端能切出的最宽上下文补齐，而不是重新切分 hunk；并排视图、隐藏空白与换行也都是两个面板共用的那套选择。
 
 ## [0.6.0] - 2026-12-11
 

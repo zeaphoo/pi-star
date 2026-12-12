@@ -289,6 +289,10 @@ pi-star 的会话与设置仍在 `~/.pi/agent`，与浏览器形态、pi CLI 共
 - 文件/Git/终端 API 只允许会话 cwd、projectRoot、本进程显式允许的根，以及用户确认过的
   目录链接目标；路径会解析符号链接后再次校验。
 - 带 `Origin` 的请求会校验同源；`Host` 只接受回环、私有网段或 `PI_WEB_ALLOWED_HOSTS`。
+- 唯一的例外是 HTML 预览的资源（`/api/preview/<token>/…`）。预览以不透明源运行在 sandbox 中，
+  它的 module script 与样式表会作为跨源请求到达，且不带登录 cookie。URL 里带有以本进程 auth
+  token 对被预览目录计算的 MAC：它只授权该目录下的 GET，随服务器进程结束而失效，并且只接受
+  `null` 源；其他路径依然拒绝 `null`。
 - 密码通过 HttpOnly、SameSite=Strict cookie 保存；API 客户端可用 Basic Auth（用户名 `pi`）。
 - 明文 HTTP 不提供加密；远程访问请使用 HTTPS 反向代理或可信 VPN。
 - MCP/stdio、终端和工具执行都会启动子进程，只应在可信项目中使用。

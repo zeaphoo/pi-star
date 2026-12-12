@@ -42,6 +42,7 @@ import { agentTabSessionId, fileTabId, openFileTab, rewriteFileTabPaths, saveFil
 import { normalizeFilePathSlashes } from "@/lib/file-paths";
 import { sessionDeepLink } from "@/lib/session-links";
 import type { FileLineRange, FileLinkTarget } from "@/lib/file-links";
+import type { CheckpointDiffSource } from "@/lib/git-types";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
@@ -98,6 +99,7 @@ import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
 } from "@/lib/panel-layout";
+import { actionLabelsWidth, toolbarLayout } from "@/lib/toolbar-layout";
 import {
   DOCK_DEFAULT_WIDTH,
   DOCK_MAX_WIDTH,
@@ -484,8 +486,9 @@ export function AppShell() {
   });
   const reclampSidebarWidth = sidebarResizer.reclampWidth;
 
-  // Centre the view switch in whatever the groups leave, and drop its labels
-  // when that gap gets tight.
+  // Centre the view switch in whatever the groups leave. The action labels
+  // collapse first; only when their icons still leave too little room does the
+  // switch drop its own labels (`toolbarLayout`).
   const placeTabSlot = useCallback(() => {
     if (isMobile) return;
     const bar = topBarRef.current;
@@ -499,14 +502,25 @@ export function AppShell() {
     const slotWidth = tabSlotRef.current?.querySelector<HTMLElement>(".main-view-tabs")?.scrollWidth
       ?? tabSlotRef.current?.offsetWidth
       ?? 0;
-    const available = width - leftInset - rightInset;
-    // Labelled tabs need roughly 400-460px in the widest locale. WebKit squeezes
-    // flex children below their content width, so without this the labels
-    // overlap when the side groups leave less room than the labels need.
-    // `tight` stays independent of `compact`: collapsing the centre must not
-    // change this measurement and flip `compact` back.
-    const compact = width < 940 || available < 480;
-    const tight = width < 940;
+    // What the labels cost in the left group right now: each labelled button
+    // beyond the square it collapses to. `0` once they are collapsed; the last
+    // visible width (kept in a ref) still tells the decision below how much
+    // room collapsing them would buy.
+    const compactButtonWidth =
+      parseFloat(getComputedStyle(bar).getPropertyValue("--top-bar-height")) || 36;
+    const labelledButtons = Array.from(
+      topBarLeftRef.current?.querySelectorAll<HTMLElement>(".main-toolbar-action") ?? [],
+      (button) => button.querySelector("[data-main-toolbar-label]") ? button.offsetWidth : 0,
+    );
+    const visibleLabelWidth = actionLabelsWidth(labelledButtons, compactButtonWidth);
+    if (visibleLabelWidth > 0) toolbarLabelWidthRef.current = visibleLabelWidth;
+    const { compact, tight } = toolbarLayout({
+      width,
+      leftInset,
+      rightInset,
+      visibleLabelWidth,
+      labelWidth: toolbarLabelWidthRef.current,
+    });
     // Centred like upstream, but never under either group's buttons.
     const maxLeft = Math.max(leftInset, width - rightInset - slotWidth);
     const left = Math.min(Math.max((width - slotWidth) / 2, leftInset), maxLeft);
@@ -592,12 +606,16 @@ export function AppShell() {
   const topBarLeftRef = useRef<HTMLDivElement>(null);
   const topBarRightRef = useRef<HTMLDivElement>(null);
   const tabSlotRef = useRef<HTMLDivElement>(null);
+  // The action labels' width, remembered while they are collapsed so the layout
+  // decision stays the same on both sides of the collapse.
+  const toolbarLabelWidthRef = useRef(0);
   const [tabSlot, setTabSlot] = useState({ left: 0, compact: false, tight: false });
-  // Compact tabs have a different width; recentre once that width is laid out.
-  // Depending only on `compact` keeps this from reacting to the `left` it sets.
+  // Compact tabs have a different width, and collapsed action labels a
+  // different inset; recentre once either is laid out. Depending only on these
+  // flags keeps this from reacting to the `left` it sets.
   useLayoutEffect(() => {
     if (!isMobile) placeTabSlot();
-  }, [isMobile, tabSlot.compact, placeTabSlot]);
+  }, [isMobile, tabSlot.compact, tabSlot.tight, placeTabSlot]);
 
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
   // Branch navigator state — populated by ChatWindow via onBranchDataChange
@@ -1715,6 +1733,32 @@ export function AppShell() {
   }, [artifactPaneKey, isMobile, selectedSession?.id, updateArtifactPane]);
 
   /**
+   * A turn chip opens the file in the artifacts pane with that turn's
+   * checkpoint patch, not the Git worktree's patch.
+   */
+  const handleOpenTurnFile = useCallback((
+    filePath: string,
+    source: CheckpointDiffSource,
+  ) => {
+    if (!artifactPaneKey) return;
+    const filePathInTreeForm = normalizeFilePathSlashes(filePath);
+    const tabId = `turn:${source.oid}:${filePathInTreeForm}`;
+    updateArtifactPane((current) => ({
+      tabs: openFileTab(current.tabs, {
+        fileName: getFileName(filePathInTreeForm),
+        filePath: filePathInTreeForm,
+        sourceSessionId: source.sessionId,
+        diffSource: source,
+        modeHint: "diff",
+        tabId,
+      }),
+      activeTabId: tabId,
+    }));
+    setArtifactsOpen(true);
+    if (isMobile) setSidebarOpen(false);
+  }, [artifactPaneKey, isMobile, updateArtifactPane]);
+
+  /**
    * An entry moved or renamed on disk: the code view's tabs and the artifacts
    * pane's tabs follow to the new path, keeping their scroll.
    */
@@ -2249,7 +2293,7 @@ export function AppShell() {
       <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
       </svg>
-      {!mobile && <span>{translate("agentSwitcher.title")}</span>}
+      {!mobile && <span data-main-toolbar-label>{translate("agentSwitcher.title")}</span>}
       {agentsBadge && agentsBadge.count > 0 && renderAgentsBadge(agentsBadge, mobile)}
     </button>
   );
@@ -2332,7 +2376,7 @@ export function AppShell() {
                   <path d="M6 4V2M5 3H3M19 19v3M17.5 20.5h3" />
                 </svg>
               )}
-              {!mobile && <span>{label}</span>}
+              {!mobile && <span data-main-toolbar-label>{label}</span>}
             </button>
           );
         })()}
@@ -2361,7 +2405,7 @@ export function AppShell() {
               <path d="M4 6h16M4 12h16M4 18h10" />
               <circle cx="19" cy="18" r="1.4" fill="currentColor" stroke="none" />
             </svg>
-            {!mobile && <span>{translate("session.context")}</span>}
+            {!mobile && <span data-main-toolbar-label>{translate("session.context")}</span>}
           </button>
         )}
         {!(mobile && isNarrowMobile) && renderAgentsButton(mobile)}
@@ -3288,6 +3332,7 @@ export function AppShell() {
               onOpenSettings={openSettingsSection}
               onContextUsageChange={handleContextUsageChange}
                   onOpenFile={handleOpenArtifactFile}
+                  onOpenTurnFile={handleOpenTurnFile}
                   onOpenSession={handleOpenQuotedSession}
                   sessionChoices={sessionChoices}
                   missingWrittenPaths={missingArtifactPaths}

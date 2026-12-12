@@ -927,6 +927,7 @@ export const enLocale = {
     "settings.noticeCompactionCosts": "Compaction costs",
     "settings.noticeReasoningDrops": "Reasoning drops",
     "chat.filesWritten": "Files changed",
+    "chat.moreFiles": "+{count} more",
     "chat.openWrittenFile": "Open {name}",
     "chat.loadEarlier": "Scroll up to load earlier messages",
     "chat.scrollToLatest": "Scroll to latest",

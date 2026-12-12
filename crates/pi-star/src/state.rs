@@ -10,6 +10,7 @@ use anyhow::{Result, anyhow};
 use pi_star_core::Config;
 use pi_star_core::agent::AgentRegistry;
 use pi_star_core::agent::backend::{self, BackendKind};
+use pi_star_core::checkpoints::CheckpointManager;
 use pi_star_core::file_access::AllowedRoots;
 use pi_star_core::model_catalog::CatalogEntry;
 use pi_star_core::models::{ModelsData, load_models};
@@ -68,6 +69,7 @@ pub struct AppState {
     pub terminals: Arc<TerminalManager>,
     pub ui_state: Arc<UiStateStore>,
     pub session_index: Arc<SessionIndex>,
+    pub checkpoints: Arc<CheckpointManager>,
     pub models_cache: Mutex<Option<(Instant, ModelsData, ModelsData)>>,
     pub catalog_cache: Mutex<Option<(Instant, Vec<CatalogEntry>)>>,
     pub update_cache: Mutex<Option<(Instant, serde_json::Value)>>,
@@ -157,7 +159,7 @@ impl AppState {
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(600_000);
-        Ok(Arc::new(Self {
+        let state = Arc::new(Self {
             config,
             web_assets,
             roots,
@@ -166,6 +168,7 @@ impl AppState {
             terminals,
             ui_state,
             session_index,
+            checkpoints: Arc::new(CheckpointManager::new()),
             models_cache: Mutex::new(None),
             catalog_cache: Mutex::new(None),
             update_cache: Mutex::new(None),
@@ -187,7 +190,11 @@ impl AppState {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(30151),
             ),
-        }))
+        });
+        let callback = checkpoint_callback(&state);
+        state.agents.set_completion_callback(callback.clone());
+        state.pi_rpc.set_completion_callback(callback);
+        Ok(state)
     }
 
     /// The backend persisted for `id`; missing sessions and missing entries
@@ -308,4 +315,53 @@ impl AppState {
         self.pi_rpc.shutdown();
         self.terminals.kill_all();
     }
+}
+
+/// A settled run commits the turn's worktree changes. The callback is only a
+/// trigger; the session file supplies the final assistant entry, so a delayed
+/// callback cannot attach the commit to a newer answer.
+fn checkpoint_callback(state: &Arc<AppState>) -> Arc<dyn Fn(&str, Option<&str>) + Send + Sync> {
+    let weak = Arc::downgrade(state);
+    Arc::new(move |id, _| {
+        let Some(state) = weak.upgrade() else {
+            return;
+        };
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let id = id.to_string();
+        handle.spawn(async move {
+            let prepared_state = state.clone();
+            let prepared_id = id.clone();
+            let prepared = tokio::task::spawn_blocking(move || {
+                let path = prepared_state.session_path(&prepared_id)?;
+                let session = pi_star_core::session::read_session(&path).ok()?;
+                let cwd = session.header.cwd.clone();
+                let leaf = pi_star_core::session::last_assistant_entry_id(&session)
+                    .or_else(|| session.leaf_id());
+                Some((path, cwd, leaf))
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some((path, cwd, leaf)) = prepared else {
+                return;
+            };
+            let manager = state.checkpoints.clone();
+            let commit_id = id.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                manager.commit_turn(&path, std::path::Path::new(&cwd), &commit_id, leaf)
+            })
+            .await;
+            match result {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => {
+                    tracing::warn!(session = %id, %error, "could not commit a session checkpoint");
+                }
+                Err(error) => {
+                    tracing::warn!(session = %id, %error, "checkpoint task failed");
+                }
+            }
+        });
+    })
 }

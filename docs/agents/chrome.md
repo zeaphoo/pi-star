@@ -56,4 +56,21 @@ height and a colour.
 - Anything that must look the same on every theme belongs in a token; a literal
   colour in a component is a bug waiting for the next theme.
 
-Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`
+## A narrow bar gives up text in order
+
+- The chat top bar keeps the centre view switch's labels as long as it can. When
+  room runs out, the left group's action labels — title, context, Agents and the
+  branch switcher — collapse to their icons first; only then does the switch
+  itself go compact. A label carries `data-main-toolbar-label`; that marker is
+  what the measurement and the collapsing CSS select, so the Agents count badge
+  (also a span in that button) stays visible. The earlier behaviour let the
+  switch compact while the action labels stayed, which is the wrong way round.
+- The decision is `toolbarLayout()` on the bar's own measured widths, not a
+  viewport media query: an open dock or artifacts pane leaves the chat column
+  narrow inside a wide window. The width of the collapsed labels is remembered,
+  so the same numbers decide the layout before and after the collapse and the
+  labels cannot flicker back and forth.
+- A collapsed action is a `--top-bar-height` square, the same as the toolbar's
+  other icon buttons; side by side they are flush, with no extra gap.
+
+Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/lib/toolbar-layout.ts`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`

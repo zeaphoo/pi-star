@@ -626,6 +626,55 @@ pub fn new_entry(kind: &str, parent_id: Option<&str>, extra: Map<String, Value>)
     Value::Object(map)
 }
 
+/// The last assistant message in the file, which is the entry a completed
+/// turn's checkpoint belongs to. A queued user message may already follow it.
+pub fn last_assistant_entry_id(session: &SessionFile) -> Option<String> {
+    session
+        .entries
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry_type(entry) == Some("message")
+                && entry.pointer("/message/role").and_then(Value::as_str) == Some("assistant")
+        })
+        .and_then(entry_id)
+}
+
+/// Append a custom entry after the current leaf. Custom entries are ignored
+/// by the transcript builder unless their type is one it knows; checkpoints
+/// use them as durable metadata, not as chat messages.
+pub fn append_custom_entry(path: &Path, custom_type: &str, data: Value) -> Result<()> {
+    let session = read_session(path)?;
+    let parent = session.leaf_id();
+    let entry = new_entry(
+        "custom",
+        parent.as_deref(),
+        [
+            (
+                "customType".to_string(),
+                Value::String(custom_type.to_string()),
+            ),
+            ("data".to_string(), data),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    append_lines(path, &[entry])
+}
+
+/// All custom entries of one type, oldest first.
+pub fn custom_entries(path: &Path, custom_type: &str) -> Result<Vec<Value>> {
+    let session = read_session(path)?;
+    Ok(session
+        .entries
+        .into_iter()
+        .filter(|entry| {
+            entry.get("type").and_then(Value::as_str) == Some("custom")
+                && entry.get("customType").and_then(Value::as_str) == Some(custom_type)
+        })
+        .collect())
+}
+
 pub fn append_session_info(path: &Path, name: &str) -> Result<()> {
     let session = read_session(path)?;
     let parent = session.leaf_id();

@@ -326,7 +326,7 @@ impl PiRpcSession {
                         object.insert("isPromptRunning".into(), Value::Bool(false));
                     }
                 }
-                if !aborted {
+                {
                     let callback = self.completion.lock().clone();
                     if let Some(callback) = callback {
                         let name = self
@@ -334,6 +334,8 @@ impl PiRpcSession {
                             .get("sessionName")
                             .and_then(Value::as_str)
                             .map(str::to_owned);
+                        // Aborted runs still changed files; the checkpoint
+                        // manager must commit them too.
                         callback(&self.id(), name.as_deref());
                     }
                 }

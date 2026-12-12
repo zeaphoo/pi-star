@@ -3544,24 +3544,16 @@ span.token.table {
   }
 }
 
-[data-toolbar-tight="true"] .main-toolbar-action > span {
+/* Collapsing an action label leaves its icon (and, for Agents, its badge) in
+   place. The label span carries the marker; a badge span is not a label. */
+[data-toolbar-tight="true"] .main-toolbar-action > [data-main-toolbar-label] {
   display: none;
 }
+/* Collapsed actions are the same square as the bar's other icon buttons. */
 [data-toolbar-tight="true"] .main-toolbar-action {
-  padding-left: 8px !important;
-  padding-right: 8px !important;
-}
-
-/* Narrow desktops keep the centre switch centred: the action labels collapse
-   to their icons before the toolbar can reach the middle. */
-@media (max-width: 1200px) {
-  .main-toolbar-action > span {
-    display: none;
-  }
-  .main-toolbar-action {
-    padding-left: 8px !important;
-    padding-right: 8px !important;
-  }
+  width: var(--top-bar-height);
+  padding-left: 0 !important;
+  padding-right: 0 !important;
 }
 
 @media (max-width: 900px) {

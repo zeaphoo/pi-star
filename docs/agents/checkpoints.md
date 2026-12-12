@@ -1,0 +1,47 @@
+# Checkpoints: per-turn changes from fodelta
+
+The files a conversation turn changed, shown under its final answer and opened
+in the artifacts pane. The store is fodelta's own `.fodelta/` in the session
+cwd; pi-star only commits and reads it.
+
+## A directory, not a session
+
+- Isolation is directory-level. Two sessions in one cwd share the same
+  `.fodelta/` and linear history; a turn's commit can include another session's
+  concurrent change. The UI says "files changed", not "only this session".
+- `init` uses fodelta's default: it creates `.fodelta/` and, in a Git worktree,
+  appends it to the local `.git/info/exclude`. It does not edit `.gitignore`
+  or any worktree file. `.fodelta` is hidden by the tree and index filters even
+  when that exclude write fails.
+- A `.fodelta/` without `pi-star.json` is someone else's; pi-star reports
+  `foreign-repository` and never writes it. An ancestor `.fodelta/` is
+  `ancestor-repository` for the same reason.
+- Never call `restore` or `rollback`. The adapter's command list is
+  `init/commit/diff/log/show/status`; reset, if ever added, deletes only our
+  `.fodelta/`.
+
+## Baseline and turns
+
+- Before a session's first prompt, pi-star commits `pi-star: session start`.
+  Existing uncommitted files are part of that baseline, so the first turn's
+  diff starts at the session start.
+- On `agent_settled`/`prompt_done` (aborted runs included) the callback commits
+  `pi-star: <session-short> turn <N>` when the worktree changed. The session
+  file gets a `pi-star:checkpoints` entry with the oid, parent, turn and the
+  final assistant entry id (`afterEntryId`). The chat maps an answer to its
+  turn by that id; it does not maintain a global turn timeline.
+- Empty turns make no commit. History is append-only and not trimmed; session
+  deletion leaves the shared `.fodelta/` alone.
+
+## The UI
+
+- `TurnChanges` is rendered where `TurnWrittenFiles` used to be. It fetches
+  `GET /api/sessions/{id}/checkpoints/status?rev=<oid>`; while that request is
+  unresolved it shows the written-file fallback (write/edit/apply_patch only).
+- A chip opens a tab with `diffSource = { sessionId, oid }`. `FileViewer` then
+  requests `/api/sessions/{id}/checkpoints/diff`, not `/api/git/diff`; the tab
+  id includes the oid so two turns of the same file do not share a patch.
+- Deleted files keep their deletion patch; a turn's image opens the checkpoint
+  blob route's before/after view, including added/deleted sides.
+
+Files: `crates/pi-star-core/src/checkpoints/fodelta.rs`, `crates/pi-star-core/src/checkpoints/store.rs`, `crates/pi-star-core/src/checkpoints/manager.rs`, `crates/pi-star-core/src/checkpoints/turns.rs`, `crates/pi-star/src/routes/checkpoints.rs`, `ui/src/components/TurnChanges.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/ChatWindow.tsx`

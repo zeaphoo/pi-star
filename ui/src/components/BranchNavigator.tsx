@@ -328,9 +328,11 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
         <button
           ref={btnRef}
           onClick={() => onToggle ? onToggle() : setOpenInternal((v) => !v)}
+          className="main-toolbar-action"
           style={{
             display: hideInlineButton ? "none" : "flex",
             alignItems: "center",
+            justifyContent: "center",
             gap: 6,
             height: "100%",
             padding: "0 12px",
@@ -350,7 +352,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
           aria-pressed={open}
         >
           {branchIcon}
-           {!compact && <span>{t("i18n.branches")}</span>}
+          {!compact && <span data-main-toolbar-label>{t("i18n.branches")}</span>}
         </button>
         {open && dropdownPos && (
           <div style={{

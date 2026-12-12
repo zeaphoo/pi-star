@@ -231,7 +231,7 @@ pub async fn blob(State(state): State<Arc<AppState>>, Query(query): Query<BlobQu
     }
 }
 
-fn image_bytes_response(bytes: Vec<u8>, mime: &'static str) -> Response {
+pub(crate) fn image_bytes_response(bytes: Vec<u8>, mime: &'static str) -> Response {
     let length = bytes.len();
     Response::builder()
         .status(StatusCode::OK)

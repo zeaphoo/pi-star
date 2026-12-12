@@ -7,7 +7,7 @@ import type { MainView } from "@/lib/code-workspace";
 interface Props {
   value: MainView;
   onChange: (view: MainView) => void;
-  /** Icon-only presentation for narrow phone toolbars. */
+  /** Icon-only presentation for a toolbar that has no room for the labels. */
   compact?: boolean;
 }
 

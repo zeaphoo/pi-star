@@ -927,6 +927,7 @@ export const zhTWLocale = {
     "settings.noticeCompactionCosts": "壓縮費用",
     "settings.noticeReasoningDrops": "推理被捨棄",
     "chat.filesWritten": "已變更的檔案",
+    "chat.moreFiles": "另有 {count} 個",
     "chat.openWrittenFile": "開啟 {name}",
     "chat.loadEarlier": "向上捲動以載入較早的訊息",
     "chat.scrollToLatest": "回到最新訊息",

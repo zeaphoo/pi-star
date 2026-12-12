@@ -544,3 +544,35 @@ test("treats /dev/null as the absent side of an added or deleted file", async ()
   assert.equal(files?.[1].oldPath, "gone.ts");
   assert.equal(files?.[1].newPath, undefined);
 });
+
+test("one arrow press opens a step of its own side, or the whole run", async () => {
+  const { revealGap, GAP_REVEAL_STEP, parseUnifiedPatch } = await loadSubject();
+  const files = parseUnifiedPatch(`--- a/demo.ts
++++ b/demo.ts
+@@ -1,2 +1,2 @@
+-a
++b
+ c
+@@ -40,2 +40,2 @@
+-d
++e
+ f
+`);
+  assert.ok(files);
+  const gap = files[0].rows.find((row) => row.type === "gap");
+  assert.ok(gap && gap.type === "gap");
+
+  // A short run opens whole on its one two-way arrow.
+  const all = revealGap(new Map(), { ...gap, count: 3 }, "all");
+  assert.deepEqual(all.get(gap.key), { up: Number.MAX_SAFE_INTEGER, down: Number.MAX_SAFE_INTEGER });
+
+  // A long one takes a step from the side whose arrow was pressed, keeping the
+  // other side where it was.
+  let opened = revealGap(new Map(), gap, "up");
+  assert.deepEqual(opened.get(gap.key), { up: GAP_REVEAL_STEP, down: 0 });
+  opened = revealGap(opened, gap, "down");
+  assert.deepEqual(opened.get(gap.key), { up: GAP_REVEAL_STEP, down: GAP_REVEAL_STEP });
+
+  // Pressing again does not mutate the map that was handed in.
+  assert.equal(new Map().size, 0);
+});

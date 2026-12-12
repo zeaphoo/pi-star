@@ -88,13 +88,21 @@ function matchEnd(pattern: RegExp, html: string, from: number): number {
 /** Add the shim to preview HTML only, without changing the file on disk. */
 export function injectSandboxedHtmlPolyfill(html: string): string {
   if (!html || html.includes(SANDBOX_STORAGE_POLYFILL_SCRIPT)) return html;
-  // Only match a head in the document prologue: a later match could be inside
-  // a comment or script, or after a script that already needs storage.
+  return injectIntoHead(html, SANDBOX_STORAGE_POLYFILL_SCRIPT);
+}
+
+/**
+ * Put `markup` where the browser starts the document's head, so it runs before
+ * the page's own scripts. Only a head in the document prologue counts: a later
+ * match could be inside a comment or a script, or after a script that already
+ * needs what `markup` provides.
+ */
+export function injectIntoHead(html: string, markup: string): string {
   const prologue = matchEnd(PROLOGUE, html, 0);
   const afterHtml = matchEnd(HTML_TAG, html, prologue);
   const afterHead = matchEnd(HEAD_TAG, html, afterHtml);
-  // Without an explicit head, the browser creates one for this script. Keep
+  // Without an explicit head, the browser creates one for this markup. Keep
   // the doctype ahead of it so standards-mode documents stay in standards mode.
   const pos = afterHead > afterHtml ? afterHead : prologue;
-  return html.slice(0, pos) + SANDBOX_STORAGE_POLYFILL_SCRIPT + html.slice(pos);
+  return html.slice(0, pos) + markup + html.slice(pos);
 }

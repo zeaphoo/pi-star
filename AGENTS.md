@@ -46,6 +46,9 @@ its area, not here.
   forks, branches and worktrees, subagents and the Agents panel.
 - [git.md](docs/agents/git.md): repositories, Changes and History, the diff
   pipeline and its folds, diff options and the diff's own tabs.
+- [checkpoints.md](docs/agents/checkpoints.md): per-turn fodelta commits, the
+  answer's changed-file chips, artifacts turn diffs and the directory-level
+  sharing rule.
 - [terminal.md](docs/agents/terminal.md): per-project workspaces, tabs and splits,
   the PTY behind them, input encoding and appearance.
 - [settings.md](docs/agents/settings.md): the Settings sections, models and

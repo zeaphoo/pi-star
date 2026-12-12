@@ -809,6 +809,11 @@ impl HarnessBackend {
                     }
                     this.emit(json!({ "type": "agent_settled", "aborted": aborted }));
                     this.emit(json!({ "type": "prompt_done", "aborted": aborted }));
+                    if let Some(registry) = this.registry.upgrade() {
+                        // Aborted runs still changed files; the checkpoint
+                        // manager must commit them too.
+                        registry.notify_completion(&this.id, None);
+                    }
                 });
                 Ok(json!({ "queued": false }))
             }

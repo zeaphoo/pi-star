@@ -37,6 +37,23 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   choice and display mode come back with the tab; a line link clears them and
   starts at the link's lines.
 
+## The diff tab
+
+- A file's Changes tab is the Git panel's diff, not a second implementation: the
+  viewer parses the patch and hands each file to `DiffFileBody` (`GitDiffView.tsx`),
+  which owns the rows, the unified/split choice and the fold. `Diff Options` and
+  the runs a reader opens therefore behave the same in both panes.
+- `DIFF_CONTEXT_START` (3) cuts the patch on screen; opening a run asks the same
+  file for `DIFF_CONTEXT_MAX` (500) and fills the run from that wider patch, so the
+  rows on screen do not move — only the ones the arrow opened appear. A refresh
+  drops the wide patch and asks for it again if a run is still open.
+- Wrapping is the file viewer's own: a unified row soft-wraps when the viewer
+  wraps (the Git panel scrolls sideways), which is why `DiffFileBody` takes `wrap`.
+  Split always wraps, so the wrap button is offered for the one-column view only.
+- The pressed arrow is anchored: the first render that moves it is the one that
+  opened its run, and the scroll container moves with it, so the arrow stays under
+  the pointer.
+
 ## In-place editing
 
 - One existing text file, one save. The editor is CodeMirror, lazily loaded; a
@@ -58,4 +75,36 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
 - Uploads report per-file conflicts rather than overwriting; the dialog offers
   overwrite or skip, never a silent replace.
 
-Files: `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/session-artifacts.ts`
+## HTML previews
+
+- A preview is a `srcdoc` iframe sandboxed with `allow-scripts` only, so it has an
+  opaque origin and cannot reach the app's API. Its relative and root-absolute
+  asset URLs would otherwise resolve against the app's own URL — the reported
+  failure was `http://127.0.0.1:<port>/src/main.jsx` being fetched, and refused
+  for CORS.
+- The server's `type=read` answer for an HTML file carries `previewBase`:
+  `/api/preview/<base64url directory>.<mac>/`. `htmlPreviewDocument()` turns every
+  `src`/`href`/`poster`/`data`/`srcset` value into an absolute URL under it, and
+  adds a `<base>` for URLs built at run time. The attributes cannot rely on the
+  `<base>` alone: Chromium's preload scanner resolves a `srcdoc` script against
+  the parent's URL before `<base>` applies, which is the CORS error this
+  workaround removes. Script and style bodies are left alone; a document that
+  declares its own `<base>` keeps it.
+- The MAC key is the process auth token, so a restart invalidates every token and
+  a page that reads its own base cannot recover the key. `preview_asset` accepts
+  only GET/HEAD, only `Origin: null`, only an allowed root, and only a path that
+  stays inside the token's directory after resolving symlinks and `..`. The
+  token does grant a page GET access to every file under that directory — the
+  page's own scripts decide what they fetch — so preview trusted content, as you
+  would with a local static server.
+- Served types come from `preview_asset_mime_for`, not `mime_guess`: a `.js`/
+  `.mjs`/`.ts` file is JavaScript (a module with a `video/…` type is refused), a
+  `.css` file is a stylesheet. HTML, XML and SVG responses carry `CSP: sandbox
+  allow-scripts`, so a link that opens one outside the iframe is still sandboxed.
+- Known limits: a root-absolute URL written inside a stylesheet (`url(/…)`) or a
+  script (`import "/assets/x.js"`) is not rewritten, and a page opened by a link
+  inside the preview is served raw (the first document was prepared in the app).
+  A project that needs JSX/TypeScript transformed (a Vite dev `index.html`) still
+  needs its own dev server or a build.
+
+Files: `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`

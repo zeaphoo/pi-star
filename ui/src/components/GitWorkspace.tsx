@@ -28,7 +28,10 @@ import { FoldGlyph } from "./DiffFoldGlyph";
 import { DiffOptionsMenu } from "./DiffOptionsMenu";
 import { useDiffOptions } from "@/lib/diff-options";
 import {
-  GAP_REVEAL_STEP,
+  DIFF_CONTEXT_MAX,
+  DIFF_CONTEXT_START,
+  NO_GAPS_OPEN,
+  revealGap,
   type DiffFold,
   type GapDirection,
   type GapReveal,
@@ -74,14 +77,9 @@ function railMaxWidth(
 
 // `git diff` ships three context lines, enough for the diff itself. The first
 // click on a gap fetches the same file with the widest context the backend
-// allows (`context.min(500)`), and from then on opening a run is a local
+// allows (`DIFF_CONTEXT_MAX`), and from then on opening a run is a local
 // decision: re-folding that patch keeps every other run where it was instead of
 // re-cutting the file's hunks under the pointer.
-const DIFF_CONTEXT_START = 3;
-const DIFF_CONTEXT_STEP = 20;
-const DIFF_CONTEXT_MAX = 500;
-
-const NO_GAPS_OPEN: ReadonlyMap<string, GapReveal> = new Map();
 
 /** What one open tab has expanded, so it comes back as the reader left it. */
 interface TabView {
@@ -135,21 +133,6 @@ function stateSelectionIdentity(state: GitWorkspaceState): string | null {
   return state.selectedCommitSha && state.selectedCommitFilePath
     ? `history\0${state.selectedCommitSha}\0${state.selectedCommitFilePath}`
     : null;
-}
-
-/** One arrow press: a step further into that side of the run, or all of it. */
-function revealGap(
-  opened: ReadonlyMap<string, GapReveal>,
-  gap: SplitDiffGap,
-  direction: GapDirection,
-): ReadonlyMap<string, GapReveal> {
-  const next = new Map(opened);
-  const current = next.get(gap.key) ?? { up: 0, down: 0 };
-  next.set(gap.key, {
-    up: direction === "all" ? Number.MAX_SAFE_INTEGER : current.up + (direction === "up" ? GAP_REVEAL_STEP : 0),
-    down: direction === "all" ? Number.MAX_SAFE_INTEGER : current.down + (direction === "down" ? GAP_REVEAL_STEP : 0),
-  });
-  return next;
 }
 
 function isChanged(value: string | undefined): boolean {
@@ -494,7 +477,7 @@ interface ImageDiffPane {
 /** The shared before/after image layout: red "Deleted" over the left image,
  *  green "Added" over the right one, dimensions and byte sizes beneath, and
  *  the size delta centred at the bottom (GitHub Desktop's image diff). */
-function ImageDiff({
+export function ImageDiff({
   before,
   after,
   t,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { useHighlightedSegments } from "@/hooks/useHighlightedSegments";
 import { useDiffOptions } from "@/lib/diff-options";
@@ -19,7 +19,9 @@ import type { FileEditRead } from "@/lib/api-types";
 import { copyText } from "@/lib/clipboard";
 import { FileEditor } from "./FileEditor";
 import { DiffOptionsMenu } from "./DiffOptionsMenu";
-import { SplitDiffView } from "./SplitDiffView";
+import { DiffFileBody } from "./GitDiffView";
+import { FoldGlyph } from "./DiffFoldGlyph";
+import { ImageDiff } from "./GitWorkspace";
 import {
   DOCX_PREVIEW_MAX_BYTES,
   HTML_PREVIEW_MAX_BYTES,
@@ -31,7 +33,7 @@ import {
 } from "@/lib/file-types";
 import { encodeFilePathForApi, getFileDirectory, getFileName, getRelativeFilePath } from "@/lib/file-paths";
 import { fileVersion, fileVersionChanged } from "@/lib/file-version";
-import { injectSandboxedHtmlPolyfill } from "@/lib/html-sandbox-polyfill";
+import { htmlPreviewDocument } from "@/lib/html-preview-document";
 import { HIDDEN_PAGE_GRACE_MS, usePageHiddenFor } from "@/hooks/usePageHidden";
 import { useAgentRunning } from "@/hooks/useAgentRunning";
 import { pageId } from "@/lib/page-debug";
@@ -43,10 +45,18 @@ import { CodeBlock, MermaidBlock } from "./MermaidBlock";
 import { DelimitedTable } from "./DelimitedTable";
 import { isDelimitedTablePath } from "@/lib/delimited-table";
 import { FrontmatterCard } from "./FrontmatterCard";
-import { diffGapText, parseUnifiedPatch, unifiedDiffLines, type SplitDiffGap, type UnifiedDiffHunk, type UnifiedDiffLine } from "@/lib/patch";
-import { buildDiffHighlightPlan, diffLineHtml } from "@/lib/diff-highlight";
-import { languageForPath } from "@/lib/file-language";
-import type { GitFileDiffResponse } from "@/lib/git-types";
+import {
+  DIFF_CONTEXT_MAX,
+  DIFF_CONTEXT_START,
+  NO_GAPS_OPEN,
+  parseUnifiedPatch,
+  revealGap,
+  type DiffFold,
+  type ExpandGapHandler,
+  type GapReveal,
+  type SplitDiffFile,
+} from "@/lib/patch";
+import type { CheckpointDiffSource, GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
 import {
   resolveInitialFileDisplayMode,
@@ -62,6 +72,8 @@ interface Props {
   filePath: string;
   cwd?: string;
   sourceSessionId?: string | null;
+  /** Show a turn's checkpoint diff instead of the Git worktree diff. */
+  diffSource?: CheckpointDiffSource;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   /** Insert this file's relative path into the chat input (@ mention). */
@@ -99,6 +111,9 @@ interface FileData {
   truncated: boolean;
   // A NUL in the first bytes (lib/text-preview.ts): no text view, only the download.
   binary?: boolean;
+  // An HTML file's directory as a capability URL: the base its preview's
+  // relative and root-absolute assets resolve through.
+  previewBase?: string;
 }
 
 const SOURCE_HIGHLIGHT_MAX_LINES = 10_000;
@@ -342,125 +357,49 @@ function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceS
   );
 }
 
-// The same rows the tool card's split diff parses, in one column; see `unifiedDiffLines()`.
-type DiffLine = UnifiedDiffLine;
-
-// Unchanged lines the patch leaves out between two hunks.
-type DiffGap = SplitDiffGap;
-
-// A `@@` hunk boundary: layout, not a line of the file.
-type DiffHunk = UnifiedDiffHunk;
-
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function diffLines(patch: string): Array<DiffLine | DiffGap | DiffHunk> {
-  const files = parseUnifiedPatch(patch);
-  if (!files) return [];
-  return files.flatMap(unifiedDiffLines);
+/** Whether a patch changes any line, or only moves context around. */
+function patchHasChanges(files: readonly SplitDiffFile[]): boolean {
+  return files.some((file) => file.rows.some((row) => (
+    row.type === "line" && (row.left.type === "removed" || row.right.type === "added")
+  )));
 }
 
 /**
  * The diff in the display the Diff Options chose: one column, or the old file
- * beside the new one. The two branches are components of their own so each
- * keeps its hooks across a switch.
+ * beside the new one — the rows the Git panel draws, so a file looks and behaves
+ * the same wherever its diff is read. A run of unchanged lines opens from its
+ * banner row, and `wrapLines` soft-wraps a unified row instead of scrolling
+ * sideways.
  */
-function DiffView({ patch, wrapLines, language, display }: { patch: string; wrapLines: boolean; language: string; display: "unified" | "split" }) {
+function DiffView({
+  patch,
+  widePatch,
+  fold,
+  wrapLines,
+  onExpandContext,
+}: {
+  patch: string;
+  widePatch: string | null;
+  fold: DiffFold;
+  wrapLines: boolean;
+  onExpandContext: ExpandGapHandler;
+}) {
   const { t } = useI18n();
   const files = useMemo(() => parseUnifiedPatch(patch), [patch]);
-  if (display === "split") {
-    if (!files) {
-      return (
-        <div style={{ padding: "12px 16px", fontSize: 12, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
-          {t("i18n.noChanges")}
-        </div>
-      );
-    }
-    return (
-      <div className="file-diff-view is-split">
-        {files.map((file, index) => (
-          <SplitDiffView
-            key={`${file.newPath ?? file.oldPath ?? "diff"}:${index}`}
-            file={file}
-            language={language}
-            lineNumberStyle={FILE_LINE_NUMBER_STYLE}
-            columnHeaders={file.oldPath && file.newPath && file.oldPath !== file.newPath
-              ? { left: file.oldPath, right: file.newPath }
-              : null}
-          />
-        ))}
-      </div>
-    );
-  }
-  return <UnifiedDiffView patch={patch} wrapLines={wrapLines} language={language} />;
-}
-
-function UnifiedDiffView({ patch, wrapLines, language }: { patch: string; wrapLines: boolean; language: string }) {
-  const { t } = useI18n();
-  const diff = useMemo(() => diffLines(patch), [patch]);
-  const highlightPlan = useMemo(() => buildDiffHighlightPlan(diff), [diff]);
-  const highlighted = useHighlightedSegments(
-    highlightPlan.segments,
-    language,
-    language !== "text",
-  );
-
-  const isChange = (l: DiffLine | DiffGap | DiffHunk) => l.type === "added" || l.type === "removed";
-  const hasChanges = diff.some(isChange);
-  if (!hasChanges) {
+  const wideFiles = useMemo(() => (widePatch ? parseUnifiedPatch(widePatch) : null), [widePatch]);
+  if (!files || files.length === 0 || !patchHasChanges(files)) {
     return (
       <div style={{ padding: "12px 16px", fontSize: 12, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
         {t("i18n.noChanges")}
       </div>
     );
   }
-
-  // Render with context: show 3 lines around each change, collapse the rest
-  const CONTEXT = 3;
-  const changed = new Set(diff.flatMap((l, i) => (isChange(l) ? [i] : [])));
-  const visible = new Set<number>();
-  for (const ci of changed) {
-    for (let j = Math.max(0, ci - CONTEXT); j <= Math.min(diff.length - 1, ci + CONTEXT); j++) {
-      visible.add(j);
-    }
-  }
-  const lineNumberStyle = visible.size <= SOURCE_PINNED_MAX_LINES
-    ? FILE_PINNED_LINE_NUMBER_STYLE
-    : FILE_LINE_NUMBER_STYLE;
-
-  // Collapsed lines and the lines the patch leaves out between hunks share one
-  // marker; its count is unknown when a gap's is.
-  // Hunk headers stay put as landmarks between the collapsed context runs.
-  const isShown = (j: number) => diff[j].type === "hunk" || (diff[j].type !== "gap" && visible.has(j));
-  const blocks: Array<
-    { hidden: true; count: number | null }
-    | { hidden: false; lines: Array<{ line: DiffLine | DiffHunk; index: number }> }
-  > = [];
-  let i = 0;
-  while (i < diff.length) {
-    if (isShown(i)) {
-      const block: Array<{ line: DiffLine | DiffHunk; index: number }> = [];
-      while (i < diff.length && isShown(i)) {
-        const line = diff[i];
-        if (line.type !== "gap") block.push({ line, index: i });
-        i++;
-      }
-      blocks.push({ hidden: false, lines: block });
-    } else {
-      let count: number | null = 0;
-      while (i < diff.length && !isShown(i)) {
-        const item = diff[i];
-        const skipped = item.type === "gap" ? item.count : 1;
-        count = count === null || skipped === null ? null : count + skipped;
-        i++;
-      }
-      blocks.push({ hidden: true, count });
-    }
-  }
-
   return (
     <div
       className="file-diff-view"
@@ -471,124 +410,80 @@ function UnifiedDiffView({ patch, wrapLines, language }: { patch: string; wrapLi
         ...FILE_CODE_STYLE,
       }}
     >
-      {blocks.map((block, si) => {
-        if (block.hidden) {
-          return (
-            <div
-              key={si}
-              style={{
-                padding: "2px 16px",
-                color: "var(--code-punctuation)",
-                background: "var(--code-gutter-bg)",
-                fontSize: 11,
-                borderTop: "1px solid var(--border)",
-                borderBottom: "1px solid var(--border)",
-              }}
-            >
-              {diffGapText(block.count, t)}
-            </div>
-          );
-        }
-        const lines = block.lines.map(({ line, index }, li) => {
-          if (line.type === "hunk") {
-            return (
-              <div
-                key={li}
-                className="file-diff-line"
-                style={{
-                  minWidth: "100%",
-                  padding: "2px 16px",
-                  color: "var(--code-punctuation)",
-                  background: "var(--code-gutter-bg)",
-                  fontSize: 11,
-                  borderTop: "1px solid var(--border)",
-                  borderBottom: "1px solid var(--border)",
-                  whiteSpace: "pre",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {line.text}
-              </div>
-            );
-          }
-          const bg =
-            line.type === "added"
-              ? "rgba(0,200,80,0.12)"
-              : line.type === "removed"
-              ? "rgba(240,60,60,0.14)"
-              // Unchanged lines keep a faint wash, as GitHub Desktop draws them.
-              : "var(--bg-subtle)";
-          const prefix =
-            line.type === "added" ? "+" : line.type === "removed" ? "-" : " ";
-          const prefixColor =
-            line.type === "added" ? "var(--success)" : line.type === "removed" ? "var(--danger)" : "var(--text-dim)";
-          const html = diffLineHtml(line, index, highlightPlan, highlighted);
-
-          return (
-            <div
-              key={li}
-              className="file-diff-line"
-              style={{
-                display: "flex",
-                minWidth: "100%",
-                background: bg,
-                borderLeft: line.type === "added"
-                  ? "3px solid var(--success)"
-                  : line.type === "removed"
-                  ? "3px solid var(--danger)"
-                  : "3px solid transparent",
-              }}
-            >
-              <span style={lineNumberStyle}>
-                {line.type === "removed" ? line.oldLineNo : line.newLineNo}
-              </span>
-              <span
-                style={{
-                  minWidth: 16,
-                  padding: "0 6px",
-                  color: prefixColor,
-                  userSelect: "none",
-                  flexShrink: 0,
-                  fontWeight: 600,
-                }}
-              >
-                {prefix}
-              </span>
-              {html !== null ? (
-                <span
-                  className="file-diff-line-content"
-                  style={{
-                    flexShrink: wrapLines ? 1 : 0,
-                    minWidth: 0,
-                    padding: "0 8px 0 0",
-                    whiteSpace: wrapLines ? "pre-wrap" : "pre",
-                    overflowWrap: wrapLines ? "anywhere" : "normal",
-                    color: "var(--code-fg)",
-                  }}
-                  dangerouslySetInnerHTML={{ __html: html || "\u00a0" }}
-                />
-              ) : (
-                <span
-                  className="file-diff-line-content"
-                  style={{
-                    flexShrink: wrapLines ? 1 : 0,
-                    minWidth: 0,
-                    padding: "0 8px 0 0",
-                    whiteSpace: wrapLines ? "pre-wrap" : "pre",
-                    overflowWrap: wrapLines ? "anywhere" : "normal",
-                    color: "var(--code-fg)",
-                  }}
-                >
-                  {line.text || "\u00a0"}
-                </span>
-              )}
-            </div>
-          );
-        });
-        return <div key={si}>{lines}</div>;
-      })}
+      {files.map((file, index) => (
+        <div
+          key={`${file.newPath ?? file.oldPath ?? "diff"}:${index}`}
+          style={{ borderTop: index ? "1px solid var(--border)" : undefined }}
+        >
+          <DiffFileBody
+            file={file}
+            wide={wideFiles?.[index] ?? null}
+            fold={fold}
+            onExpandContext={onExpandContext}
+            wrap={wrapLines}
+          />
+        </div>
+      ))}
     </div>
+  );
+}
+
+function CheckpointImageViewer({
+  filePath,
+  diffSource,
+  cwd,
+  sourceSessionId,
+  refreshKey,
+}: {
+  filePath: string;
+  diffSource: CheckpointDiffSource;
+  cwd?: string;
+  sourceSessionId?: string | null;
+  refreshKey?: number;
+}) {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<string | null>(null);
+  const [originalPath, setOriginalPath] = useState<string | null>(null);
+  const [resolved, setResolved] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setResolved(false);
+    const params = new URLSearchParams({ rev: diffSource.oid });
+    fetch(`/api/sessions/${encodeURIComponent(diffSource.sessionId)}/checkpoints/status?${params.toString()}`, {
+      signal: controller.signal,
+    })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data: { files?: Array<{ filePath: string; status: string; originalPath?: string | null }> } | null) => {
+        if (controller.signal.aborted) return;
+        const file = data?.files?.find((entry) => entry.filePath === filePath);
+        setStatus(file?.status ?? null);
+        setOriginalPath(file?.originalPath ?? null);
+        setResolved(true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResolved(true);
+      });
+    return () => controller.abort();
+  }, [diffSource.oid, diffSource.sessionId, filePath, refreshKey]);
+
+  if (!resolved) {
+    return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} />;
+  }
+  const url = (side: "before" | "after", path: string) => {
+    const params = new URLSearchParams({ rev: diffSource.oid, path, side });
+    return `/api/sessions/${encodeURIComponent(diffSource.sessionId)}/checkpoints/blob?${params.toString()}`;
+  };
+  const before = status === "added" || status === "untracked"
+    ? null
+    : url("before", originalPath ?? filePath);
+  const after = status === "deleted" ? null : url("after", filePath);
+  return (
+    <ImageDiff
+      before={before ? { src: before, label: t("git.imageDeleted") } : null}
+      after={after ? { src: after, label: t("git.imageAdded") } : null}
+      t={t}
+    />
   );
 }
 
@@ -1249,6 +1144,7 @@ export function FileViewer({
   filePath,
   cwd,
   sourceSessionId,
+  diffSource,
   onOpenFile,
   onMentionLines,
   onAtMention,
@@ -1267,6 +1163,9 @@ export function FileViewer({
   const pageHidden = usePageHiddenFor(HIDDEN_PAGE_GRACE_MS);
   const watchEnabled = watchRequested && !pageHidden;
   if (isImagePath(filePath)) {
+    if (diffSource) {
+      return <CheckpointImageViewer filePath={filePath} diffSource={diffSource} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} />;
+    }
     return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} watchEnabled={watchEnabled} />;
   }
   if (isAudioPath(filePath)) {
@@ -1283,6 +1182,7 @@ export function FileViewer({
       filePath={filePath}
       cwd={cwd}
       sourceSessionId={sourceSessionId}
+      diffSource={diffSource}
       onOpenFile={onOpenFile}
       onMentionLines={onMentionLines}
       onAtMention={onAtMention}
@@ -1301,6 +1201,7 @@ function TextFileViewer({
   filePath,
   cwd,
   sourceSessionId,
+  diffSource,
   onOpenFile,
   onMentionLines,
   onAtMention,
@@ -1317,6 +1218,12 @@ function TextFileViewer({
   const [gitDiff, setGitDiff] = useState<GitFileDiffResponse | null>(null);
   const [gitDiffLoading, setGitDiffLoading] = useState(false);
   const [gitDiffResolved, setGitDiffResolved] = useState(false);
+  // What the reader opened in the diff: the runs of unchanged lines, whether the
+  // whole file is open, and the widest patch those runs fill from — the file
+  // viewer's copy of what the Git panel keeps per tab.
+  const [diffOpened, setDiffOpened] = useState<ReadonlyMap<string, GapReveal>>(NO_GAPS_OPEN);
+  const [diffAllOpen, setDiffAllOpen] = useState(false);
+  const [diffWidePatch, setDiffWidePatch] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1343,6 +1250,10 @@ function TextFileViewer({
   // keeps what is loaded (Load more chunks, scroll, highlighting).
   const shownVersionRef = useRef<string | null>(null);
   const gitDiffRequestRef = useRef(0);
+  const diffWideRequestRef = useRef(0);
+  // A press on a run's arrow is anchored: the lines it opens go in beside the
+  // arrow, so the arrow itself must not move under the pointer.
+  const diffRevealAnchorRef = useRef<{ selector: string; top: number } | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const autoDiffAppliedRef = useRef(false);
   const defaultPreviewEligibleRef = useRef(
@@ -1429,10 +1340,23 @@ function TextFileViewer({
       });
   }, [sourceSessionId]);
 
+  // The same file's diff at any context the backend will cut: three lines for the
+  // view itself, the widest one for the runs a reader opens.
+  const gitDiffUrl = useCallback((targetPath: string, context: number) => {
+    if (diffSource) {
+      const params = new URLSearchParams({ rev: diffSource.oid, path: targetPath, context: String(context) });
+      if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
+      return `/api/sessions/${encodeURIComponent(diffSource.sessionId)}/checkpoints/diff?${params.toString()}`;
+    }
+    const params = new URLSearchParams({ cwd: cwd ?? "", path: targetPath, context: String(context) });
+    if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
+    return `/api/git/diff?${params.toString()}`;
+  }, [cwd, diffSource, diffOptions.hideWhitespace]);
+
   const fetchGitDiff = useCallback(async (targetPath: string) => {
     const requestId = ++gitDiffRequestRef.current;
     setGitDiffLoading(true);
-    if (!cwd) {
+    if (!cwd && !diffSource) {
       setGitDiff(null);
       setGitDiffLoading(false);
       setGitDiffResolved(true);
@@ -1440,14 +1364,14 @@ function TextFileViewer({
     }
 
     try {
-      const params = new URLSearchParams({ cwd, path: targetPath });
-      if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
-      const response = await fetch(`/api/git/diff?${params.toString()}`);
+      const response = await fetch(gitDiffUrl(targetPath, DIFF_CONTEXT_START));
       const next = await response.json() as GitFileDiffResponse & { error?: string };
       if (requestId !== gitDiffRequestRef.current) return;
       // Keep an unsupported answer too: its `kind` tells a whitespace-only
       // change (no_changes) from a file that is not in a repository.
       setGitDiff(response.ok ? next : null);
+      // A re-read may have moved the lines a wide patch was fetched for.
+      setDiffWidePatch(null);
     } catch {
       if (requestId === gitDiffRequestRef.current) setGitDiff(null);
     } finally {
@@ -1456,13 +1380,21 @@ function TextFileViewer({
         setGitDiffResolved(true);
       }
     }
-  }, [cwd, diffOptions.hideWhitespace]);
+  }, [cwd, diffSource, gitDiffUrl]);
 
   useEffect(() => {
     setSaveError(null);
     setDraftCopied(false);
     setFocusEditor(false);
   }, [filePath]);
+
+  // Another file, another revision, another whitespace filter: what was opened in
+  // the last diff does not carry over to this one.
+  useEffect(() => {
+    setDiffOpened(NO_GAPS_OPEN);
+    setDiffAllOpen(false);
+    setDiffWidePatch(null);
+  }, [filePath, diffSource?.oid, diffSource?.sessionId, diffOptions.hideWhitespace]);
 
   const readEditInfo = useCallback(async (): Promise<FileEditRead> => {
     const response = await fetch(`/api/files/${encodeFilePathForApi(filePath)}?type=edit`);
@@ -1729,6 +1661,62 @@ function TextFileViewer({
     || (diffOptions.hideWhitespace && gitDiffResolved && gitDiff?.kind === "no_changes");
   const isDeletedDiff = hasGitDiff && gitDiff.status === "deleted";
 
+  const openDiffGap = useCallback<ExpandGapHandler>((gap, direction, button) => {
+    const key = button?.getAttribute("data-gap-key");
+    const way = button?.getAttribute("data-gap-way");
+    diffRevealAnchorRef.current = key && way && button
+      ? { selector: `[data-gap-key="${key}"][data-gap-way="${way}"]`, top: button.getBoundingClientRect().top }
+      : null;
+    setDiffAllOpen(false);
+    setDiffOpened((current) => revealGap(current, gap, direction));
+  }, []);
+
+  const diffAnyRunOpen = diffOpened.size > 0 || diffAllOpen;
+  const toggleDiffAll = useCallback(() => {
+    setDiffAllOpen(!diffAnyRunOpen);
+    setDiffOpened(NO_GAPS_OPEN);
+  }, [diffAnyRunOpen]);
+
+  // The rows a press opens arrive a frame or two later — the wider patch they are
+  // cut from is fetched first — so the anchor waits for them: the first render
+  // that moves the arrow is the one that opened its run, and the scroll follows.
+  useLayoutEffect(() => {
+    const anchor = diffRevealAnchorRef.current;
+    if (!anchor) return;
+    const button = contentRef.current?.querySelector<HTMLElement>(anchor.selector);
+    if (!button) {
+      diffRevealAnchorRef.current = null;
+      return;
+    }
+    const shift = button.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(shift) < 1) return;
+    diffRevealAnchorRef.current = null;
+    if (contentRef.current) contentRef.current.scrollTop += shift;
+  });
+
+  // The patch an opened run is filled from: the same file, widest context. Until
+  // it lands the runs keep the rows they have rather than blanking the pane.
+  const wantsWideDiff = diffAnyRunOpen && diffWidePatch === null && canShowDiff && !gitDiffLoading;
+  useEffect(() => {
+    if (!wantsWideDiff) return;
+    const requestId = ++diffWideRequestRef.current;
+    fetch(gitDiffUrl(filePath, DIFF_CONTEXT_MAX))
+      .then((response) => (response.ok ? response.json() as Promise<GitFileDiffResponse> : null))
+      .then((next) => {
+        if (requestId === diffWideRequestRef.current) setDiffWidePatch(next?.patch ?? null);
+      })
+      .catch(() => {
+        if (requestId === diffWideRequestRef.current) setDiffWidePatch(null);
+      });
+  }, [wantsWideDiff, gitDiffUrl, filePath]);
+
+  // The patch on screen was cut with the context the request asked for; the fold
+  // needs that width to give the file's tail its own gap row.
+  const diffFold = useMemo<DiffFold>(
+    () => ({ width: DIFF_CONTEXT_START, opened: diffOpened, all: diffAllOpen }),
+    [diffOpened, diffAllOpen],
+  );
+
   useEffect(() => {
     // With whitespace hidden, an empty diff is the answer the user asked for;
     // keep the diff (and its options) rather than dropping back to Source.
@@ -1759,7 +1747,6 @@ function TextFileViewer({
   const viewerContent = data?.content ?? "";
   const sourceLines = useMemo(() => viewerContent.split("\n"), [viewerContent]);
   const language = data?.language ?? "text";
-  const diffLanguage = language !== "text" ? language : languageForPath(filePath);
   const isHtml = !isBinary && language === "html";
   const isMarkdown = !isBinary && language === "markdown";
   // A table shows a loaded prefix too, without its cut last record; an HTML
@@ -1770,8 +1757,10 @@ function TextFileViewer({
   const effectiveDisplayMode = isDeletedDiff ? "diff" : displayMode;
   const rawHtml = data?.truncated ? htmlFull?.text : viewerContent;
   const htmlPreview = useMemo(
-    () => isHtml && effectiveDisplayMode === "preview" ? injectSandboxedHtmlPolyfill(rawHtml ?? "") : "",
-    [isHtml, effectiveDisplayMode, rawHtml],
+    () => isHtml && effectiveDisplayMode === "preview"
+      ? htmlPreviewDocument(rawHtml ?? "", data?.previewBase)
+      : "",
+    [isHtml, effectiveDisplayMode, rawHtml, data?.previewBase],
   );
   // A partly loaded HTML file previews whole, so Load more belongs to its source view.
   const showLoadMore = !!data?.truncated && !(isHtml && effectiveDisplayMode === "preview");
@@ -2093,7 +2082,23 @@ function TextFileViewer({
                 <MentionIcon />
               </button>
             )}
-            {!editing && effectiveDisplayMode === "diff" && canShowDiff && <DiffOptionsMenu />}
+            {!editing && effectiveDisplayMode === "diff" && canShowDiff && (
+              <>
+                <button
+                  type="button"
+                  onClick={toggleDiffAll}
+                  disabled={!hasGitDiff}
+                  aria-pressed={diffAnyRunOpen}
+                  title={diffAnyRunOpen ? t("diff.collapseAll") : t("diff.expandAll")}
+                  aria-label={diffAnyRunOpen ? t("diff.collapseAll") : t("diff.expandAll")}
+                  className="file-viewer-icon-button"
+                  style={diffAnyRunOpen ? { color: "var(--accent)", borderColor: "var(--accent)" } : undefined}
+                >
+                  <FoldGlyph way={diffAnyRunOpen ? "unfold" : "fold"} />
+                </button>
+                <DiffOptionsMenu />
+              </>
+            )}
             {(editing || effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffOptions.display === "unified")) && !isBinary && (
               <>
                 <button
@@ -2208,7 +2213,13 @@ function TextFileViewer({
             />
           </>
         ) : effectiveDisplayMode === "diff" && canShowDiff ? (
-          <DiffView patch={gitDiff?.patch ?? ""} wrapLines={wrapLines} language={diffLanguage} display={diffOptions.display} />
+          <DiffView
+            patch={gitDiff?.patch ?? ""}
+            widePatch={diffWidePatch}
+            fold={diffFold}
+            wrapLines={wrapLines}
+            onExpandContext={openDiffGap}
+          />
         ) : isHtml && effectiveDisplayMode === "preview" && data?.truncated && !htmlFull?.text ? (
           <div style={{ padding: 24, color: "var(--text-dim)", fontSize: 12 }}>
             {htmlFull?.error ?? t("i18n.loading")}

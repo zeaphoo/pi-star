@@ -59,18 +59,18 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 
 ## 3. 目录级仓库与生命周期
 
-- [ ] 3.1 新增 per-cwd checkpoint manager：`<cwd>/.fodelta/`；默认 `init`（Git 工作区写
+- [x] 3.1 新增 per-cwd checkpoint manager：`<cwd>/.fodelta/`；默认 `init`（Git 工作区写
       `.git/info/exclude`）；写 `.fodelta/pi-star.json` 标记；per-cwd `tokio::sync::Mutex` 串行
-- [ ] 3.2 标记校验：缺标记/格式未知/非目录 → `foreign-repository`；祖先 `.fodelta/` →
+- [x] 3.2 标记校验：缺标记/格式未知/非目录 → `foreign-repository`；祖先 `.fodelta/` →
       `ancestor-repository`；两种情况均不写
-- [ ] 3.3 baseline：无 HEAD 用 `commit --allow-empty`；有 HEAD 且干净则复用；有未提交变化则
+- [x] 3.3 baseline：无 HEAD 用 `commit --allow-empty`；有 HEAD 且干净则复用；有未提交变化则
       先 commit `pi-star: session start`；写入会话条目
-- [ ] 3.4 自动 commit：`AgentEnd`/`agent_settled` 入队；先 `diff HEAD --name-only -z`，
+- [x] 3.4 自动 commit：`AgentEnd`/`agent_settled` 入队；先 `diff HEAD --name-only -z`，
       无变化跳过；message `pi-star: <session-short> turn <N>`；中止也提交
-- [ ] 3.5 会话文件追加 `pi-star:checkpoints` 条目（baseline/turn、oid、parent、turn、
+- [x] 3.5 会话文件追加 `pi-star:checkpoints` 条目（baseline/turn、oid、parent、turn、
       afterEntryId、createdAt）；AgentEnd 入队时同步捕获最终 assistant entry id；启动/打开
       对账，补写 commit 成功但条目缺失的记录
-- [ ] 3.6 重置 helper：仅当 `.fodelta/pi-star.json` 存在时删除整个 `.fodelta/`，再 init +
+- [x] 3.6 重置 helper：仅当 `.fodelta/pi-star.json` 存在时删除整个 `.fodelta/`，再 init +
       baseline；不触碰工作区；不自动删除会话共享仓库
 - [ ] 3.7 会话删除只移除会话文件，不删除 `.fodelta/`；不自动裁剪历史
 - [ ] 3.8 单测：首次默认 init、exclude 幂等、exclude 写入失败降级、复用、共享 cwd 两会话、
@@ -78,61 +78,61 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 
 ## 4. HTTP API（只读 + commit）
 
-- [ ] 4.1 新增 `crates/pi-star/src/routes/checkpoints.rs` 并挂载：
+- [x] 4.1 新增 `crates/pi-star/src/routes/checkpoints.rs` 并挂载：
       `GET /api/sessions/{id}/checkpoints`、`/status`、`/diff`、`/blob`
-- [ ] 4.2 所有 handler 通过 session 文件解析 cwd，校验 `AllowedRoots`；不接收客户端 cwd/store；
+- [x] 4.2 所有 handler 通过 session 文件解析 cwd，校验 `AllowedRoots`；不接收客户端 cwd/store；
       session 不存在 404，越权 403
-- [ ] 4.3 列表：`enabled/state/cwd/baseline/latest/turn/turns/truncated/error`，最近 500 条，
+- [x] 4.3 列表：`enabled/state/cwd/baseline/latest/turn/turns/truncated/error`，最近 500 条，
       倒序，只返回会话条目中的 oid/afterEntryId
-- [ ] 4.4 状态：`rev=worktree|baseline|<oid>`，映射 A/M/D/R/T，返回 `source=checkpoint`；
+- [x] 4.4 状态：`rev=worktree|baseline|<oid>`，映射 A/M/D/R/T，返回 `source=checkpoint`；
       行数/字节上限；非法 revision 400
-- [ ] 4.5 diff：复用 `GitFileDiffResponse`，支持 context 0–500、whitespace、2 MiB 截断、
+- [x] 4.5 diff：复用 `GitFileDiffResponse`，支持 context 0–500、whitespace、2 MiB 截断、
       rename/type change；验证 `parseUnifiedPatch` 可解析
-- [ ] 4.6 blob：仅图片 MIME，before/after，24 MiB 上限，非图片 400；只走 `show`/工作区读取
-- [ ] 4.7 明确不实现 restore/discard 路由；README/API 文档不出现恢复承诺
+- [x] 4.6 blob：仅图片 MIME，before/after，24 MiB 上限，非图片 400；只走 `show`/工作区读取
+- [x] 4.7 明确不实现 restore/discard 路由；README/API 文档不出现恢复承诺
 - [ ] 4.8 集成测试：列表/状态/diff/blob、rename、二进制、超大 patch、路径穿越、非法 rev、
       外来仓库、工作区文件不被修改
 
 ## 5. 会话接入
 
-- [ ] 5.1 `new_session` 在创建会话文件后、发送首条 prompt 前调用 `ensure_baseline`；失败只
+- [x] 5.1 `new_session` 在创建会话文件后、发送首条 prompt 前调用 `ensure_baseline`；失败只
       记录状态，不阻断会话
-- [ ] 5.2 已有会话首次 prompt 前建立 baseline；`ensure_session` 不强制创建 `.fodelta/`
-- [ ] 5.3 RPC 和 Quick 两个后端的 `AgentEnd`/`agent_settled`/`prompt_done` 接入自动 commit；
+- [x] 5.2 已有会话首次 prompt 前建立 baseline；`ensure_session` 不强制创建 `.fodelta/`
+- [x] 5.3 RPC 和 Quick 两个后端的 `AgentEnd`/`agent_settled`/`prompt_done` 接入自动 commit；
       abort 路径同样入队
 - [ ] 5.4 会话删除时只移除会话条目；应用启动时恢复 per-cwd manager 并对账
-- [ ] 5.5 checkpoint 失败通过独立状态接口报告，不进入 prompt/new_session 的阻塞返回
+- [x] 5.5 checkpoint 失败通过独立状态接口报告，不进入 prompt/new_session 的阻塞返回
 
 ## 6. 前端：回答下方 chips 与 artifacts
 
-- [ ] 6.1 `TurnWrittenFiles` 扩展/重命名为 `TurnChangedFiles`：有 turn 数据时显示完整
+- [x] 6.1 `TurnWrittenFiles` 扩展/重命名为 `TurnChangedFiles`：有 turn 数据时显示完整
       A/M/D/R/T 列表，没有时回退 written files；状态色、tooltip、文件多时折叠
-- [ ] 6.2 `ChatWindow`/`MessageView` 在 `agent_settled`/`prompt_done` 后拉
+- [x] 6.2 `ChatWindow`/`MessageView` 在 `agent_settled`/`prompt_done` 后拉
       `/checkpoints`，按最终 assistant 的 `entryId` 匹配 `afterEntryId`；历史轮次同样匹配；
       commit 未完成时先显示 written files，完成后替换
-- [ ] 6.3 新增 `onOpenTurnFile(filePath, { sessionId, oid, status })`；AppShell 打开 artifacts
+- [x] 6.3 新增 `onOpenTurnFile(filePath, { sessionId, oid, status })`；AppShell 打开 artifacts
       面板，tab id `turn:<oid>:<path>`，`Tab` 增加 `diffSource`
-- [ ] 6.4 `FileViewer` 增加 `diffSource`：diff 模式请求
+- [x] 6.4 `FileViewer` 增加 `diffSource`：diff 模式请求
       `/api/sessions/{id}/checkpoints/diff?rev=<oid>&path=...`，不再只请求 `/api/git/diff`；
       支持 deleted/rename/type change 和 2 MiB 截断
-- [ ] 6.5 图片 diff：`FileViewer` 的 checkpoint 模式请求 checkpoint blob 的 before/after，
+- [x] 6.5 图片 diff：`FileViewer` 的 checkpoint 模式请求 checkpoint blob 的 before/after，
       复用现有 `ImagePreview` 并排；非图片 400
-- [ ] 6.6 同一文件不同 turn 使用不同 tab/revision，不串 patch；tab 关闭/切换/滚动状态正常
-- [ ] 6.7 刷新与状态：agent 结束 500ms 后刷新 turn 映射；foreign/unsupported/error 只降级
+- [x] 6.6 同一文件不同 turn 使用不同 tab/revision，不串 patch；tab 关闭/切换/滚动状态正常
+- [x] 6.7 刷新与状态：agent 结束 500ms 后刷新 turn 映射；foreign/unsupported/error 只降级
       chips，不影响聊天；无变化不显示 chips
-- [ ] 6.8 不新增 Git `Turns` 标签、不修改 `GitTab`/`DiffTab`；无 restore/discard/rollback 入口
-- [ ] 6.9 五套 i18n（en/zh-CN/zh-TW/ko/ru）新增 key；`tsc` 全绿
+- [x] 6.8 不新增 Git `Turns` 标签、不修改 `GitTab`/`DiffTab`；无 restore/discard/rollback 入口
+- [x] 6.9 五套 i18n（en/zh-CN/zh-TW/ko/ru）新增 key；`tsc` 全绿
 - [ ] 6.10 前端测试：chips 完整列表/回退、entryId 映射、点击打开 artifacts、同文件多轮、
       deleted patch、图片、错误/截断、无 restore 文案
 
 ## 7. 隐藏 `.fodelta`
 
-- [ ] 7.1 `crates/pi-star-core/src/git.rs` 的 status/untracked 结果过滤 cwd 根 `.fodelta/`
+- [x] 7.1 `crates/pi-star-core/src/git.rs` 的 status/untracked 结果过滤 cwd 根 `.fodelta/`
       （作为 exclude 失败/非 Git 的兜底）
-- [ ] 7.2 `FileExplorer`、`@` 文件索引、搜索、Git Changes 过滤 `.fodelta/`
-- [ ] 7.3 单测/前端测试：默认 init 后 `git status` 干净；exclude 写入失败时 pi-star UI 仍不
+- [x] 7.2 `FileExplorer`、`@` 文件索引、搜索、Git Changes 过滤 `.fodelta/`
+- [x] 7.3 单测/前端测试：默认 init 后 `git status` 干净；exclude 写入失败时 pi-star UI 仍不
       显示 `.fodelta/`；其他未跟踪文件正常显示；文件树和搜索不出现 `.fodelta/`
-- [ ] 7.4 不修改 `.gitignore`；允许默认 init 写 `.git/info/exclude`；确认 exclude 失败时
+- [x] 7.4 不修改 `.gitignore`；允许默认 init 写 `.git/info/exclude`；确认 exclude 失败时
       git status 可能显示 `.fodelta/`，但 pi-star UI 过滤
 
 ## 8. 验证与性能
@@ -148,10 +148,10 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 
 ## 9. 文档与发布
 
-- [ ] 9.1 新增 `docs/agents/checkpoints.md`：目录级共享、只写 `.fodelta/` 与 Git 本地
+- [x] 9.1 新增 `docs/agents/checkpoints.md`：目录级共享、只写 `.fodelta/` 与 Git 本地
       exclude、无 restore、每轮 commit、外来仓库、重置、故障排查
-- [ ] 9.2 `AGENTS.md` Topic notes 链接 checkpoints 文档；更新
+- [x] 9.2 `AGENTS.md` Topic notes 链接 checkpoints 文档；更新
       `packaging/README(.zh-CN).md` 的运行时内容
-- [ ] 9.3 `CHANGELOG.md` 的 `Unreleased` 按英文在前、中文在后的顺序记录用户可见变化
+- [x] 9.3 `CHANGELOG.md` 的 `Unreleased` 按英文在前、中文在后的顺序记录用户可见变化
 - [ ] 9.4 更新 fodelta 集成说明（0.3.2、默认 init 的 Git exclude、许可证），确认 macOS 嵌套
       签名

@@ -327,6 +327,11 @@ CLI.
   agent, a running agent is flagged in the editor, and a conflict is left to the user.
 - Requests with an `Origin` header are checked for same-origin; `Host` only accepts loopback,
   private ranges, or `PI_WEB_ALLOWED_HOSTS`.
+- The one exception is an HTML preview's assets (`/api/preview/<token>/…`). A preview runs
+  sandboxed with an opaque origin, so its module scripts and stylesheets arrive as cross-origin
+  requests without the login cookie. The URL carries a MAC over the previewed directory, made
+  with the process's auth token: it authorizes GETs under that one directory, dies with the
+  server process, and accepts only the `null` origin. Every other path still refuses `null`.
 - Passwords are stored in an HttpOnly, SameSite=Strict cookie; API clients can use Basic Auth
   (username `pi`).
 - Plain HTTP provides no encryption; use an HTTPS reverse proxy or a trusted VPN for remote access.

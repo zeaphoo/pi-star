@@ -786,6 +786,36 @@ pub fn media_mime_for(path: &Path) -> Option<&'static str> {
     }
 }
 
+/// The MIME type of a file fetched as a piece of a previewed web page: a
+/// stylesheet, a module script, a font or an image. Unlike `media_mime_for` it
+/// answers for text too, because a browser must not receive a `.css` or `.js`
+/// as `text/plain`.
+///
+/// The explicit rows matter: `mime_guess` calls `.ts` an MPEG transport stream,
+/// so the module URL of a TypeScript source would arrive as `video/…` and the
+/// browser would refuse it as a module. A `.jsx`/`.tsx` file is served as
+/// JavaScript as well; the preview cannot transform it, but the network answer
+/// should still be the file's text rather than an opaque download.
+pub fn preview_asset_mime_for(path: &Path) -> &'static str {
+    match extension(path).as_deref() {
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "mts" | "cts") => {
+            "text/javascript; charset=utf-8"
+        }
+        Some("json" | "jsonl" | "map" | "webmanifest") => "application/json; charset=utf-8",
+        Some("xml" | "xhtml") => "application/xml; charset=utf-8",
+        Some("txt" | "md") => "text/plain; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
+        Some("wasm") => "application/wasm",
+        _ => media_mime_for(path).unwrap_or("application/octet-stream"),
+    }
+}
+
 /// `Content-Type` for a download: the media type when the browser can render
 /// it, `application/octet-stream` otherwise, as pi-web answers.
 pub fn download_mime_for(path: &Path) -> String {
@@ -903,6 +933,7 @@ fn list_with_git(cwd: &Path) -> Option<Vec<String>> {
     Some(
         text.split('\0')
             .filter(|s| !s.is_empty())
+            .filter(|s| *s != ".fodelta" && !s.starts_with(".fodelta/"))
             .filter(|s| seen.insert(*s))
             .take(MAX_INDEX_WALK)
             .map(str::to_owned)
@@ -1622,6 +1653,40 @@ mod tests {
         // A download of a text file is an octet stream, never a guessed type.
         assert_eq!(
             download_mime_for(Path::new("app.ts")),
+            "application/octet-stream"
+        );
+    }
+
+    #[test]
+    fn preview_assets_get_the_type_a_browser_loads() {
+        assert_eq!(
+            preview_asset_mime_for(Path::new("index.html")),
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            preview_asset_mime_for(Path::new("assets/app.css")),
+            "text/css; charset=utf-8"
+        );
+        // A module script needs a JavaScript type; `mime_guess` would answer
+        // `video/vnd.dlna.mpeg-tts` for `.ts`.
+        assert_eq!(
+            preview_asset_mime_for(Path::new("src/main.ts")),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(
+            preview_asset_mime_for(Path::new("src/main.jsx")),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(
+            preview_asset_mime_for(Path::new("assets/font.woff2")),
+            "font/woff2"
+        );
+        assert_eq!(
+            preview_asset_mime_for(Path::new("assets/logo.png")),
+            "image/png"
+        );
+        assert_eq!(
+            preview_asset_mime_for(Path::new("assets/data.bin")),
             "application/octet-stream"
         );
     }

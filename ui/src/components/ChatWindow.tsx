@@ -10,6 +10,7 @@ import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
 import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBlocks, hasAssistantAnswer, isHiddenCustomMessage, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { collectSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
+import type { CheckpointDiffSource, CheckpointListResponse } from "@/lib/git-types";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
 import { userMessageKey } from "@/lib/prompt-recovery";
@@ -96,6 +97,8 @@ interface Props {
   onOpenSettings?: (section: SettingsSection) => void;
   onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
+  /** Open one turn's file in the artifacts pane with that turn's checkpoint diff. */
+  onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
   /** Open a session quoted by a `#` reference. */
   onOpenSession?: (sessionId: string) => void;
   /** Sessions the composer's `#` picker offers, newest first. */
@@ -278,7 +281,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cacheMis
 /** Whether this page has already put the caret in the main composer once (#1973). */
 let composerFocusedOnPageLoad = false;
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnFile, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -782,6 +785,39 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     }
     return map;
   }, [messages]);
+  // Turn oids mapped from the final assistant entry id. The chat only needs
+  // the mapping; each visible turn fetches its own file list lazily.
+  const [turnOids, setTurnOids] = useState<Map<string, string>>(() => new Map());
+  const turnSessionId = session?.id ?? sessionIdRef.current ?? null;
+  const refreshTurnOids = useCallback(async (sid: string) => {
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(sid)}/checkpoints`);
+      if (!response.ok) return;
+      const data = await response.json() as CheckpointListResponse;
+      const next = new Map<string, string>();
+      for (const turn of data.turns ?? []) {
+        if (turn.afterEntryId) next.set(turn.afterEntryId, turn.oid);
+      }
+      setTurnOids(next);
+    } catch {
+      // The written-file fallback remains; a failed mapping is not a chat error.
+    }
+  }, []);
+  useEffect(() => {
+    setTurnOids(new Map());
+    if (!turnSessionId) return;
+    void refreshTurnOids(turnSessionId);
+  }, [turnSessionId, refreshTurnOids]);
+  useEffect(() => {
+    if (!turnSessionId || sessionRunning) return;
+    // The commit runs after the run settles and can take seconds on a large
+    // tree; poll a few times rather than miss it once at 500ms.
+    const timers = [500, 1500, 3000].map((delay) => setTimeout(() => {
+      void refreshTurnOids(turnSessionId);
+    }, delay));
+    return () => timers.forEach(clearTimeout);
+  }, [turnSessionId, sessionRunning, refreshTurnOids]);
+
   // The loaded transcript's artifacts, for the session's right pane. The full
   // history is scanned there too; this is the live list, available at once.
   const liveSessionArtifacts = useMemo(
@@ -1139,6 +1175,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     prevTimestamp={idx > 0 ? (messages[idx - 1] as AgentMessage & { timestamp?: number }).timestamp : undefined}
                     sessionId={session?.id ?? sessionIdRef.current ?? undefined}
                     writtenFiles={options.writtenFiles}
+                    turnCheckpoint={entryIds[idx] && turnSessionId && turnOids.get(entryIds[idx])
+                      ? { sessionId: turnSessionId, oid: turnOids.get(entryIds[idx])! }
+                      : undefined}
+                    onOpenTurnFile={onOpenTurnFile}
                     turnDurationMs={options.turnDurationMs}
                     onCompact={options.recoverTruncation ? handleCompact : undefined}
                     isCompacting={options.recoverTruncation ? isCompacting : undefined}

@@ -29,9 +29,10 @@ per-file tabs that hold what was opened.
 ## The diff
 
 - The same pane serves the working tree, a commit and a single file's diff; the
-  pipeline is `GitDiffView` → `SplitDiffView` (paired rows) with `diff-split.ts`
-  pairing additions and deletions and `diff-highlight.ts` marking the changed
-  words inside a line.
+  pipeline is `GitDiffView` → `DiffFileBody` → `SplitDiffView` (paired rows) with
+  `diff-split.ts` pairing additions and deletions and `diff-highlight.ts` marking
+  the changed words inside a line. The file viewer's diff tab draws its rows
+  through the same `DiffFileBody`, so a file's diff reads the same in both panes.
 - Rows are GitHub Desktop's: a changed line wears a full-width band, the unchanged
   lines around it carry a faint wash, and the half a side lacks stays solid grey.
 - `@@` headers and the runs a diff leaves out are banner rows (`DiffHunkRow`,

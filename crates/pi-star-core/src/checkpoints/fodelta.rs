@@ -31,7 +31,7 @@ const MAX_STDERR_BYTES: usize = 8 * 1024;
 
 const ALLOWED_SUBCOMMANDS: &[&str] = &["init", "commit", "diff", "log", "show", "status"];
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fodelta {
     bin: PathBuf,
     cwd: PathBuf,
@@ -131,10 +131,10 @@ impl Fodelta {
     pub fn diff_name_status(&self, base: &str, target: Option<&str>) -> Result<FodeltaOutput> {
         let mut command = self.command();
         command.arg("diff");
+        command.arg(base);
         if let Some(target) = target {
             command.arg(target);
         }
-        command.arg(base);
         command.args(["--name-status", "-z", "--max-bytes"]);
         command.arg(MAX_READ_BYTES.to_string());
         self.run(command, READ_TIMEOUT, MAX_READ_BYTES)
@@ -152,10 +152,10 @@ impl Fodelta {
     ) -> Result<FodeltaOutput> {
         let mut command = self.command();
         command.arg("diff");
+        command.arg(base);
         if let Some(target) = target {
             command.arg(target);
         }
-        command.arg(base);
         command.arg("-U").arg(context.min(500).to_string());
         match whitespace {
             Some("ignore") => {
@@ -184,6 +184,30 @@ impl Fodelta {
         let mut command = self.command();
         command.args(["log", "--oneline"]);
         self.run(command, READ_TIMEOUT, MAX_LOG_BYTES)
+    }
+
+    /// The current `refs/heads/main` oid, or `None` on an unborn branch.
+    pub fn head_oid(&self) -> Result<Option<String>> {
+        let output = self.log_oneline()?;
+        if output.success() {
+            let first = String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .next()
+                .map(str::to_owned);
+            return Ok(first.filter(|oid| !oid.is_empty()));
+        }
+        if output.stderr.contains("no commits yet") {
+            return Ok(None);
+        }
+        output.ensure_success("log")?;
+        Ok(None)
+    }
+
+    /// Whether the worktree differs from HEAD. The caller must have a HEAD.
+    pub fn has_worktree_changes(&self) -> Result<bool> {
+        let output = self.diff_name_status("HEAD", None)?;
+        output.ensure_success("diff HEAD")?;
+        Ok(!output.stdout.is_empty())
     }
 
     /// `show <rev>:<path>`; path is repo-relative and is never a shell string.
@@ -365,6 +389,7 @@ mod tests {
             .unwrap()
             .ensure_success("commit")
             .unwrap();
+        let baseline = fodelta.head_oid().unwrap().unwrap();
 
         std::fs::write(&file, "one\ntwo\n").unwrap();
         let before = std::fs::read(&file).unwrap();
@@ -379,6 +404,21 @@ mod tests {
         let text = String::from_utf8_lossy(&patch.stdout);
         assert!(text.contains("diff --git a/a.txt b/a.txt"), "{text}");
         assert!(text.contains("+two"), "{text}");
+        // Two revisions are ordered old → new, not new → old.
+        fodelta
+            .commit("pi-star: test turn 1", false)
+            .unwrap()
+            .ensure_success("commit")
+            .unwrap();
+        let turn = fodelta.head_oid().unwrap().unwrap();
+        let forward = fodelta
+            .diff_patch(&baseline, Some(&turn), &[Path::new("a.txt")], 3, None)
+            .unwrap();
+        assert!(String::from_utf8_lossy(&forward.stdout).contains("+two"));
+        let reverse = fodelta
+            .diff_patch(&turn, Some(&baseline), &[Path::new("a.txt")], 3, None)
+            .unwrap();
+        assert!(String::from_utf8_lossy(&reverse.stdout).contains("-two"));
         // Reading a diff must not write the file back.
         assert_eq!(std::fs::read(&file).unwrap(), before);
     }

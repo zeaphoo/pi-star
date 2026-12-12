@@ -264,6 +264,28 @@ export interface DiffFold {
   all?: boolean;
 }
 
+/** The context a diff is first cut with, and the most the server will cut. */
+export const DIFF_CONTEXT_START = 3;
+export const DIFF_CONTEXT_MAX = 500;
+
+/** No run of unchanged lines is open. */
+export const NO_GAPS_OPEN: ReadonlyMap<string, GapReveal> = new Map();
+
+/** One arrow press: a step further into that side of the run, or all of it. */
+export function revealGap(
+  opened: ReadonlyMap<string, GapReveal>,
+  gap: SplitDiffGap,
+  direction: GapDirection,
+): ReadonlyMap<string, GapReveal> {
+  const next = new Map(opened);
+  const current = next.get(gap.key) ?? { up: 0, down: 0 };
+  next.set(gap.key, {
+    up: direction === "all" ? Number.MAX_SAFE_INTEGER : current.up + (direction === "up" ? GAP_REVEAL_STEP : 0),
+    down: direction === "all" ? Number.MAX_SAFE_INTEGER : current.down + (direction === "down" ? GAP_REVEAL_STEP : 0),
+  });
+  return next;
+}
+
 /** A run opened to both ends at once, which reveals all of it. */
 const WHOLE_RUN: GapReveal = { up: Number.MAX_SAFE_INTEGER, down: Number.MAX_SAFE_INTEGER };
 

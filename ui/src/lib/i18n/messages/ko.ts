@@ -927,6 +927,7 @@ export const koLocale = {
     "settings.noticeCompactionCosts": "압축 비용",
     "settings.noticeReasoningDrops": "추론 생략",
     "chat.filesWritten": "변경한 파일",
+    "chat.moreFiles": "{count}개 더",
     "chat.openWrittenFile": "{name} 열기",
     "chat.loadEarlier": "위로 스크롤해 이전 메시지 불러오기",
     "chat.scrollToLatest": "맨 아래로 이동",

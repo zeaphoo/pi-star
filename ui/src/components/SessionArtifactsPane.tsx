@@ -296,6 +296,7 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
                 filePath={tab.filePath ?? ""}
                 cwd={cwd ?? undefined}
                 sourceSessionId={tab.sourceSessionId ?? sessionId}
+                diffSource={tab.diffSource}
                 initialDisplayMode={tab.initialDisplayMode}
                 initialPage={tab.page}
                 initialLines={tab.lines}

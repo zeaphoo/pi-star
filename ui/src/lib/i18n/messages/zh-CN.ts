@@ -927,6 +927,7 @@ export const zhCNLocale = {
     "settings.noticeCompactionCosts": "压缩费用",
     "settings.noticeReasoningDrops": "推理被丢弃",
     "chat.filesWritten": "改动的文件",
+    "chat.moreFiles": "另有 {count} 个",
     "chat.openWrittenFile": "打开 {name}",
     "chat.loadEarlier": "向上滚动以加载更早的消息",
     "chat.scrollToLatest": "回到最新消息",

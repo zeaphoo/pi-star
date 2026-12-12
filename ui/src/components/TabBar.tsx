@@ -5,6 +5,7 @@ import { FileIcon } from "./FileIcons";
 import { useI18n } from "@/hooks/useI18n";
 import type { FileLineRange } from "@/lib/file-links";
 import type { FileViewerDisplayMode, FileViewerState } from "@/lib/file-viewer-state";
+import type { CheckpointDiffSource } from "@/lib/git-types";
 
 export interface Tab {
   id: string;
@@ -13,6 +14,8 @@ export interface Tab {
   kind?: "terminal" | "agent";
   closing?: boolean;
   sourceSessionId?: string | null;
+  /** Open the viewer in a turn's checkpoint diff instead of the Git worktree diff. */
+  diffSource?: CheckpointDiffSource;
   initialDisplayMode?: FileViewerDisplayMode;
   /** PDF page requested by the link that opened this tab (`#page=N`). */
   page?: number;

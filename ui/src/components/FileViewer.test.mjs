@@ -81,30 +81,40 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
   );
 });
 
-test("the diff view wraps when the viewer wraps, and the key reaches the diff", () => {
-  const diffView = source.slice(source.indexOf("function DiffView"), source.indexOf("function ImageViewer"));
+test("the file viewer's diff is the Git panel's diff, with the runs its rows open", () => {
+  const diffView = source.slice(source.indexOf("function DiffView"), source.indexOf("function CheckpointImageViewer"));
   assert.notEqual(source.indexOf("function DiffView"), -1);
 
-  // Wrapped: the box stops being the widest line's width and the row's text
-  // column gives way instead of pushing a horizontal scrollbar.
+  // The rows come from the shared renderer, so the file viewer and the Git panel
+  // draw one diff the same way instead of each keeping its own.
+  assert.match(diffView, /<DiffFileBody/);
+  assert.match(diffView, /wrap=\{wrapLines\}/);
+  assert.match(diffView, /onExpandContext=\{onExpandContext\}/);
+  assert.match(diffView, /wide=\{wideFiles\?\.\[index\] \?\? null\}/);
+  // Split and unified are that renderer's own choice (Diff Options), so the
+  // viewer no longer branches on the display here.
+  assert.doesNotMatch(diffView, /<SplitDiffView/);
+  assert.doesNotMatch(diffView, /function UnifiedDiffView/);
+
+  // Wrapped: the box stops being the widest line's width; the shared row gives
+  // its text column way instead of pushing a horizontal scrollbar.
   assert.match(diffView, /width: wrapLines \? "100%" : "max-content"/);
-  assert.match(diffView, /whiteSpace: wrapLines \? "pre-wrap" : "pre"/);
-  assert.match(diffView, /overflowWrap: wrapLines \? "anywhere" : "normal"/);
-  assert.match(diffView, /flexShrink: wrapLines \? 1 : 0/);
-  // Unwrapped stays exactly as before: one line per row, sideways scroll. The
-  // +/- marker column never shrinks either way.
-  assert.match(diffView, /padding: "0 6px",[\s\S]{0,160}flexShrink: 0/);
-  assert.match(source, /<DiffView patch=\{gitDiff\?\.patch \?\? ""\} wrapLines=\{wrapLines\} language=\{diffLanguage\} display=\{diffOptions\.display\} \/>/);
-  // Split always wraps and renders the shared side-by-side view.
-  assert.match(diffView, /<SplitDiffView/);
+
+  // The diff on screen is asked for with the context the fold expects, and the
+  // runs a press opens are filled from the widest patch the backend will cut.
+  assert.match(source, /<DiffView\s+patch=\{gitDiff\?\.patch \?\? ""\}/);
+  assert.match(source, /fetch\(gitDiffUrl\(targetPath, DIFF_CONTEXT_START\)\)/);
+  assert.match(source, /fetch\(gitDiffUrl\(filePath, DIFF_CONTEXT_MAX\)\)/);
+  assert.match(source, /opened: diffOpened, all: diffAllOpen/);
+  // Hide whitespace is a request parameter, so the cached diff cannot outlive it.
+  assert.match(source, /if \(diffOptions\.hideWhitespace\) params\.set\("whitespace", "ignore"\)/);
 
   // The wrap control is offered for the source and the unified diff, never for
   // a split diff (it always wraps) or a rendered preview.
   assert.match(source, /\(editing \|\| effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffOptions\.display === "unified"\)\) && !isBinary/);
-  // The Diff Options button appears with the diff.
-  assert.match(source, /effectiveDisplayMode === "diff" && canShowDiff && <DiffOptionsMenu \/>/);
-  // Hide whitespace is a request parameter, so the cached diff cannot outlive it.
-  assert.match(source, /if \(diffOptions\.hideWhitespace\) params\.set\("whitespace", "ignore"\)/);
+  // The Diff Options button and Expand All appear with the diff.
+  assert.match(source, /effectiveDisplayMode === "diff" && canShowDiff && \([\s\S]{0,1200}<DiffOptionsMenu \/>/);
+  assert.match(source, /title=\{diffAnyRunOpen \? t\("diff\.collapseAll"\) : t\("diff\.expandAll"\)\}/);
 });
 
 test("partly loaded HTML previews up to the HTML cap; partly loaded markdown does not", () => {
@@ -176,7 +186,7 @@ test("the line-number gutter is pinned only in views of at most SOURCE_PINNED_MA
   assert.equal(pinnedMax, 1_000);
   assert.equal(numberStyleFor(pinnedMax), pinnedStyle);
   assert.equal(numberStyleFor(pinnedMax + 1), gutterStyle);
-  assert.match(source, /visible\.size <= SOURCE_PINNED_MAX_LINES/);
+  assert.match(source, /sourceLines\.length <= SOURCE_PINNED_MAX_LINES/);
   assert.match(source, /sourceRows\(sourceLines, highlightedSourceLines, sourceLineNumberStyle, wrapLines, targetLines\)/);
   assert.match(source, /sourceRows\(sourceLines, null, FILE_LINE_NUMBER_STYLE, wrapLines, targetLines\)/);
 

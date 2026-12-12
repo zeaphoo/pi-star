@@ -862,6 +862,178 @@ async fn files_list_read_and_index() {
 }
 
 #[tokio::test]
+async fn html_preview_assets_resolve_through_a_capability_url() {
+    let fixture = write_fixture();
+    std::fs::write(
+        fixture.cwd.join("index.html"),
+        "<script type=\"module\" src=\"/src/app.js\"></script>\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(fixture.cwd.join("src")).unwrap();
+    std::fs::write(
+        fixture.cwd.join("src/app.js"),
+        "export const answer = 42;\n",
+    )
+    .unwrap();
+    let app = router(&fixture).await;
+    let encoded = fixture.cwd.to_string_lossy();
+    let encoded = encoded.trim_start_matches('/');
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/files/{encoded}/index.html?type=read"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let base = body["previewBase"]
+        .as_str()
+        .expect("an HTML read names its preview base")
+        .to_string();
+    assert!(base.starts_with("/api/preview/"));
+    assert!(base.ends_with('/'));
+
+    // A module script from the opaque preview origin: no cookie, `Origin: null`.
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{base}src/app.js"))
+                .header(header::ORIGIN, "null")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "null"
+    );
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        String::from_utf8_lossy(&bytes),
+        "export const answer = 42;\n"
+    );
+
+    // The same HTML document served as an asset can be opened in a new tab;
+    // the CSP keeps it sandboxed on the app's own origin.
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{base}index.html"))
+                .header(header::ORIGIN, "null")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_SECURITY_POLICY],
+        "sandbox allow-scripts"
+    );
+
+    // A tampered token is refused, and so is a path outside the token's directory.
+    let forged = base.replacen("/api/preview/", "/api/preview/x", 1);
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{forged}src/app.js"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{base}../hello.txt"))
+                .header(header::ORIGIN, "null")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    // Everywhere else an opaque origin is still refused.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/files/{encoded}/hello.txt?type=read"))
+            .header(header::ORIGIN, "null")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_preview_asset_needs_no_login_cookie_but_the_file_api_does() {
+    use base64::Engine;
+
+    let fixture = write_fixture();
+    std::fs::write(fixture.cwd.join("index.html"), "<h1>hi</h1>\n").unwrap();
+    let app = router_with_password(&fixture, Some("secret")).await;
+    let encoded = fixture.cwd.to_string_lossy();
+    let encoded = encoded.trim_start_matches('/');
+    let authorization = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("pi:secret")
+    );
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/files/{encoded}/index.html?type=read"))
+            .header(header::AUTHORIZATION, authorization)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let base = body["previewBase"].as_str().unwrap().to_string();
+
+    // The login cookie is `SameSite=Strict`, so an opaque-origin preview never
+    // sends it; the token in the URL authorizes the request instead.
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{base}index.html"))
+                .header(header::ORIGIN, "null")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .uri(format!("/api/files/{encoded}/hello.txt?type=read"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn files_create_a_folder_and_move_an_entry_inside_the_allowed_roots() {
     let fixture = write_fixture();
     let app = router(&fixture).await;

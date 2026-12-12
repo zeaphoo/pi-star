@@ -83,6 +83,9 @@ pub async fn new_session(
     };
 
     let kind = body.kind.as_deref().unwrap_or("prompt");
+    if kind != "ensure_session" {
+        ensure_prompt_baseline(&state, path.clone()).await;
+    }
     let command = if kind == "ensure_session" {
         Value::Null
     } else {
@@ -185,6 +188,23 @@ pub async fn new_session(
     }
 }
 
+/// Initialize the directory checkpoint store before the first prompt. A
+/// failure is logged and never blocks the chat; the Turns UI will report the
+/// unavailable state later.
+async fn ensure_prompt_baseline(state: &Arc<AppState>, path: PathBuf) {
+    let state = state.clone();
+    let _ = blocking(move || -> anyhow::Result<()> {
+        let session = pi_star_core::session::read_session(&path)?;
+        let cwd = std::path::PathBuf::from(&session.header.cwd);
+        let leaf = session.leaf_id();
+        if let Err(error) = state.checkpoints.ensure_baseline(&path, &cwd, leaf) {
+            tracing::warn!(path = %path.display(), %error, "could not initialize session checkpoints");
+        }
+        Ok(())
+    })
+    .await;
+}
+
 fn with_backend(mut value: Value, backend: BackendKind) -> Value {
     if let Some(object) = value.as_object_mut() {
         object.insert("backend".into(), Value::String(backend.id().into()));
@@ -242,6 +262,12 @@ pub async fn command(
 /// The command dispatcher shared by `POST /api/agent/{id}` and the stream
 /// bus's `cmd` frame. Returns the same JSON shape either way.
 pub(crate) async fn run_command(state: Arc<AppState>, id: String, body: Value) -> Response {
+    if body.get("type").and_then(Value::as_str) == Some("prompt")
+        && let Some(path) = state.session_path(&id)
+    {
+        ensure_prompt_baseline(&state, path).await;
+    }
+
     if body.get("type").and_then(Value::as_str) == Some("set_backend") {
         let Some(requested) = body.get("backend").and_then(Value::as_str) else {
             return bad_request("backend is required");

@@ -195,6 +195,7 @@ test("hidden reasons tell Git-ignored entries from always-hidden ones", async ()
   const dir = repo({
     ".gitignore": "*.log\nout/\n",
     ".DS_Store": "",
+    ".fodelta/pi-star.json": "",
     "debug.log": "",
     "out/a.js": "",
     "src/main.ts": "",
@@ -202,6 +203,7 @@ test("hidden reasons tell Git-ignored entries from always-hidden ones", async ()
 
   assert.deepEqual(await hiddenReasons(dir), {
     ".DS_Store": "always",
+    ".fodelta": "always",
     ".git": "always",
     ".gitignore": null,
     "debug.log": "ignored",

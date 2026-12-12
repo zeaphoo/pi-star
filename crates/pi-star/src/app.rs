@@ -76,7 +76,26 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .post(routes::files::post_file)
                 .delete(routes::files::delete_file),
         )
+        // The base URL an HTML preview's assets resolve through. The token in
+        // the path is the authorization; see `routes::files::preview_asset`.
+        .route(
+            "/preview/{token}/{*path}",
+            get(routes::files::preview_asset).options(routes::files::preview_asset_preflight),
+        )
         .route("/file-index", get(routes::files::file_index))
+        .route("/sessions/{id}/checkpoints", get(routes::checkpoints::list))
+        .route(
+            "/sessions/{id}/checkpoints/status",
+            get(routes::checkpoints::status),
+        )
+        .route(
+            "/sessions/{id}/checkpoints/diff",
+            get(routes::checkpoints::diff),
+        )
+        .route(
+            "/sessions/{id}/checkpoints/blob",
+            get(routes::checkpoints::blob),
+        )
         .route("/git/status", get(routes::git::status))
         .route("/git/diff", get(routes::git::diff))
         .route("/git/untracked", get(routes::git::untracked))

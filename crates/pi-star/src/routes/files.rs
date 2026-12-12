@@ -5,13 +5,15 @@ use std::time::Duration;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{FromRequest, Multipart, Path as AxumPath, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use base64::Engine;
 use serde::Deserialize;
 use serde_json::json;
 
 use pi_star_core::files;
 
+use crate::auth::constant_time_eq;
 use crate::debug_streams::StreamKind;
 use crate::routes::{bad_request, blocking, forbidden, internal, no_store, not_found};
 use crate::state::AppState;
@@ -145,9 +147,22 @@ pub async fn get_file(
                 return file_response(&file_path, mime, &headers, false).await;
             }
             let read_path = file_path.clone();
+            let preview_root = file_path.parent().map(Path::to_path_buf);
             let offset = query.offset.unwrap_or(0);
             match blocking(move || files::read_text_chunk(&read_path, offset)).await {
-                Ok(Ok(chunk)) => no_store(chunk),
+                Ok(Ok(chunk)) => {
+                    let mut value = serde_json::to_value(&chunk).unwrap_or_else(|_| json!({}));
+                    // An HTML preview resolves its relative and root-absolute
+                    // assets through this directory-scoped URL, because a
+                    // `srcdoc` page inherits the app's own base URL and would
+                    // otherwise ask the app for `/src/main.jsx`.
+                    if chunk.language == "html" {
+                        if let Some(root) = &preview_root {
+                            value["previewBase"] = json!(preview_base(&state, root));
+                        }
+                    }
+                    no_store(value)
+                }
                 Ok(Err(error)) => internal(error),
                 Err(response) => response,
             }
@@ -190,6 +205,145 @@ pub async fn get_file(
         }
         "watch" => watch_file(file_path, query, headers, state.debug_streams.clone()).await,
         _ => bad_request("Invalid file request type"),
+    }
+}
+
+/// Where an HTML preview's assets live: one capability URL per directory.
+///
+/// A `srcdoc` preview has an opaque origin, so every module script, stylesheet
+/// or font it fetches is a cross-origin request. The alternative `srcdoc`
+/// offers — inheriting the app's own base URL — asks the app for `/src/main.jsx`
+/// and gets the app's page or a CORS refusal. This URL gives the page a base of
+/// its own file's directory; `routes::files::preview_asset` serves it.
+fn preview_base(state: &AppState, root: &Path) -> String {
+    format!("/api/preview/{}/", preview_token(state, root))
+}
+
+/// `<base64url directory>.<mac>`. The MAC only needs the per-process
+/// `auth_token` as its key: a restart invalidates every outstanding URL, and a
+/// page that reads its own base cannot recover the key.
+fn preview_token(state: &AppState, root: &Path) -> String {
+    let text = root.to_string_lossy();
+    format!(
+        "{}.{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(text.as_bytes()),
+        preview_mac(state, &text)
+    )
+}
+
+fn preview_mac(state: &AppState, root: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"pi-star preview asset\0");
+    hasher.update(state.auth_token.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(root.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+fn preview_root_from_token(state: &AppState, token: &str) -> Option<PathBuf> {
+    let (encoded, mac) = token.split_once('.')?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(encoded)
+        .ok()?;
+    let root = String::from_utf8(bytes).ok()?;
+    let path = Path::new(&root);
+    if !path.is_absolute() {
+        return None;
+    }
+    if !constant_time_eq(mac, &preview_mac(state, &root)) {
+        return None;
+    }
+    Some(path.to_path_buf())
+}
+
+/// `GET /api/preview/{token}/{*path}`: one file of a previewed page.
+///
+/// The token is the only authorization, so it is checked first and the
+/// request is then held to the same roots as every other file read. Containment
+/// is checked after resolving symlinks, because the token names a directory but
+/// a link inside it may point elsewhere.
+pub async fn preview_asset(
+    State(state): State<Arc<AppState>>,
+    AxumPath((token, path)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(root) = preview_root_from_token(&state, &token) else {
+        return forbidden("Access denied");
+    };
+    if !state.roots.is_allowed(&root) {
+        return forbidden("Access denied");
+    }
+    let target = root.join(path.trim_start_matches('/'));
+    let Some(target) = state.roots.authorize(&target) else {
+        return forbidden("Access denied");
+    };
+    if !path_within(&target, &pi_star_core::file_access::resolve_existing(&root)) {
+        return forbidden("Access denied");
+    }
+    let mime = files::preview_asset_mime_for(&target);
+    let mut response = file_response(&target, mime, &headers, false).await;
+    add_preview_headers(&mut response, mime);
+    response
+}
+
+/// The preflight a module script or a `fetch` with headers may send from the
+/// opaque preview origin.
+pub async fn preview_asset_preflight() -> Response {
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    add_preview_headers(&mut response, "");
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, HEAD"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("*"),
+    );
+    response
+}
+
+fn add_preview_headers(response: &mut Response, mime: &str) {
+    let headers = response.headers_mut();
+    // The preview document is sandboxed without `allow-same-origin`, so its
+    // origin serializes as "null". Nothing else is allowed this header.
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("null"),
+    );
+    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers.insert(
+        axum::http::header::HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static("cross-origin"),
+    );
+    // A previewed page may be opened in a new tab by a link in the page. Served
+    // on the app's own origin, it must still be sandboxed there, or its scripts
+    // would run with the app's privileges.
+    if mime.starts_with("text/html")
+        || mime == "image/svg+xml"
+        || mime.starts_with("application/xml")
+        || mime.starts_with("application/xhtml")
+    {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("sandbox allow-scripts"),
+        );
+    }
+}
+
+fn path_within(target: &Path, root: &Path) -> bool {
+    if cfg!(windows) {
+        let target = target.to_string_lossy().replace('\\', "/").to_lowercase();
+        let root = root.to_string_lossy().replace('\\', "/").to_lowercase();
+        target == root || target.starts_with(&format!("{root}/"))
+    } else {
+        target == root || target.starts_with(root)
     }
 }
 

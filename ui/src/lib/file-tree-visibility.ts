@@ -19,7 +19,7 @@ import { execFile } from "child_process";
  * Why an entry is left out of the default listing:
  * - `ignored`: the Git work tree ignores it.
  * - `excluded`: the name list, where Git has no view of the directory.
- * - `always`: `.git` and `.DS_Store`, never listed.
+ * - `always`: `.git`, `.DS_Store` and pi-star's `.fodelta`, never listed.
  */
 export type FileTreeHiddenReason = "ignored" | "excluded" | "always";
 
@@ -32,7 +32,7 @@ const HIDDEN_NAMES = new Set([
 const HIDDEN_SUFFIXES = [".pyc"];
 
 // Never worth listing, whatever a repository says about them.
-const ALWAYS_HIDDEN_NAMES = new Set([".git", ".DS_Store"]);
+const ALWAYS_HIDDEN_NAMES = new Set([".git", ".DS_Store", ".fodelta"]);
 
 // The listing waits on git, so a slow one degrades to the name list rather
 // than stalling the tree.

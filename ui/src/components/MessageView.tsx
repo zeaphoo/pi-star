@@ -22,8 +22,10 @@ import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatc
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "@/lib/tool-names";
 import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
 import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
+import { TurnChanges } from "./TurnChanges";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 import type { WrittenFile } from "@/lib/turn-written-files";
+import type { CheckpointDiffSource } from "@/lib/git-types";
 import { skillExpansionContent, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { parseSubagentNotification } from "@/lib/subagent-report";
@@ -230,6 +232,9 @@ interface Props {
    * final answer text-only.
    */
   writtenFiles?: WrittenFile[];
+  /** The turn's checkpoint, when its commit is already recorded. */
+  turnCheckpoint?: CheckpointDiffSource;
+  onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
   /** The whole turn's time, for a final answer with no process details to show it. */
   turnDurationMs?: number;
   onCompact?: () => void;
@@ -302,12 +307,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -350,6 +355,9 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.showTimestamp === next.showTimestamp
     && prev.prevTimestamp === next.prevTimestamp
     && prev.writtenFiles === next.writtenFiles
+    && prev.turnCheckpoint?.sessionId === next.turnCheckpoint?.sessionId
+    && prev.turnCheckpoint?.oid === next.turnCheckpoint?.oid
+    && prev.onOpenTurnFile === next.onOpenTurnFile
     && prev.turnDurationMs === next.turnDurationMs
     && prev.sessionId === next.sessionId
     && prev.onCompact === next.onCompact
@@ -743,6 +751,8 @@ function AssistantMessageView({
   entryId,
   searchBlock,
   writtenFiles,
+  turnCheckpoint,
+  onOpenTurnFile,
   turnDurationMs,
   onCompact,
   isCompacting,
@@ -765,6 +775,8 @@ function AssistantMessageView({
   entryId?: string;
   searchBlock?: AssistantContentBlock;
   writtenFiles?: WrittenFile[];
+  turnCheckpoint?: CheckpointDiffSource;
+  onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
   turnDurationMs?: number;
   onCompact?: () => void;
   isCompacting?: boolean;
@@ -1028,9 +1040,17 @@ function AssistantMessageView({
         </div>
       )}
 
-      {writtenFiles && writtenFiles.length > 0 && (
+      {turnCheckpoint ? (
+        <TurnChanges
+          sessionId={turnCheckpoint.sessionId}
+          oid={turnCheckpoint.oid}
+          fallbackFiles={writtenFiles}
+          missingPaths={missingWrittenPaths}
+          onOpenTurnFile={onOpenTurnFile}
+        />
+      ) : writtenFiles && writtenFiles.length > 0 ? (
         <TurnWrittenFiles files={writtenFiles} missingPaths={missingWrittenPaths} onOpenFile={onOpenFile} />
-      )}
+      ) : null}
 
       <div style={{
         display: "flex", alignItems: "center", gap: 8, marginTop: 4,

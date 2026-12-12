@@ -182,6 +182,16 @@ impl AgentRegistry {
         *self.completion.lock() = Some(callback);
     }
 
+    /// Tell the host that a run settled (completed or aborted). The checkpoint
+    /// manager uses this to commit the turn after the final assistant entry is
+    /// durable.
+    pub fn notify_completion(&self, id: &str, name: Option<&str>) {
+        let callback = self.completion.lock().clone();
+        if let Some(callback) = callback {
+            callback(id, name);
+        }
+    }
+
     pub fn shutdown(&self) {
         let runtimes: Vec<Arc<SessionRuntime>> = self.runtimes.lock().values().cloned().collect();
         for runtime in runtimes {

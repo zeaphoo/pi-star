@@ -1,6 +1,7 @@
 import type { FileLineRange } from "@/lib/file-links";
 import { normalizeFilePathSlashes } from "../lib/file-paths";
 import type { FileViewerState } from "@/lib/file-viewer-state";
+import type { CheckpointDiffSource } from "@/lib/git-types";
 import type { Tab } from "./TabBar";
 
 const AGENT_TAB_PREFIX = "agent:";
@@ -38,6 +39,7 @@ interface OpenFileTabInput {
   page?: number;
   lines?: FileLineRange;
   sourceSessionId?: string | null;
+  diffSource?: CheckpointDiffSource;
   tabId: string;
 }
 
@@ -61,6 +63,7 @@ export function openFileTab(tabs: Tab[], input: OpenFileTabInput): Tab[] {
       label: input.fileName,
       filePath,
       sourceSessionId: input.sourceSessionId,
+      diffSource: input.diffSource,
       initialDisplayMode: input.modeHint,
       page: input.page,
       lines: input.lines,
@@ -87,6 +90,11 @@ export function openFileTab(tabs: Tab[], input: OpenFileTabInput): Tab[] {
     let bumpRevision = false;
     if (sourceChanged) {
       next.sourceSessionId = input.sourceSessionId;
+      bumpRevision = true;
+    }
+    if (input.diffSource && (next.diffSource?.oid !== input.diffSource.oid
+      || next.diffSource?.sessionId !== input.diffSource.sessionId)) {
+      next.diffSource = input.diffSource;
       bumpRevision = true;
     }
     if (pageChanged) {

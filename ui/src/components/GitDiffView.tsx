@@ -82,7 +82,23 @@ function gutterBackground(added: boolean, removed: boolean): string {
   return "var(--code-gutter-bg)";
 }
 
-function GitDiffFile({ file, wide, fold, onExpandGap }: { file: SplitDiffFile; wide: SplitDiffFile | null; fold?: DiffFold; onExpandGap?: ExpandGapHandler }) {
+interface FileBodyProps {
+  file: SplitDiffFile;
+  /** The same file with the widest context the backend allows, for a run a press opens. */
+  wide?: SplitDiffFile | null;
+  /** Which runs the reader has opened. Omitted where none can open. */
+  fold?: DiffFold;
+  onExpandContext?: ExpandGapHandler;
+  /** Soft-wrap a unified row instead of scrolling sideways, as the file viewer's own view does. */
+  wrap?: boolean;
+}
+
+/**
+ * One file of a patch, in the display the Diff Options chose. The Git panel and
+ * the file viewer's diff tab draw their rows through it, so a file's diff looks
+ * and behaves the same wherever it is read.
+ */
+export function DiffFileBody({ file, wide = null, fold, onExpandContext, wrap = false }: FileBodyProps) {
   const { display } = useDiffOptions();
   const language = useMemo(
     () => languageForPath(file.newPath ?? file.oldPath ?? ""),
@@ -101,16 +117,28 @@ function GitDiffFile({ file, wide, fold, onExpandGap }: { file: SplitDiffFile; w
         columnHeaders={file.oldPath && file.newPath && file.oldPath !== file.newPath
           ? { left: file.oldPath, right: file.newPath }
           : null}
-        onExpandContext={onExpandGap}
+        onExpandContext={onExpandContext}
       />
     );
   }
-  return <UnifiedGitDiffFile file={shown} language={language} onExpandContext={onExpandGap} />;
+  return <UnifiedGitDiffFile file={shown} language={language} onExpandContext={onExpandContext} wrap={wrap} />;
 }
 
 const SPLIT_GUTTER_CELL = { ...GUTTER_CELL, background: "var(--code-gutter-bg)" } as const;
 
-function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDiffFile; language: string; onExpandContext?: ExpandGapHandler }) {
+/** A row's code, wrapped or on one line. */
+function codeCellStyle(wrap: boolean): CSSProperties {
+  return {
+    padding: "0 10px 0 0",
+    color: "var(--code-fg)",
+    whiteSpace: wrap ? "pre-wrap" : "pre",
+    overflowWrap: wrap ? "anywhere" : "normal",
+    minWidth: 0,
+    flex: wrap ? "1 1 auto" : undefined,
+  };
+}
+
+function UnifiedGitDiffFile({ file, language, onExpandContext, wrap }: { file: SplitDiffFile; language: string; onExpandContext?: ExpandGapHandler; wrap: boolean }) {
   const { t } = useI18n();
   const rows = useMemo(() => unifiedDiffLines(file), [file]);
   const plan = useMemo(() => buildDiffHighlightPlan(rows), [rows]);
@@ -120,7 +148,7 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
   const gutterWidth = GUTTER_CELL.width * 2 + 16;
 
   return (
-    <div style={{ "--diff-gutter-w": `${gutterWidth}px` } as CSSProperties}>
+    <div style={{ "--diff-gutter-w": `${gutterWidth}px`, minWidth: 0 } as CSSProperties}>
       {rows.map((row, ri) => {
         if (row.type === "hunk") {
           return (
@@ -146,7 +174,13 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
           <div
             key={ri}
             data-diff-change={added ? `a${row.newLineNo}` : removed ? `r${row.oldLineNo}` : undefined}
-            style={gitDiffLineStyle(added, removed)}
+            style={{
+              ...gitDiffLineStyle(added, removed),
+              // A wrapped row's text column gives way instead of widening the
+              // box; unwrapped it stays the widest line's width.
+              minWidth: wrap ? 0 : "max-content",
+              width: wrap ? "100%" : undefined,
+            }}
           >
             <span style={{ ...GUTTER_CELL, background: gutterBg }}>
               {row.oldLineNo ?? ""}
@@ -173,11 +207,11 @@ function UnifiedGitDiffFile({ file, language, onExpandContext }: { file: SplitDi
             </span>
             {html !== null ? (
               <span
-                style={{ padding: "0 10px 0 0", color: "var(--code-fg)", whiteSpace: "pre" }}
+                style={codeCellStyle(wrap)}
                 dangerouslySetInnerHTML={{ __html: html || "\u00a0" }}
               />
             ) : (
-              <span style={{ padding: "0 10px 0 0", color: "var(--code-fg)", whiteSpace: "pre" }}>
+              <span style={codeCellStyle(wrap)}>
                 {row.text || "\u00a0"}
               </span>
             )}
@@ -261,7 +295,7 @@ export function GitDiffView({ patch, emptyLabel, widePatch, fold, onExpandContex
           key={`${file.newPath ?? file.oldPath ?? "diff"}:${fi}`}
           style={{ borderTop: fi ? "1px solid var(--border)" : undefined }}
         >
-          <GitDiffFile file={file} wide={wide?.[fi] ?? null} fold={fold} onExpandGap={onExpandContext} />
+          <DiffFileBody file={file} wide={wide?.[fi] ?? null} fold={fold} onExpandContext={onExpandContext} />
         </div>
       ))}
     </div>

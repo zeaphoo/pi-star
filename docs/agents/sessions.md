@@ -30,7 +30,10 @@ that open one session from another.
   (`lib/session-fork-name.ts`, the server's fork route); "edit and resend" is the
   same fork followed by a new user turn.
 - `BranchNavigator` switches between a session's leaves in place; the branch is a
-  property of the session file, not a separate session.
+  property of the session file, not a separate session. Its top-bar button exists
+  only while the session actually forks (`hasSessionBranches`: more than one root,
+  or a node with more than one child) — a linear session has nothing to switch to.
+  The button collapses to its icon with the other toolbar action labels.
 - Worktrees group under their clone: `ProjectWorktreePicker` lists them,
   `WorktreeCreateForm` creates one, and a session remembers the one it was started
   in. A removed worktree's folder makes its session say so and start new chats in

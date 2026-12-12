@@ -18,16 +18,17 @@ pub async fn security_middleware(
     if !host_allowed(&state, request.headers()) {
         return json_error(StatusCode::FORBIDDEN, "Untrusted host");
     }
-    if !origin_allowed(&state, request.headers()) {
+    let path = request.uri().path().to_string();
+    if !origin_allowed(&state, request.headers(), &path) {
         return json_error(StatusCode::FORBIDDEN, "Untrusted origin");
     }
-    if state.password.is_none() || is_public_path(request.uri().path()) {
+    if state.password.is_none() || is_public_path(&path) {
         return next.run(request).await;
     }
     if authenticated(&state, request.headers()) {
         return next.run(request).await;
     }
-    if request.uri().path().starts_with("/api/") {
+    if path.starts_with("/api/") {
         return json_error(StatusCode::UNAUTHORIZED, "Authentication required");
     }
     let next_path = request
@@ -44,6 +45,10 @@ pub async fn security_middleware(
         .into_response()
 }
 
+/// Paths that answer without the login cookie. A preview asset is one: an HTML
+/// preview runs in an opaque origin, so its module scripts and stylesheets
+/// arrive as a cross-site request without the `SameSite=Strict` cookie. The
+/// route checks the capability token in the URL instead (`routes::files`).
 fn is_public_path(path: &str) -> bool {
     path == "/login"
         || path == "/api/web-auth"
@@ -57,6 +62,7 @@ fn is_public_path(path: &str) -> bool {
         || path == "/api/mcp/oauth/callback"
         || path.starts_with("/assets/")
         || path.starts_with("/icons/")
+        || path.starts_with("/api/preview/")
 }
 
 pub fn authenticated(state: &AppState, headers: &HeaderMap) -> bool {
@@ -132,7 +138,7 @@ fn host_allowed(state: &AppState, headers: &HeaderMap) -> bool {
         .any(|allowed| allowed.eq_ignore_ascii_case(hostname) || allowed == host)
 }
 
-fn origin_allowed(_state: &AppState, headers: &HeaderMap) -> bool {
+fn origin_allowed(_state: &AppState, headers: &HeaderMap, path: &str) -> bool {
     let Some(origin) = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok())
@@ -140,7 +146,10 @@ fn origin_allowed(_state: &AppState, headers: &HeaderMap) -> bool {
         return true;
     };
     if origin == "null" {
-        return false;
+        // A sandboxed preview page has an opaque origin, and a module script
+        // or a `fetch` from it says exactly that. Only the capability-token
+        // route accepts it; the token scopes the read to one directory.
+        return path.starts_with("/api/preview/");
     }
     let Some(host) = headers
         .get(header::HOST)
@@ -157,7 +166,7 @@ fn origin_allowed(_state: &AppState, headers: &HeaderMap) -> bool {
     }
 }
 
-fn constant_time_eq(a: &str, b: &str) -> bool {
+pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
     if a.len() != b.len() {
         return false;
     }

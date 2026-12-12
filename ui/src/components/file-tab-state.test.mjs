@@ -240,3 +240,26 @@ test("the last three shown file tabs stay mounted, and the rest do not", () => {
   const stable = ["file:/repo/d.ts"];
   assert.equal(updateKeptFileTabIds(stable, tabs, "file:/repo/d.ts"), stable);
 });
+
+test("a turn-diff tab keeps its oid and only remounts for another turn", () => {
+  const source = { sessionId: "s1", oid: "turn-2" };
+  const input = {
+    fileName: "a.ts",
+    filePath: "/repo/a.ts",
+    tabId: "turn:turn-2:/repo/a.ts",
+    diffSource: source,
+    modeHint: "diff",
+  };
+  const [tab] = openFileTab([], input);
+  assert.deepEqual(tab.diffSource, source);
+  assert.equal(tab.initialDisplayMode, "diff");
+  assert.equal(tab.viewerRevision, 0);
+
+  const next = openFileTab([tab], {
+    ...input,
+    tabId: "turn:turn-3:/repo/a.ts",
+    diffSource: { sessionId: "s1", oid: "turn-3" },
+  });
+  const changed = next.find((entry) => entry.id === "turn:turn-3:/repo/a.ts");
+  assert.equal(changed.diffSource.oid, "turn-3");
+});

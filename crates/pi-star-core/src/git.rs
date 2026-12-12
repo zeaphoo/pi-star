@@ -177,6 +177,11 @@ pub fn status_with_stats(cwd: &Path, include_stats: bool) -> GitStatusResponse {
         .take(MAX_STATUS_FILES)
         .collect::<Vec<_>>();
     let (mut untracked, untracked_truncated) = read_untracked_entries(&root);
+    // `.fodelta/` is pi-star's own metadata. Default `init` adds it to Git's
+    // local exclude, but that write can fail (read-only .git, non-Git cwd), so
+    // filter it here as well as in the UI.
+    untracked.retain(|entry| !is_fodelta_path(cwd, &root, &entry.path));
+    all.retain(|entry| !is_fodelta_path(cwd, &root, &entry.path));
     untracked.truncate(MAX_UNTRACKED_FILES);
     let untracked_count = untracked.len() as u32;
     all.extend(untracked);
@@ -415,7 +420,7 @@ fn capped_text(root: &Path, args: &[String], max_bytes: usize) -> Option<(String
     ))
 }
 
-fn patch_stats(patch: &str) -> (u64, u64) {
+pub(crate) fn patch_stats(patch: &str) -> (u64, u64) {
     let mut additions = 0;
     let mut deletions = 0;
     for line in patch.lines() {
@@ -510,6 +515,20 @@ fn added_patch(path: &str, content: &str) -> String {
         "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{} @@\n{body}{no_newline}",
         lines.len()
     )
+}
+
+fn is_fodelta_path(cwd: &Path, root: &Path, path: &str) -> bool {
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let Ok(relative) = cwd.strip_prefix(&root) else {
+        return false;
+    };
+    let mut prefix = relative.to_string_lossy().replace('\\', "/");
+    if !prefix.is_empty() {
+        prefix.push('/');
+    }
+    prefix.push_str(".fodelta");
+    path == prefix || path.starts_with(&format!("{prefix}/"))
 }
 
 fn classify(index: &str, worktree: &str) -> (&'static str, &'static str) {
@@ -1475,6 +1494,29 @@ mod tests {
         git(
             dir,
             &["config", "user.email", "pi-star-test@example.invalid"],
+        );
+    }
+
+    #[test]
+    fn checkpoint_metadata_is_not_a_git_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        std::fs::create_dir(repo.join(".fodelta")).unwrap();
+        std::fs::write(repo.join(".fodelta/pi-star.json"), "{}").unwrap();
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        let status = status(repo);
+        assert!(
+            status
+                .files
+                .iter()
+                .all(|file| !file.file_path.contains(".fodelta"))
+        );
+        assert!(
+            status
+                .files
+                .iter()
+                .any(|file| file.file_path.ends_with("a.txt"))
         );
     }
 
