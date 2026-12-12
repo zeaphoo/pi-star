@@ -324,7 +324,8 @@ export function DebugPanelView({ page, server, samples = EMPTY_DEBUG_SAMPLES, se
   return (
     <section ref={sectionRef} className="debug-panel" aria-label={t("debug.panelLabel")}>
       <div className="debug-panel-header">
-        <span className="debug-panel-heading" title={t("debug.readOnly")}>{t("debug.title")}</span>
+        {/* Its name and close button are the bar menu shell's (components/BarMenu.tsx);
+            this row carries what the panel itself reports. */}
         {/* Plain text, no live region: a screen reader would read out every change. */}
         <VerdictView verdict={verdict} t={t} />
         <button type="button" className="debug-panel-copy" onClick={onCopy} title={t("debug.copyTitle")}>
@@ -1532,15 +1533,10 @@ const DEBUG_PANEL_CSS = `
     align-items: center;
     gap: 12px;
     min-width: 0;
-    padding: 8px 16px;
+    /* The shell's header sets the left edge: 14px, as every bar menu's does. */
+    padding: 8px 14px;
     border-bottom: 1px solid var(--border);
     font-size: 12px;
-  }
-  .debug-panel-heading {
-    flex-shrink: 0;
-    color: var(--text);
-    cursor: help;
-    font-weight: 700;
   }
   .debug-panel-status {
     display: inline-flex;

@@ -4,12 +4,14 @@ import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } fr
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
+import { sessionRowTitle } from "./SessionTree";
 import { ChatWindow } from "./ChatWindow";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { moveFileDraft } from "@/lib/file-edit-drafts";
 import type { Tab } from "./TabBar";
 import { MainViewTabs } from "./MainViewTabs";
+import { SessionMenu } from "./SessionMenu";
 import { TraceView } from "./TraceView";
 import { CodeWorkspace } from "./CodeWorkspace";
 import { GitWorkspace } from "./GitWorkspace";
@@ -45,9 +47,10 @@ import type { FileLineRange, FileLinkTarget } from "@/lib/file-links";
 import type { CheckpointDiffSource } from "@/lib/git-types";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
-import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
+import { BRANCH_MENU_WIDTH, BranchNavigator, BranchTreeMenuContent, hasSessionBranches } from "./BranchNavigator";
+import { BarMenu, BarMenuProvider, useBarMenuStore } from "./BarMenu";
+import { anchoredSpec, sheetSpec } from "@/lib/bar-menu";
 import { AgentSessionPanel } from "./AgentSessionPanel";
-import { SessionContextPanel } from "./SessionContextPanel";
 import { ProjectContextBar } from "./ProjectContextBar";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { ArtifactsIcon, EMPTY_ARTIFACT_PANE, SessionArtifactsPane, type ArtifactPaneState } from "./SessionArtifactsPane";
@@ -130,16 +133,9 @@ import { findMissingArtifacts, loadSessionArtifacts, mergeSessionArtifacts, type
 import type { MessageKey } from "@/lib/i18n/types";
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
-type AutoNameStatus =
-  | { kind: "idle" }
-  | { kind: "naming" }
-  | { kind: "success" }
-  | { kind: "error"; message: string };
-
 // app/globals.css: 36px, 44px on a phone or touch screen.
 const TOP_BAR_ICON_BUTTON_SIZE = "var(--top-bar-height)";
 const AGENT_PANEL_WIDTH = 420;
-const CONTEXT_PANEL_WIDTH = 720;
 const ARTIFACTS_OPEN_KEY = "pi-star:artifacts-open";
 const ARTIFACT_PANES_KEY = "pi-star:artifacts-panes:v1";
 const MAX_STORED_ARTIFACT_PANES = 30;
@@ -683,8 +679,6 @@ export function AppShell() {
 
   // Session stats (tokens + cost) — populated by ChatWindow, displayed in top bar
   const [sessionStats, setSessionStats] = useState<SessionStatsInfo | null>(null);
-  const [autoNameStatus, setAutoNameStatus] = useState<AutoNameStatus>({ kind: "idle" });
-  const autoNameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSessionIdRef = useRef<string | null>(selectedSession?.id ?? null);
   activeSessionIdRef.current = selectedSession?.id ?? null;
   const handleSessionStatsChange = useCallback((stats: SessionStatsInfo | null) => {
@@ -703,7 +697,6 @@ export function AppShell() {
   useEffect(() => {
     return () => {
       if (sessionCopyTimerRef.current) clearTimeout(sessionCopyTimerRef.current);
-      if (autoNameTimerRef.current) clearTimeout(autoNameTimerRef.current);
     };
   }, []);
 
@@ -713,58 +706,55 @@ export function AppShell() {
     setContextUsage(usage);
   }, []);
 
-  // Single active panel — only one dropdown open at a time
-  const [activeTopPanel, setActiveTopPanel] = useState<"agents" | "branches" | "context" | "session" | "debug" | null>(null);
-  const [topPanelPos, setTopPanelPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  // The bar's menus, in one stack (components/BarMenu.tsx): pressing a bar button
+  // replaces whatever panel was open, and Esc, a press outside or the button
+  // again closes it. Two panels can never be on screen together.
+  const barMenu = useBarMenuStore();
+  const { close: closeBarMenu } = barMenu;
 
+  // A panel whose subject disappeared (the last branch taken, the last sub-agent
+  // deleted) closes itself. The store is read through a ref: depending on it here
+  // would re-run on every open and shut the menu in the frame it appeared.
+  const barMenuRef = useRef(barMenu);
+  barMenuRef.current = barMenu;
   useEffect(() => {
-    if (!sessionHasBranches) {
-      setActiveTopPanel((panel) => panel === "branches" ? null : panel);
-    }
+    if (!sessionHasBranches) barMenuRef.current.closeIf("branches");
   }, [sessionHasBranches]);
 
   useEffect(() => {
-    if (!hasSubagentSessions) {
-      setActiveTopPanel((panel) => panel === "agents" ? null : panel);
-    }
+    if (!hasSubagentSessions) barMenuRef.current.closeIf("agents");
   }, [hasSubagentSessions]);
 
   useEffect(() => {
-    if (!selectedSession) {
-      setActiveTopPanel((panel) => panel === "context" ? null : panel);
-    }
-  }, [selectedSession]);
-
-  useEffect(() => {
     if (!dockExpanded) return;
-    setActiveTopPanel(null);
-  }, [dockExpanded]);
+    closeBarMenu();
+  }, [closeBarMenu, dockExpanded]);
 
+  /** A bar button's press: open its menu, or close it when it is the one showing. */
   const toggleTopPanel = useCallback((
-    panel: "agents" | "branches" | "context" | "session" | "debug",
+    spec: Parameters<typeof barMenu.toggle>[0],
     keepMobileToolbarOpen = false,
   ) => {
     if (isMobile) setSidebarOpen(false);
-    setActiveTopPanel((cur) => cur === panel ? null : panel);
+    barMenu.toggle(spec);
     if (isMobile && isNarrowMobile && keepMobileToolbarOpen) setMobileToolbarMoreOpen(true);
-  }, [isMobile, isNarrowMobile]);
+  }, [barMenu, isMobile, isNarrowMobile]);
 
   // The Debug button on screen (one of its three places at a time); Escape gives focus back to it.
   const debugButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  // Escape inside the debug panel; it never closes another panel that took its place. With focus
-  // in the panel, that focus leaves the page with it: once the panel is gone (the next frame), the
-  // Debug button gets it back, unless the user moved it meanwhile (focusIfLost).
+  // The debug panel's own close: the stack closes it, and the button that opened
+  // it takes the focus back unless the reader moved it meanwhile.
   const closeDebugPanel = useCallback((restoreFocus: boolean) => {
-    setActiveTopPanel((panel) => panel === "debug" ? null : panel);
+    barMenu.closeIf("debug");
     if (restoreFocus) requestAnimationFrame(() => focusIfLost(document, debugButtonRef.current));
-  }, []);
+  }, [barMenu]);
 
   const openSessionStatsPanel = useCallback(() => {
     if (isMobile) setSidebarOpen(false);
     setMobileToolbarMoreOpen(false);
-    setActiveTopPanel("session");
-  }, [isMobile]);
+    barMenu.open(sheetSpec("stats"));
+  }, [barMenu, isMobile]);
 
   // The composer opens Settings too: a bare /mcp opens Settings › MCP (useAgentSession).
   const openSettingsSection = useCallback((section: SettingsSection) => {
@@ -774,7 +764,7 @@ export function AppShell() {
 
   const handleSidebarToggle = useCallback(() => {
     if (isMobile) {
-      setActiveTopPanel(null);
+      closeBarMenu();
       setMobileToolbarMoreOpen(false);
     }
     setSidebarOpen((open) => {
@@ -786,20 +776,20 @@ export function AppShell() {
 
   const handleMobileToolbarMoreToggle = useCallback(() => {
     setSidebarOpen(false);
-    setActiveTopPanel(null);
+    closeBarMenu();
     setMobileToolbarMoreOpen((open) => !open);
-  }, []);
+  }, [closeBarMenu]);
 
   const handleDockToggle = useCallback(() => {
-    setActiveTopPanel(null);
+    closeBarMenu();
     setMobileToolbarMoreOpen(false);
     setDockOpen((open) => !open);
-  }, []);
+  }, [closeBarMenu]);
 
   const handleDockExpandToggle = useCallback(() => {
-    setActiveTopPanel(null);
+    closeBarMenu();
     setDockExpanded((expanded) => !expanded);
-  }, []);
+  }, [closeBarMenu]);
 
   useEffect(() => {
     if (!mobileToolbarMoreOpen) return;
@@ -827,34 +817,6 @@ export function AppShell() {
   useEffect(() => {
     setMobileToolbarMoreOpen(false);
   }, [isMobile, isNarrowMobile, selectedSession?.id, newSessionDraftId]);
-
-  useEffect(() => {
-    if (!activeTopPanel || !topBarRef.current) return;
-    const update = () => {
-      const topBarRect = topBarRef.current!.getBoundingClientRect();
-      if (activeTopPanel === "agents") {
-        setTopPanelPos({
-          top: topBarRect.bottom,
-          left: topBarRect.left,
-          width: Math.min(AGENT_PANEL_WIDTH, topBarRect.width),
-        });
-        return;
-      }
-      if (activeTopPanel === "context") {
-        setTopPanelPos({
-          top: topBarRect.bottom,
-          left: topBarRect.left,
-          width: Math.min(CONTEXT_PANEL_WIDTH, topBarRect.width),
-        });
-        return;
-      }
-      setTopPanelPos({ top: topBarRect.bottom, left: topBarRect.left, width: topBarRect.width });
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(topBarRef.current);
-    return () => ro.disconnect();
-  }, [activeTopPanel, isMobile]);
 
   // Project workspaces: the main view's Code/Git/Terminal state. The right dock
   // keeps its own copies of these, per leaf (lib/dock-state.ts).
@@ -1114,7 +1076,7 @@ export function AppShell() {
     setSystemTools(null);
     setSystemInfoLoading(false);
     // The debug panel stays open across the switch: it follows whichever session is shown.
-    setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+    barMenu.closeExcept("debug");
     if (currentProject !== newProject) {
       // Restore the workspace we switched to: its last open session, or keep
       // the default welcome page when none is remembered.
@@ -1135,7 +1097,7 @@ export function AppShell() {
     // Adopt an explicitly selected session before the sidebar reports its cwd.
     const projectKey = workspaceKeyOf(session);
     if (activeProjectKeyRef.current !== projectKey) {
-      setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+      barMenu.closeExcept("debug");
     }
     activeProjectKeyRef.current = projectKey;
     setActiveProjectKey(projectKey);
@@ -1222,7 +1184,7 @@ export function AppShell() {
     setSystemPrompt(null);
     setSystemTools(null);
     setSystemInfoLoading(false);
-    setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+    barMenu.closeExcept("debug");
     if (isMobile) setSidebarOpen(false);
     router.replace(`?cwd=${encodeURIComponent(cwd)}`, { scroll: false });
     // The fresh composer takes the caret once it renders (#1313), unless the
@@ -1378,41 +1340,15 @@ export function AppShell() {
     });
   }, [deliverSessionNotification, selectedSession, translate]);
 
-  const handleAutoName = useCallback(async () => {
-    const sessionId = selectedSession?.id;
-    if (!sessionId || autoNameStatus.kind === "naming") return;
-    if (autoNameTimerRef.current) clearTimeout(autoNameTimerRef.current);
-    setActiveTopPanel(null);
-    setAutoNameStatus({ kind: "naming" });
-
-    try {
-      const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/auto-name`, {
-        method: "POST",
-      });
-      const body = (await response.json().catch(() => ({}))) as { title?: string; error?: string };
-      if (!response.ok || !body.title) {
-        throw new Error(body.error || `HTTP ${response.status}`);
-      }
-
-      const title = body.title.trim();
-      setRefreshKey((key) => key + 1);
-      if (activeSessionIdRef.current !== sessionId) return;
-      setSelectedSession((current) => current?.id === sessionId ? { ...current, name: title } : current);
-      setSessionStats((current) => current?.sessionId === sessionId ? { ...current, sessionName: title } : current);
-      setAutoNameStatus({ kind: "success" });
-      autoNameTimerRef.current = setTimeout(() => setAutoNameStatus({ kind: "idle" }), 1800);
-    } catch (error) {
-      if (activeSessionIdRef.current !== sessionId) return;
-      const message = error instanceof Error ? error.message : String(error);
-      setAutoNameStatus({ kind: "error", message });
-      autoNameTimerRef.current = setTimeout(() => setAutoNameStatus({ kind: "idle" }), 5000);
-    }
-  }, [autoNameStatus.kind, selectedSession?.id]);
-
-  useEffect(() => {
-    if (autoNameTimerRef.current) clearTimeout(autoNameTimerRef.current);
-    setAutoNameStatus({ kind: "idle" });
-  }, [selectedSession?.id]);
+  // A title was written (typed, generated or undone): the row, the window title
+  // and the sidebar all read the session, so one refresh carries it everywhere.
+  const handleSessionTitleChanged = useCallback((name: string) => {
+    const sessionId = activeSessionIdRef.current;
+    if (!sessionId) return;
+    setRefreshKey((key) => key + 1);
+    setSelectedSession((current) => current?.id === sessionId ? { ...current, name } : current);
+    setSessionStats((current) => current?.sessionId === sessionId ? { ...current, sessionName: name } : current);
+  }, []);
 
   const handleExplorerRefresh = useCallback(() => {
     setExplorerRefreshKey((k) => k + 1);
@@ -1588,7 +1524,7 @@ export function AppShell() {
       setSystemPrompt(null);
       setSystemTools(null);
       setSystemInfoLoading(false);
-      setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+      barMenu.closeExcept("debug");
       router.replace(cwd ? `?cwd=${encodeURIComponent(cwd)}` : (typeof window !== "undefined" ? window.location.pathname : "/"), { scroll: false });
     }
   }, [invalidateWorkspaceRestore, router]);
@@ -1642,9 +1578,9 @@ export function AppShell() {
   // that pane stays about the files the session wrote.
   const openSubagentDialog = useCallback((sessionId: string, label: string) => {
     setSubagentDialog({ sessionId, label });
-    setActiveTopPanel(null);
+    closeBarMenu();
     if (isMobile) setSidebarOpen(false);
-  }, [isMobile]);
+  }, [closeBarMenu, isMobile]);
 
   const closeSubagentDialog = useCallback(() => setSubagentDialog(null), []);
 
@@ -1682,9 +1618,9 @@ export function AppShell() {
     setSubagentDialog((current) => (
       current?.sessionId === sessionId ? null : { sessionId, label }
     ));
-    setActiveTopPanel(null);
+    closeBarMenu();
     if (isMobile) setSidebarOpen(false);
-  }, [isMobile]);
+  }, [closeBarMenu, isMobile]);
 
   /**
    * The Agents panel's Delete: a settled subagent's session goes, and the
@@ -1957,7 +1893,7 @@ export function AppShell() {
 
   // The Debug button shows with a chat only: without one, its panel would have nothing to close it.
   useEffect(() => {
-    if (!showChat) setActiveTopPanel((panel) => panel === "debug" ? null : panel);
+    if (!showChat) barMenu.closeIf("debug");
   }, [showChat]);
 
   useEffect(() => {
@@ -2270,20 +2206,22 @@ export function AppShell() {
       type="button"
       className="main-toolbar-action"
       // On a narrow phone it sits outside the More menu, so it leaves that menu as it is.
-      onClick={() => toggleTopPanel("agents", mobile && !isNarrowMobile)}
+      onClick={(event) => toggleTopPanel(anchoredSpec("agents", AGENT_PANEL_WIDTH, event.currentTarget), mobile && !isNarrowMobile)}
       disabled={!activeSessionFamily}
       title={agentsButtonLabel}
       aria-label={agentsButtonLabel}
-      aria-pressed={activeTopPanel === "agents"}
+      aria-haspopup="dialog"
+      aria-expanded={barMenu.isOpen("agents")}
+      data-bar-menu-trigger="agents"
       style={{
         position: "relative",
         display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
         width: mobile ? TOP_BAR_ICON_BUTTON_SIZE : undefined,
         height: "100%", padding: mobile ? 0 : "0 12px",
-        background: activeTopPanel === "agents" ? "var(--bg-selected)" : "none",
+        background: barMenu.isOpen("agents") ? "var(--bg-selected)" : "none",
         border: "none",
-        borderTop: activeTopPanel === "agents" ? "2px solid var(--accent)" : "2px solid transparent",
-        color: activeTopPanel === "agents" ? "var(--text)" : activeSessionFamily ? "var(--text-muted)" : "var(--text-dim)",
+        borderTop: barMenu.isOpen("agents") ? "2px solid var(--accent)" : "2px solid transparent",
+        color: barMenu.isOpen("agents") ? "var(--text)" : activeSessionFamily ? "var(--text-muted)" : "var(--text-dim)",
         cursor: activeSessionFamily ? "pointer" : "not-allowed", opacity: activeSessionFamily ? 1 : 0.45,
         flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
         transition: "color 0.1s, background 0.1s",
@@ -2308,121 +2246,46 @@ export function AppShell() {
             selectedSession
             && ((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0),
           );
-          const disabled = !selectedSession || selectedSession.transient || !hasMessages || autoNameStatus.kind === "naming";
-          const isSuccess = autoNameStatus.kind === "success";
-          const isError = autoNameStatus.kind === "error";
-          const label = autoNameStatus.kind === "naming"
-            ? translate("title.generating")
-            : isSuccess
-              ? translate("title.updated")
-              : isError
-                ? translate("title.failed")
-                : translate("title.generate");
-          const title = !selectedSession || selectedSession.transient
+          const disabledReason = !selectedSession
             ? translate("title.unsaved")
-            : !hasMessages
-              ? translate("title.noMessages")
-              : isError
-                ? autoNameStatus.message
-                : translate("title.generateSession");
-
+            : selectedSession.transient
+              ? translate("title.unsaved")
+              : !hasMessages
+                ? translate("title.noMessages")
+                : null;
           return (
-            <button
-              type="button"
-              className="main-toolbar-action"
-              onClick={() => {
-                void handleAutoName();
-                if (mobile && isNarrowMobile) setMobileToolbarMoreOpen(true);
-              }}
-              disabled={disabled}
-              title={title}
-              aria-label={label}
-              style={{
-                display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                width: mobile ? TOP_BAR_ICON_BUTTON_SIZE : undefined,
-                height: "100%", padding: mobile ? 0 : "0 12px",
-                background: "none", border: "none",
-                borderTop: "2px solid transparent",
-                color: isError ? "var(--danger)" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)",
-                cursor: disabled ? "not-allowed" : "pointer",
-                opacity: disabled && autoNameStatus.kind !== "naming" ? 0.45 : 1,
-                flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
-                transition: "color 0.1s, background 0.1s, opacity 0.1s",
-              }}
-              onMouseEnter={(event) => {
-                if (disabled) return;
-                event.currentTarget.style.color = isError ? "var(--danger)" : "var(--text)";
-                event.currentTarget.style.background = "var(--bg-hover)";
-              }}
-              onMouseLeave={(event) => {
-                event.currentTarget.style.color = isError ? "var(--danger)" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)";
-                event.currentTarget.style.background = "none";
-              }}
-              data-mobile-toolbar-action={mobile ? "name" : undefined}
-            >
-              {autoNameStatus.kind === "naming" ? (
-                <svg className="animate-spin" width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
-                  <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              ) : isSuccess ? (
-                <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              ) : (
-                <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m15 4 5 5L7 22l-5-5Z" />
-                  <path d="m14 5 5 5" />
-                  <path d="M6 4V2M5 3H3M19 19v3M17.5 20.5h3" />
-                </svg>
-              )}
-              {!mobile && <span data-main-toolbar-label>{label}</span>}
-            </button>
+            <SessionMenu
+              sessionId={selectedSession?.id ?? null}
+              title={selectedSession ? sessionRowTitle(selectedSession) : ""}
+              storedName={selectedSession?.name ?? ""}
+              canGenerate={hasMessages && !selectedSession?.transient}
+              disabledReason={disabledReason}
+              prompt={systemPrompt}
+              tools={systemTools}
+              contextLoading={systemInfoLoading}
+              onLoadContext={loadSystemInfo}
+              mobile={mobile}
+              onTitleChanged={handleSessionTitleChanged}
+            />
           );
         })()}
-        {selectedSession && (
-          <button
-            type="button"
-            className="main-toolbar-action"
-            onClick={() => toggleTopPanel("context", true)}
-            title={translate("context.title")}
-            aria-label={translate("context.title")}
-            aria-pressed={activeTopPanel === "context"}
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              width: mobile ? TOP_BAR_ICON_BUTTON_SIZE : undefined,
-              height: "100%", padding: mobile ? 0 : "0 12px",
-              background: activeTopPanel === "context" ? "var(--bg-selected)" : "none",
-              border: "none",
-              borderTop: activeTopPanel === "context" ? "2px solid var(--accent)" : "2px solid transparent",
-              color: activeTopPanel === "context" ? "var(--text)" : "var(--text-muted)",
-              cursor: "pointer", flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
-              transition: "color 0.1s, background 0.1s",
-            }}
-            data-mobile-toolbar-action="context"
-          >
-            <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ color: activeTopPanel === "context" ? "var(--accent)" : "var(--text-dim)" }} aria-hidden="true">
-              <path d="M4 6h16M4 12h16M4 18h10" />
-              <circle cx="19" cy="18" r="1.4" fill="currentColor" stroke="none" />
-            </svg>
-            {!mobile && <span data-main-toolbar-label>{translate("session.context")}</span>}
-          </button>
-        )}
         {!(mobile && isNarrowMobile) && renderAgentsButton(mobile)}
         {sessionHasBranches && (mobile ? (
           <button
             type="button"
-            onClick={() => toggleTopPanel("branches", true)}
+            onClick={(event) => toggleTopPanel(anchoredSpec("branches", BRANCH_MENU_WIDTH, event.currentTarget), true)}
             title={translate("i18n.branches")}
             aria-label={translate("i18n.branches")}
-            aria-pressed={activeTopPanel === "branches"}
+            aria-haspopup="dialog"
+            aria-expanded={barMenu.isOpen("branches")}
+            data-bar-menu-trigger="branches"
             style={{
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: "100%", padding: 0,
-              background: activeTopPanel === "branches" ? "var(--bg-selected)" : "none",
+              background: barMenu.isOpen("branches") ? "var(--bg-selected)" : "none",
               border: "none",
-              borderTop: activeTopPanel === "branches" ? "2px solid var(--accent)" : "2px solid transparent",
-              color: activeTopPanel === "branches" ? "var(--text)" : "var(--text-muted)",
+              borderTop: barMenu.isOpen("branches") ? "2px solid var(--accent)" : "2px solid transparent",
+              color: barMenu.isOpen("branches") ? "var(--text)" : "var(--text-muted)",
               cursor: "pointer", flexShrink: 0,
             }}
             data-mobile-toolbar-action="branches"
@@ -2440,10 +2303,6 @@ export function AppShell() {
             activeLeafId={branchActiveLeafId}
             onLeafChange={handleBranchLeafChange}
             locked={branchSwitchLocked}
-            inline
-            containerRef={topBarRef}
-            open={activeTopPanel === "branches"}
-            onToggle={() => toggleTopPanel("branches")}
             hasSession
           />
         ))}
@@ -2491,12 +2350,14 @@ export function AppShell() {
     return (
       <button
         type="button"
-        onClick={() => toggleTopPanel("session")}
+        onClick={(event) => toggleTopPanel(sheetSpec("stats", event.currentTarget))}
         disabled={!showChat || covered}
         tabIndex={covered ? -1 : undefined}
         title={tooltip || translate("session.title")}
         aria-label={translate("session.title")}
-        aria-pressed={activeTopPanel === "session"}
+        aria-haspopup="dialog"
+        aria-expanded={barMenu.isOpen("stats")}
+        data-bar-menu-trigger="stats"
         aria-hidden={covered ? true : undefined}
         className={mobile ? "mobile-session-stats" : undefined}
         data-mobile-toolbar-stats={mobile ? "true" : undefined}
@@ -2513,9 +2374,9 @@ export function AppShell() {
           overflow: "hidden",
           visibility: covered ? "hidden" : "visible",
           pointerEvents: covered ? "none" : "auto",
-          background: activeTopPanel === "session" ? "var(--bg-selected)" : "none",
+          background: barMenu.isOpen("stats") ? "var(--bg-selected)" : "none",
           border: "none",
-          borderTop: activeTopPanel === "session" ? "2px solid var(--accent)" : "2px solid transparent",
+          borderTop: barMenu.isOpen("stats") ? "2px solid var(--accent)" : "2px solid transparent",
           fontSize: 11, color: "var(--text-muted)",
           whiteSpace: "nowrap", cursor: showChat ? "pointer" : "default",
           fontVariantNumeric: "tabular-nums",
@@ -2525,7 +2386,7 @@ export function AppShell() {
           if (showChat && !covered) event.currentTarget.style.color = "var(--text)";
         }}
         onMouseLeave={(event) => {
-          event.currentTarget.style.color = activeTopPanel === "session" ? "var(--text)" : "var(--text-muted)";
+          event.currentTarget.style.color = barMenu.isOpen("stats") ? "var(--text)" : "var(--text-muted)";
         }}
       >
         {mobile ? (
@@ -2619,15 +2480,17 @@ export function AppShell() {
   // sits left of the session stats. It only opens or closes its panel: nothing is loaded here.
   const renderDebugButton = (mobile: boolean) => {
     if (!showChat) return null;
-    const open = activeTopPanel === "debug";
+    const open = barMenu.isOpen("debug");
     return (
       <button
         ref={debugButtonRef}
         type="button"
-        onClick={() => toggleTopPanel("debug", mobile)}
+        onClick={(event) => toggleTopPanel(sheetSpec("debug", event.currentTarget), mobile)}
         title={translate("debug.title")}
         aria-label={translate("debug.title")}
-        aria-pressed={open}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-bar-menu-trigger="debug"
         style={{
           marginLeft: mobile || (showChat && mainView === "chat") ? 0 : "auto",
           display: "flex", alignItems: "center", justifyContent: "center",
@@ -2686,67 +2549,8 @@ export function AppShell() {
   };
 
   return (
-    <>
+    <BarMenuProvider value={barMenu}>
     <style>{`
-      @keyframes session-info-pop {
-        0% {
-          opacity: 0;
-          transform: translateY(-24px);
-          filter: blur(6px);
-          box-shadow: 0 2px 8px rgba(0,0,0,0);
-        }
-        55% {
-          opacity: 1;
-          transform: translateY(0);
-          filter: blur(0);
-          background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel));
-          box-shadow: 0 18px 44px rgba(37,99,235,0.16);
-        }
-        100% {
-          opacity: 1;
-          transform: translateY(0);
-          filter: blur(0);
-          background: var(--bg-panel);
-          box-shadow: 0 10px 28px rgba(0,0,0,0.10);
-        }
-      }
-      @keyframes session-info-light-wash {
-        0% {
-          opacity: 0;
-          transform: translateX(-110%) skewX(-16deg);
-        }
-        24% {
-          opacity: 0.42;
-        }
-        100% {
-          opacity: 0;
-          transform: translateX(115%) skewX(-16deg);
-        }
-      }
-      .session-info-popover {
-        position: relative;
-        overflow: hidden;
-        transform-origin: top right;
-        animation: session-info-pop 360ms ease-out both;
-        will-change: transform, opacity, filter, background, box-shadow;
-      }
-      .session-info-popover::after {
-        content: "";
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        left: 0;
-        width: 44%;
-        pointer-events: none;
-        background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 24%, transparent), transparent);
-        animation: session-info-light-wash 620ms ease-out both;
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .session-info-popover,
-        .session-info-popover::after {
-          animation: none;
-        }
-      }
       .mobile-session-stats {
         container-type: inline-size;
       }
@@ -2827,6 +2631,7 @@ export function AppShell() {
         <div ref={topBarRef} style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div
           data-toolbar-tight={tabSlot.tight ? "true" : undefined}
+          data-top-bar="true"
           style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(36px + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}
         >
           {/* The two groups the centred view switch keeps clear of (see tabSlot). */}
@@ -3015,33 +2820,11 @@ export function AppShell() {
           )}
           {!isMobile && renderDockButton()}
           </div>
-          {isMobile && sessionHasBranches && (
-            <BranchNavigator
-              tree={branchTree}
-              activeLeafId={branchActiveLeafId}
-              onLeafChange={handleBranchLeafChange}
-              locked={branchSwitchLocked}
-              inline
-              compact
-              containerRef={topBarRef}
-              open={activeTopPanel === "branches"}
-              onToggle={() => toggleTopPanel("branches")}
-              hasSession={showChat}
-              hideInlineButton
-            />
-          )}
-          {/* Top panel dropdown — shared, only one active at a time */}
-          {activeTopPanel && topPanelPos && (
-            <div style={{
-              position: "fixed",
-              top: topPanelPos.top,
-              left: topPanelPos.left,
-              width: topPanelPos.width,
-              maxHeight: `calc(100dvh - ${topPanelPos.top}px)`,
-              overflowY: "auto",
-              zIndex: 500,
-            }}>
-              {activeTopPanel === "agents" && activeSessionFamily && selectedSession && (
+          {/* The bar's menus, in one stack: at most one of these draws at a time,
+              and each wears the same frame, header and dismissal (BarMenu). */}
+          <BarMenu id="agents" title={translate("agentSwitcher.title")}>
+            {activeSessionFamily && selectedSession && (
+
                 <AgentSessionPanel
                   rootSession={activeSessionFamily.root}
                   subagents={activeSessionFamily.subagents}
@@ -3052,23 +2835,10 @@ export function AppShell() {
                   onToggleSubagentTab={handleToggleSubagent}
                   onDeleteSubagent={handleDeleteSubagent}
                 />
-              )}
-              {activeTopPanel === "context" && selectedSession && (
-                <SessionContextPanel
-                  sessionId={selectedSession.id}
-                  prompt={systemPrompt}
-                  tools={systemTools}
-                  loading={systemInfoLoading}
-                  onLoad={loadSystemInfo}
-                />
-              )}
-              {activeTopPanel === "session" && (
-                <div className="session-info-popover" style={{
-                  background: "var(--bg-panel)",
-                  borderBottom: "1px solid var(--border)",
-                  boxShadow: "0 10px 28px rgba(0,0,0,0.10)",
-                  padding: "12px 16px",
-                }}>
+            )}
+          </BarMenu>
+          <BarMenu id="stats" title={translate("session.title")}>
+                <div style={{ padding: "12px 14px" }}>
                   {sessionStats ? (() => {
                     const totalActiveMs = sessionStats.totalActiveMs ?? 0;
                     const ws = selectedSession;
@@ -3191,9 +2961,10 @@ export function AppShell() {
                         </button>
                       );
                     };
+                    // The shell's header already names this panel: its own first
+                    // block needs no second title.
                     const sessionInfoSection = (
                       <div style={{ minWidth: 0 }}>
-                         <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{translate("session.infoSection")}</div>
                         <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", columnGap: 12, rowGap: 8, alignItems: "start" }}>
                           {sessionRows.map((row) => (
                             <div key={`session-info:${row.label}`} style={{ display: "contents" }}>
@@ -3257,8 +3028,18 @@ export function AppShell() {
                     </div>
                   )}
                 </div>
-              )}
-              {activeTopPanel === "debug" && (
+          </BarMenu>
+          <BarMenu id="branches" title={translate("i18n.branches")}>
+            <BranchTreeMenuContent
+              tree={branchTree}
+              activeLeafId={branchActiveLeafId}
+              onLeafChange={handleBranchLeafChange}
+              hasSession={showChat}
+              locked={branchSwitchLocked}
+            />
+          </BarMenu>
+          <BarMenu id="debug" title={translate("debug.title")}>
+
                 <DebugPanelBoundary fallback={translate("debug.failed")}>
                   <DebugPanel
                     readerRef={debugSnapshotReaderRef}
@@ -3267,10 +3048,7 @@ export function AppShell() {
                     onClose={closeDebugPanel}
                   />
                 </DebugPanelBoundary>
-              )}
-            </div>
-          )}
-
+          </BarMenu>
         </div>
         {isMobile && renderProjectTrustWarning(true)}
         </div>
@@ -3576,6 +3354,6 @@ export function AppShell() {
         onStatus={setProjectTrust}
       />
     )}
-    </>
+    </BarMenuProvider>
   );
 }

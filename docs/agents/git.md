@@ -11,7 +11,8 @@ per-file tabs that hold what was opened.
   nothing is found. A subdirectory of a repository is never widened into the
   repository: paths are scoped to the project.
 - The sidebar is one column shared by Changes and History, so switching tabs never
-  jumps its width; the width is persisted per project.
+  jumps its width; the width is persisted per project and opens at 360px, wide
+  enough for a grouped path and its `+n -n` counts.
 
 ## Changes and History
 

@@ -14,6 +14,8 @@ interface Props {
   loading: boolean;
   /** Asks the chat to read the prompt and tools again. */
   onLoad: () => void;
+  /** Sits inside another panel that already draws the frame (the session menu). */
+  embedded?: boolean;
 }
 
 type ContextView = "prompt" | "tools";
@@ -23,7 +25,7 @@ type ContextView = "prompt" | "tools";
  * and the tool definitions the agent is actually sent, side by side behind two
  * tabs. The chat owns the request; this panel only asks it to run.
  */
-export function SessionContextPanel({ sessionId, prompt, tools, loading, onLoad }: Props) {
+export function SessionContextPanel({ sessionId, prompt, tools, loading, onLoad, embedded = false }: Props) {
   const { t } = useI18n();
   const [view, setView] = useState<ContextView>("prompt");
   const requestedRef = useRef(false);
@@ -39,15 +41,17 @@ export function SessionContextPanel({ sessionId, prompt, tools, loading, onLoad 
       className="session-context-panel"
       role="dialog"
       aria-label={t("context.title")}
-      style={{
-        background: "var(--bg-panel)",
-        borderLeft: "1px solid var(--border)",
-        borderRight: "1px solid var(--border)",
-        borderBottom: "1px solid var(--border)",
-        borderRadius: "0 0 6px 6px",
-        boxShadow: "0 10px 28px rgba(0,0,0,0.10)",
-        overflow: "hidden",
-      }}
+      style={embedded
+        ? { background: "transparent", overflow: "hidden" }
+        : {
+          background: "var(--bg-panel)",
+          borderLeft: "1px solid var(--border)",
+          borderRight: "1px solid var(--border)",
+          borderBottom: "1px solid var(--border)",
+          borderRadius: "0 0 6px 6px",
+          boxShadow: "0 10px 28px rgba(0,0,0,0.10)",
+          overflow: "hidden",
+        }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
         <div className="session-context-tabs" role="tablist" aria-label={t("context.title")}>

@@ -62,15 +62,18 @@ test("the restricted-mode warning has no side divider of its own", () => {
   assert.doesNotMatch(source, /borderRight: mobileBanner \?/);
 });
 
-test("the selected session's toolbar opens its context panel, not Settings", () => {
+test("the selected session's toolbar opens its session panel, not Settings", () => {
   assert.doesNotMatch(source, /handleSystemInfoToggle/);
   assert.doesNotMatch(source, /activeTopPanel === "system"|activeTopPanel === "tools"/);
-  // One context button in the chat's action group, for a selected session.
-  assert.match(source, /selectedSession && \(/);
-  assert.match(source, /data-mobile-toolbar-action="context"/);
-  assert.match(source, /activeTopPanel === "context" && selectedSession/);
-  assert.match(source, /<SessionContextPanel/);
-  assert.match(source, /onLoad=\{loadSystemInfo\}/);
+  // The context is one section of the session panel now, not a toolbar button
+  // of its own: the menu is handed the prompt, the tools and the loader, and it
+  // renders `SessionContextPanel` inside itself.
+  assert.doesNotMatch(source, /data-mobile-toolbar-action="context"/);
+  assert.doesNotMatch(source, /activeTopPanel === "context"/);
+  assert.match(source, /<SessionMenu[\s\S]{0,600}prompt=\{systemPrompt\}/);
+  assert.match(source, /tools=\{systemTools\}/);
+  assert.match(source, /contextLoading=\{systemInfoLoading\}/);
+  assert.match(source, /onLoadContext=\{loadSystemInfo\}/);
   // The chat still provides the prompt, tools and loader behind the panel.
   assert.match(source, /onSystemInfoLoaderChange=\{handleSystemInfoLoaderChange\}/);
 });

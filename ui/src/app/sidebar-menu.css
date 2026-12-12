@@ -12,7 +12,8 @@
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 400;
+  /* A list menu: above the bar's menus, so it is never covered by one. */
+  z-index: var(--z-context-menu);
   box-sizing: border-box;
   max-width: calc(100vw - 16px);
   /* A long project list scrolls under its filter instead of covering the page. */
@@ -461,7 +462,7 @@
   top: 0;
   right: 0;
   left: 0;
-  z-index: 410;
+  z-index: calc(var(--z-context-menu) + 1);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;

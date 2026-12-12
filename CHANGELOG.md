@@ -27,6 +27,9 @@
 - **One bar height** — every bar in the window (the chat's top bar, the session sidebar's header, file tabs, the Git tabs and their diff tabs, the terminal's toolbar and the right panel's header) is now the same height, 36px on a desktop and 44px on a touch screen, and that height includes its separating line. Bars beside each other end on the same pixel, at any window size and in both touch layouts.
 - **Fewer dividers** — a vertical line now marks where one block ends and the next begins instead of surrounding every button: the lines between neighbouring buttons in the top bar, in the session sidebar's header, in the right panel's header are gone, and so is the line under the file count above a list of changes.
 - **Readable status colours** — errors, warnings and successes take one of three theme colours instead of a hard-coded red, amber or green, so a message, a mark or a diff count reads on every theme: light, dark, both contrast themes and zenburn. The old red fell under 3:1 on the light palettes.
+- **The title is a dropdown, not an action** — the top bar reads `project › title ▾` and pressing it opens the session's own panel instead of spending a model call: the name can be typed, a generated title arrives as a suggestion that Apply stores, Undo puts the previous one back, and the system prompt and tool definitions the agent is sent sit below it in the same panel, where the separate Context button used to be. The title has no icon of its own (a value with a caret, and a tag once the bar gives up its labels), its slot is a constant width so a rename never moves the bar, and a long name ends in an ellipsis with the whole of it in the tooltip.
+
+- **One rule for the bar's panels** — every panel that opens from the chat's top bar (the session, its stats, Agents, the branch tree, Debug) now lives in one stack: pressing another button replaces the panel instead of opening a second one over it, Esc or a press in the chat closes it, and closing gives the focus back to the button. They share one frame and hang from the bar's own lower edge with no gap and square corners: the same border, shadow, and always a header with the panel's name and a close button (a panel's own toolbar, such as Debug's verdict and Copy JSON, sits below it). Two widths, by content: their own (session 720, Agents and branches 420) or across the bar (stats and Debug). No panel draws a second, rounded frame inside the shell (Agents carried one from the old layer, and named itself twice), the branch tree is no longer the bar's full width, the session panel can no longer be covered by another, and none of the triggers draws a chevron any more — the accent line already says the panel is open.
 
 ### Fixed
 
@@ -59,6 +62,9 @@
 - **统一 bar 高度**：窗口里的每一根 bar（对话顶栏、侧栏头部、文件标签、Git 标签和 diff 标签、终端工具栏、右侧面板头部）现在是同一个高度，桌面 36px、触屏 44px，且这个高度包含它自己的分隔线。并排的 bar 在任何窗口尺寸、两种触控布局下都收在同一像素上。
 - **更少的竖线**：竖线只标出一个区块的结束和下一个区块的开始，不再围着每个按钮画：顶栏、侧栏头部、右侧面板头部里相邻按钮之间的线，以及变更列表上方文件计数下的横线，都已去掉。
 - **状态色可读**：错误、警告、成功统一取三套主题色，不再写死红/橙/绿，因此在每一套主题（浅色、深色、两套高对比、zenburn）上都能读清；原来的红在浅色主题上不到 3:1。
+- **标题是下拉，不是动作**：顶栏读作「项目 › 标题 ▾」，按下打开的是这个会话自己的面板，而不是直接花一次模型请求：名字可以手输，生成的标题先作为建议出现、按「使用」才写入，按「撤销」回到上一个；agent 实际收到的系统提示词与工具定义就在同一个面板下方，原来那个单独的「上下文」按钮因此去掉了。标题不再配图标（值是标题、加一个插入符，标签收起后换成标签图标），槽位固定宽度，改名不会让顶栏回流，名字太长时以省略号收尾、全文在 tooltip 和面板里。
+
+- **顶栏面板统一成一套规则**：从顶栏打开的每个面板（会话、会话信息、Agents、分支树、Debug）现在共用一个栈——按另一个按钮是**替换**而不是叠一个上去，Esc 或点聊天区会关掉它，关闭后焦点回到按下的按钮。它们共用一套外框，都紧贴 bar 的下沿（没有缝隙、下缘是直角）：同样的边框、阴影，并且一律有标题栏（面板名 + 关闭按钮）；面板自己的工具行（如 Debug 的「正常 / 复制 JSON」）排在标题栏下面而不是取代它。宽度按内容分两种：自己的宽度（会话 720、Agents 与分支 420）或横跨整条 bar（会话信息与 Debug）。面板不会再在外框里套第二层带圆角的内框（Agents 面板带着旧层的边框，而且把自己画了两遍），分支树不再占满整条 bar，会话面板也不会再被别的面板盖住；触发按钮也不再画下拉箭头——顶部的强调线已经说明面板是开着的。
 
 **修复**
 

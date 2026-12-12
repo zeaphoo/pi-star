@@ -56,6 +56,56 @@ height and a colour.
 - Anything that must look the same on every theme belongs in a token; a literal
   colour in a component is a bug waiting for the next theme.
 
+## Bar menus: one stack, one shell
+
+- Every panel that opens from the chat's top bar is a *bar menu* — the session
+  (`SessionMenu`), its stats, Agents, the branch tree and Debug. `components/BarMenu.tsx`
+  owns them: `useBarMenuStore()` holds the one that is open, `BarMenu` draws the
+  frame, the header and the dismissal, and `lib/bar-menu.ts` turns a spec into a box.
+- **At most one is open.** A press on another bar button replaces the panel
+  instead of stacking a second one over it; that is also why the session panel can
+  no longer end up under another.
+- **One way out, everywhere.** Esc closes it, a press outside it closes it (a press
+  on a bar trigger is left to that trigger's own toggle), and closing gives the
+  focus back to the button that opened it. A scroll under a menu does not close it.
+- **Two widths, chosen by the content, never by the button.** `anchored` keeps
+  the panel's own width and its button's left (session 720, Agents and branches
+  420, clamped to the window); `sheet` covers the bar's width (the session's stats
+  and Debug, which are tables). Both hang from the bar's own lower edge — no gap,
+  and the bar's lower border is the only line between them.
+- **One header, everywhere**: the panel's name on the left, a close button on the
+  right, in the same 12px/650 type at the same 14px left edge. A panel draws its
+  own toolbar *below* that header (Debug's verdict and Copy JSON) rather than
+  replacing it, so no panel is left without a way to close it. The lower edge is
+  square: a rounded one under a full-width bar reads as a card stuck to it.
+- **No carets.** Every bar button opens a panel, and `aria-expanded` shows it with
+  the accent line and the selected wash; a chevron on two of them said the same
+  thing twice and made those two look like a different kind of control. The
+  title is the only trigger without an icon — it is a value, and its text is its
+  label.
+- **No panel draws a frame of its own.** The shell's border is the only one: a
+  content component that still carries borders, a shadow or rounded corners from
+  the days it filled the bar's old layer would show a second, rounded edge beside
+  the shell's square one. The one thing the shell adds for every panel is a 120ms
+  rise (off under `prefers-reduced-motion`).
+- **No panel draws a frame of its own.** The shell's border is the only one: a
+  content component that still carries borders, a shadow or rounded corners from
+  the days it filled the bar's old layer would show a second, rounded edge beside
+  the shell's square one. The only thing every panel does of its own is the 120ms
+  rise the shell animates (off under `prefers-reduced-motion`).
+- **A layer takes a token, not a number**: `--z-bar-menu`, `--z-context-menu`,
+  `--z-modal`. List and context menus (`SidebarMenu`: the project picker, a session
+  row's menu, the Git repo picker) sit above the bar's menus; they are command
+  lists rather than panels, and they close on the same Esc/outside rules.
+- **Panes are not menus.** The sidebar, the right dock and the artifacts pane change
+  the layout, are resizable and remembered, and are not dismissed by a press in the
+  chat; in a narrow window they become overlays with a backdrop and Esc. Opening one
+  closes any open bar menu; a menu closes on a press outside it, which includes a
+  pane.
+- The triggers share one pressed look: `aria-expanded` (not `aria-pressed`, which
+  would read as a toggle) drives the selected wash and the accent line across the
+  bar, so a trigger never repeats its open state in a style of its own.
+
 ## A narrow bar gives up text in order
 
 - The chat top bar keeps the centre view switch's labels as long as it can. When
@@ -72,5 +122,18 @@ height and a colour.
   labels cannot flicker back and forth.
 - A collapsed action is a `--top-bar-height` square, the same as the toolbar's
   other icon buttons; side by side they are flush, with no extra gap.
+- The left group holds one *action* fewer than it looks: the session's identity is
+  a dropdown (`SessionMenu`), not a button that does something. Everything that
+  changes the name — typing one, generating one, undoing one — and the context the
+  agent is sent live inside its panel, so a press on the bar never spends a
+  request or rewrites the session.
+- The title's slot is a constant width (`TITLE_SLOT_WIDTH`), never the text's:
+  a rename must not reflow the bar, or the label-collapse thresholds above move
+  under the reader. A long name ends in an ellipsis, with the whole of it in the
+  tooltip and in the panel's field. The label span carries no inline `display`,
+  so the tight rule above can still hide it.
+- It has no icon of its own: the title is a value with a caret, the last segment
+  of `project › title`. Collapsed, a tag stands in for it (`.session-menu-tag`),
+  since a lone caret says nothing about what it opens.
 
-Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/lib/toolbar-layout.ts`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`
+Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/lib/toolbar-layout.ts`, `ui/src/components/BarMenu.tsx`, `ui/src/lib/bar-menu.ts`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`

@@ -102,6 +102,12 @@
      gutter cell that carries the arrows. */
   --diff-banner-bg: rgba(56, 139, 253, 0.08);
   --diff-banner-gutter-bg: rgba(56, 139, 253, 0.16);
+  /* Floating layers, in one scale. A new layer takes a token instead of a number:
+     the bar's menus sit above the content they open over, list and context menus
+     above those, dialogs and toasts above everything. */
+  --z-bar-menu: 520;
+  --z-context-menu: 560;
+  --z-modal: 1000;
   --code-fg: var(--text);
   --code-comment: var(--text-muted);
   --code-meta: var(--text-dim);
@@ -4529,7 +4535,283 @@ span.token.table {
   text-overflow: ellipsis;
 }
 
-/* Diff Options popover (Whitespace + Diff display), as GitHub Desktop's. */
+/* The session menu's icon, for a bar that has given up its labels: a tag, since
+   what it opens is the session's identity rather than an edit. Hidden while the
+   title itself has room. */
+.session-menu-tag {
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-toolbar-tight="true"] .session-menu-tag {
+  display: inline-flex;
+}
+
+/* The bar's menus, one frame for every panel that opens from the bar: the
+   session, its stats, Agents, the branch tree and Debug. The shell
+   (components/BarMenu.tsx) owns the box, the dismissal and the stacking. */
+.bar-menu {
+  z-index: var(--z-bar-menu);
+  display: flex;
+  flex-direction: column;
+  /* The bar's own lower border is the line between them: no second one. */
+  border: 1px solid var(--border);
+  border-top: none;
+  /* Square, like the bar it hangs from: a rounded lower edge under a full-width
+     bar reads as a card that happens to be stuck there. */
+  border-radius: 0;
+  background: var(--bg-panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  /* Every panel arrives the same way: a short rise, no per-panel choreography. */
+  animation: bar-menu-in 120ms ease-out both;
+}
+
+@keyframes bar-menu-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-menu { animation: none; }
+}
+
+.bar-menu-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bar-menu-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bar-menu-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bar-menu-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.bar-menu-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Every bar menu's trigger wears the same pressed look: the selected wash and the
+   accent line across the top of the bar. `aria-expanded` says a menu is showing,
+   so a trigger never repeats its own open state in a style. */
+[data-bar-menu-trigger][aria-expanded="true"] {
+  background: var(--bg-selected);
+  border-top-color: var(--accent) !important;
+  color: var(--text) !important;
+}
+
+/* The session menu's own content: the shell draws the frame, this pads it. */
+.session-menu-body {
+  padding: 12px 14px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* The name stays in view while the context below it scrolls. */
+.session-menu-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  /* The panel's own tone: the name stays in view over the scrolling prompt. */
+  background: var(--bg-panel);
+}
+
+.session-menu-label {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.session-menu-divider {
+  height: 1px;
+  margin: 12px -14px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.session-menu-context {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -14px -12px;
+}
+
+.session-title-rename {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.session-title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.session-title-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.session-title-input:disabled {
+  color: var(--text-dim);
+}
+
+.session-title-button {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.session-title-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.session-title-button.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.session-title-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.session-title-divider {
+  height: 1px;
+  margin: 10px -14px;
+  background: var(--border);
+}
+
+.session-title-generate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-title-generate:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.session-title-generate:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.session-title-suggestion {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.session-title-suggested-label {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.session-title-suggested-text {
+  margin: 4px 0 8px;
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.session-title-suggestion-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.session-title-undo {
+  margin-top: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.session-title-undo:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.session-title-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.session-title-note {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* Diff Options: a menu inside a pane rather than in the bar, so it stays under the
+   bar's menus (and in the pane's own stacking); the frame is the shared one. */
 .diff-options-panel {
   z-index: 80;
   width: 248px;

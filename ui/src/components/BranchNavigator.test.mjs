@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { BranchNavigator, buildActivePath, compressChain, hasSessionBranches, selectTopLevelBranches } = await jiti.import("./BranchNavigator.tsx");
+const { BranchTreeMenuContent, buildActivePath, compressChain, hasSessionBranches, selectTopLevelBranches } = await jiti.import("./BranchNavigator.tsx");
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
@@ -186,27 +186,28 @@ test("a locked navigator keeps the tree readable but offers no branch to switch 
   const render = (locked) => renderToStaticMarkup(React.createElement(
     I18nProvider,
     null,
-    React.createElement(BranchNavigator, {
+    React.createElement(BranchTreeMenuContent, {
       tree,
       activeLeafId: "a1",
       onLeafChange() {},
-      open: true,
       hasSession: true,
       locked,
     }),
   ));
   const lockedNotice = enLocale.messages["i18n.branchesLockedWhileRunning"].replace("'", "&#x27;");
 
+  // The tree is drawn by the bar's menu shell now, so this content carries the
+  // selectable rows alone — its header and dismissal are the shell's.
   const unlocked = render(false);
   assert.match(unlocked, /second answer/);
-  assert.equal((unlocked.match(/cursor:pointer/g) ?? []).length, 3);
+  assert.equal((unlocked.match(/cursor:pointer/g) ?? []).length, 2);
   assert.doesNotMatch(unlocked, new RegExp(lockedNotice));
 
   const locked = render(true);
   assert.match(locked, /second answer/);
   assert.match(locked, new RegExp(lockedNotice));
-  // Only the panel header stays clickable; branch rows are not.
-  assert.equal((locked.match(/cursor:pointer/g) ?? []).length, 1);
+  // A running session's rows read the same but offer no branch to switch to.
+  assert.equal((locked.match(/cursor:pointer/g) ?? []).length, 0);
   assert.equal((locked.match(/cursor:default/g) ?? []).length, 2);
 });
 
@@ -221,11 +222,10 @@ test("branch labels drop the ANSI a tool result carried, from either preview", (
   const render = (child) => renderToStaticMarkup(React.createElement(
     I18nProvider,
     null,
-    React.createElement(BranchNavigator, {
+    React.createElement(BranchTreeMenuContent, {
       tree: [node(msg("u1", "user", "go"), [child, node(msg("a2", "assistant", "other"))])],
       activeLeafId: "r1",
       onLeafChange() {},
-      open: true,
       hasSession: true,
       locked: false,
     }),

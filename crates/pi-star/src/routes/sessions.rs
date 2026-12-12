@@ -1147,10 +1147,25 @@ pub async fn state(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<St
     no_store(json!({ "running": false, "backend": backend.id() }))
 }
 
+/// `dry=1` returns the title the model would write and stores nothing: the UI
+/// shows it as a suggestion the reader accepts or discards.
+#[derive(Debug, Deserialize, Default)]
+pub struct AutoNameQuery {
+    dry: Option<String>,
+}
+
+impl AutoNameQuery {
+    fn dry(&self) -> bool {
+        matches!(self.dry.as_deref(), Some("1") | Some("true"))
+    }
+}
+
 pub async fn auto_name(
     State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
+    Query(query): Query<AutoNameQuery>,
 ) -> Response {
+    let dry = query.dry();
     let Some(path) = session_path(state.config.clone(), id.clone()).await else {
         return not_found("Session not found");
     };
@@ -1186,14 +1201,16 @@ pub async fn auto_name(
             .await;
             match generated {
                 Ok(Ok(generated)) => {
-                    let append_path = path.clone();
-                    let title = generated.title.clone();
-                    let appended =
-                        blocking(move || append_session_info(&append_path, &title)).await;
-                    match appended {
-                        Ok(Ok(())) => {}
-                        Ok(Err(error)) => return internal(error),
-                        Err(response) => return response,
+                    if !dry {
+                        let append_path = path.clone();
+                        let title = generated.title.clone();
+                        let appended =
+                            blocking(move || append_session_info(&append_path, &title)).await;
+                        match appended {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => return internal(error),
+                            Err(response) => return response,
+                        }
                     }
                     return no_store(json!({
                         "title": generated.title,
@@ -1228,6 +1245,9 @@ pub async fn auto_name(
     } else {
         title
     };
+    if dry {
+        return no_store(json!({ "title": title, "usage": null }));
+    }
     if state.route_backend_async(&id).await == BackendKind::Rpc {
         if let Some(active) = state.pi_rpc.get(&id) {
             if let Err(error) = active

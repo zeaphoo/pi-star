@@ -3846,6 +3846,94 @@ async fn auto_name_uses_the_configured_model_and_reports_usage() {
     handle.abort();
 }
 
+/// A generated title is a suggestion until the reader applies it: `dry=1` answers
+/// with what the model wrote and leaves the session's name alone, so the title
+/// panel can show it before anything is stored.
+#[tokio::test]
+async fn a_dry_auto_name_suggests_a_title_without_storing_it() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(|| async {
+            (
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Fixture Title\"}}]}\n\n\
+                 data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}\n\n\
+                 data: [DONE]\n\n",
+            )
+        }),
+    );
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, server).await.unwrap();
+    });
+
+    let fixture = write_fixture();
+    std::fs::write(
+        fixture.agent_dir.join("models.json"),
+        json!({
+            "providers": {
+                "test": {
+                    "api": "openai-completions",
+                    "baseUrl": format!("http://{addr}/v1"),
+                    "apiKey": "test-key",
+                    "models": [{"id": "test", "name": "Test Model"}]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.agent_dir.join("settings.json"),
+        json!({"defaultProvider": "test", "defaultModel": "test"}).to_string(),
+    )
+    .unwrap();
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/sessions/{}/auto-name?dry=1", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["title"], "Fixture Title");
+
+    // The transcript keeps the name it had: a suggestion is the client's to store.
+    let sessions = fixture
+        .agent_dir
+        .join("sessions")
+        .join(pi_star_core::config::encode_cwd(&fixture.cwd));
+    let path = std::fs::read_dir(&sessions)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().and_then(|extension| extension.to_str()) == Some("jsonl"))
+        .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"name\":\"Fixture session\""), "{text}");
+    assert!(!text.contains("Fixture Title"), "{text}");
+
+    // The same route without `dry` stores the title, which is what Apply does.
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/sessions/{}/auto-name", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["title"], "Fixture Title");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Fixture Title"), "{text}");
+    handle.abort();
+}
+
 #[tokio::test]
 async fn mcp_runtime_lists_and_calls_http_tools() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

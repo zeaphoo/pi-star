@@ -56,8 +56,11 @@ interface Props {
 }
 
 // One sidebar holds the tabs, the changed files and the commit list, so its
-// width is shared by both tabs instead of jumping when the tab changes.
-const SIDEBAR_WIDTH = 300;
+// width is shared by both tabs instead of jumping when the tab changes. It opens
+// wide enough for a grouped path plus its `+n -n` counts without the name
+// ellipsising; the drag still takes it down to `SIDEBAR_MIN` and past it up to
+// `SIDEBAR_MAX`.
+const SIDEBAR_WIDTH = 360;
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 640;
 const COMMIT_FILE_WIDTH = 260;

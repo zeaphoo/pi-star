@@ -84,4 +84,24 @@ that open one session from another.
 - Session stats (tokens, cost, context use, cache) come from `session-stats.ts`;
   the same numbers feed the composer's gauges and the trace summary.
 
-Files: `ui/src/components/SessionSidebar.tsx`, `ui/src/components/SessionTree.tsx`, `ui/src/components/SessionSearch.tsx`, `ui/src/components/SessionContextPanel.tsx`, `ui/src/components/SessionVitals.tsx`, `ui/src/components/AgentSessionPanel.tsx`, `ui/src/components/SubagentDialog.tsx`, `ui/src/components/SubagentViewer.tsx`, `ui/src/components/SubagentReport.tsx`, `ui/src/components/SubagentTrace.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/components/ProjectWorktreePicker.tsx`, `ui/src/components/WorktreeCreateForm.tsx`, `ui/src/components/NewSessionContextBar.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/lib/session-tree.ts`, `ui/src/lib/session-family.ts`, `ui/src/lib/session-ui-state-shared.ts`, `ui/src/lib/session-links.ts`, `ui/src/lib/session-reference.ts`, `ui/src/lib/session-stats.ts`, `ui/src/lib/session-metrics.ts`, `ui/src/lib/session-artifacts.ts`, `ui/src/lib/session-fork-name.ts`, `ui/src/lib/favicon-badge.ts`, `ui/src/lib/new-session-context.ts`, `ui/src/lib/worktree.ts`, `ui/src/lib/subagents.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/lib/status-labels.ts`, `ui/src/lib/session-row-context-menu.ts`
+## The session's title and context
+
+- The bar shows the session where the reader is: `project › title ▾`. The slot is
+  a constant width (a rename never reflows the toolbar), the name is shortened for
+  display only — `sessionRowTitle()` falls back to the first message, then the id
+  — and the whole of it is in the tooltip and the panel.
+- One panel answers "which session is this, and what is it sending": the name at
+  the top (sticky while the rest scrolls), then `SessionContextPanel` — the system
+  prompt and the tool definitions the agent is actually sent, read from the
+  session, never composed in the UI. There is no separate context button, and the
+  panel is a bar menu (see chrome.md): one at a time, closed by Esc, a press
+  outside or the title again.
+- The panel renames (the same `PATCH /api/sessions/{id}` the sidebar's Rename
+  uses) and asks the model for a title. The model's title arrives as a
+  **suggestion**: `POST /api/sessions/{id}/auto-name?dry=1` writes nothing, and
+  only Apply stores it. pi refuses an empty name, so Undo restores the stored
+  name, or the derived title when the session had none.
+- A failure is the panel's own line (`shortError()` clips a provider's HTML error
+  page to a sentence); nothing flashes red in the bar.
+
+Files: `ui/src/components/SessionSidebar.tsx`, `ui/src/components/SessionTree.tsx`, `ui/src/components/SessionSearch.tsx`, `ui/src/components/SessionContextPanel.tsx`, `ui/src/components/SessionVitals.tsx`, `ui/src/components/AgentSessionPanel.tsx`, `ui/src/components/SubagentDialog.tsx`, `ui/src/components/SubagentViewer.tsx`, `ui/src/components/SubagentReport.tsx`, `ui/src/components/SubagentTrace.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/lib/short-error.ts`, `ui/src/components/ProjectWorktreePicker.tsx`, `ui/src/components/WorktreeCreateForm.tsx`, `ui/src/components/NewSessionContextBar.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/lib/session-tree.ts`, `ui/src/lib/session-family.ts`, `ui/src/lib/session-ui-state-shared.ts`, `ui/src/lib/session-links.ts`, `ui/src/lib/session-reference.ts`, `ui/src/lib/session-stats.ts`, `ui/src/lib/session-metrics.ts`, `ui/src/lib/session-artifacts.ts`, `ui/src/lib/session-fork-name.ts`, `ui/src/lib/favicon-badge.ts`, `ui/src/lib/new-session-context.ts`, `ui/src/lib/worktree.ts`, `ui/src/lib/subagents.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/lib/status-labels.ts`, `ui/src/lib/session-row-context-menu.ts`

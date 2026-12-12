@@ -37,15 +37,19 @@ test("the login page returns only to a destination safeLoginDestination() accept
   assert.match(loginSource, /safeLoginDestination\(destination, window\.location\.origin\)/);
 });
 
-test("Session context is a per-session toolbar panel, not a Settings section", () => {
+test("Session context is a per-session panel, not a Settings section", async () => {
   // Settings no longer lists or hosts it.
   assert.doesNotMatch(panelSource, /settings\.context/);
   assert.doesNotMatch(panelSource, /SessionContextSettings/);
   assert.doesNotMatch(panelSource, /sectionHost\("context"/);
-  // The chat's toolbar button opens it for the selected session only.
-  assert.match(appShellSource, /<SessionContextPanel/);
-  assert.match(appShellSource, /activeTopPanel === "context" && selectedSession/);
-  assert.match(appShellSource, /data-mobile-toolbar-action="context"/);
+  // It is a section of the session panel behind the toolbar's title now, handed
+  // the selected session's prompt and tools; the bar has no button of its own.
+  assert.doesNotMatch(appShellSource, /data-mobile-toolbar-action="context"/);
+  assert.doesNotMatch(appShellSource, /activeTopPanel === "context"/);
+  assert.match(appShellSource, /<SessionMenu[\s\S]{0,600}onLoadContext=\{loadSystemInfo\}/);
+  const sessionMenuSource = await readFile(new URL("./SessionMenu.tsx", import.meta.url), "utf8");
+  assert.match(sessionMenuSource, /<SessionContextPanel/);
+  assert.match(sessionMenuSource, /onLoad=\{onLoadContext\}/);
   // The sections that need a project say so once, in settings-navigation.
   assert.doesNotMatch(panelSource, /requiresProject: true/);
 });

@@ -48,7 +48,8 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     setSystemPrompt() {},
     setSystemTools() {},
     setSystemInfoLoading() {},
-    setActiveTopPanel() {},
+    barMenu: { closeExcept() {}, closeIf() {}, isOpen: () => false, open() {}, toggle() {}, close() {}, spec: null },
+    closeBarMenu() {},
     useCallback: (callback) => callback,
   });
   vm.runInContext(stripTypeScriptTypes(`${handleSessionDeletedBody()}

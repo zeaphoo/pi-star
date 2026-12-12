@@ -278,7 +278,9 @@ test("a quiet page reads OK: no issue list, the meter's scale in its label, ever
   const text = visibleText(html);
   assert.doesNotMatch(text, /six connections|every 15s|timeout 10m|stale after/);
   assert.doesNotMatch(html, /<dl|<dt|debug-panel-footer/);
-  assert.match(html, /<span class="debug-panel-heading" title="Read-only: [^"]+">Debug<\/span>/);
+  // The panel's own name and close button belong to the bar menu shell, so this
+  // row carries the verdict and the copy action alone.
+  assert.doesNotMatch(html, /debug-panel-heading/);
   assert.match(html, /<button type="button" class="debug-panel-copy"[^>]*>Copy JSON<\/button>/);
   // No live region: a screen reader would read every change out.
   assert.doesNotMatch(html, /role="status"|aria-live/);
@@ -755,10 +757,14 @@ test("a tooltip holds the view still: the mouse on a titled element freezes what
 
 test("the Debug button only toggles its panel, left of the session stats", () => {
   const button = between(shellSource, "const renderDebugButton = (mobile: boolean) => {", "const renderDockButton");
-  assert.match(button, /onClick=\{\(\) => toggleTopPanel\("debug", mobile\)\}/);
+  // The button presses the bar's one menu stack: a sheet that replaces whatever
+  // panel was open, and closes again on the same press.
+  assert.match(button, /onClick=\{\(event\) => toggleTopPanel\(sheetSpec\("debug", event\.currentTarget\), mobile\)\}/);
   assert.doesNotMatch(button, /handleSystemInfoToggle|sendAgentCommand|fetch\(|setSessionKey|loadSession|systemInfoLoaderRef/);
   assert.match(button, /aria-label=\{translate\("debug\.title"\)\}/);
-  assert.match(button, /aria-pressed=\{open\}/);
+  // A menu trigger says so with `aria-expanded`, not with a pressed toggle.
+  assert.match(button, /aria-expanded=\{open\}/);
+  assert.match(button, /data-bar-menu-trigger="debug"/);
   assert.match(button, /data-mobile-toolbar-action=\{mobile \? "debug" : undefined\}/);
   assert.match(button, /if \(!showChat\) return null;/);
   assert.notEqual(enLocale.messages["debug.title"], enLocale.messages["session.title"], "e2e finds the stats button by its own name");
@@ -786,7 +792,9 @@ test("Escape with focus in the panel gives it back to the Debug button, after th
   const button = between(shellSource, "const renderDebugButton = (mobile: boolean) => {", "const renderDockButton");
   assert.match(button, /<button\s+ref=\{debugButtonRef\}/);
   const close = between(shellSource, "const closeDebugPanel = useCallback(", "}, []);");
-  assert.match(close, /\(restoreFocus: boolean\) => \{\s*setActiveTopPanel\(\(panel\) => panel === "debug" \? null : panel\);\s*if \(restoreFocus\) requestAnimationFrame\(\(\) => focusIfLost\(document, debugButtonRef\.current\)\);/);
+  // The close only ever closes the debug menu: another panel that took its
+  // place stays, and the button that opened it takes the focus back.
+  assert.match(close, /\(restoreFocus: boolean\) => \{\s*barMenu\.closeIf\("debug"\);\s*if \(restoreFocus\) requestAnimationFrame\(\(\) => focusIfLost\(document, debugButtonRef\.current\)\);/);
   assert.match(shellSource, /import \{ focusIfLost \} from "@\/lib\/stacked-dialog";/);
   assert.match(shellSource, /onClose=\{closeDebugPanel\}/);
 
@@ -825,12 +833,12 @@ test("AppShell keeps the chat's reader in a ref and the panel open across sessio
   const closers = [["handleCwdChange", "handleSelectSession"], ["handleSelectSession", "handleNewSession"], ["handleNewSession", "hydrateSelectedSession"]];
   for (const [name, next] of closers) {
     const body = between(shellSource, `const ${name} = useCallback`, `const ${next} = useCallback`);
-    assert.match(body, /setActiveTopPanel\(\(panel\) => panel === "debug" \? panel : null\);/, name);
-    assert.doesNotMatch(body, /setActiveTopPanel\(null\)/, name);
+    assert.match(body, /barMenu\.closeExcept\("debug"\);/, name);
+    assert.doesNotMatch(body, /closeBarMenu\(\)/, name);
   }
   // handleSessionDeleted is the last of them: what follows is a declaration,
   // not another callback, so it ends at the composer's comment.
   const deleted = between(shellSource, "const handleSessionDeleted = useCallback", "// Show chat area if a session is selected");
-  assert.match(deleted, /setActiveTopPanel\(\(panel\) => panel === "debug" \? panel : null\);/);
-  assert.doesNotMatch(deleted, /setActiveTopPanel\(null\)/);
+  assert.match(deleted, /barMenu\.closeExcept\("debug"\);/);
+  assert.doesNotMatch(deleted, /closeBarMenu\(\)/);
 });
