@@ -1646,6 +1646,13 @@ export function AppShell() {
     setRefreshKey((k) => k + 1);
   }, [handleSelectSession, handleSessionDeleted, sessionCatalog]);
 
+  // Opening the artifacts pane from a turn's file block: the same reveal a
+  // chip or the top bar's artifacts button gives, without toggling it shut.
+  const openArtifactsPane = useCallback(() => {
+    setArtifactsOpen(true);
+    if (isMobile) setSidebarOpen(false);
+  }, [isMobile]);
+
   const handleOpenArtifactFile = useCallback((
     filePath: string,
     target?: FileLinkTarget,
@@ -1665,9 +1672,8 @@ export function AppShell() {
       }),
       activeTabId: tabId,
     }));
-    setArtifactsOpen(true);
-    if (isMobile) setSidebarOpen(false);
-  }, [artifactPaneKey, isMobile, selectedSession?.id, updateArtifactPane]);
+    openArtifactsPane();
+  }, [artifactPaneKey, openArtifactsPane, selectedSession?.id, updateArtifactPane]);
 
   /**
    * A turn chip opens the file in the artifacts pane with that turn's
@@ -1691,9 +1697,8 @@ export function AppShell() {
       }),
       activeTabId: tabId,
     }));
-    setArtifactsOpen(true);
-    if (isMobile) setSidebarOpen(false);
-  }, [artifactPaneKey, isMobile, updateArtifactPane]);
+    openArtifactsPane();
+  }, [artifactPaneKey, openArtifactsPane, updateArtifactPane]);
 
   /**
    * An entry moved or renamed on disk: the code view's tabs and the artifacts
@@ -3111,6 +3116,7 @@ export function AppShell() {
               onContextUsageChange={handleContextUsageChange}
                   onOpenFile={handleOpenArtifactFile}
                   onOpenTurnFile={handleOpenTurnFile}
+                  onOpenArtifacts={openArtifactsPane}
                   onOpenSession={handleOpenQuotedSession}
                   sessionChoices={sessionChoices}
                   missingWrittenPaths={missingArtifactPaths}

@@ -38,10 +38,13 @@ cwd; pi-star only commits and reads it.
 - `TurnChanges` is rendered where `TurnWrittenFiles` used to be. It fetches
   `GET /api/sessions/{id}/checkpoints/status?rev=<oid>`; while that request is
   unresolved it shows the written-file fallback (write/edit/apply_patch only).
+- Both render through `TurnFilesBlock`: a line closes the answer, then a
+  `Files changed` heading with the total and, where the transcript can reach it,
+  an `Artifacts` shortcut that opens the session pane without toggling it shut.
 - A chip opens a tab with `diffSource = { sessionId, oid }`. `FileViewer` then
   requests `/api/sessions/{id}/checkpoints/diff`, not `/api/git/diff`; the tab
   id includes the oid so two turns of the same file do not share a patch.
 - Deleted files keep their deletion patch; a turn's image opens the checkpoint
   blob route's before/after view, including added/deleted sides.
 
-Files: `crates/pi-star-core/src/checkpoints/fodelta.rs`, `crates/pi-star-core/src/checkpoints/store.rs`, `crates/pi-star-core/src/checkpoints/manager.rs`, `crates/pi-star-core/src/checkpoints/turns.rs`, `crates/pi-star/src/routes/checkpoints.rs`, `ui/src/components/TurnChanges.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/ChatWindow.tsx`
+Files: `crates/pi-star-core/src/checkpoints/fodelta.rs`, `crates/pi-star-core/src/checkpoints/store.rs`, `crates/pi-star-core/src/checkpoints/manager.rs`, `crates/pi-star-core/src/checkpoints/turns.rs`, `crates/pi-star/src/routes/checkpoints.rs`, `ui/src/components/TurnChanges.tsx`, `ui/src/components/TurnFiles.tsx`, `ui/src/components/TurnWrittenFiles.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/ChatWindow.tsx`

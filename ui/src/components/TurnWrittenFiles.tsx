@@ -4,23 +4,25 @@ import { useI18n } from "@/hooks/useI18n";
 import { getFileName } from "@/lib/file-paths";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import { FileIcon } from "./FileIcons";
+import { TurnFilesBlock } from "./TurnFiles";
 
 /**
  * Lists the files a turn actually wrote, as buttons that open each one in the
  * preview pane. Entries come from the turn's successful `write`/`edit` tool
  * calls — the reply text is never scanned for paths.
  */
-export function TurnWrittenFiles({ files, missingPaths, onOpenFile }: {
+export function TurnWrittenFiles({ files, missingPaths, onOpenFile, onOpenArtifacts }: {
   files: WrittenFile[];
   /** Files from this turn that no longer exist on disk. */
   missingPaths?: ReadonlySet<string>;
   onOpenFile?: (filePath: string) => void;
+  onOpenArtifacts?: () => void;
 }) {
   const { t } = useI18n();
   if (files.length === 0) return null;
 
   return (
-    <div aria-label={t("chat.filesWritten")} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 6 }}>
+    <TurnFilesBlock count={files.length} onOpenArtifacts={onOpenArtifacts}>
       {files.map(({ filePath }) => {
         const name = getFileName(filePath);
         const deleted = missingPaths?.has(filePath) ?? false;
@@ -55,6 +57,6 @@ export function TurnWrittenFiles({ files, missingPaths, onOpenFile }: {
           </button>
         );
       })}
-    </div>
+    </TurnFilesBlock>
   );
 }

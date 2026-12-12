@@ -33,6 +33,20 @@ test("renders nothing when no files were written", () => {
   assert.equal(render({ files: [], onOpenFile() {} }), "");
 });
 
+test("the files sit in a labelled block with an artifacts shortcut", () => {
+  const html = render({
+    files: [{ filePath: "/abs/out/report.html" }],
+    onOpenFile() {},
+    onOpenArtifacts() {},
+  });
+  assert.match(html, /Files changed/);
+  assert.match(html, /Artifacts/);
+  assert.match(html, /title="Show artifacts"/);
+
+  const withoutShortcut = render({ files: [{ filePath: "/abs/out/report.html" }], onOpenFile() {} });
+  assert.doesNotMatch(withoutShortcut, /title="Show artifacts"/);
+});
+
 test("a written file that no longer exists is marked deleted and disabled", () => {
   const html = render({
     files: [{ filePath: "/abs/out/report.html" }],

@@ -236,6 +236,8 @@ interface Props {
   /** The turn's checkpoint, when its commit is already recorded. */
   turnCheckpoint?: CheckpointDiffSource;
   onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
+  /** Open the session's artifacts pane from the turn's file block. */
+  onOpenArtifacts?: () => void;
   /** The whole turn's time, for a final answer with no process details to show it. */
   turnDurationMs?: number;
   onCompact?: () => void;
@@ -308,12 +310,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -359,6 +361,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.turnCheckpoint?.sessionId === next.turnCheckpoint?.sessionId
     && prev.turnCheckpoint?.oid === next.turnCheckpoint?.oid
     && prev.onOpenTurnFile === next.onOpenTurnFile
+    && prev.onOpenArtifacts === next.onOpenArtifacts
     && prev.turnDurationMs === next.turnDurationMs
     && prev.sessionId === next.sessionId
     && prev.onCompact === next.onCompact
@@ -759,6 +762,7 @@ function AssistantMessageView({
   writtenFiles,
   turnCheckpoint,
   onOpenTurnFile,
+  onOpenArtifacts,
   turnDurationMs,
   onCompact,
   isCompacting,
@@ -783,6 +787,7 @@ function AssistantMessageView({
   writtenFiles?: WrittenFile[];
   turnCheckpoint?: CheckpointDiffSource;
   onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
+  onOpenArtifacts?: () => void;
   turnDurationMs?: number;
   onCompact?: () => void;
   isCompacting?: boolean;
@@ -1053,9 +1058,10 @@ function AssistantMessageView({
           fallbackFiles={writtenFiles}
           missingPaths={missingWrittenPaths}
           onOpenTurnFile={onOpenTurnFile}
+          onOpenArtifacts={onOpenArtifacts}
         />
       ) : writtenFiles && writtenFiles.length > 0 ? (
-        <TurnWrittenFiles files={writtenFiles} missingPaths={missingWrittenPaths} onOpenFile={onOpenFile} />
+        <TurnWrittenFiles files={writtenFiles} missingPaths={missingWrittenPaths} onOpenFile={onOpenFile} onOpenArtifacts={onOpenArtifacts} />
       ) : null}
 
       <div style={{

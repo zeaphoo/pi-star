@@ -22,6 +22,7 @@
 ### Changed
 
 - **Bundled pi 1.9.1** — the agent runtime inside the desktop app moves to pi 1.9.1, with its newer model catalog and upstream fixes: Google AI Ultra plan models, more Bedrock and Baseten entries, and the retired OpenRouter/OpenCode rows gone. The session format, RPC surface and extension API this app uses are unchanged, and the prompt now names the model it is sent to in both engines.
+- **A clearer end to a turn** — the files a turn changed now sit under a `Files changed` heading with their count and, when available, an `Artifacts` shortcut, so the output of a finished answer is easy to spot and reopen; the chips themselves behave as before.
 - **A shorter sidebar footer** — the Skills button is gone from the bottom of the sidebar; Skills keeps its own tab in Settings, beside Models, Agents, Plugins and MCP.
 - **A sub-agent runs on its parent's model** — a child whose profile and call name no model now runs on the model and thinking level its parent is using, and a `provider/model:level` reference carries that level. Before, it fell back to the configured default, so a session switched to another model delegated to a different one.
 - **A read-only session cannot delegate a write** — a session whose tools can only read refuses a sub-agent whose profile gives it `bash`, `powershell`, `edit` or `write`, so the restriction cannot be handed off; `explore` and `plan` still run, and so does any child of a session that may write.
@@ -62,6 +63,7 @@
 **变更**
 
 - **内置 pi 1.9.1**：桌面版内置的 agent 运行时升级到 pi 1.9.1，带来更新的模型目录与上游修复：新增 Google AI Ultra 套餐模型、更多 Bedrock 与 Baseten 条目，已下线的 OpenRouter/OpenCode 条目移除。本应用用到的会话格式、RPC 接口与扩展 API 均未变动；两个引擎的提示现在都会点名所用的模型。
+- **更明显的本轮产出**：每轮改动的文件现在放在「改动的文件」标题和数量下面，并带有「产出物」快捷入口，回答结束后更容易看到并打开；文件按钮本身的行为不变。
 - **更短的侧栏底部**：侧栏底部去掉了「技能」按钮；「技能」仍在设置里的分区标签中，与「模型」「子代理」「插件」「MCP」并列。
 - **子代理跑在父会话的模型上**：profile 和调用都没指定模型时，子代理现在用父会话当前的模型和思考等级，`provider/model:level` 这种写法会把等级一起带上。此前它会退回配置里的默认模型，于是切到别的模型的会话会派给另一个模型。
 - **只读会话不能派出写操作**：只能读的会话（工具只有读的）会拒绝工具能写的子代理，限制不会被转交出去；`explore`、`plan` 依然可用，能写的会话派任何子代理也照旧。

@@ -6,6 +6,7 @@ import { getFileName } from "@/lib/file-paths";
 import type { CheckpointDiffSource, GitFileStatus } from "@/lib/git-types";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import { FileIcon } from "./FileIcons";
+import { TurnFilesBlock } from "./TurnFiles";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 
 const cache = new Map<string, GitFileStatus[]>();
@@ -29,12 +30,14 @@ export function TurnChanges({
   fallbackFiles,
   missingPaths,
   onOpenTurnFile,
+  onOpenArtifacts,
 }: {
   sessionId: string;
   oid: string;
   fallbackFiles?: WrittenFile[];
   missingPaths?: ReadonlySet<string>;
   onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
+  onOpenArtifacts?: () => void;
 }) {
   const { t } = useI18n();
   const key = `${sessionId}:${oid}`;
@@ -72,18 +75,18 @@ export function TurnChanges({
   }, [key, oid, sessionId]);
 
   if ((files === null && !failed) || (failed && fallbackFiles && fallbackFiles.length > 0)) {
-    return <TurnWrittenFiles files={fallbackFiles ?? []} missingPaths={missingPaths} onOpenFile={(filePath) => onOpenTurnFile?.(filePath, { sessionId, oid })} />;
+    return <TurnWrittenFiles files={fallbackFiles ?? []} missingPaths={missingPaths} onOpenFile={(filePath) => onOpenTurnFile?.(filePath, { sessionId, oid })} onOpenArtifacts={onOpenArtifacts} />;
   }
   if (!files || files.length === 0) {
     if (fallbackFiles && fallbackFiles.length > 0) {
-      return <TurnWrittenFiles files={fallbackFiles} missingPaths={missingPaths} onOpenFile={(filePath) => onOpenTurnFile?.(filePath, { sessionId, oid })} />;
+      return <TurnWrittenFiles files={fallbackFiles} missingPaths={missingPaths} onOpenFile={(filePath) => onOpenTurnFile?.(filePath, { sessionId, oid })} onOpenArtifacts={onOpenArtifacts} />;
     }
     return null;
   }
 
   const shown = expanded ? files : files.slice(0, MAX_CHIPS);
   return (
-    <div aria-label={t("chat.filesWritten")} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 6 }}>
+    <TurnFilesBlock count={files.length} onOpenArtifacts={onOpenArtifacts}>
       {shown.map((file) => {
         const name = getFileName(file.filePath);
         const color = STATUS_COLOR[file.status] ?? "var(--warning)";
@@ -125,6 +128,6 @@ export function TurnChanges({
           {t("chat.moreFiles", { count: files.length - shown.length })}
         </button>
       )}
-    </div>
+    </TurnFilesBlock>
   );
 }
