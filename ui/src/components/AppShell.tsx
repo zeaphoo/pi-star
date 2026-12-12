@@ -127,7 +127,7 @@ import { cacheHitRate, contextUsageColor } from "@/lib/session-metrics";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import { PRESET_READ_ONLY, type ToolEntry } from "@/lib/tool-presets";
 import { getAgentsBadge, getSessionFamily, isHiddenRelation } from "@/lib/session-family";
-import { getLastSettingsSection, settingsSectionRequiresProject, type SettingsSection } from "@/lib/settings-navigation";
+import { settingsSectionRequiresProject, type SettingsSection } from "@/lib/settings-navigation";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { findMissingArtifacts, loadSessionArtifacts, mergeSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
 import type { MessageKey } from "@/lib/i18n/types";
@@ -357,7 +357,8 @@ export function AppShell() {
   }, []);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
-  // The plain Settings button opens a phone's Settings on its list of sections; shortcuts open theirs.
+  // The plain Settings button opens Settings on General (a phone on its list of
+  // sections); the section buttons and shortcuts open their own.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
@@ -2023,7 +2024,6 @@ export function AppShell() {
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
         {([
           ["models", translate("common.models")],
-          ["skills", translate("common.skills")],
         ] as const).map(([section, label]) => {
           const disabled = settingsSectionRequiresProject(section) && !projectTrustCwd;
           return (
@@ -2053,7 +2053,7 @@ export function AppShell() {
           type="button"
           onClick={() => {
             setSettingsOpenAtHome(true);
-            setSettingsSection(getLastSettingsSection(projectTrustCwd));
+            setSettingsSection("general");
           }}
           title={translate("common.settings")}
           aria-label={translate("common.settings")}

@@ -13,6 +13,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
 import { hasNonEmptySelection } from "@/lib/context-menu/policy.js";
 import { messageMarkdown } from "@/lib/context-menu/message-menu.js";
+import { stripImageNotes, stripImageNotesFromMessage } from "@/lib/image-notes";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { stripAnsi } from "@/lib/ansi";
@@ -389,14 +390,14 @@ function UserMessageView({ message, cwd, onOpenFile, onOpenSession, entryId, for
   // Session files can hold `\r\n` or lone `\r` line endings (#680). Chrome renders
   // a lone `\r` as a space even in the pre-wrap command-args and raw-text views.
   // Copy uses this text too; the session file keeps the original endings.
-  const content = (
+  const content = stripImageNotes((
     typeof message.content === "string"
       ? message.content
       : message.content
           .filter((b): b is TextContent => b.type === "text")
           .map((b) => b.text)
           .join("\n")
-  ).replace(/\r\n?/g, "\n");
+  ).replace(/\r\n?/g, "\n"));
 
   const imageBlocks: ImageContent[] =
     typeof message.content === "string"
@@ -415,7 +416,12 @@ function UserMessageView({ message, cwd, onOpenFile, onOpenSession, entryId, for
   const time = formatTime(message.timestamp);
   const canFork = !!(forkEntryId ?? entryId) && !!onFork;
   const copyTarget = commandText ?? content;
-  const editTarget = commandText ? replaceUserMessageText(message, commandText) : message;
+  // The generated image notes are part of the stored message so the model can
+  // map coordinates; a resend must not carry them again, and the editor shows
+  // the words the reader wrote.
+  const editTarget = stripImageNotesFromMessage(
+    commandText ? replaceUserMessageText(message, commandText) : message,
+  );
 
   const imageBlocksNode = imageBlocks.length > 0 && (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: content ? 8 : 0 }}>
@@ -460,7 +466,7 @@ function UserMessageView({ message, cwd, onOpenFile, onOpenSession, entryId, for
     event.preventDefault();
     event.stopPropagation();
     const items = [{ id: "copy", label: t("i18n.copy"), onSelect: copyContent }];
-    const markdown = messageMarkdown(message);
+    const markdown = stripImageNotes(messageMarkdown(message));
     if (markdown && markdown !== copyTarget) {
       items.push({ id: "copy-markdown", label: t("menu.copyMarkdown"), onSelect: () => { void copyText(markdown); } });
     }

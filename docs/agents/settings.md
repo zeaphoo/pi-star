@@ -13,6 +13,10 @@ what a route answered, and a route is the only place that reads or writes a file
 - Settings keeps every visited section mounted (hidden), so its state survives a
   section switch; a section whose answer depends on project trust reloads **in
   place** when that trust changes, rather than remounting and dropping a draft.
+- The sidebar footer carries **Models** and **Settings** only; Skills, Agents,
+  Plugins and MCP are section tabs inside Settings. The plain **Settings** button
+  opens **General**, the Models button opens Models, and a shortcut such as
+  `/mcp` opens MCP. A phone's plain button opens the list of sections instead.
 - Escape closes the sheet; a dialog above it takes Escape first (capture phase,
   marked handled), so one Escape closes one thing.
 - The version line at the bottom of the sidebar reads `GET /api/health` when the

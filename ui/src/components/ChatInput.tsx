@@ -614,7 +614,16 @@ function revokeImagePreview(image: AttachedImage): void {
   }
 }
 
-function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: string }) {
+type QueuedMessageKind = "steer" | "follow-up";
+
+/** The queued row's badge names the kind in the reader's own language. */
+const QUEUED_MESSAGE_LABEL_KEYS: Record<QueuedMessageKind, MessageKey> = {
+  steer: "chat.steer",
+  "follow-up": "chat.followUp",
+};
+
+function QueuedMessageRow({ kind, text }: { kind: QueuedMessageKind; text: string }) {
+  const { t } = useI18n();
   return (
     <div
       title={text}
@@ -639,7 +648,7 @@ function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: s
           color: kind === "steer" ? "var(--accent)" : "var(--text-dim)",
         }}
       >
-        {kind}
+        {t(QUEUED_MESSAGE_LABEL_KEYS[kind])}
       </span>
       <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
     </div>

@@ -22,6 +22,7 @@
 ### Changed
 
 - **Bundled pi 1.9.1** — the agent runtime inside the desktop app moves to pi 1.9.1, with its newer model catalog and upstream fixes: Google AI Ultra plan models, more Bedrock and Baseten entries, and the retired OpenRouter/OpenCode rows gone. The session format, RPC surface and extension API this app uses are unchanged, and the prompt now names the model it is sent to in both engines.
+- **A shorter sidebar footer** — the Skills button is gone from the bottom of the sidebar; Skills keeps its own tab in Settings, beside Models, Agents, Plugins and MCP.
 - **A sub-agent runs on its parent's model** — a child whose profile and call name no model now runs on the model and thinking level its parent is using, and a `provider/model:level` reference carries that level. Before, it fell back to the configured default, so a session switched to another model delegated to a different one.
 - **A read-only session cannot delegate a write** — a session whose tools can only read refuses a sub-agent whose profile gives it `bash`, `powershell`, `edit` or `write`, so the restriction cannot be handed off; `explore` and `plan` still run, and so does any child of a session that may write.
 - **Kept file tabs** — the three files shown most recently in the code view and the artifacts pane keep their viewer mounted while another tab is on screen, so going back is instant and a large file is not read again. Files that play (audio and video) are never kept, and a hidden viewer stops watching its file until it is shown again.
@@ -35,6 +36,9 @@
 ### Fixed
 
 - **The version line reports what is running** — Settings reads pi-star's version and the pi it finds on disk from the server (`/api/health`) instead of the constants injected when the bundle or dev server was built, so a dev server started before a release, or a runtime restaged under a running binary, no longer shows the numbers it booted with.
+- **Settings opens on General** — the sidebar's Settings button now opens the General section instead of whichever section was looked at last; Models and a shortcut such as `/mcp` still open their own section.
+- **Translated queued-message badges** — a queued message's badge now reads Steer or Follow-up in the interface's language instead of always showing the internal English word.
+- **Image notes stay out of the transcript** — the generated lines that tell the model how a resized or converted image maps to its original (`[Image: original …]`) no longer show under the user's message, and editing or copying the message leaves them out; the image itself is shown instead, while the model still receives the notes.
 - **One tab per file on Windows** — a file opened from the changed-files list and from the tree no longer becomes two tabs written with different separators, and a rename or move in the tree now carries both.
 - **The TUI's cursor marker** — an extension widget's text no longer shows the marker pi's terminal uses for the cursor cell.
 - **A queued sub-agent's state** — the Agents panel and a sub-agent's report now say "Queued" instead of showing the message's internal key, and the trace rail's tooltip says how many events a slot holds.
@@ -58,6 +62,7 @@
 **变更**
 
 - **内置 pi 1.9.1**：桌面版内置的 agent 运行时升级到 pi 1.9.1，带来更新的模型目录与上游修复：新增 Google AI Ultra 套餐模型、更多 Bedrock 与 Baseten 条目，已下线的 OpenRouter/OpenCode 条目移除。本应用用到的会话格式、RPC 接口与扩展 API 均未变动；两个引擎的提示现在都会点名所用的模型。
+- **更短的侧栏底部**：侧栏底部去掉了「技能」按钮；「技能」仍在设置里的分区标签中，与「模型」「子代理」「插件」「MCP」并列。
 - **子代理跑在父会话的模型上**：profile 和调用都没指定模型时，子代理现在用父会话当前的模型和思考等级，`provider/model:level` 这种写法会把等级一起带上。此前它会退回配置里的默认模型，于是切到别的模型的会话会派给另一个模型。
 - **只读会话不能派出写操作**：只能读的会话（工具只有读的）会拒绝工具能写的子代理，限制不会被转交出去；`explore`、`plan` 依然可用，能写的会话派任何子代理也照旧。
 - **保留文件标签**：代码视图和文件面板里最近显示的三个文件，切走后视图仍然挂在后台，切回来是瞬间的，大文件不会重读一遍。音频、视频这类会播放的文件不保留；被隐藏的标签也不再监听文件变化，直到它重新显示。
@@ -71,6 +76,9 @@
 **修复**
 
 - **版本行显示实际运行的版本**：设置页改为从服务端（`/api/health`）读取 pi-star 的版本和它实际在磁盘上找到的 pi，不再用打包或 dev server 启动时注入的常量，因此比发布更早启动的 dev server、或在运行中重新 staging 的 runtime，都不会再显示启动时的旧数字。
+- **设置打开时进入「常规」**：侧栏的「设置」按钮现在固定打开「常规」，不再回到上次看过的分区；「模型」和 `/mcp` 之类的快捷入口仍打开各自的分区。
+- **排队消息的标签已翻译**：排队消息前的标签现在按界面语言显示「引导」或「后续消息」，不再固定显示英文。
+- **图片提示不再出现在对话里**：模型用来把缩放或转换后的图片对回原图的提示（`[Image: original …]`）不再显示在用户消息下面，编辑或复制消息时也不会带上；图片本身照常显示，模型仍会收到这些提示。
 - **Windows 上一个文件一个标签**：从变更列表和从文件树打开同一个文件，不会因为分隔符不同变成两个标签；在树里重命名或移动后，两个都能跟上。
 - **终端的游标标记**：扩展 widget 的文字里不再出现 pi 终端用来表示光标所在格的那个标记。
 - **排队中的子代理状态**：Agents 面板和子代理报告现在显示「排队中」，不再露出文案的内部 key；轨迹侧边栏的提示会说明一个格子包含多少事件。
