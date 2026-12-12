@@ -2230,6 +2230,8 @@ export const ruLocale = {
     "git.loadDiffFailed": "Не удалось загрузить diff",
     "git.loadHistoryFailed": "Не удалось загрузить историю",
     "git.loadCommitFailed": "Не удалось загрузить коммит",
+    "git.loadCommitRangeFailed": "Не удалось загрузить выбранные коммиты",
+    "git.commitsSelected": "коммитов: {count}",
     "code.files": "Файлы",
     "code.showTree": "Показать дерево файлов",
     "code.hideTree": "Скрыть дерево файлов",

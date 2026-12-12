@@ -3,7 +3,13 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-const { emptyGitWorkspace, loadGitWorkspaces, saveGitWorkspace } = await jiti.import("./git-workspace.ts");
+const {
+  commitSelectionRange,
+  emptyGitWorkspace,
+  historySelectionKey,
+  loadGitWorkspaces,
+  saveGitWorkspace,
+} = await jiti.import("./git-workspace.ts");
 
 function installStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -36,7 +42,7 @@ test("a workspace round-trips by project key", () => {
     tab: "history",
     selectedFilePath: "src/app.ts",
     selectedFileScope: "staged",
-    selectedCommitSha: "abc1234",
+    selectedCommitShas: ["def5678", "abc1234"],
     selectedCommitFilePath: "src/app.ts",
   };
   saveGitWorkspace("/repo", state);
@@ -59,7 +65,32 @@ test("malformed tab and scope values fall back to the defaults", () => {
     tab: "changes",
     selectedFilePath: null,
     selectedFileScope: "all",
-    selectedCommitSha: null,
+    selectedCommitShas: [],
     selectedCommitFilePath: null,
   });
+});
+
+test("an older workspace's single commit becomes a one-commit selection", () => {
+  installStorage({
+    "pi-star:git-workspaces:v1": JSON.stringify({
+      "/repo": { selectedCommitSha: "abc1234", selectedCommitFilePath: "src/app.ts" },
+    }),
+  });
+  const state = loadGitWorkspaces()["/repo"];
+  assert.deepEqual(state.selectedCommitShas, ["abc1234"]);
+  assert.equal(state.selectedCommitFilePath, "src/app.ts");
+});
+
+test("a history selection is one sha, or the run's two ends", () => {
+  assert.equal(historySelectionKey([]), "");
+  assert.equal(historySelectionKey(["a1"]), "a1");
+  assert.equal(historySelectionKey(["new", "mid", "old"]), "old..new");
+});
+
+test("a Shift-click selects the commits between its anchor and the click", () => {
+  const commits = ["a", "b", "c", "d"].map((sha) => ({ sha }));
+  assert.deepEqual(commitSelectionRange(commits, "a", "c"), ["a", "b", "c"]);
+  assert.deepEqual(commitSelectionRange(commits, "c", "a"), ["a", "b", "c"], "either direction");
+  assert.deepEqual(commitSelectionRange(commits, null, "b"), ["b"]);
+  assert.deepEqual(commitSelectionRange(commits, "gone", "b"), ["b"]);
 });

@@ -910,6 +910,22 @@ pub struct GitCommitDetail {
     pub files: Vec<GitCommitFile>,
 }
 
+/// The net change of a run of commits: everything from the oldest selected
+/// commit's first parent (the empty tree when that commit is a root) to the
+/// newest selected commit.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitRangeDetail {
+    pub oldest: String,
+    pub newest: String,
+    /// The oldest commit's first parent; `None` when the range starts at a root
+    /// commit and therefore at the empty tree.
+    pub base: Option<String>,
+    pub additions: u64,
+    pub deletions: u64,
+    pub files: Vec<GitCommitFile>,
+}
+
 #[derive(Debug, Default)]
 struct PorcelainV2 {
     branch: Option<String>,
@@ -1268,7 +1284,7 @@ fn safe_repo_relative(path: &str) -> Option<PathBuf> {
 }
 
 fn commit_files(root: &Path, sha: &str) -> Vec<GitCommitFile> {
-    let Ok(status_text) = git_text(
+    diff_files(
         root,
         &[
             "show".to_string(),
@@ -1278,7 +1294,22 @@ fn commit_files(root: &Path, sha: &str) -> Vec<GitCommitFile> {
             "--find-renames".to_string(),
             sha.to_string(),
         ],
-    ) else {
+        &[
+            "show".to_string(),
+            "--format=".to_string(),
+            "--numstat".to_string(),
+            "-z".to_string(),
+            "--find-renames".to_string(),
+            sha.to_string(),
+        ],
+    )
+}
+
+/// The files a two-tree diff touches. `git diff` names a range's net change
+/// while `git show` names one commit's change; both answer with the same
+/// `--name-status`/`--numstat` records, so they share this parser.
+fn diff_files(root: &Path, status_args: &[String], numstat_args: &[String]) -> Vec<GitCommitFile> {
+    let Ok(status_text) = git_text(root, status_args) else {
         return Vec::new();
     };
     let mut entries: Vec<(String, Option<String>, String)> = Vec::new();
@@ -1307,17 +1338,7 @@ fn commit_files(root: &Path, sha: &str) -> Vec<GitCommitFile> {
     }
 
     let mut stats: HashMap<String, (u64, u64, bool)> = HashMap::new();
-    if let Ok(numstat_text) = git_text(
-        root,
-        &[
-            "show".to_string(),
-            "--format=".to_string(),
-            "--numstat".to_string(),
-            "-z".to_string(),
-            "--find-renames".to_string(),
-            sha.to_string(),
-        ],
-    ) {
+    if let Ok(numstat_text) = git_text(root, numstat_args) {
         let mut records = numstat_text.split('\0');
         while let Some(record) = records.next() {
             if record.is_empty() {
@@ -1361,6 +1382,71 @@ fn commit_files(root: &Path, sha: &str) -> Vec<GitCommitFile> {
             }
         })
         .collect()
+}
+
+/// The commit's first parent, or `None` when it is a root commit.
+fn first_parent(root: &Path, sha: &str) -> Option<String> {
+    let text = git_text(
+        root,
+        &[
+            "rev-parse".to_string(),
+            "--verify".to_string(),
+            "-q".to_string(),
+            format!("{sha}^1"),
+        ],
+    )
+    .ok()?;
+    let parent = text.lines().next()?.trim().to_string();
+    (!parent.is_empty()).then_some(parent)
+}
+
+/// The hash of Git's empty tree. `hash-object` reads nothing from its closed
+/// stdin and answers with it without writing an object, which keeps SHA-1 and
+/// SHA-256 repositories working without hard-coding either hash.
+fn empty_tree(root: &Path) -> Option<String> {
+    let text = git_text(
+        root,
+        &[
+            "hash-object".to_string(),
+            "-t".to_string(),
+            "tree".to_string(),
+            "--stdin".to_string(),
+        ],
+    )
+    .ok()?;
+    let tree = text.trim().to_string();
+    (tree.len() == 40 || tree.len() == 64).then_some(tree)
+}
+
+/// The files a run of commits changed, from the oldest commit's first parent
+/// to the newest commit.
+fn range_files(root: &Path, base: Option<&str>, newest: &str) -> Vec<GitCommitFile> {
+    let base = match base {
+        Some(base) => base.to_string(),
+        None => match empty_tree(root) {
+            Some(tree) => tree,
+            None => return Vec::new(),
+        },
+    };
+    diff_files(
+        root,
+        &[
+            "diff".to_string(),
+            "--name-status".to_string(),
+            "-z".to_string(),
+            "--find-renames".to_string(),
+            base.clone(),
+            newest.to_string(),
+        ],
+        &[
+            "diff".to_string(),
+            "--numstat".to_string(),
+            "-z".to_string(),
+            "--find-renames".to_string(),
+            base,
+            newest.to_string(),
+        ],
+    )
 }
 
 pub fn commit_detail(cwd: &Path, sha: &str) -> Option<GitCommitDetail> {
@@ -1408,6 +1494,65 @@ pub fn commit_detail(cwd: &Path, sha: &str) -> Option<GitCommitDetail> {
         deletions,
         files,
     })
+}
+
+pub fn commit_range_detail(cwd: &Path, oldest: &str, newest: &str) -> Option<GitCommitRangeDetail> {
+    if !valid_commit_sha(oldest) || !valid_commit_sha(newest) {
+        return None;
+    }
+    let root = repository_root(cwd)?;
+    let base = first_parent(&root, oldest);
+    let files = range_files(&root, base.as_deref(), newest);
+    let additions = files.iter().map(|file| file.additions).sum();
+    let deletions = files.iter().map(|file| file.deletions).sum();
+    Some(GitCommitRangeDetail {
+        oldest: oldest.to_string(),
+        newest: newest.to_string(),
+        base,
+        additions,
+        deletions,
+        files,
+    })
+}
+
+pub fn commit_range_diff_with_context_and_whitespace(
+    cwd: &Path,
+    oldest: &str,
+    newest: &str,
+    path: &str,
+    old_path: Option<&str>,
+    context: u32,
+    ignore_whitespace: bool,
+) -> Option<String> {
+    if !valid_commit_sha(oldest) || !valid_commit_sha(newest) {
+        return None;
+    }
+    let root = repository_root(cwd)?;
+    let base = first_parent(&root, oldest).or_else(|| empty_tree(&root))?;
+    let path = safe_repo_relative(path)?;
+    let mut paths = vec![path];
+    if let Some(old_path) = old_path.and_then(safe_repo_relative) {
+        paths.push(old_path);
+    }
+    let mut args = vec![
+        "diff".to_string(),
+        "--no-color".to_string(),
+        "--no-ext-diff".to_string(),
+        "--patch".to_string(),
+        "--find-renames".to_string(),
+        format!("--unified={}", context.min(500)),
+    ];
+    if ignore_whitespace {
+        args.push("--ignore-all-space".to_string());
+    }
+    args.extend([base, newest.to_string(), "--".to_string()]);
+    args.extend(
+        paths
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned()),
+    );
+    let patch = git_text(&root, &args).ok()?;
+    (!patch.trim().is_empty()).then_some(patch)
 }
 
 pub fn commit_diff(cwd: &Path, sha: &str, path: &str, old_path: Option<&str>) -> Option<String> {
@@ -1624,6 +1769,78 @@ mod tests {
         let ignored = diff_scoped_with_origin_and_whitespace(repo, &file, None, "all", 3, true);
         assert_eq!(ignored.kind, "no_changes");
         assert!(ignored.patch.is_none());
+    }
+
+    #[test]
+    fn a_run_of_commits_diffs_from_the_oldest_parent() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        init_repo(repo);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(repo, &["add", "a.txt"]);
+        git(repo, &["commit", "-qm", "first"]);
+        let first = git_text(repo, &["rev-parse".into(), "HEAD".into()])
+            .unwrap()
+            .trim()
+            .to_string();
+
+        std::fs::write(repo.join("a.txt"), "two\n").unwrap();
+        git(repo, &["commit", "-qam", "second"]);
+        let second = git_text(repo, &["rev-parse".into(), "HEAD".into()])
+            .unwrap()
+            .trim()
+            .to_string();
+
+        std::fs::write(repo.join("b.txt"), "new\n").unwrap();
+        git(repo, &["add", "b.txt"]);
+        git(repo, &["commit", "-qm", "third"]);
+        let third = git_text(repo, &["rev-parse".into(), "HEAD".into()])
+            .unwrap()
+            .trim()
+            .to_string();
+
+        // `second..third` is read from first's own tree, not from second's
+        // parent alone: both commits' changes arrive as one net diff.
+        let range = commit_range_detail(repo, &second, &third).expect("range detail");
+        assert_eq!(range.base.as_deref(), Some(first.as_str()));
+        assert!(
+            range
+                .files
+                .iter()
+                .any(|file| file.path == "a.txt" && file.status == "modified")
+        );
+        assert!(
+            range
+                .files
+                .iter()
+                .any(|file| file.path == "b.txt" && file.status == "added")
+        );
+        let patch = commit_range_diff_with_context_and_whitespace(
+            repo, &second, &third, "a.txt", None, 3, false,
+        )
+        .expect("range patch");
+        assert!(
+            patch.contains("-one"),
+            "the older commit's edit is in the range"
+        );
+        assert!(patch.contains("+two"));
+
+        // A range that starts at the root commit compares the whole tree with
+        // the empty tree, so the root's own file reads as added.
+        let root_range = commit_range_detail(repo, &first, &third).expect("root range");
+        assert!(root_range.base.is_none());
+        assert!(
+            root_range
+                .files
+                .iter()
+                .any(|file| file.path == "a.txt" && file.status == "added")
+        );
+        let root_patch = commit_range_diff_with_context_and_whitespace(
+            repo, &first, &third, "a.txt", None, 3, false,
+        )
+        .expect("root range patch");
+        assert!(root_patch.contains("+two"));
+        assert!(root_patch.contains("/dev/null"));
     }
 
     #[test]

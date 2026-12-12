@@ -21,7 +21,8 @@ export interface DiffTab {
   kind: GitTab;
   path: string;
   scope: DiffTabScope;
-  sha: string | null;
+  /** History only: the commits it was opened from, newest first. */
+  shas: string[];
   /** The file as the rail names it: its path, or `old → new` when renamed. */
   label: string;
   /** Opened by a single click: the next single click replaces it. */
@@ -32,8 +33,8 @@ export function changesTabKey(path: string): string {
   return `changes:${path}`;
 }
 
-export function historyTabKey(sha: string, path: string): string {
-  return `history:${sha}:${path}`;
+export function historyTabKey(selection: string, path: string): string {
+  return `history:${selection}:${path}`;
 }
 
 /** The file's own name, which is what a tab is wide enough to show. */

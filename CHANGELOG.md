@@ -17,6 +17,7 @@
 - **Deleting a finished sub-agent** — a settled row in the Agents panel has Delete, with the sidebar's confirmation; a run still in progress has none, since its session file is what the run writes. The chat showing it goes back to the parent and its transcript tab closes.
 - **Stopping a sub-agent** — the model has `stop_subagent`, so it can end a queued or running child it started instead of waiting it out: the child stops the way its own Stop does, no completion report follows, and the session stays for `resume`.
 - **Resuming a sub-agent** — `Agent` takes `resume`, continuing a settled child on its own session, profile, model and context with a new task. Two resumes of one child cannot both prompt it: the first claims it and the second is told it is already running.
+- **Multi-commit diffs** — hold Shift in History to select a run of commits and read their combined change: the file list and every patch span from the oldest selected commit's parent to the newest selected commit, so a range that starts at the root shows the whole tree as added.
 
 ### Changed
 
@@ -51,6 +52,7 @@
 - **删除已结束的子代理**：Agents 面板里已结束的子代理行有「删除」，沿用侧栏的确认；仍在运行的行没有，因为运行的正是那个会话文件。正在查看它的对话会退回父会话，它的记录标签也会关掉。
 - **停止子代理**：模型多了 `stop_subagent`，可以结束自己启动的排队中或运行中的子代理，而不必干等：子代理按它自己的「停止」结束，之后不会再补一条完成报告，会话保留以便 `resume` 继续。
 - **继续子代理**：`Agent` 新增 `resume`，在已结束的子代理自己的会话、profile、模型和上下文上继续一个新任务。同一个子代理被并行 resume 两次时只有一次生效，另一次会被告知它已在运行。
+- **多个提交的合并 diff**：在历史记录里按住 Shift 可以选择一段连续的提交，把它们作为一个整体查看：文件列表和每个补丁都从最旧所选提交的父提交一直到最新所选提交；如果这段从根提交开始，则整棵树都按新增显示。
 - **韩语与俄语界面**：界面现在也支持 한국어 和 Русский：语言列表里可以选，首次运行会跟随浏览器语言，已保存的选择在重新加载后保留。两个产品共有的文案沿用 Pi Web 的翻译，其余为本次新增。
 
 **变更**

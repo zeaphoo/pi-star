@@ -105,6 +105,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/git/history", get(routes::git::history))
         .route("/git/commit", get(routes::git::commit))
         .route("/git/commit-diff", get(routes::git::commit_diff))
+        .route("/git/commit-range", get(routes::git::commit_range))
+        .route(
+            "/git/commit-range-diff",
+            get(routes::git::commit_range_diff),
+        )
         .route(
             "/worktrees",
             get(routes::git::worktrees)

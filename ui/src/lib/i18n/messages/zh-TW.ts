@@ -2230,6 +2230,8 @@ export const zhTWLocale = {
     "git.loadDiffFailed": "載入變更失敗",
     "git.loadHistoryFailed": "載入歷史失敗",
     "git.loadCommitFailed": "載入提交失敗",
+    "git.loadCommitRangeFailed": "載入所選提交失敗",
+    "git.commitsSelected": "{count} 個提交",
     "code.files": "檔案",
     "code.showTree": "顯示檔案樹",
     "code.hideTree": "隱藏檔案樹",

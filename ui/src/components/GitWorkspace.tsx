@@ -6,13 +6,19 @@ import { apiFetch } from "@/lib/api-fetch";
 import type {
   GitCommitDetail,
   GitCommitFile,
+  GitCommitRangeDetail,
   GitFileDiffResponse,
   GitFileStatus,
   GitHistoryCommit,
   GitRepo,
   GitStatusResponse,
 } from "@/lib/git-types";
-import type { GitTab, GitWorkspaceState } from "@/lib/git-workspace";
+import {
+  commitSelectionRange,
+  historySelectionKey,
+  type GitTab,
+  type GitWorkspaceState,
+} from "@/lib/git-workspace";
 import {
   changesTabKey,
   closeDiffTab,
@@ -126,15 +132,16 @@ function changesFileLabel(
 function selectionIdentity(tab: DiffTab): string {
   return tab.kind === "changes"
     ? `changes\0${tab.path}`
-    : `history\0${tab.sha}\0${tab.path}`;
+    : `history\0${historySelectionKey(tab.shas)}\0${tab.path}`;
 }
 
 function stateSelectionIdentity(state: GitWorkspaceState): string | null {
   if (state.tab === "changes") {
     return state.selectedFilePath ? `changes\0${state.selectedFilePath}` : null;
   }
-  return state.selectedCommitSha && state.selectedCommitFilePath
-    ? `history\0${state.selectedCommitSha}\0${state.selectedCommitFilePath}`
+  const selection = historySelectionKey(state.selectedCommitShas);
+  return selection && state.selectedCommitFilePath
+    ? `history\0${selection}\0${state.selectedCommitFilePath}`
     : null;
 }
 
@@ -599,29 +606,24 @@ function GitImageDiff({
   );
 }
 
-/** An image file's before/after preview inside a commit: the parent's version
- *  reads through `<sha>^:<path>` and the commit's own through `<sha>:<path>`. */
+/** An image file's before/after preview inside a commit or a commit range. */
 function GitCommitImageDiff({
   root,
-  sha,
-  parents,
+  beforeRev,
+  afterRev,
   filePath,
   oldPath,
-  status,
   t,
   compact = false,
 }: {
   root: string | null;
-  sha: string;
-  parents: string[];
+  beforeRev: string | null;
+  afterRev: string | null;
   filePath: string;
   oldPath?: string | null;
-  status?: string;
   t: ReturnType<typeof useI18n>["t"];
   compact?: boolean;
 }) {
-  const beforeRev = status === "added" ? null : parents[0] ?? null;
-  const afterRev = status === "deleted" ? null : sha;
   const beforePath = oldPath || filePath;
   const url = (rev: string, path: string) => {
     if (!root) return null;
@@ -1125,15 +1127,17 @@ function ChangeRow({
 
 function HistoryRail({
   commits,
-  selectedCommitSha,
+  selectedCommitShas,
   loading,
   onSelectCommit,
   t,
 }: {
   commits: GitHistoryCommit[];
-  selectedCommitSha: string | null;
+  /** Newest first; more than one is a Shift-clicked range. */
+  selectedCommitShas: string[];
   loading: boolean;
-  onSelectCommit: (sha: string) => void;
+  /** `extend` is true for a Shift-click, which grows the run from the anchor. */
+  onSelectCommit: (sha: string, extend: boolean) => void;
   t: ReturnType<typeof useI18n>["t"];
 }) {
   if (loading && commits.length === 0) {
@@ -1145,12 +1149,13 @@ function HistoryRail({
   return (
     <div className="git-commit-rail">
       {commits.map((commit) => {
-        const selected = commit.sha === selectedCommitSha;
+        const selected = selectedCommitShas.includes(commit.sha);
         return (
           <button
             key={commit.sha}
             type="button"
-            onClick={() => onSelectCommit(commit.sha)}
+            aria-selected={selected}
+            onClick={(event) => onSelectCommit(commit.sha, event.shiftKey)}
             title={commit.subject}
             style={{
               display: "block",
@@ -1187,8 +1192,10 @@ function HistoryRail({
 function HistoryPane({
   root,
   projectRoot,
+  selection,
   detail,
-  selectedCommitSha,
+  range,
+  rangeCommits,
   selectedFilePath,
   commitDiff,
   widePatch,
@@ -1202,8 +1209,12 @@ function HistoryPane({
   root: string | null;
   /** The Git view's project, which the column width is remembered by. */
   projectRoot: string | null;
+  /** The selected commits, newest first. More than one is a run. */
+  selection: string[];
   detail: GitCommitDetail | null;
-  selectedCommitSha: string | null;
+  range: GitCommitRangeDetail | null;
+  /** The selected commits as the rail lists them, for the range's header. */
+  rangeCommits: GitHistoryCommit[];
   selectedFilePath: string | null;
   commitDiff: string | null;
   widePatch: string | null;
@@ -1216,7 +1227,13 @@ function HistoryPane({
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const menu = useContextMenu();
-  const selectedFile = detail?.files.find((file) => file.path === selectedFilePath) ?? null;
+  const rangeMode = selection.length > 1;
+  const files = range?.files ?? detail?.files ?? [];
+  const selectedFile = files.find((file) => file.path === selectedFilePath) ?? null;
+  const oldestSha = selection[selection.length - 1] ?? null;
+  const newestSha = selection[0] ?? null;
+  const oldestShort = rangeCommits[rangeCommits.length - 1]?.shortSha ?? oldestSha?.slice(0, 7) ?? "";
+  const newestShort = rangeCommits[0]?.shortSha ?? newestSha?.slice(0, 7) ?? "";
   // Long commit bodies used to push the diff off screen. The header is capped
   // by default and gets a drag handle; double-click returns it to the cap.
   const [messageHeight, setMessageHeight] = useState<number | null>(null);
@@ -1240,7 +1257,7 @@ function HistoryPane({
 
   useEffect(() => {
     setMessageHeight(null);
-  }, [selectedCommitSha]);
+  }, [historySelectionKey(selection)]);
 
   const startMessageResize = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -1271,10 +1288,10 @@ function HistoryPane({
     }
   };
 
-  if (!selectedCommitSha) {
+  if (selection.length === 0) {
     return <EmptyState title={t("git.selectCommit")} hint={t("git.selectCommitHint")} />;
   }
-  if (!detail) {
+  if (!detail && !range) {
     return <div style={{ padding: 16, color: "var(--text-dim)", fontSize: 12 }}>{t("git.loading")}</div>;
   }
 
@@ -1292,19 +1309,39 @@ function HistoryPane({
           background: "var(--bg)",
         }}
       >
-        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{detail.subject}</div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 5, color: "var(--text-dim)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
-          <span>{detail.shortSha}</span>
-          <span>{detail.author}</span>
-          <span>{formatDate(detail.date)}</span>
-          <span style={{ color: "var(--success)" }}>+{detail.additions}</span>
-          <span style={{ color: "var(--danger)" }}>-{detail.deletions}</span>
-        </div>
-        {detail.body && detail.body.trim() !== detail.subject && (
-          <pre style={{ margin: "8px 0 0", color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 11, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-            {detail.body}
-          </pre>
-        )}
+        {rangeMode && range ? (
+          <>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>
+              {t("git.commitsSelected", { count: selection.length })}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 5, color: "var(--text-dim)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
+              <span>{oldestShort} → {newestShort}</span>
+              <span style={{ color: "var(--success)" }}>+{range.additions}</span>
+              <span style={{ color: "var(--danger)" }}>-{range.deletions}</span>
+            </div>
+            {rangeCommits.length > 1 && (
+              <pre style={{ margin: "8px 0 0", color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 11, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {rangeCommits.map((commit) => `${commit.shortSha} ${commit.subject}`).join("\n")}
+              </pre>
+            )}
+          </>
+        ) : detail ? (
+          <>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{detail.subject}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 5, color: "var(--text-dim)", fontSize: 10, fontFamily: "var(--font-mono)" }}>
+              <span>{detail.shortSha}</span>
+              <span>{detail.author}</span>
+              <span>{formatDate(detail.date)}</span>
+              <span style={{ color: "var(--success)" }}>+{detail.additions}</span>
+              <span style={{ color: "var(--danger)" }}>-{detail.deletions}</span>
+            </div>
+            {detail.body && detail.body.trim() !== detail.subject && (
+              <pre style={{ margin: "8px 0 0", color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 11, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {detail.body}
+              </pre>
+            )}
+          </>
+        ) : null}
       </div>
       <div
         role="separator"
@@ -1369,9 +1406,9 @@ function HistoryPane({
           } as React.CSSProperties}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", color: "var(--text-muted)", fontSize: 11 }}>
-            {t("git.changedFiles", { count: detail.files.length })}
+            {t("git.changedFiles", { count: files.length })}
           </div>
-          {detail.files.map((file) => {
+          {files.map((file) => {
             const selected = selectedFile?.path === file.path;
             const label = renameLabel(root, file.oldPath, file.path) ?? relativePath(root, file.path);
             return (
@@ -1436,11 +1473,14 @@ function HistoryPane({
           {selectedFile && selectedFile.binary && isImagePath(selectedFile.path) ? (
             <GitCommitImageDiff
               root={root}
-              sha={detail.sha}
-              parents={detail.parents}
+              beforeRev={selectedFile.status === "added"
+                ? null
+                : range ? range.base ?? null : detail?.parents[0] ?? null}
+              afterRev={selectedFile.status === "deleted"
+                ? null
+                : range?.newest ?? detail?.sha ?? null}
               filePath={selectedFile.path}
               oldPath={selectedFile.oldPath}
-              status={selectedFile.status}
               t={t}
             />
           ) : (
@@ -1480,7 +1520,11 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   const [commits, setCommits] = useState<GitHistoryCommit[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [detail, setDetail] = useState<GitCommitDetail | null>(null);
+  const [rangeDetail, setRangeDetail] = useState<GitCommitRangeDetail | null>(null);
   const [commitDiff, setCommitDiff] = useState<string | null>(null);
+  // The commit a Shift-click grows the run from: the one the reader last
+  // selected without Shift. It outlives re-renders but not the app.
+  const commitAnchorRef = useRef<string | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [dirExpansion, setDirExpansion] = useState<Record<string, DirectoryExpansion>>({});
   const [visibleLimit, setVisibleLimit] = useState(LIST_PAGE);
@@ -1499,6 +1543,9 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   dirExpansionRef.current = dirExpansion;
   const stateRef = useRef(state);
   stateRef.current = state;
+  // The selection as one string, so effects follow a change of commits rather
+  // than the identity of the array.
+  const commitSelection = historySelectionKey(state.selectedCommitShas);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const activeKeyRef = useRef(activeKey);
@@ -1703,7 +1750,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     setActiveKey(tab.key);
     syncedSelectionRef.current = selectionIdentity(tab);
     if (tab.kind === "changes") update({ selectedFilePath: tab.path, selectedFileScope: tab.scope });
-    else update({ selectedCommitSha: tab.sha, selectedCommitFilePath: tab.path });
+    else update({ selectedCommitShas: tab.shas, selectedCommitFilePath: tab.path });
   }, [rememberScroll, update]);
 
   const activateTab = useCallback((key: string) => {
@@ -1747,28 +1794,29 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         kind: "changes",
         path,
         scope: state.selectedFileScope,
-        sha: null,
+        shas: [],
         label: changesFileLabel(state.selectedRepoPath, status, path),
         preview: true,
       }, false);
       return;
     }
     const path = state.selectedCommitFilePath;
-    const sha = state.selectedCommitSha;
-    if (!path || !sha) {
+    const shas = state.selectedCommitShas;
+    if (!path || !commitSelection) {
       if (activeKeyRef.current) setActiveKey(null);
       return;
     }
+    const files = rangeDetail?.files ?? detail?.files;
     selectTab({
-      key: historyTabKey(sha, path),
+      key: historyTabKey(commitSelection, path),
       kind: "history",
       path,
       scope: "all",
-      sha,
-      label: renameLabel(state.selectedRepoPath, detail?.files.find((file) => file.path === path)?.oldPath, path) ?? path,
+      shas,
+      label: renameLabel(state.selectedRepoPath, files?.find((file) => file.path === path)?.oldPath, path) ?? path,
       preview: true,
     }, false);
-  }, [state.tab, state.selectedFilePath, state.selectedFileScope, state.selectedCommitSha, state.selectedCommitFilePath, state.selectedRepoPath, status, detail, selectTab]);
+  }, [state.tab, state.selectedFilePath, state.selectedFileScope, state.selectedCommitShas, state.selectedCommitFilePath, state.selectedRepoPath, status, detail, rangeDetail, commitSelection, selectTab]);
 
   const loadDirectory = useCallback((dirPath: string) => {
     const repoPath = stateRef.current.selectedRepoPath;
@@ -1889,7 +1937,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
             selectedRepoPath: selected,
             selectedFilePath: null,
             selectedFileScope: "all",
-            selectedCommitSha: null,
+            selectedCommitShas: [],
             selectedCommitFilePath: null,
           });
         }
@@ -2042,9 +2090,16 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       .then((data) => {
         setCommits(data.commits ?? []);
         setError(null);
+        // A refreshed list may no longer hold every commit a saved selection
+        // named; keep the ones it still has (and with them, their order).
         const current = stateRef.current;
-        if (current.selectedCommitSha && !data.commits.some((commit) => commit.sha === current.selectedCommitSha)) {
-          update({ selectedCommitSha: null, selectedCommitFilePath: null });
+        const present = new Set(data.commits.map((commit) => commit.sha));
+        const kept = current.selectedCommitShas.filter((sha) => present.has(sha));
+        if (kept.length !== current.selectedCommitShas.length) {
+          update({
+            selectedCommitShas: kept,
+            selectedCommitFilePath: kept.length > 0 ? current.selectedCommitFilePath : null,
+          });
         }
       })
       .catch((reason) => {
@@ -2056,34 +2111,66 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     return () => controller.abort();
   }, [active, state.selectedRepoPath, state.tab, refreshToken, t, update]);
 
-  // Load the selected commit's metadata and file list.
+  // Load the selected commit's — or the selected run's — metadata and file
+  // list. A run asks for the net change from its oldest commit's parent to its
+  // newest commit instead of one commit's diff against its parent.
   useEffect(() => {
-    if (!active || !state.selectedRepoPath || !state.selectedCommitSha || state.tab !== "history") {
+    const shas = state.selectedCommitShas;
+    if (!active || !state.selectedRepoPath || shas.length === 0 || state.tab !== "history") {
       setDetail(null);
+      setRangeDetail(null);
       return;
     }
     const controller = new AbortController();
     setDetail(null);
-    const params = new URLSearchParams({
-      cwd: state.selectedRepoPath,
-      sha: state.selectedCommitSha,
-    });
-    apiFetch(`/api/git/commit?${params.toString()}`, { signal: controller.signal })
-      .then((response) => readJson<GitCommitDetail>(response, t("git.loadCommitFailed")))
-      .then((next) => {
-        setDetail(next);
-        const current = stateRef.current;
-        if (next.files.length > 0 && !next.files.some((file) => file.path === current.selectedCommitFilePath)) {
-          update({ selectedCommitFilePath: next.files[0].path });
-        }
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+    setRangeDetail(null);
+    const apply = (files: GitCommitFile[]) => {
+      const current = stateRef.current;
+      if (files.length > 0 && !files.some((file) => file.path === current.selectedCommitFilePath)) {
+        update({ selectedCommitFilePath: files[0].path });
+      }
+    };
+    if (shas.length === 1) {
+      const params = new URLSearchParams({
+        cwd: state.selectedRepoPath,
+        sha: shas[0],
       });
+      apiFetch(`/api/git/commit?${params.toString()}`, { signal: controller.signal })
+        .then((response) => readJson<GitCommitDetail>(response, t("git.loadCommitFailed")))
+        .then((next) => {
+          setDetail(next);
+          apply(next.files);
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+        });
+    } else {
+      const params = new URLSearchParams({
+        cwd: state.selectedRepoPath,
+        oldest: shas[shas.length - 1],
+        newest: shas[0],
+      });
+      apiFetch(`/api/git/commit-range?${params.toString()}`, { signal: controller.signal })
+        .then((response) => readJson<GitCommitRangeDetail>(response, t("git.loadCommitRangeFailed")))
+        .then((next) => {
+          setRangeDetail(next);
+          apply(next.files);
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+        });
+    }
     return () => controller.abort();
-  }, [active, state.selectedRepoPath, state.selectedCommitSha, state.tab, refreshToken, t, update]);
+  }, [active, state.selectedRepoPath, commitSelection, state.tab, refreshToken, t, update]);
 
-  const selectedCommitFile = detail?.files.find((file) => file.path === state.selectedCommitFilePath) ?? null;
+  const selectedCommits = useMemo(() => {
+    const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
+    return state.selectedCommitShas
+      .map((sha) => bySha.get(sha))
+      .filter((commit): commit is GitHistoryCommit => Boolean(commit));
+  }, [commits, state.selectedCommitShas]);
+  const selectedCommitFile = (rangeDetail?.files ?? detail?.files ?? [])
+    .find((file) => file.path === state.selectedCommitFilePath) ?? null;
   // The line totals of the file on screen, which the diff's own header row
   // carries now that the pane's tabs are that row.
   const activeStats = state.tab === "changes"
@@ -2094,9 +2181,12 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
       ? { additions: selectedCommitFile.additions, deletions: selectedCommitFile.deletions }
       : null);
 
-  // Load the selected commit file's patch.
+  // Load the selected commit file's patch. A run reads the same file across
+  // the whole range, so its lines are the net change and not the newest
+  // commit's slice of it.
   useEffect(() => {
-    if (!active || !state.selectedRepoPath || !state.selectedCommitSha || !selectedCommitFile || state.tab !== "history") {
+    const shas = state.selectedCommitShas;
+    if (!active || !state.selectedRepoPath || shas.length === 0 || !selectedCommitFile || state.tab !== "history") {
       setCommitDiff(null);
       renderedTabRef.current = null;
       return;
@@ -2104,13 +2194,19 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     const controller = new AbortController();
     const params = new URLSearchParams({
       cwd: state.selectedRepoPath,
-      sha: state.selectedCommitSha,
       path: selectedCommitFile.path,
     });
+    if (shas.length > 1) {
+      params.set("oldest", shas[shas.length - 1]);
+      params.set("newest", shas[0]);
+    } else {
+      params.set("sha", shas[0]);
+    }
     if (selectedCommitFile.oldPath) params.set("oldPath", selectedCommitFile.oldPath);
     params.set("context", String(DIFF_CONTEXT_START));
     if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
-    apiFetch(`/api/git/commit-diff?${params.toString()}`, { signal: controller.signal })
+    const endpoint = shas.length > 1 ? "/api/git/commit-range-diff" : "/api/git/commit-diff";
+    apiFetch(`${endpoint}?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<{ patch: string }>(response, t("git.loadDiffFailed")))
       .then((data) => {
         renderedTabRef.current = activeKeyRef.current;
@@ -2120,23 +2216,30 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         if (!controller.signal.aborted) setCommitDiff(null);
       });
     return () => controller.abort();
-  }, [active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, t, diffOptions.hideWhitespace]);
+  }, [active, state.selectedRepoPath, commitSelection, selectedCommitFile, state.tab, t, diffOptions.hideWhitespace]);
 
   // A commit's file: the same wide patch, for the runs a reader opens.
   const wantsWideCommitDiff = (activeView.gaps.size > 0 || activeView.all) && activeView.wide === null && commitDiff !== null;
   useEffect(() => {
-    if (!wantsWideCommitDiff || !active || !state.selectedRepoPath || !state.selectedCommitSha || !selectedCommitFile || state.tab !== "history") return;
+    const shas = state.selectedCommitShas;
+    if (!wantsWideCommitDiff || !active || !state.selectedRepoPath || shas.length === 0 || !selectedCommitFile || state.tab !== "history") return;
     const key = activeKeyRef.current;
     const controller = new AbortController();
     const params = new URLSearchParams({
       cwd: state.selectedRepoPath,
-      sha: state.selectedCommitSha,
       path: selectedCommitFile.path,
       context: String(DIFF_CONTEXT_MAX),
     });
+    if (shas.length > 1) {
+      params.set("oldest", shas[shas.length - 1]);
+      params.set("newest", shas[0]);
+    } else {
+      params.set("sha", shas[0]);
+    }
     if (selectedCommitFile.oldPath) params.set("oldPath", selectedCommitFile.oldPath);
     if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
-    apiFetch(`/api/git/commit-diff?${params.toString()}`, { signal: controller.signal })
+    const endpoint = shas.length > 1 ? "/api/git/commit-range-diff" : "/api/git/commit-diff";
+    apiFetch(`${endpoint}?${params.toString()}`, { signal: controller.signal })
       .then((response) => readJson<{ patch: string }>(response, t("git.loadDiffFailed")))
       .then((data) => {
         if (!controller.signal.aborted) patchView(key, (view) => ({ ...view, wide: data.patch ?? null }));
@@ -2145,7 +2248,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
         if (!controller.signal.aborted) patchView(key, (view) => ({ ...view, wide: null }));
       });
     return () => controller.abort();
-  }, [wantsWideCommitDiff, active, state.selectedRepoPath, state.selectedCommitSha, selectedCommitFile, state.tab, diffOptions.hideWhitespace, t, patchView]);
+  }, [wantsWideCommitDiff, active, state.selectedRepoPath, commitSelection, selectedCommitFile, state.tab, diffOptions.hideWhitespace, t, patchView]);
 
   // Refresh when the tab comes back to the foreground while the Git view is
   // open. Not on `focus`: a window that merely regains focus — a screenshot
@@ -2207,7 +2310,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
           selectedRepoPath: repo.path,
           selectedFilePath: null,
           selectedFileScope: "all",
-          selectedCommitSha: null,
+          selectedCommitShas: [],
           selectedCommitFilePath: null,
         });
       },
@@ -2472,7 +2575,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                   kind: "changes",
                   path,
                   scope,
-                  sha: null,
+                  shas: [],
                   label: changesFileLabel(state.selectedRepoPath, status, path),
                   preview: !pin,
                 }, Boolean(pin))}
@@ -2483,10 +2586,20 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
             ) : (
               <HistoryRail
                 commits={commits}
-                selectedCommitSha={state.selectedCommitSha}
+                selectedCommitShas={state.selectedCommitShas}
                 loading={historyLoading}
                 t={t}
-                onSelectCommit={(sha) => update({ selectedCommitSha: sha, selectedCommitFilePath: null })}
+                onSelectCommit={(sha, extend) => {
+                  if (!extend) commitAnchorRef.current = sha;
+                  const shas = extend
+                    ? commitSelectionRange(
+                      commits,
+                      commitAnchorRef.current ?? state.selectedCommitShas[0] ?? null,
+                      sha,
+                    )
+                    : [sha];
+                  update({ selectedCommitShas: shas, selectedCommitFilePath: null });
+                }}
               />
             ))}
           </div>
@@ -2520,8 +2633,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
               <HistoryPane
                 root={state.selectedRepoPath}
                 projectRoot={projectRoot}
+                selection={state.selectedCommitShas}
                 detail={detail}
-                selectedCommitSha={state.selectedCommitSha}
+                range={rangeDetail}
+                rangeCommits={selectedCommits}
                 selectedFilePath={state.selectedCommitFilePath}
                 commitDiff={commitDiff}
                 isMobile={isMobile}
@@ -2531,11 +2646,11 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                 t={t}
                 onExpandContext={openGap}
                 onSelectFile={(file, pin) => selectTab({
-                  key: historyTabKey(state.selectedCommitSha ?? "", file.path),
+                  key: historyTabKey(commitSelection, file.path),
                   kind: "history",
                   path: file.path,
                   scope: "all",
-                  sha: state.selectedCommitSha,
+                  shas: state.selectedCommitShas,
                   label: renameLabel(state.selectedRepoPath, file.oldPath, file.path) ?? relativePath(state.selectedRepoPath, file.path),
                   preview: !pin,
                 }, Boolean(pin))}

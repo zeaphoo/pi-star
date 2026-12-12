@@ -689,3 +689,112 @@ pub async fn commit_diff(
         None => not_found("Diff not found"),
     }
 }
+
+#[derive(Debug, Deserialize, Default)]
+pub struct CommitRangeQuery {
+    cwd: Option<String>,
+    /// The oldest selected commit; the range starts at its first parent.
+    oldest: Option<String>,
+    /// The newest selected commit, which the range ends at.
+    newest: Option<String>,
+}
+
+/// The files and totals of a Shift-clicked run of commits, read as the net
+/// change from the oldest commit's parent to the newest commit.
+pub async fn commit_range(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<CommitRangeQuery>,
+) -> Response {
+    let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("cwd must be an absolute path");
+    };
+    let Some(oldest) = query.oldest.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("oldest is required");
+    };
+    let Some(newest) = query.newest.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("newest is required");
+    };
+    let cwd = PathBuf::from(cwd);
+    if !cwd.is_absolute() {
+        return bad_request("cwd must be an absolute path");
+    }
+    if !state.roots.is_allowed(&cwd) || !state.roots.is_allowed_existing(&cwd) {
+        return forbidden("Access denied");
+    }
+    if !cwd.is_dir() {
+        return not_found("Directory not found");
+    }
+    let detail = match blocking(move || git::commit_range_detail(&cwd, &oldest, &newest)).await {
+        Ok(detail) => detail,
+        Err(response) => return response,
+    };
+    match detail {
+        Some(detail) => no_store(detail),
+        None => not_found("Commit range not found"),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct CommitRangeDiffQuery {
+    cwd: Option<String>,
+    oldest: Option<String>,
+    newest: Option<String>,
+    path: Option<String>,
+    #[serde(rename = "oldPath")]
+    old_path: Option<String>,
+    context: Option<u32>,
+    whitespace: Option<String>,
+}
+
+/// One file's patch across a run of commits, from the oldest commit's parent
+/// to the newest commit.
+pub async fn commit_range_diff(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<CommitRangeDiffQuery>,
+) -> Response {
+    let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("cwd must be an absolute path");
+    };
+    let Some(oldest) = query.oldest.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("oldest is required");
+    };
+    let Some(newest) = query.newest.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("newest is required");
+    };
+    let Some(path) = query.path.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("path is required");
+    };
+    let cwd = PathBuf::from(cwd);
+    if !cwd.is_absolute() {
+        return bad_request("cwd must be an absolute path");
+    }
+    if !state.roots.is_allowed(&cwd) || !state.roots.is_allowed_existing(&cwd) {
+        return forbidden("Access denied");
+    }
+    if !cwd.is_dir() {
+        return not_found("Directory not found");
+    }
+    let old_path = query.old_path;
+    let context = query.context.unwrap_or(3);
+    let ignore_whitespace = query.whitespace.as_deref() == Some("ignore");
+    let patch = match blocking(move || {
+        git::commit_range_diff_with_context_and_whitespace(
+            &cwd,
+            &oldest,
+            &newest,
+            &path,
+            old_path.as_deref(),
+            context,
+            ignore_whitespace,
+        )
+    })
+    .await
+    {
+        Ok(patch) => patch,
+        Err(response) => return response,
+    };
+    match patch {
+        Some(patch) => no_store(json!({ "patch": patch })),
+        None => not_found("Diff not found"),
+    }
+}

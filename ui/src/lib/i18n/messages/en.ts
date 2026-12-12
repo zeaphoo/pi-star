@@ -2230,6 +2230,8 @@ export const enLocale = {
     "git.loadDiffFailed": "Failed to load diff",
     "git.loadHistoryFailed": "Failed to load history",
     "git.loadCommitFailed": "Failed to load commit",
+    "git.loadCommitRangeFailed": "Failed to load the selected commits",
+    "git.commitsSelected": "{count} commits",
     "code.files": "Files",
     "code.showTree": "Show file tree",
     "code.hideTree": "Hide file tree",

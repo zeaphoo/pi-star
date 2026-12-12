@@ -82,6 +82,17 @@ export interface GitCommitDetail extends GitHistoryCommit {
   files: GitCommitFile[];
 }
 
+/** A Shift-clicked run of commits, read as one net change. */
+export interface GitCommitRangeDetail {
+  oldest: string;
+  newest: string;
+  /** The oldest commit's first parent; absent when the range starts at a root. */
+  base?: string | null;
+  additions: number;
+  deletions: number;
+  files: GitCommitFile[];
+}
+
 export interface GitFileDiffResponse {
   supported: boolean;
   kind?: GitDiffKind;

@@ -11,7 +11,7 @@ import {
 } from "./diff-tabs.ts";
 
 function changes(path) {
-  return { key: changesTabKey(path), kind: "changes", path, scope: "all", sha: null, label: path, preview: true };
+  return { key: changesTabKey(path), kind: "changes", path, scope: "all", shas: [], label: path, preview: true };
 }
 
 const a = changes("src/a.ts");
@@ -60,7 +60,7 @@ test("the same path in another scope keeps its tab and takes the new scope", () 
 });
 
 test("a preview tab of the other pane is left alone", () => {
-  const history = { key: historyTabKey("abc1234", "src/a.ts"), kind: "history", path: "src/a.ts", scope: "all", sha: "abc1234", label: "src/a.ts", preview: true };
+  const history = { key: historyTabKey("abc1234", "src/a.ts"), kind: "history", path: "src/a.ts", scope: "all", shas: ["abc1234"], label: "src/a.ts", preview: true };
   const tabs = openDiffTab([], history, { pin: false, activeKey: null });
   const next = openDiffTab(tabs, a, { pin: false, activeKey: history.key });
   assert.deepEqual(next.map((tab) => tab.key), [history.key, a.key]);

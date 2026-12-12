@@ -2230,6 +2230,8 @@ export const koLocale = {
     "git.loadDiffFailed": "diff를 불러오지 못했습니다",
     "git.loadHistoryFailed": "기록을 불러오지 못했습니다",
     "git.loadCommitFailed": "커밋을 불러오지 못했습니다",
+    "git.loadCommitRangeFailed": "선택한 커밋을 불러오지 못했습니다",
+    "git.commitsSelected": "커밋 {count}개",
     "code.files": "파일",
     "code.showTree": "파일 트리 표시",
     "code.hideTree": "파일 트리 숨기기",
