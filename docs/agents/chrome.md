@@ -115,6 +115,10 @@ height and a colour.
 - The cache and context figures use the same 24-unit marks (`SessionVitalIcons`),
   not the old 10-unit hand-drawn ones that sat visually smaller and thinner than
   the tabs beside them. A stats icon is an action icon, not an ornament.
+- Each figure's mark says what it measures: a gauge for the context window in
+  use, and a database for the share the provider served from its cache. The cache
+  figure used to wear a rotate arrow, which reads as "refresh" next to a number
+  that is reuse — a mark beside a figure is read before the figure is.
 
 ## A narrow bar gives up text in order
 

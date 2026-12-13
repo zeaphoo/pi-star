@@ -5,7 +5,9 @@ interface IconProps {
   strokeWidth?: number;
 }
 
-/** Lucide's rotate-cw: the tokens served from cache instead of read again. */
+/** Lucide's database: the tokens the provider served from its store instead of
+ *  reading them again. A rotate-cw arrow read as "refresh", which the figure
+ *  beside it is not — a cache *hit* is reuse, not a re-read. */
 export function CacheIcon({ size = 14, strokeWidth = 2 }: IconProps) {
   return (
     <svg
@@ -19,8 +21,9 @@ export function CacheIcon({ size = 14, strokeWidth = 2 }: IconProps) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-      <path d="M21 3v5h-5" />
+      <ellipse cx="12" cy="5" rx="9" ry="3" />
+      <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+      <path d="M3 12a9 3 0 0 0 18 0" />
     </svg>
   );
 }
