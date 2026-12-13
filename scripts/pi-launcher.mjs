@@ -36,5 +36,28 @@ export function launcherFiles(platform) {
       mode: null,
     });
   }
+
+  // The runtime's Node is one file beside `bin/`, so it is not on PATH by name
+  // and a panel could not run `node` on a machine without its own. A forwarder
+  // costs a few bytes; copying the 80 MB binary into `bin/` would cost the
+  // installer twice that much compressed.
+  files.push({
+    name: "node",
+    content: [
+      "#!/bin/sh",
+      "# Node from the runtime this directory belongs to.",
+      'here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
+      `exec "$here/../${node}" "$@"`,
+      "",
+    ].join("\n"),
+    mode: 0o755,
+  });
+  if (platform === "win32") {
+    files.push({
+      name: "node.cmd",
+      content: ["@echo off", "setlocal", `"%~dp0..\\${node}" %*`, ""].join("\r\n"),
+      mode: null,
+    });
+  }
   return files;
 }

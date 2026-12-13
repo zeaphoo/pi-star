@@ -8,8 +8,8 @@
  *     pi/                    @earendil-works/pi-coding-agent + prod deps
  *     agent-extension/       pi-star's host extension (index.js, subagent.js)
  *     python/                CPython + pip (python-build-standalone)
- *     bin/                   pi launcher + fd + ripgrep + fodelta (on PATH for pi-star)
- *     tool-licenses/         fd/ripgrep/fodelta license files
+ *     bin/                   pi + node forwarders, fd, ripgrep, fodelta, just
+ *     tool-licenses/         fd/ripgrep/fodelta/just license files
  *     pi-runtime.json        pinned versions / target
  *     NODE-LICENSE, PI-NOTICE, TOOLS-NOTICE.txt
  *
@@ -57,6 +57,7 @@ const pythonBuild = arg("python-build", pins.pythonBuild || "");
 const fdVersion = arg("fd-version", pins.fd);
 const ripgrepVersion = arg("ripgrep-version", pins.ripgrep);
 const fodeltaVersion = arg("fodelta-version", pins.fodelta || "");
+const justVersion = arg("just-version", pins.just || "");
 const minGit = arg("min-git", pins.minGit || "");
 const minGitTag = arg("min-git-tag", pins.minGitTag || `v${minGit}.windows.1`);
 const localNode = arg("node", process.env.PI_RUNTIME_NODE || "");
@@ -93,6 +94,8 @@ const required = [
   join(outDir, "bin", binName("fd")),
   join(outDir, "bin", binName("rg")),
   join(outDir, "bin", binName("fodelta")),
+  join(outDir, "bin", binName("just")),
+  join(outDir, "bin", "node"),
   join(outDir, "bin", "pi"),
   join(outDir, pythonInterpreter()),
   join(outDir, "python/PYTHON-VERSION"),
@@ -100,6 +103,7 @@ const required = [
 ];
 if (platform === "win32") {
   required.push(join(outDir, "bin", "pi.cmd"));
+  required.push(join(outDir, "bin", "node.cmd"));
   required.push(join(outDir, "git/usr/bin/bash.exe"));
   required.push(join(outDir, "git/cmd/git.exe"));
 }
@@ -122,6 +126,7 @@ const fresh =
   meta.fd === fdVersion &&
   meta.rg === ripgrepVersion &&
   meta.fodelta === fodeltaVersion &&
+  meta.just === justVersion &&
   meta.platform === platform &&
   meta.arch === arch &&
   (platform === "win32" ? meta.git === minGit : !meta.git);
@@ -348,6 +353,15 @@ const TOOLS = [
     license: "MIT OR Unlicense",
     assetName: (target) => `ripgrep-${ripgrepVersion}-${target}`,
   },
+  {
+    name: "just",
+    binary: "just",
+    repo: "casey/just",
+    tagPrefix: "",
+    version: justVersion,
+    license: "CC0-1.0",
+    assetName: (target) => `just-${justVersion}-${target}`,
+  },
 ];
 
 function nodeArchiveName() {
@@ -491,6 +505,7 @@ function installTools(toolsDir, work) {
   rmSync(toolsDir, { recursive: true, force: true });
   rmSync(join(outDir, "tool-licenses"), { recursive: true, force: true });
   mkdirSync(toolsDir, { recursive: true });
+  if (!justVersion) throw new Error("packaging/pi-runtime.json is missing just");
 
   const target = toolTarget();
   const notices = [];
@@ -643,6 +658,7 @@ async function stage() {
         fd: fdVersion,
         rg: ripgrepVersion,
         fodelta: fodeltaVersion,
+        just: justVersion,
         git: platform === "win32" ? minGit : null,
         platform,
         arch,
@@ -682,8 +698,8 @@ async function stage() {
     console.log(`bundled fodelta ready: ${(fodeltaResult.stdout || "").trim().split(/\r?\n/)[0]}`);
   }
   if (platform === process.platform && arch === process.arch) {
-    for (const name of platform === "win32" ? ["pi.cmd", "pi"] : ["pi"]) {
-      // `pi` is a shell script: run it through the shell the shim targets.
+    for (const name of platform === "win32" ? ["pi.cmd", "pi", "node.cmd", "node"] : ["pi", "node"]) {
+      // The launchers are shell scripts: run each through the shell it targets.
       // On Windows `/bin/sh` does not exist; use the bundled Git Bash so the
       // POSIX launcher is tested through the shell it actually targets.
       const [program, args] =

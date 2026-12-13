@@ -99,6 +99,11 @@ impl TerminalManager {
         if let Some(path) = terminal_path() {
             command.env("PATH", path);
         }
+        // The login environment is free to rewrite PATH; this is how the bash
+        // snippet below finds the bundled tools again if it did.
+        if let Some(bin) = runtime_bin_dir() {
+            command.env(PANEL_BIN_ENV, bin);
+        }
         let child = pair.slave.spawn_command(command).map_err(|error| {
             // Which shell in which folder is the whole diagnosis on Windows.
             anyhow!("spawn shell ({shell}, cwd {}): {error}", cwd.display())
@@ -310,6 +315,28 @@ impl TerminalManager {
     }
 }
 
+/// The bundled tool directory, published to the panel shell as
+/// [`PANEL_BIN_ENV`].
+const PANEL_BIN_ENV: &str = "PI_STAR_TERMINAL_BIN";
+
+/// The bash command a panel starts with, after `-l`.
+///
+/// Load the login environment, make sure `pi-runtime/bin` survived it, then
+/// hand over to an interactive non-login bash so `.bashrc` runs too.
+///
+/// The second step is not paranoia: `/etc/profile` and macOS `path_helper`
+/// reorder PATH, and distributions that build PATH from scratch (NixOS, some
+/// immutable images) drop entries they never wrote. Losing that directory would
+/// take `rg`, `fd`, `fodelta`, `just` and `pi` out of a panel the app itself
+/// needs them in. Appended, not prepended: the user's own tools keep the order
+/// they chose, and the bundled ones only answer when nothing else does.
+const BASH_LOGIN: &str = concat!(
+    r#"if [ -n "${PI_STAR_TERMINAL_BIN:-}" ]; then "#,
+    r#"case ":${PATH}:" in *":${PI_STAR_TERMINAL_BIN}:"*) ;; "#,
+    r#"*) PATH="${PATH}:${PI_STAR_TERMINAL_BIN}"; export PATH ;; esac; "#,
+    r#"fi; exec "${BASH:-bash}" -i"#,
+);
+
 /// Arguments for the shell started in a new PTY.
 ///
 /// Bash is the one common shell whose login mode skips `.bashrc`: `bash -l`
@@ -323,7 +350,7 @@ impl TerminalManager {
 fn shell_arguments(shell: &str) -> Vec<&'static str> {
     match shell_name(shell).as_str() {
         "pwsh" | "powershell" => vec!["-NoLogo"],
-        "bash" => vec!["-l", "-c", "exec \"${BASH:-bash}\" -i"],
+        "bash" => vec!["-l", "-c", BASH_LOGIN],
         _ if cfg!(windows) => Vec::new(),
         _ => vec!["-l"],
     }
@@ -379,6 +406,13 @@ fn terminal_shell() -> String {
         return legacy.to_string_lossy().into_owned();
     }
     "cmd.exe".to_string()
+}
+
+/// `pi-runtime/bin`, when this build carries a runtime.
+fn runtime_bin_dir() -> Option<std::path::PathBuf> {
+    let root = std::env::var_os("PI_STAR_PI_RUNTIME")?;
+    let bin = std::path::PathBuf::from(root).join("bin");
+    bin.is_dir().then_some(bin)
 }
 
 /// The panel's PATH: Git's own directories in front of the inherited one, so
@@ -477,12 +511,38 @@ mod tests {
     fn bash_loads_login_environment_then_bashrc() {
         assert_eq!(
             shell_arguments("/bin/bash"),
-            vec!["-l", "-c", "exec \"${BASH:-bash}\" -i"]
+            vec!["-l", "-c", super::BASH_LOGIN]
         );
         // The Windows spelling reaches the same branch.
         assert_eq!(
             shell_arguments("C:\\Program Files\\Git\\bin\\bash.exe"),
-            vec!["-l", "-c", "exec \"${BASH:-bash}\" -i"]
+            vec!["-l", "-c", super::BASH_LOGIN]
+        );
+    }
+
+    /// A login shell may rewrite PATH; the bundled tools have to come back.
+    #[cfg(unix)]
+    #[test]
+    fn the_login_snippet_appends_the_bundled_bin_only_when_missing() {
+        // `sh` understands the snippet; swap the interactive hand-off for a
+        // print so the script ends instead of waiting for a prompt.
+        let script = super::BASH_LOGIN.replace("exec \"${BASH:-bash}\" -i", r#"printf %s "$PATH""#);
+        let run = |path: &str| {
+            let output = std::process::Command::new("/bin/sh")
+                .args(["-c", &script])
+                .env("PATH", path)
+                .env("PI_STAR_TERMINAL_BIN", "/opt/bundle/bin")
+                .output()
+                .expect("run the snippet");
+            assert!(output.status.success(), "{:?}", output);
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+
+        assert_eq!(run("/usr/bin:/bin"), "/usr/bin:/bin:/opt/bundle/bin");
+        assert_eq!(
+            run("/opt/bundle/bin:/usr/bin"),
+            "/opt/bundle/bin:/usr/bin",
+            "a login shell that kept it keeps its own order"
         );
     }
 

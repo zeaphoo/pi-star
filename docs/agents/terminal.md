@@ -66,6 +66,10 @@ xterm surface, its appearance and the PTY behind it.
   The pick is a scan filter, not a client-side one, so one repository's tasks
   cannot fill the cap before another's are read. Recently run tasks (per
   project, this browser) come first and follow the pick.
+- A justfile recipe runs as `just <recipe>` in the manifest's directory, and the
+  installers ship `just` in `pi-runtime/bin`, so a machine without one runs the
+  project's recipes and the menu's reading of the file and the runner's `just`
+  never disagree about which version is in charge.
 - The same scan feeds the agent's `task` tool (`list`, `run`, `output`, `stop`).
   It takes the picker as `project` (a folder name or path), which filters the
   scan server-side exactly as the menu does, so an agent in a workspace of

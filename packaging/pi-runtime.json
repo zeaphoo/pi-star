@@ -8,6 +8,7 @@
   "minGit": "2.56.0.4",
   "minGitTag": "v2.56.0.windows.4",
   "fodelta": "0.3.2",
+  "just": "1.59.0",
   "fodeltaSha256": {
     "aarch64-apple-darwin": "132f426195d74665f122d51bdb52902da9301e7f78637d23efa4ea49871d2cf5",
     "aarch64-unknown-linux-musl": "89cf341327992f604bf320a4998c6ee8a60a5f5ee7e10bd179d7c9d517b56015",
