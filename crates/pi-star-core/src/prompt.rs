@@ -463,7 +463,13 @@ pub fn build_system_prompt(
     active_tools: &[String],
     model: Option<&PromptModel>,
 ) -> String {
-    build_system_prompt_with(config, cwd, active_tools, &PromptResources::default(), model)
+    build_system_prompt_with(
+        config,
+        cwd,
+        active_tools,
+        &PromptResources::default(),
+        model,
+    )
 }
 
 /// The prompt for a subagent: a profile may replace it, append to it, hide the
@@ -558,7 +564,12 @@ mod tests {
         let config = Config::new(Some(temp.path().join("agent")), None).unwrap();
         let cwd = temp.path().join("project");
         std::fs::create_dir_all(&cwd).unwrap();
-        let prompt = build_system_prompt(&config, &cwd, &["read".to_string(), "bash".to_string()], None);
+        let prompt = build_system_prompt(
+            &config,
+            &cwd,
+            &["read".to_string(), "bash".to_string()],
+            None,
+        );
         assert!(prompt.starts_with(DEFAULT_PREAMBLE));
         assert!(prompt.contains("<tools>"));
         assert!(prompt.contains("- read: Read file contents"));

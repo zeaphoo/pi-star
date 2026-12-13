@@ -313,8 +313,12 @@ impl SessionRuntime {
         if include_prompt {
             // A session that never started has no live model, so it renders the
             // prompt without the model section.
-            value["systemPrompt"] =
-                Value::String(build_system_prompt(&self.config, &self.cwd, &tool_names(), None));
+            value["systemPrompt"] = Value::String(build_system_prompt(
+                &self.config,
+                &self.cwd,
+                &tool_names(),
+                None,
+            ));
         }
         value
     }

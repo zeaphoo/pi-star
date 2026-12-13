@@ -254,7 +254,11 @@ impl HarnessBackend {
                 let prompt_cwd = cwd.clone();
                 let prompt_tools = visible_tools.clone();
                 let prompt_resources = resources.prompt.clone();
-                let prompt_model = (model_def.id.clone(), model_def.name.clone(), model_def.provider.clone());
+                let prompt_model = (
+                    model_def.id.clone(),
+                    model_def.name.clone(),
+                    model_def.provider.clone(),
+                );
                 tokio::task::spawn_blocking(move || {
                     let model = crate::prompt::PromptModel {
                         id: &prompt_model.0,
@@ -1306,9 +1310,9 @@ async fn build_tools(
         HarnessTool::new(pi_star_tools::create_ls_tool(&context, None)),
         // The project's own commands: a declared task, not a guess at how this
         // repository runs things.
-        HarnessTool::new(Arc::new(
-            crate::agent::task_tool::TaskTool::new(cwd.to_path_buf()),
-        )),
+        HarnessTool::new(Arc::new(crate::agent::task_tool::TaskTool::new(
+            cwd.to_path_buf(),
+        ))),
     ];
 
     let bridge = Arc::new(McpBridge::new(config.clone(), cwd.to_path_buf()));
@@ -2195,13 +2199,19 @@ mod tests {
             .unwrap_or_default()
             .to_string();
         assert!(prompt.contains("<model>"), "{prompt}");
-        assert!(prompt.contains("You are powered by the model Faux One"), "{prompt}");
+        assert!(
+            prompt.contains("You are powered by the model Faux One"),
+            "{prompt}"
+        );
         assert!(prompt.find("<model>").unwrap() < prompt.find("<cwd>").unwrap());
 
         // A model switch renders the section again with the new model.
         *backend.model.write() = Some(def("faux-two", "Faux Two"));
         let rebuilt = backend.system_prompt_for(&["read".to_string()]);
-        assert!(rebuilt.contains("You are powered by the model Faux Two"), "{rebuilt}");
+        assert!(
+            rebuilt.contains("You are powered by the model Faux Two"),
+            "{rebuilt}"
+        );
         assert!(!rebuilt.contains("Faux One"), "{rebuilt}");
     }
 

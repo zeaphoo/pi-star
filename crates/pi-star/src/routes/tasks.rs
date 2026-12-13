@@ -85,7 +85,11 @@ pub async fn start(State(state): State<Arc<AppState>>, Json(body): Json<StartBod
     };
     let find_root = root.clone();
     let needle = body.task.clone();
-    let filter = body.repo.clone().filter(|repo| !repo.trim().is_empty()).map(PathBuf::from);
+    let filter = body
+        .repo
+        .clone()
+        .filter(|repo| !repo.trim().is_empty())
+        .map(PathBuf::from);
     let task = match blocking(move || {
         let scan = pi_star_core::tasks::discover_in(&find_root, filter.as_deref());
         let local = pi_star_core::tasks::in_repo_scope(&scan, &scan.tasks);
@@ -103,12 +107,19 @@ pub async fn start(State(state): State<Arc<AppState>>, Json(body): Json<StartBod
         Ok(run) => run,
         Err(error) => return bad_request(&error.to_string()),
     };
-    let tail = body.tail.map(|value| value as usize).unwrap_or(200).min(MAX_TAIL_LINES);
+    let tail = body
+        .tail
+        .map(|value| value as usize)
+        .unwrap_or(200)
+        .min(MAX_TAIL_LINES);
     let view = if body.background.unwrap_or(false) {
         run.view(tail)
     } else {
         let seconds = body.timeout.unwrap_or(30.0).clamp(1.0, 600.0);
-        match runner.wait(&run.id, Duration::from_secs_f64(seconds), tail).await {
+        match runner
+            .wait(&run.id, Duration::from_secs_f64(seconds), tail)
+            .await
+        {
             Some(view) => view,
             None => return not_found("Task run expired"),
         }
@@ -133,7 +144,11 @@ pub async fn runs(State(state): State<Arc<AppState>>, Query(query): Query<RunsQu
             Err(response) => return response,
         }
     };
-    let tail = query.tail.map(|value| value as usize).unwrap_or(0).min(MAX_TAIL_LINES);
+    let tail = query
+        .tail
+        .map(|value| value as usize)
+        .unwrap_or(0)
+        .min(MAX_TAIL_LINES);
     let runs = pi_star_core::tasks::runner().runs_for(root.as_deref(), tail);
     no_store(json!({ "runs": runs }))
 }
@@ -150,7 +165,11 @@ pub async fn run(
     Query(query): Query<RunQuery>,
 ) -> Response {
     let _ = state;
-    let tail = query.tail.map(|value| value as usize).unwrap_or(200).min(MAX_TAIL_LINES);
+    let tail = query
+        .tail
+        .map(|value| value as usize)
+        .unwrap_or(200)
+        .min(MAX_TAIL_LINES);
     match pi_star_core::tasks::runner().get(&id) {
         Some(run) => no_store(json!({ "run": run.view(tail) })),
         None => not_found("Task run not found"),

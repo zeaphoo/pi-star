@@ -458,9 +458,7 @@ impl SubagentController {
                     .filter(|reference| !reference.is_empty())
                     .map(split_model_reference)
             })
-            .map_or((parent_model, None), |(model, level)| {
-                (Some(model), level)
-            });
+            .map_or((parent_model, None), |(model, level)| (Some(model), level));
         // The profile's thinking wins over a level on its own model reference.
         let thinking = profile
             .get("thinking")
@@ -669,9 +667,7 @@ impl SubagentController {
                     .filter(|reference| !reference.is_empty())
                     .map(split_model_reference)
             })
-            .map_or((parent_model, None), |(model, level)| {
-                (Some(model), level)
-            });
+            .map_or((parent_model, None), |(model, level)| (Some(model), level));
         let thinking = profile
             .get("thinking")
             .and_then(Value::as_str)
@@ -710,7 +706,9 @@ impl SubagentController {
         } else {
             request.description.trim().to_string()
         };
-        let run_in_background = request.run_in_background.unwrap_or(previous.run_in_background);
+        let run_in_background = request
+            .run_in_background
+            .unwrap_or(previous.run_in_background);
         let max_turns = profile
             .get("maxTurns")
             .and_then(Value::as_i64)
@@ -1087,7 +1085,10 @@ impl SubagentController {
 /// session follows its configured loadout, which is not a read-only decision.
 pub fn is_read_only_selection(tools: Option<&[String]>) -> bool {
     tools.is_some_and(|names| {
-        !names.is_empty() && !names.iter().any(|name| WRITE_CAPABLE_TOOLS.contains(&name.as_str()))
+        !names.is_empty()
+            && !names
+                .iter()
+                .any(|name| WRITE_CAPABLE_TOOLS.contains(&name.as_str()))
     })
 }
 
@@ -1095,8 +1096,15 @@ pub fn is_read_only_selection(tools: Option<&[String]>) -> bool {
 /// leaves a child with (which can write).
 fn profile_tools(profile: &Value) -> Vec<String> {
     match profile.get("tools").and_then(Value::as_array) {
-        Some(list) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-        None => DEFAULT_CHILD_TOOLS.iter().map(|name| (*name).to_string()).collect(),
+        Some(list) => list
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        None => DEFAULT_CHILD_TOOLS
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect(),
     }
 }
 
@@ -1730,8 +1738,15 @@ mod tests {
 
     #[test]
     fn a_pin_without_write_tools_is_read_only() {
-        let pin = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect::<Vec<_>>();
-        assert!(is_read_only_selection(Some(&pin(&["read", "grep", "find", "ls"]))));
+        let pin = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| (*name).to_string())
+                .collect::<Vec<_>>()
+        };
+        assert!(is_read_only_selection(Some(&pin(&[
+            "read", "grep", "find", "ls"
+        ]))));
         assert!(!is_read_only_selection(Some(&pin(&["read", "bash"]))));
         assert!(!is_read_only_selection(Some(&pin(&["read", "powershell"]))));
         // No pin, or an empty one: the session follows its loadout.
@@ -1773,7 +1788,8 @@ mod tests {
             Arc::new(crate::file_access::AllowedRoots::new()),
         ));
         let parent = registry.open_path(&path).unwrap();
-        let writable = json!({"name": "general-purpose", "tools": ["read", "bash", "edit", "write"]});
+        let writable =
+            json!({"name": "general-purpose", "tools": ["read", "bash", "edit", "write"]});
         let readonly = json!({"name": "explore", "tools": ["read", "grep", "find", "ls"]});
         // A session that never pinned follows settings.json, which allows writes.
         assert!(refuse_write_capable_child(&parent, &writable).is_ok());
@@ -1786,7 +1802,9 @@ mod tests {
             )],
         )
         .unwrap();
-        let error = refuse_write_capable_child(&parent, &writable).unwrap_err().to_string();
+        let error = refuse_write_capable_child(&parent, &writable)
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("read-only tool selection"), "{error}");
         assert!(error.contains("\"general-purpose\""), "{error}");
         assert!(error.contains("bash, edit, write"), "{error}");
@@ -1887,7 +1905,12 @@ mod tests {
         controller.runs.lock().insert(
             "child".into(),
             StoredRun {
-                info: run_info("child", "someone-else", RunStatus::Running, &path.to_string_lossy()),
+                info: run_info(
+                    "child",
+                    "someone-else",
+                    RunStatus::Running,
+                    &path.to_string_lossy(),
+                ),
                 runtime: child,
                 turn_limit_reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -1944,7 +1967,10 @@ mod tests {
             .resume(parent.clone(), "gone", request())
             .await
             .unwrap_err();
-        assert!(missing.to_string().contains("session file is missing"), "{missing}");
+        assert!(
+            missing.to_string().contains("session file is missing"),
+            "{missing}"
+        );
         controller.runs.lock().remove("gone");
 
         // Two parallel resumes: whichever claims the child first wins, and the
@@ -1952,7 +1978,12 @@ mod tests {
         controller.runs.lock().insert(
             "busy".into(),
             StoredRun {
-                info: run_info("busy", &parent.id, RunStatus::Running, &parent_path.to_string_lossy()),
+                info: run_info(
+                    "busy",
+                    &parent.id,
+                    RunStatus::Running,
+                    &parent_path.to_string_lossy(),
+                ),
                 runtime: parent.clone(),
                 turn_limit_reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2115,4 +2146,5 @@ mod resource_tests {
         let small = inherit_parent_context(&path, "recent answer".len() + 16);
         assert!(small.contains("recent answer"));
         assert!(!small.contains("old question"));
-    }}
+    }
+}

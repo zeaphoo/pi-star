@@ -90,10 +90,14 @@ fn from_dir(dir: &Path) -> Option<PiRuntime> {
         .find(|path| path.is_file());
     let bin_dir = dir.join("bin");
     let bin = bin_dir.is_dir().then_some(bin_dir);
-    let python = ["python/bin/python3", "python/bin/python", "python/python.exe"]
-        .iter()
-        .map(|relative| dir.join(relative))
-        .find(|path| path.is_file());
+    let python = [
+        "python/bin/python3",
+        "python/bin/python",
+        "python/python.exe",
+    ]
+    .iter()
+    .map(|relative| dir.join(relative))
+    .find(|path| path.is_file());
     let git_dir = dir.join("git");
     let git_bash = ["bin/bash.exe", "usr/bin/bash.exe"]
         .iter()
@@ -606,17 +610,31 @@ mod tests {
         // Windows: the Store's python.exe app-execution alias comes first on
         // PATH and would open the Store, so the bundled one must precede it.
         // Elsewhere a machine's own python keeps precedence.
-        let entries = ordered_path(&[PathBuf::from("/bundle/python/bin")], &[PathBuf::from("/usr/bin")], cfg!(windows));
+        let entries = ordered_path(
+            &[PathBuf::from("/bundle/python/bin")],
+            &[PathBuf::from("/usr/bin")],
+            cfg!(windows),
+        );
         assert_eq!(
             entries,
             if cfg!(windows) {
-                vec![PathBuf::from("/bundle/python/bin"), PathBuf::from("/usr/bin")]
+                vec![
+                    PathBuf::from("/bundle/python/bin"),
+                    PathBuf::from("/usr/bin"),
+                ]
             } else {
-                vec![PathBuf::from("/usr/bin"), PathBuf::from("/bundle/python/bin")]
+                vec![
+                    PathBuf::from("/usr/bin"),
+                    PathBuf::from("/bundle/python/bin"),
+                ]
             }
         );
         // An entry already present is not added twice.
-        let entries = ordered_path(&[PathBuf::from("/bundle/bin")], &[PathBuf::from("/bundle/bin")], true);
+        let entries = ordered_path(
+            &[PathBuf::from("/bundle/bin")],
+            &[PathBuf::from("/bundle/bin")],
+            true,
+        );
         assert_eq!(entries, vec![PathBuf::from("/bundle/bin")]);
     }
 

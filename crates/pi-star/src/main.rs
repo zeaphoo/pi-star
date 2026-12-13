@@ -130,7 +130,9 @@ async fn main() -> Result<()> {
     state.set_server_port(actual.port());
     // A pi child (the standard backend) reaches project tasks through this API;
     // its extension reads these two variables.
-    state.pi_rpc.set_server_env(actual.port(), &state.auth_token);
+    state
+        .pi_rpc
+        .set_server_env(actual.port(), &state.auth_token);
     protocol::emit(&protocol::listening_event(actual));
     tracing::info!("Pi Star is running at http://{actual}");
     if open {

@@ -3894,7 +3894,10 @@ async fn a_dry_auto_name_suggests_a_title_without_storing_it() {
         app.clone(),
         Request::builder()
             .method("POST")
-            .uri(format!("/api/sessions/{}/auto-name?dry=1", fixture.session_id))
+            .uri(format!(
+                "/api/sessions/{}/auto-name?dry=1",
+                fixture.session_id
+            ))
             .body(Body::empty())
             .unwrap(),
     )
