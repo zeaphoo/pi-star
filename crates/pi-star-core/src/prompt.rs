@@ -30,6 +30,7 @@ fn tool_snippet(name: &str) -> Option<&'static str> {
         "grep" => Some("Search file contents for patterns (respects .gitignore)"),
         "find" => Some("Find files by glob pattern (respects .gitignore)"),
         "ls" => Some("List directory contents"),
+        "codemode" => Some("Run JavaScript that calls other tools"),
         _ => None,
     }
 }
@@ -50,6 +51,9 @@ pub fn tool_guidelines(name: &str) -> &'static [&'static str] {
             "Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
         ],
         "write" => &["Use write only for new files or complete rewrites."],
+        "codemode" => &[
+            "Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.",
+        ],
         _ => &[],
     }
 }

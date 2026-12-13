@@ -83,7 +83,7 @@ Worktree isolation is likewise not offered; a child runs in its parent's folder.
 | `prompt_mode: replace \| append` | `--system-prompt` / `--append-system-prompt` | replaces / appends the system prompt |
 | `load_skills`, `skills: [...]` | `--no-skills`; a list preloads bodies | hides the catalog / preloads bodies |
 | `load_extensions`, `extensions: [...]` | `--no-extensions`, explicit paths or `builtin:<name>` | **not supported** (no TS extension host) |
-| `codemode: on \| inherit \| off` | `-e builtin:codemode` plus the `codemode` tool | **ignored** (no Code mode tool yet); `inherit` is off |
+| `codemode: on \| inherit \| off` | `-e builtin:codemode` plus the `codemode` tool | **ignored**: a child gets the tool only when its `tools:` names `codemode` |
 | `mcp: on \| off` | `--no-mcp` when off | the MCP bridge is skipped when off |
 | `inherit_context` | parent's recent messages prepended to the task (12k characters) | same |
 
@@ -91,7 +91,7 @@ Defaults match pi-web: skills, extensions, MCP and Code mode are **off** unless
 the profile asks for them. QuickPI refuses a profile that loads extensions with
 an explicit error instead of running without them; switch the session to the
 standard PI engine for those. A profile that enables Code mode starts anyway and
-runs without it, since QuickPI has no `codemode` tool yet.
+runs without it unless its tool list names `codemode` explicitly.
 
 ## Limits
 

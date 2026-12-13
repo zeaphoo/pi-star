@@ -6,6 +6,7 @@
 //! registry is used, so no second in-process runtime lives here.
 
 pub mod backend;
+pub mod codemode_tool;
 pub mod harness_backend;
 pub mod harness_env;
 pub mod provider;

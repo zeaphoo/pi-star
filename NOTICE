@@ -27,6 +27,18 @@ pi-star-harness is a source copy of the corresponding rpi crates, renamed and
 modified for pi-star. It is maintained in this repository; see
 docs/upstream-rpi.md for the mapping and the local changes.
 
+QuickJS-NG (through rquickjs)
+Copyright (c) 2017-2026 Fabrice Bellard
+Copyright (c) 2017-2024 Charlie Gordon
+Copyright (c) 2023-2026 Ben Noordhuis
+Copyright (c) 2023-2026 Saúl Ibarra Corretgé
+License: MIT
+Source: https://github.com/quickjs-ng/quickjs
+
+QuickJS-NG is embedded by `crates/pi-star-codemode` through the MIT-licensed
+rquickjs 0.15 bindings (https://github.com/DelSkayn/rquickjs); rquickjs-sys
+compiles the vendored QuickJS-NG sources into the binary.
+
 JetBrains Mono
 Copyright 2020 The JetBrains Mono Project Authors
 (https://github.com/JetBrains/JetBrainsMono)

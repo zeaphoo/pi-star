@@ -10,6 +10,7 @@ async-stream.workspace = true
 async-trait.workspace = true
 pi-star-ai = { workspace = true }
 pi-star-agent = { workspace = true }
+pi-star-codemode = { workspace = true }
 pi-star-tools = { workspace = true }
 pi-star-harness = { workspace = true }
 chrono.workspace = true

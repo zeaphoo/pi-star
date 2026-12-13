@@ -4,6 +4,7 @@ members = [
     "crates/pi-star-ai",
     "crates/pi-star-agent",
     "crates/pi-star-tools",
+    "crates/pi-star-codemode",
     "crates/pi-star-harness",
     "crates/pi-star-core",
     "crates/pi-star",
@@ -23,6 +24,7 @@ pi-star-ai = { path = "crates/pi-star-ai", version = "0.7.0" }
 pi-star-agent = { path = "crates/pi-star-agent", version = "0.7.0" }
 pi-star-tools = { path = "crates/pi-star-tools", version = "0.7.0" }
 pi-star-harness = { path = "crates/pi-star-harness", version = "0.7.0" }
+pi-star-codemode = { path = "crates/pi-star-codemode", version = "0.7.0" }
 
 anyhow = "1"
 async-stream = "0.3"

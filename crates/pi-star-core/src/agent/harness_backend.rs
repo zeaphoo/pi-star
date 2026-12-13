@@ -40,6 +40,7 @@ use pi_star_tools::env::{Shell, ShellExecOptions};
 use pi_star_tools::os_env::OsExecutionEnv;
 use pi_star_tools::tools::ExecutionToolContext;
 
+use crate::agent::codemode_tool::CodemodeTool;
 use crate::agent::harness_env::AllowedEnv;
 use crate::agent::session_store::{V3SessionRepo, message_to_v3};
 use crate::agent::{AgentRegistry, SessionRuntime};
@@ -85,8 +86,9 @@ pub struct HarnessBackend {
     thinking: parking_lot::RwLock<String>,
     system_prompt: parking_lot::RwLock<String>,
     /// The visible tool names, kept so a prompt rebuild (a model switch) renders
-    /// the same `<tools>` section without asking the harness.
-    active_tools: parking_lot::RwLock<Vec<String>>,
+    /// the same `<tools>` section without asking the harness. `codemode` reads
+    /// the same list to decide which tools a script may call.
+    active_tools: Arc<parking_lot::RwLock<Vec<String>>>,
     /// Whether a tool selection keeps the session's own tools (code mode, the
     /// built-in subagent). A subagent's profile decides its tools, so its child
     /// session does not.
@@ -194,6 +196,10 @@ impl HarnessBackend {
             .map_err(|error| anyhow!(error.to_string()))?;
         let session = Session::new(Arc::new(storage), None);
 
+        // `codemode` is registered before the loadout is known, so both read
+        // the active set through this handle.
+        let active_tools: Arc<parking_lot::RwLock<Vec<String>>> =
+            Arc::new(parking_lot::RwLock::new(Vec::new()));
         let tools = build_tools(
             &cwd,
             roots.clone(),
@@ -201,6 +207,7 @@ impl HarnessBackend {
             path,
             registry.clone(),
             resources.mcp,
+            active_tools.clone(),
         )
         .await;
         let tool_names: Vec<String> = tools
@@ -358,7 +365,10 @@ impl HarnessBackend {
             model: parking_lot::RwLock::new(Some(model_def)),
             thinking: parking_lot::RwLock::new(thinking),
             system_prompt: parking_lot::RwLock::new(stored_prompt),
-            active_tools: parking_lot::RwLock::new(visible_for_prompt),
+            active_tools: {
+                *active_tools.write() = visible_for_prompt.clone();
+                active_tools
+            },
             carries_session_tools: !is_subagent_child(&path),
             queue: parking_lot::RwLock::new((Vec::new(), Vec::new())),
             auto_compaction: AtomicBool::new(true),
@@ -1349,6 +1359,7 @@ async fn build_tools(
     parent_path: &Path,
     registry: Weak<AgentRegistry>,
     mcp: bool,
+    active_tools: Arc<parking_lot::RwLock<Vec<String>>>,
 ) -> Vec<HarnessTool> {
     let env = Arc::new(AllowedEnv::new(cwd.to_path_buf(), roots));
     let context = ExecutionToolContext::new(env.clone(), Some(env.clone()));
@@ -1405,6 +1416,18 @@ async fn build_tools(
             parent_path.to_path_buf(),
         ))));
     }
+
+    // Registered like pi's built-in expansion: inactive until the loadout
+    // names it (`defaultTools` `+codemode`), and then the model can batch tool
+    // calls inside one script.
+    let callable: Vec<(String, Arc<dyn AgentTool>)> = tools
+        .iter()
+        .map(|tool| (tool.tool.schema().name.clone(), tool.tool.clone()))
+        .collect();
+    tools.push(HarnessTool::new(Arc::new(CodemodeTool::new(
+        Arc::new(callable),
+        active_tools,
+    ))));
     tools
 }
 
@@ -2460,6 +2483,105 @@ mod tests {
             crate::config::session_file_for_id(&config.sessions_dir, fork_id).is_some(),
             "fork must create a new v3 session file"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn codemode_runs_a_script_over_the_session_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::write(cwd.join("a.txt"), "alpha\nbeta\n").unwrap();
+
+        let repo = V3SessionRepo::new(config.clone(), &cwd);
+        let storage = repo.create(&SessionCreateOptions::default()).await.unwrap();
+        let id = storage.metadata().id.clone();
+        drop(storage);
+        let path = crate::config::session_file_for_id(&config.sessions_dir, &id).unwrap();
+
+        let provider = FauxProvider::new(FauxScript::new());
+        let model = provider.default_model().clone();
+        let roots = Arc::new(AllowedRoots::new());
+        roots.add(&cwd);
+        let backend = HarnessBackend::build(
+            &config,
+            roots,
+            &path,
+            cwd,
+            id,
+            ModelDef {
+                id: model.id.clone(),
+                name: model.name.clone(),
+                provider: model.provider.clone(),
+                api: "faux".into(),
+                base_url: model.base_url.clone(),
+                api_key: None,
+                reasoning: false,
+                input: vec!["text".into()],
+                context_window: Some(model.context_window),
+                max_tokens: Some(model.max_tokens),
+                cost: json!({}),
+                thinking_level_map: BTreeMap::new(),
+                compat: Value::Null,
+            },
+            vec![provider as Arc<dyn Provider>],
+            Some("test prompt".into()),
+            Weak::new(),
+            HarnessResources::default(),
+        )
+        .await
+        .unwrap();
+
+        // Registered inactive, like pi's built-in expansion.
+        let tools = backend.harness.get_tools().await.unwrap();
+        let codemode = tools
+            .iter()
+            .find(|tool| tool.tool.schema().name == "codemode")
+            .expect("codemode is registered");
+        backend
+            .send(&json!({"type": "set_tools", "toolNames": ["read", "bash", "edit", "write", "codemode"]}))
+            .await
+            .unwrap();
+
+        let result = codemode
+            .tool
+            .execute(
+                "call-1",
+                json!({"code": "const a = await tools.read({ path: \"a.txt\" });\ntext(a.split(\"\\n\").length);\nreturn 1 + 1;"}),
+                tokio_util::sync::CancellationToken::new(),
+                Arc::new(|_| {}),
+            )
+            .await
+            .unwrap();
+        let text = result
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                TextContentOrImage::Text(text) => Some(text.text.clone()),
+                TextContentOrImage::Image(_) => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.starts_with("Script completed"), "{text}");
+        assert!(text.contains("==> text 1/2 <=="), "{text}");
+        assert!(text.contains("3"), "{text}");
+        assert_eq!(result.details["calls"][0]["name"], "read");
+        assert_eq!(result.details["calls"][0]["status"], "ok");
+
+        // A failing script comes back as an error result with its header.
+        let error = codemode
+            .tool
+            .execute(
+                "call-2",
+                json!({"code": "throw new Error(\"boom\");"}),
+                tokio_util::sync::CancellationToken::new(),
+                Arc::new(|_| {}),
+            )
+            .await
+            .unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("Script failed"), "{message}");
+        assert!(message.contains("boom"), "{message}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

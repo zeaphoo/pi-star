@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Code mode on the QuickPI engine** — QuickPI registers its own `codemode` tool: the model writes JavaScript that runs in an embedded QuickJS VM (no Node, no pi), calls the session's active tools, and only the script's output reaches the model. It supports `tools.*`, `text()`, `image()`, `console.*`, `exit()`, `store()`/`load()` within a run, `ALL_TOOLS`, and pi's `// @options: {"max_output_tokens":…,"timeout_ms":…}` line, with the same `Script completed`/`Script failed` result the interface renders as a code-mode card. A loadout that names `codemode` (`defaultTools` `+codemode`) activates it like on the standard engine. Not there yet: `codemode.mode=only`, persisting `store()` between runs, and the `api()`/`searchTools()`/`describeTool()` discovery helpers.
+
 ### Changed
 
 - **A QuickPI subagent that asks for Code mode still starts** — the engine has no `codemode` tool yet, so a profile's `codemode: on` used to refuse the run; it is ignored now and the child starts without Code mode, which is how a profile field an engine cannot honour should behave. Profiles that load pi extensions are still refused, since running them without their extensions would change what they do.
@@ -25,6 +29,10 @@
 - **A flaky notarization** — `notarytool` can upload a DMG, then fail while polling Apple's status with a network timeout; the release job treated that as a bad signature and stopped. A submission is retried when the failure is transient, and a real rejection still fails the first time.
 
 ### 中文
+
+**新增**
+
+- **QuickPI 引擎支持 Code mode**：QuickPI 现在注册自己的 `codemode` 工具，模型写的 JavaScript 在一个内嵌的 QuickJS VM 里运行（不经过 Node、不经过 pi），调用会话当前启用的工具，只有脚本的输出回到模型。支持 `tools.*`、`text()`、`image()`、`console.*`、`exit()`、单次运行内的 `store()`/`load()`、`ALL_TOOLS`，以及 pi 的 `// @options: {"max_output_tokens":…,"timeout_ms":…}` 行；结果同样是界面认的「Script completed / Script failed」代码模式卡片。工具选择里写了 `codemode`（`defaultTools` 的 `+codemode`）就会像标准引擎一样启用。暂未支持：`codemode.mode=only`、跨运行的 `store()` 持久化，以及 `api()`/`searchTools()`/`describeTool()` 发现辅助。
 
 **变更**
 
