@@ -8,7 +8,6 @@
  */
 import net from "node:net";
 import { registerSubagentTools } from "./subagent.js";
-import { registerTaskTools } from "./tasks.js";
 const KEY = Symbol.for("pi-star.agent-extension.control");
 function state() {
     const global = globalThis;
@@ -99,7 +98,6 @@ function parseArgs(args) {
 export default function piStarHost(pi) {
     connect();
     registerSubagentTools(pi);
-    registerTaskTools(pi);
     let compacting = false;
     pi.on("session_before_compact", () => { compacting = true; });
     pi.on("session_compact", () => { compacting = false; });

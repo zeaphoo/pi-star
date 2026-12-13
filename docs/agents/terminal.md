@@ -70,13 +70,18 @@ xterm surface, its appearance and the PTY behind it.
   installers ship `just` in `pi-runtime/bin`, so a machine without one runs the
   project's recipes and the menu's reading of the file and the runner's `just`
   never disagree about which version is in charge.
-- The same scan feeds the agent's `task` tool (`list`, `run`, `output`, `stop`).
-  It takes the picker as `project` (a folder name or path), which filters the
-  scan server-side exactly as the menu does, so an agent in a workspace of
-  several repositories can name one instead of paging through all of them. A
-  run is a server-owned child: it keeps running after the turn, its output
-  is a ring the tool can tail, and starting it again restarts it. Both the menu
-  and the tool therefore name the same task and the same run.
+- The same scan feeds a `task` tool (`list`, `run`, `output`, `stop`), which the
+  built-in harness registers (`crates/pi-star-core/src/agent/task_tool.rs`). It
+  takes the picker as `project` (a folder name or path), which filters the scan
+  server-side exactly as the menu does, so an agent in a workspace of several
+  repositories can name one instead of paging through all of them. A run is a
+  server-owned child: it keeps running after the turn, its output is a ring the
+  tool can tail, and starting it again restarts it. Both the menu and the tool
+  therefore name the same task and the same run.
+- The pi-side client (`agent-extension/tasks.js`) is kept and tested but **not
+  registered** on pi, so the standard backend's agent does not see the tool for
+  now; add one `registerTaskTools(pi)` call in `agent-extension/index.js` to put
+  it back.
 - Not yet: a task is arbitrary code from the repository, and neither the Run
   button nor the tool asks before running it. The project-trust gate still has
   to be wired in.

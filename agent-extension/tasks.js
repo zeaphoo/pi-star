@@ -11,6 +11,10 @@
  * The environment carries the address and the cookie the server's own pi child
  * may use (`PI_STAR_SERVER_URL`, `PI_STAR_SERVER_TOKEN`). Without them the tool
  * is not registered at all.
+ *
+ * `index.js` does not call `registerTaskTools` at the moment: the tool is parked,
+ * with this client kept and its tests still run, so putting it back is one call.
+ * The built-in harness registers its own `task` tool either way.
  */
 const DEFAULT_WAIT_SECONDS = 120;
 const DEFAULT_TAIL_LINES = 200;
