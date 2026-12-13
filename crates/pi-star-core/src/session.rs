@@ -663,16 +663,38 @@ pub fn append_custom_entry(path: &Path, custom_type: &str, data: Value) -> Resul
 }
 
 /// All custom entries of one type, oldest first.
+/// Read one custom entry type without materializing the transcript.
+///
+/// The checkpoint records are read on every diff request, and a long session
+/// carries megabytes of tool output: parsing each line into `Value` to keep a
+/// handful of records cost hundreds of milliseconds on a session of a few
+/// megabytes (the same reason [`read_session_info`] exists). A line that does
+/// not name the type cannot be one of its entries, so it is skipped before the
+/// parser sees it.
 pub fn custom_entries(path: &Path, custom_type: &str) -> Result<Vec<Value>> {
-    let session = read_session(path)?;
-    Ok(session
-        .entries
-        .into_iter()
-        .filter(|entry| {
-            entry.get("type").and_then(Value::as_str) == Some("custom")
-                && entry.get("customType").and_then(Value::as_str) == Some(custom_type)
-        })
-        .collect())
+    let file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let reader = BufReader::new(file);
+    let needle = format!("\"{custom_type}\"");
+    let mut entries = Vec::new();
+    for line in reader.lines() {
+        let line = line?;
+        if !line.contains(&needle) {
+            continue;
+        }
+        match serde_json::from_str::<Value>(&line) {
+            Ok(value)
+                if value.get("type").and_then(Value::as_str) == Some("custom")
+                    && value.get("customType").and_then(Value::as_str) == Some(custom_type) =>
+            {
+                entries.push(value);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
+            }
+        }
+    }
+    Ok(entries)
 }
 
 pub fn append_session_info(path: &Path, name: &str) -> Result<()> {
@@ -1480,6 +1502,52 @@ mod tests {
         assert!(read_entry(&path, "nope").unwrap().is_none());
         // The session header is not an entry.
         assert!(read_entry(&path, "s1").unwrap().is_none());
+    }
+
+    #[test]
+    fn custom_entries_are_read_without_parsing_the_transcript() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("s.jsonl");
+        let header = json!({
+            "type": "session",
+            "id": "s1",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "cwd": "/tmp/repo"
+        });
+        let big = "x".repeat(200_000);
+        let lines = vec![
+            header.to_string(),
+            json!({"type":"message","id":"e1","message":{"role":"assistant","content":big}})
+                .to_string(),
+            // A transcript line that merely quotes the type is not an entry of
+            // it: the filter reads the parsed type, not the text.
+            json!({"type":"message","id":"e2","message":{"role":"toolResult","content":"pi-star:checkpoints"}})
+                .to_string(),
+            json!({"type":"custom","customType":"pi-star:checkpoints","data":{"oid":"a"}}).to_string(),
+            json!({"type":"custom","customType":"other","data":{"oid":"x"}}).to_string(),
+            json!({"type":"custom","customType":"pi-star:checkpoints","data":{"oid":"b"}}).to_string(),
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+
+        let entries = custom_entries(&path, "pi-star:checkpoints").unwrap();
+        let oids: Vec<&str> = entries
+            .iter()
+            .filter_map(|entry| entry.get("data")?.get("oid")?.as_str())
+            .collect();
+        assert_eq!(oids, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn a_corrupt_line_is_skipped_rather_than_failing_the_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("s.jsonl");
+        let text = [
+            json!({"type":"session","id":"s1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp/repo"}).to_string(),
+            "{\"type\":\"custom\",\"customType\":\"keep\",".to_string(),
+            json!({"type":"custom","customType":"keep","data":{"oid":"a"}}).to_string(),
+        ];
+        std::fs::write(&path, text.join("\n") + "\n").unwrap();
+        assert_eq!(custom_entries(&path, "keep").unwrap().len(), 1);
     }
 
     #[test]

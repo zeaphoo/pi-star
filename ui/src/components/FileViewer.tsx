@@ -1918,7 +1918,10 @@ function TextFileViewer({
     void fetchContent(filePath, data.nextOffset).finally(() => setLoadingMore(false));
   }, [data, error, fetchContent, filePath, loadingMore, targetLineLoaded]);
 
-  if (loading || (requestedInitialDisplayMode === "diff" && gitDiffLoading && !data)) {
+  // A tab opened for its diff waits for the patch instead of showing the file it
+  // is a diff of. The content read is fast and the checkpoint patch is not, so
+  // the full file used to land first and read as the wrong view having loaded.
+  if (loading || (requestedInitialDisplayMode === "diff" && !gitDiffResolved)) {
     return (
       <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 13 }}>
         {t("i18n.loading")}

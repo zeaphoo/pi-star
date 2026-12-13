@@ -41,6 +41,11 @@ cwd; pi-star only commits and reads it.
   a queued follow-up starts the instant this turn ends and the commit that names
   it lands inside that run, so a single read gated on "the session is idle" left
   the finished turn with its written-file fallback until the follow-up ended.
+- Reading a checkpoint is kept cheap because it happens on every diff request:
+  `session::custom_entries` scans the transcript for the records instead of
+  parsing every line into a `Value` (a session of a few megabytes cost hundreds
+  of milliseconds), and a file's change kind comes from the patch's own header
+  rather than a second `--name-status` walk of the store.
 - `TurnChanges` is rendered where `TurnWrittenFiles` used to be. It fetches
   `GET /api/sessions/{id}/checkpoints/status?rev=<oid>`; while that request is
   unresolved it shows the written-file fallback (write/edit/apply_patch only).

@@ -244,22 +244,15 @@ pub async fn diff(
             whitespace.as_deref(),
         )
         .map_err(|error| error.to_string())?;
-        let status = read_status(&store, &base, target_oid.as_deref())
-            .ok()
-            .and_then(|status| {
-                status
-                    .files
-                    .into_iter()
-                    .find(|file| file.file_path == path.to_string_lossy())
-                    .map(|file| file.status)
-            });
         Ok(json!({
             "supported": diff.kind == "text",
             "kind": diff.kind,
             "source": "checkpoint",
             "rev": rev,
             "path": path.to_string_lossy(),
-            "status": status,
+            // From the patch's own header: fodelta's `--name-status` for the
+            // range is a second walk of the store for one word.
+            "status": diff.status,
             "patch": diff.patch,
             "additions": diff.additions,
             "deletions": diff.deletions,
