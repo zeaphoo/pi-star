@@ -890,7 +890,7 @@ impl PiRpcRegistry {
                 prefix: Vec::new(),
             },
             extension: agent_extension_path(),
-            extra_env: Vec::new(),
+            extra_env: parking_lot::RwLock::new(Vec::new()),
             max_sessions: 8,
             completion: Mutex::new(None),
         }
