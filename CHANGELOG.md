@@ -6,6 +6,12 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
+## [Unreleased]
+
+### Fixed
+
+- **A flaky notarization** — `notarytool` can upload a DMG, then fail while polling Apple's status with a network timeout; the release job treated that as a bad signature and stopped. A submission is retried when the failure is transient, and a real rejection still fails the first time.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added

@@ -113,14 +113,43 @@ stapler_retry() {
     return "$rc"
 }
 
+# A submission Apple accepted can still come back as a failure while notarytool
+# polls its status: the upload succeeds, then a request to
+# appstoreconnect.apple.com times out (NSURLError -1001) and notarytool exits 1.
+# Resubmitting lands on the same content-addressed record, so the retry is
+# cheap; anything else (an invalid signature, an unsupported format) is final.
+NOTARY_RETRIES="${NOTARY_RETRIES:-3}"
+NOTARY_RETRY_DELAY="${NOTARY_RETRY_DELAY:-30}"
+
+notary_retryable() {
+    local output="$1"
+    grep -qiE 'NSURLError|HTTPError|request timed out|timed out|connection (was )?(re)?(lost|reset)|service unavailable|503|502|504|-1001|-1005' <<<"$output"
+}
+
 notarize() {
     local artifact="$1"
     local label="$2"
+    local attempt=1
+    local rc=0
+    local output=""
     echo "提交公证：$label"
-    xcrun notarytool submit "$artifact" "${notary_args[@]}" --wait --timeout "$TIMEOUT" || {
-        fail "公证失败或超时：$label"
-    }
-    echo "公证通过：$label"
+    while (( attempt <= NOTARY_RETRIES )); do
+        rc=0
+        output="$(xcrun notarytool submit "$artifact" "${notary_args[@]}" --wait --timeout "$TIMEOUT" 2>&1)" || rc=$?
+        [[ -z "$output" ]] || printf '%s\n' "$output"
+        if (( rc == 0 )); then
+            echo "公证通过：$label"
+            return 0
+        fi
+        printf '公证提交失败（第 %d/%d 次，rc=%d）：%s\n' "$attempt" "$NOTARY_RETRIES" "$rc" "$label" >&2
+        if ! notary_retryable "$output" || (( attempt == NOTARY_RETRIES )); then
+            fail "公证失败或超时：$label"
+        fi
+        printf 'Apple 公证服务的瞬时错误，%s 秒后重试…\n' "$NOTARY_RETRY_DELAY" >&2
+        sleep "$NOTARY_RETRY_DELAY"
+        attempt=$((attempt + 1))
+    done
+    fail "公证失败或超时：$label"
 }
 
 ZIP="$WORK/$APP_NAME.zip"
