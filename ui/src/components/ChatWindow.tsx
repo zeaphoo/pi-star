@@ -13,6 +13,7 @@ import { collectSessionArtifacts, type SessionArtifact } from "@/lib/session-art
 import type { CheckpointDiffSource, CheckpointListResponse } from "@/lib/git-types";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
+import { scheduleTurnListRefresh } from "@/lib/checkpoint-refresh";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { isHiddenRelation } from "@/lib/session-family";
 import {
@@ -810,15 +811,23 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     if (!turnSessionId) return;
     void refreshTurnOids(turnSessionId);
   }, [turnSessionId, refreshTurnOids]);
+  // Re-read the list a few times after a settle, and keep those reads alive
+  // across the next run starting: a queued follow-up begins the moment this turn
+  // ends, and the commit that names this turn lands inside it. Cancelling on
+  // `sessionRunning` again left the finished turn with its written-file fallback
+  // until the follow-up ended, and only then showed its changed files.
+  const settleRefreshes = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!turnSessionId || sessionRunning) return;
-    // The commit runs after the run settles and can take seconds on a large
-    // tree; poll a few times rather than miss it once at 500ms.
-    const timers = [500, 1500, 3000].map((delay) => setTimeout(() => {
+    settleRefreshes.current?.();
+    settleRefreshes.current = scheduleTurnListRefresh(() => {
       void refreshTurnOids(turnSessionId);
-    }, delay));
-    return () => timers.forEach(clearTimeout);
+    });
   }, [turnSessionId, sessionRunning, refreshTurnOids]);
+  useEffect(() => () => {
+    settleRefreshes.current?.();
+    settleRefreshes.current = null;
+  }, [turnSessionId]);
 
   // The loaded transcript's artifacts, for the session's right pane. The full
   // history is scanned there too; this is the live list, available at once.

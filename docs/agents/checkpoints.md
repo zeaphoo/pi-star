@@ -35,6 +35,12 @@ cwd; pi-star only commits and reads it.
 
 ## The UI
 
+- The chat maps an answer to its turn with `GET /api/sessions/{id}/checkpoints`,
+  and re-reads that list at 0, 500, 1500, 3000 and 6000 ms after a run settles
+  (`lib/checkpoint-refresh.ts`). Those reads deliberately outlive the next run:
+  a queued follow-up starts the instant this turn ends and the commit that names
+  it lands inside that run, so a single read gated on "the session is idle" left
+  the finished turn with its written-file fallback until the follow-up ended.
 - `TurnChanges` is rendered where `TurnWrittenFiles` used to be. It fetches
   `GET /api/sessions/{id}/checkpoints/status?rev=<oid>`; while that request is
   unresolved it shows the written-file fallback (write/edit/apply_patch only).
