@@ -190,8 +190,12 @@ impl SessionIndex {
         *last = SystemTime::now();
         let file = IndexFile {
             // Bump when `SessionInfo` gains fields/relations the cache must not keep stale.
-            // v3 stores rows without the derived project identity.
-            version: 3,
+            // v3 stores rows without the derived project identity. v4 re-read the
+            // relation of files written before the `pi-star:` rename, which v3
+            // cached as a fork. v5 also re-reads their settled status, which v4
+            // took from the in-flight `pi-web:subagent-status` only. v6 writes the
+            // relation's fields camelCase, as the UI reads them.
+            version: 6,
             entries: self.entries.lock().clone(),
         };
         if let Ok(bytes) = serde_json::to_vec(&file) {
@@ -220,7 +224,7 @@ fn load_index(path: &Path) -> HashMap<String, CachedInfo> {
     let Ok(file) = serde_json::from_str::<IndexFile>(&text) else {
         return HashMap::new();
     };
-    if file.version != 3 {
+    if file.version != 6 {
         return HashMap::new();
     }
     file.entries
@@ -259,6 +263,36 @@ fn fingerprint(path: &Path) -> Option<(u64, u64)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_index_from_an_older_row_shape_is_dropped() {
+        // A cached row keeps its file's relation until that file changes, so a
+        // reader fix (the `pi-web:` subagent spellings) needs a new index version
+        // or every unchanged session would keep the old row forever.
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("pi-star-session-index.json");
+        let entry = json!({
+            "version": 3,
+            "entries": {
+                "/tmp/s.jsonl": {
+                    "size": 1,
+                    "mtime_ms": 1,
+                    "info": {"path": "/tmp/s.jsonl", "id": "s", "cwd": "/tmp",
+                             "created": "2026-01-01T00:00:00.000Z",
+                             "modified": "2026-01-01T00:00:00.000Z",
+                             "messageCount": 1, "firstMessage": "x",
+                             "relation": {"kind": "fork"}},
+                },
+            },
+        });
+        std::fs::write(&path, entry.to_string()).unwrap();
+        assert!(load_index(&path).is_empty());
+
+        let mut current = entry.clone();
+        current["version"] = json!(6);
+        std::fs::write(&path, current.to_string()).unwrap();
+        assert_eq!(load_index(&path).len(), 1);
+    }
 
     #[test]
     fn rescans_only_changed_sessions() {

@@ -46,7 +46,7 @@ use crate::agent::{AgentRegistry, SessionRuntime};
 use crate::config::Config;
 use crate::file_access::AllowedRoots;
 use crate::models::{ModelDef, find_model, load_models};
-use crate::session::{read_header, read_session, session_settings};
+use crate::session::{is_tool_selection_type, read_header, read_session, session_settings};
 
 /// Shared event buffer size; mirrors the legacy `SessionRuntime` channel.
 const EVENT_BUFFER: usize = 512;
@@ -1263,7 +1263,7 @@ pub(crate) fn stored_tool_selection(path: &Path) -> Option<Vec<String>> {
     let session = read_session(path).ok()?;
     for entry in session.entries.iter().rev() {
         if entry.get("type").and_then(Value::as_str) != Some("custom")
-            || entry.get("customType").and_then(Value::as_str) != Some("pi-star:tool-selection")
+            || !is_tool_selection_type(entry.get("customType").and_then(Value::as_str))
         {
             continue;
         }

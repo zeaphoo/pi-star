@@ -118,7 +118,7 @@ import {
   type DockState,
   type DockStateUpdater,
 } from "@/lib/dock-state";
-import type { BlockingExtensionUiRequest, SessionInfo, SessionTreeNode } from "@/lib/types";
+import type { BlockingExtensionUiRequest, SessionInfo, SessionTreeNode, SubagentSessionStatus } from "@/lib/types";
 import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
@@ -312,6 +312,21 @@ export function AppShell() {
       return ids;
     });
   }, []);
+  // The direct/live state of each child in this family, so a transcript's tool
+  // card can move from "Running" to "Completed" when the child does. Keyed by a
+  // signature: the map keeps its identity while no status changes, so a catalog
+  // poll does not re-render every message in the transcript.
+  const subagentStatusKey = (activeSessionFamily?.subagents ?? [])
+    .map((child) => `${child.id}:${child.relation?.kind === "subagent" ? child.relation.status : ""}`)
+    .join(",");
+  const subagentStatuses = useMemo(() => {
+    const statuses: Record<string, SubagentSessionStatus> = {};
+    for (const child of activeSessionFamily?.subagents ?? []) {
+      if (child.relation?.kind === "subagent") statuses[child.id] = child.relation.status;
+    }
+    return statuses;
+    // Rebuilt only when a child's state changes; see subagentStatusKey.
+  }, [subagentStatusKey]);
   const agentsBadge = activeSessionFamily ? getAgentsBadge(activeSessionFamily.subagents, runningSessionIds) : null;
   const agentsButtonLabel = agentsBadge?.running
     ? translate("agentSwitcher.titleRunning", { count: agentsBadge.count })
@@ -2834,7 +2849,7 @@ export function AppShell() {
                   runningSessionIds={runningSessionIds}
                   onSelectSession={handleSelectSession}
                   openSubagentSessionId={subagentDialog?.sessionId ?? null}
-                  onToggleSubagentTab={handleToggleSubagent}
+                  onToggleSubagentSession={handleToggleSubagent}
                   onDeleteSubagent={handleDeleteSubagent}
                 />
             )}
@@ -3120,6 +3135,7 @@ export function AppShell() {
                   onArtifactsChange={handleArtifactsChange}
                   onFilesUploaded={handleExplorerRefresh}
               onOpenSubagent={openSubagentDialog}
+              subagentStatuses={subagentStatuses}
               onAskInNewChat={handleAskInNewChat}
               quoteSelectionEnabled={quoteSelectionEnabled}
               initialPrompt={pendingQuotePrompt?.sessionId === selectedSession?.id ? pendingQuotePrompt?.text : undefined}

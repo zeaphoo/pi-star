@@ -1,11 +1,12 @@
 "use client";
 
-import { Fragment, memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
+import { Fragment, memo, useState, useRef, useEffect, useMemo, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
 import { SafeMarkdownBody } from "./SafeMarkdownBody";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
+import { SpinnerIcon } from "./SidebarIcons";
 import { copyText } from "@/lib/clipboard";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { useI18n } from "@/hooks/useI18n";
@@ -29,7 +30,9 @@ import type { WrittenFile } from "@/lib/turn-written-files";
 import type { CheckpointDiffSource } from "@/lib/git-types";
 import { skillExpansionContent, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
-import { parseSubagentNotification } from "@/lib/subagent-report";
+import { isSubagentDetailsKind, parseSubagentNotification } from "@/lib/subagent-report";
+import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
+import { StatusIcon, statusColor } from "./AgentSessionPanel";
 import { SubagentReportView } from "./SubagentReport";
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
 import { CodemodeCallList } from "./CodemodeToolView";
@@ -53,6 +56,7 @@ import type {
   ImageContent,
   ToolCallContent,
   ThinkingContent,
+  SubagentSessionStatus,
 } from "@/lib/types";
 
 // CJK chars ~1 token each (GLM/DeepSeek/GPT-o200k); other chars ~4 chars/token.
@@ -212,6 +216,8 @@ interface Props {
   onOpenSession?: (sessionId: string) => void;
   missingWrittenPaths?: ReadonlySet<string>;
   onOpenSubagent?: (sessionId: string, label: string) => void;
+  /** Live state of this family's children, by session id: a child's card follows its run. */
+  subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
   entryId?: string;
   /** The entry to fork before, when the live prompt has no file entry id yet. */
   forkEntryId?: string;
@@ -310,12 +316,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -347,6 +353,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.onOpenFile === next.onOpenFile
     && prev.missingWrittenPaths === next.missingWrittenPaths
     && prev.onOpenSubagent === next.onOpenSubagent
+    && prev.subagentStatuses === next.subagentStatuses
     && prev.entryId === next.entryId
     && prev.forkEntryId === next.forkEntryId
     && prev.searchBlock === next.searchBlock
@@ -754,6 +761,7 @@ function AssistantMessageView({
   onOpenFile,
   missingWrittenPaths,
   onOpenSubagent,
+  subagentStatuses,
   showTimestamp,
   prevTimestamp,
   sessionId,
@@ -779,6 +787,7 @@ function AssistantMessageView({
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   missingWrittenPaths?: ReadonlySet<string>;
   onOpenSubagent?: (sessionId: string, label: string) => void;
+  subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
   showTimestamp?: boolean;
   prevTimestamp?: number;
   sessionId?: string;
@@ -982,7 +991,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -1117,7 +1126,7 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, subagentStatuses, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
@@ -1128,7 +1137,9 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSubagent={onOpenSubagent} />;
+    // A call with no result while the message streams is still running; a
+    // history entry has its result, and an aborted run never gets one.
+    return <ToolCallBlock block={tc} result={result} duration={duration} running={Boolean(isStreaming) && !result} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
   }
   return null;
 }
@@ -1138,6 +1149,9 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
   // sequences as styling; a browser would show them as raw "[38;5;5m".
   return <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{stripAnsi(block.text)}</SafeMarkdownBody>;
 }
+
+/** How long a fold waits, so a double-click can select a word instead. */
+const THINKING_COLLAPSE_DELAY_MS = 300;
 
 // A model looping in its thinking can write megabytes. As one text node, every
 // streamed chunk laid all of it out again (the prompt anchor reads layout after
@@ -1179,6 +1193,36 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   const tRef = useRef(t);
   tRef.current = t;
   const preview = getThinkingPreview(block.thinking);
+  // A click anywhere on the block folds or unfolds it, like its bulb: expanded,
+  // the bulb was a 14px target and the rest of the card did nothing. Text stays
+  // selectable: a drag keeps its selection (no collapse), and a collapse waits
+  // out a double-click so selecting a word does not lose the text first.
+  const pendingCollapse = useRef<number | null>(null);
+  const cancelPendingCollapse = () => {
+    if (pendingCollapse.current !== null) {
+      window.clearTimeout(pendingCollapse.current);
+      pendingCollapse.current = null;
+    }
+  };
+  useEffect(() => cancelPendingCollapse, []);
+  const toggleFromBlock = (event: ReactMouseEvent<HTMLDivElement>) => {
+    // A second click is a word (or paragraph) selection, not a fold.
+    if (event.detail > 1) {
+      cancelPendingCollapse();
+      return;
+    }
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim() !== "") return;
+    if (!expanded) {
+      setExpanded(true);
+      return;
+    }
+    cancelPendingCollapse();
+    pendingCollapse.current = window.setTimeout(() => {
+      pendingCollapse.current = null;
+      setExpanded(false);
+    }, THINKING_COLLAPSE_DELAY_MS);
+  };
 
   // Keep already-mounted blocks in sync when the preference changes.
   useEffect(() => {
@@ -1219,22 +1263,31 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   }, [expanded, block.deferred, content, sessionId, entryId, blockIndex]);
 
   return (
-    <div style={{
-      display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
-      border: "1px solid var(--border)",
-      borderRadius: 7,
-      padding: "6px 10px",
-      background: "var(--bg)",
-      fontFamily: "var(--font-mono)",
-      fontSize: "calc(11px + var(--chat-font-size-offset, 0px))",
-      lineHeight: 1.5,
-    }}>
+    <div
+      onClick={toggleFromBlock}
+      style={{
+        display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
+        border: "1px solid var(--border)",
+        borderRadius: 7,
+        padding: "6px 10px",
+        background: "var(--bg)",
+        fontFamily: "var(--font-mono)",
+        fontSize: "calc(11px + var(--chat-font-size-offset, 0px))",
+        lineHeight: 1.5,
+        cursor: "pointer",
+      }}
+    >
       <button
         type="button"
         aria-expanded={expanded}
         aria-label={`${t("i18n.thinking")}${preview ? `: ${preview}` : ""}`}
         title={t("i18n.thinking")}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={(event) => {
+          // The bulb is a control of its own: do not let the card toggle twice.
+          event.stopPropagation();
+          cancelPendingCollapse();
+          setExpanded((v) => !v);
+        }}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -1282,7 +1335,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
 function isSubagentToolDetails(value: unknown): value is SubagentToolDetails {
   if (!value || typeof value !== "object") return false;
   const details = value as Partial<SubagentToolDetails>;
-  return details.kind === "pi-star-subagent" && typeof details.sessionId === "string";
+  return isSubagentDetailsKind(details.kind) && typeof details.sessionId === "string";
 }
 
 /** A duration pi recorded on a message, or undefined when there is none to trust. */
@@ -1304,7 +1357,7 @@ export function formatToolDuration(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m ${remainder}s`;
 }
 
-function ToolCallBlock({ block, result, duration, onOpenSubagent }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; onOpenSubagent?: (sessionId: string, label: string) => void }) {
+function ToolCallBlock({ block, result, duration, running = false, onOpenSubagent, subagentStatuses }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; running?: boolean; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>> }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
   const toggleExpanded = () => {
@@ -1359,6 +1412,29 @@ function ToolCallBlock({ block, result, duration, onOpenSubagent }: { block: Too
     || (isApplyPatchToolName(block.toolName) && applyPatchResultHasFailures(result?.details));
   const subagent = isSubagentToolDetails(result?.details) ? result.details : null;
   const codemodeCallCount = codemode ? codemode.calls.length + codemode.omitted : 0;
+  // A card that names a child follows that child: the live catalog state when
+  // the family has it, else the state recorded on the result. A started child
+  // keeps running after its background `Agent` call returned, and its card has
+  // to say so (and then say the completion) or the transcript cannot tell the
+  // two apart.
+  const subagentTool = block.toolName === "Agent" || block.toolName === "get_subagent_result";
+  const childStatus: SubagentSessionStatus | null = subagent
+    ? (subagentStatuses?.[subagent.sessionId] ?? subagent.status)
+    : subagentTool && running ? "running" : null;
+  const childActive = childStatus === "running" || childStatus === "queued" || childStatus === "starting";
+  const childFailed = childStatus === "failed";
+  const cardIsError = isError || childFailed;
+  // `get_subagent_result` is the call that waits for the child; a background
+  // `Agent` has already returned while the child runs on. While the call's own
+  // arguments still stream, nothing has started yet.
+  const waitingSubagent = running && !isStreamingInput && subagentTool;
+  const childDescription = subagent?.description?.trim()
+    || (typeof block.input?.description === "string" ? block.input.description.trim() : "");
+  const previewText = subagentTool && childDescription
+    ? childDescription
+    : isStreamingInput
+      ? t("chat.generatingToolInput")
+      : (patchLabel ?? (codemode ? codemodeScriptPreview(codemode.code) : getToolPreview(block, resultPatchPath)));
 
   return (
     <div
@@ -1366,8 +1442,15 @@ function ToolCallBlock({ block, result, duration, onOpenSubagent }: { block: Too
         borderRadius: 7,
         overflow: "hidden",
         fontSize: 12,
-        border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
-        background: isError ? "rgba(248,113,113,0.05)" : "rgba(34,197,94,0.04)",
+        border: cardIsError
+          ? "1px solid rgba(248,113,113,0.45)"
+          : (running || childActive) ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
+        background: cardIsError
+          ? "rgba(248,113,113,0.05)"
+          : (running || childActive) ? "var(--bg-panel)" : "rgba(34,197,94,0.04)",
+        // A subagent card is marked down its edge in the run's own colour, so it
+        // reads as a child run at a glance instead of as one more tool call.
+        ...(childStatus ? { boxShadow: `inset 3px 0 0 ${statusColor(childStatus)}` } : {}),
       }}
     >
       {/* ── Tool call header ── */}
@@ -1389,9 +1472,14 @@ function ToolCallBlock({ block, result, duration, onOpenSubagent }: { block: Too
             textAlign: "left",
           }}
         >
+          {running && !waitingSubagent && (
+            <span style={{ display: "inline-flex", flexShrink: 0, color: "var(--accent)" }}>
+              <SpinnerIcon size={11} />
+            </span>
+          )}
           <span
             title={mcpLabel ? block.toolName : undefined}
-            style={{ color: isError ? "var(--danger)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
+            style={{ color: cardIsError ? "var(--danger)" : (running || childActive) ? "var(--text-muted)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
           >
             {mcpLabel ? (
               <>
@@ -1401,10 +1489,32 @@ function ToolCallBlock({ block, result, duration, onOpenSubagent }: { block: Too
             ) : block.toolName}
           </span>
           <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
-            {isStreamingInput
-              ? t("chat.generatingToolInput")
-              : (patchLabel ?? (codemode ? codemodeScriptPreview(codemode.code) : getToolPreview(block, resultPatchPath)))}
+            {previewText}
           </span>
+          {waitingSubagent ? (
+            // The wait itself is the state; "Running" beside it would only repeat it.
+            <span style={{
+              display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, whiteSpace: "nowrap",
+              color: "var(--accent)", fontSize: 11, lineHeight: "16px",
+              padding: "1px 7px", borderRadius: 999,
+              background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--accent) 38%, transparent)",
+            }}>
+              <StatusIcon status="running" />
+              {t("chat.waitingSubagent")}
+            </span>
+          ) : childStatus && (
+            <span style={{
+              display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, whiteSpace: "nowrap",
+              color: statusColor(childStatus), fontSize: 11, lineHeight: "16px",
+              padding: "1px 7px", borderRadius: 999,
+              background: `color-mix(in srgb, ${statusColor(childStatus)} 14%, transparent)`,
+              border: `1px solid color-mix(in srgb, ${statusColor(childStatus)} 38%, transparent)`,
+            }}>
+              <StatusIcon status={childStatus} />
+              {t(SUBAGENT_STATUS_KEYS[childStatus])}
+            </span>
+          )}
           {codemodeCallCount > 0 && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
               {codemodeCallCount === 1 ? t("codemode.callCountOne") : t("codemode.callCount", { count: codemodeCallCount })}
@@ -1423,9 +1533,15 @@ function ToolCallBlock({ block, result, duration, onOpenSubagent }: { block: Too
             onClick={() => onOpenSubagent(subagent.sessionId, subagent.description || subagent.profile)}
             title={t("subagent.openTab")}
             aria-label={t("subagent.openTab")}
-            style={{ width: 32, display: "grid", placeItems: "center", border: "none", borderLeft: "1px solid var(--border)", background: "none", color: "var(--text-muted)", cursor: "pointer", flexShrink: 0 }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "0 10px", border: "none", borderLeft: "1px solid var(--border)", background: "none", color: "var(--text-muted)", cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap", fontSize: 11 }}
+            onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; }}
+            onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" /></svg>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M3 9h18" />
+            </svg>
+            <span>{t("subagent.openSession")}</span>
           </button>
         )}
       </div>

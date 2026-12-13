@@ -112,13 +112,16 @@ export function TurnChanges({
           </button>
         );
       })}
-      {!expanded && files.length > shown.length && (
+      {files.length > MAX_CHIPS && (
+        // Long turns can change dozens of files: the list starts folded and the
+        // same control folds it again, instead of expanding with no way back.
         <button
           type="button"
-          onClick={() => setExpanded(true)}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
           style={{ border: "none", background: "none", color: "var(--text-muted)", fontSize: 11, cursor: "pointer", padding: "2px 4px" }}
         >
-          {t("chat.moreFiles", { count: files.length - shown.length })}
+          {expanded ? t("i18n.collapse") : t("chat.moreFiles", { count: files.length - MAX_CHIPS })}
         </button>
       )}
     </TurnFilesBlock>

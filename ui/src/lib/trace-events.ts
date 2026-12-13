@@ -16,6 +16,7 @@
  */
 
 import { stripAnsi } from "./ansi";
+import { isSubagentDetailsKind } from "./subagent-report";
 import type { MessageKey } from "@/lib/i18n/types";
 
 /** Rail column a row belongs to. */
@@ -119,7 +120,6 @@ export const TRACE_BADGE_LABELS: Readonly<Record<string, MessageKey>> = {
 /** The badges that have a message, for a caller that only asks whether one has. */
 export const TRACE_BADGE_KEYS: ReadonlySet<string> = new Set(Object.keys(TRACE_BADGE_LABELS));
 
-const SUBAGENT_DETAILS_KIND = "pi-star-subagent";
 /** `(仅工具调用)` for an assistant message that only issues calls. */
 const ASSISTANT_CALLS_ONLY = "(仅工具调用)";
 const ASSISTANT_NO_TEXT = "(空回复)";
@@ -240,7 +240,7 @@ function traceToolResult(entry: Record<string, unknown>, message: Record<string,
 
 function isSubagentResult(result: TraceToolResult): boolean {
   const details = asRecord(result.details);
-  return Boolean(details) && details?.kind === SUBAGENT_DETAILS_KIND;
+  return Boolean(details) && isSubagentDetailsKind(details?.kind);
 }
 
 /** `1.4s`, `237ms`, `2m 03s` — the trace labels durations, it does not sum them. */

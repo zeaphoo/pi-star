@@ -19,7 +19,8 @@ use tokio::sync::{broadcast, oneshot};
 
 use pi_star_core::Config;
 use pi_star_core::session::{
-    append_lines, create_session_file, new_entry, read_session, resolve_session_path,
+    append_lines, create_session_file, is_tool_selection_type, new_entry, read_session,
+    resolve_session_path,
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -819,7 +820,7 @@ fn persisted_tool_selection(path: &Path) -> Option<Vec<String>> {
     let session = read_session(path).ok()?;
     for entry in session.entries.iter().rev() {
         if entry.get("type").and_then(Value::as_str) != Some("custom")
-            || entry.get("customType").and_then(Value::as_str) != Some("pi-star:tool-selection")
+            || !is_tool_selection_type(entry.get("customType").and_then(Value::as_str))
         {
             continue;
         }

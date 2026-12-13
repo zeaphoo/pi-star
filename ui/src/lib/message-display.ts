@@ -81,6 +81,8 @@ export function isMessageGroupAnchor(message: { role?: AgentMessage["role"]; cus
     || (message.role === "custom" && !isHiddenCustomMessage(message) && (
       message.customType === "compaction"
       || message.customType === "pi-star:subagent-notification"
+      // A session pi-web wrote keeps its own spelling; both are read.
+      || message.customType === "pi-web:subagent-notification"
       || message.customType === "subagent-notification"
     ));
 }

@@ -33,7 +33,9 @@ use pi_star_harness::session::{
 };
 
 use crate::config::{Config, session_file_for_id};
-use crate::session::{append_lines, read_header, read_session, session_dir_for_cwd};
+use crate::session::{
+    append_lines, is_tool_selection_type, read_header, read_session, session_dir_for_cwd,
+};
 
 /// Repo bound to one workspace directory.
 pub struct V3SessionRepo {
@@ -682,8 +684,8 @@ pub(crate) fn v3_to_entry(value: &Value, seq: u64) -> SessionResult<Entry> {
             }
         }
     } else if ty == "custom" {
-        let custom_type = obj.get("customType").and_then(Value::as_str).unwrap_or("");
-        if custom_type == "pi-star:tool-selection" {
+        let custom_type = obj.get("customType").and_then(Value::as_str);
+        if is_tool_selection_type(custom_type) {
             if let Some(tools) = obj.get("data").and_then(|data| data.get("tools")).cloned() {
                 let tools = tools
                     .as_array()
@@ -914,6 +916,12 @@ mod tests {
         assert_eq!(wire["type"], "custom");
         assert_eq!(wire["customType"], "pi-star:tool-selection");
         let back = v3_to_entry(&wire, 2).unwrap();
+        assert!(matches!(back, Entry::ActiveTools(_)));
+
+        // A file pi-web wrote carries the older spelling and still reads.
+        let mut legacy = wire.clone();
+        legacy["customType"] = json!("pi-web:tool-selection");
+        let back = v3_to_entry(&legacy, 2).unwrap();
         assert!(matches!(back, Entry::ActiveTools(_)));
     }
 

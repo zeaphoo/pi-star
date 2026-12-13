@@ -8,9 +8,31 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **A sub-agent's card shows where its run stands** — a tool call still running shows a spinner on a neutral card instead of the finished green one, and a call waiting on a child (`Agent`, `get_subagent_result`) says "Waiting for sub-agent…"; once the child exists its card carries its state — Running, Completed, Failed — as a filled pill, with a stripe down the card's edge in the same colour; the state is taken from the Agents panel's live catalog, so a background `Agent` card turns from Running to Completed when the child does. The card is labelled with the run's description, and its transcript button is wider and named ("View session") instead of a bare 32px icon.
+- **The Agents panel's transcript button wears a window glyph** — pi-star opens a sub-agent's transcript in a dialog over the chat, not in a side tab, so the panel no longer offers a side-panel icon; the Korean and Russian tooltips drop their "side panel" wording too.
+
 ### Fixed
 
+- **A sub-agent pi-web created shows under its parent** — a session pi-web wrote stores `pi-web:subagent`, `-subagent-status`, `-subagent-result` and `-subagent-notification` entries, and only the renamed `pi-star:` spelling was read: those children listed as separate root sessions, the Agents panel stayed empty, and the parent's `Agent` call carried no link to the child. Both spellings are read now, the result's `pi-web-subagent` details kind opens its transcript, and a `pi-web:tool-selection` entry keeps the session's tool selection. The relation also reaches the interface with camelCase fields (`parentSessionId`) — it was serialized snake_case, so no subagent ever resolved to a family, which is why the Agents panel listed none even for pi-star's own children. Only pi-star's own spelling is written, and the cached session index is rebuilt once so an unchanged file is not served with the old relation or status.
+- **A long changed-file list folds again** — a turn that changed more than 12 files shows "+N more" to reveal the rest; the same control now reads Collapse and folds the list back, instead of expanding with no way back.
+- **A thinking block folds on a click** — once expanded, only its 14px bulb collapsed it, so clicking the reasoning text did nothing. A click anywhere on the card now folds it; a drag that selects text keeps it open, and a fold waits out a double-click so selecting a word does not lose the text first.
 - **A flaky notarization** — `notarytool` can upload a DMG, then fail while polling Apple's status with a network timeout; the release job treated that as a bad signature and stopped. A submission is retried when the failure is transient, and a real rejection still fails the first time.
+
+### 中文
+
+**变更**
+
+- **子代理卡片会显示它跑到哪一步**：仍在运行的调用带转圈图标、卡片不再用「已完成」的绿色，等待子代理的调用（`Agent`、`get_subagent_result`）写明「正在等待子代理…」；子代理存在后，卡片用填充色药丸显示状态——运行中、已完成、失败——卡片左缘还有同色竖条；状态取自 Agents 面板的实时目录，所以后台 `Agent` 卡片会在子代理结束时从「运行中」变成「已完成」。卡片用这次运行的描述作为标题，查看子会话的按钮也加宽并带上文字（「查看会话」），不再只是一个 32px 图标。
+- **Agents 面板的会话按钮换成窗口图标**：pi-star 用一个覆盖在对话之上的对话框打开子代理会话，而不是侧边标签页，所以这里不再使用侧栏图标；韩语和俄语的提示也不再写「侧边面板」。
+
+**修复**
+
+- **pi-web 创建的子代理会回到父会话下面**：pi-web 写的会话里存的是 `pi-web:subagent`、`-subagent-status`、`-subagent-result` 和 `-subagent-notification` 条目，而此前只认改名后的 `pi-star:` 前缀，于是这些子会话被当成独立的根会话列在侧栏里，Agents 面板是空的，父会话里那次 `Agent` 调用的结果也没有指向子会话的链接。现在两种写法都会读取，结果的 `pi-web-subagent` details 也能打开子会话，`pi-web:tool-selection` 也能保住会话的工具选择；关系对象也改成以 camelCase 字段（`parentSessionId`）传给界面——此前序列化成 snake_case，导致任何子代理都归不到 family，这正是 Agents 面板连 pi-star 自己创建的子代理都不显示的原因。写入仍然只用 pi-star 自己的前缀；会话索引缓存会重建一次，未改动的文件也不会继续沿用旧的 relation 或状态。
+- **较长的文件变更列表可以再次收起**：一轮改动超过 12 个文件时显示的「另有 N 个」用来展开其余文件；同一个控件现在会变成「收起」，可以把列表折回去，而不是只能展开不能收回。
+- **思考块点击即可折叠**：展开后此前只有 14px 的灯泡图标能收起，点正文没有反应。现在点卡片任意位置都能折叠；拖选文字不会收起，折叠还会等过一个双击间隔，所以双击选词时正文不会先消失。
+- **偶发的公证失败**：`notarytool` 可能已经上传了 DMG，却在轮询 Apple 状态时因网络超时失败，发布任务会把它当成签名有问题而中止。现在这类瞬时失败会重试，真正的拒绝仍旧第一次就失败。
 
 ## [0.7.0] - 2026-12-13
 

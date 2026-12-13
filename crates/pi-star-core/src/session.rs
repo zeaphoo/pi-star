@@ -82,8 +82,59 @@ impl SessionInfo {
     }
 }
 
+/// The custom-entry types the session format shares with pi-web, the app this
+/// one was ported from. pi-star writes only the `pi-star:` spelling; a session
+/// pi-web wrote (including one pi's CLI wrote with pi-web's extension) is still
+/// read, so every reader matches both spellings and only the writers are ours.
+/// `subagent-notification` is also spelled without a prefix by
+/// @tintinweb/pi-subagents and was already read that way.
+pub fn is_subagent_meta_type(custom_type: Option<&str>) -> bool {
+    matches!(custom_type, Some("pi-star:subagent" | "pi-web:subagent"))
+}
+
+pub fn is_subagent_status_type(custom_type: Option<&str>) -> bool {
+    matches!(
+        custom_type,
+        Some("pi-star:subagent-status" | "pi-web:subagent-status")
+    )
+}
+
+pub fn is_subagent_result_type(custom_type: Option<&str>) -> bool {
+    matches!(
+        custom_type,
+        Some("pi-star:subagent-result" | "pi-web:subagent-result")
+    )
+}
+
+pub fn is_subagent_notification_type(custom_type: Option<&str>) -> bool {
+    matches!(
+        custom_type,
+        Some(
+            "pi-star:subagent-notification"
+                | "pi-web:subagent-notification"
+                | "subagent-notification"
+        )
+    )
+}
+
+pub fn is_tool_selection_type(custom_type: Option<&str>) -> bool {
+    matches!(
+        custom_type,
+        Some("pi-star:tool-selection" | "pi-web:tool-selection")
+    )
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+// `rename_all` renames the variants; `rename_all_fields` is what makes the
+// variants' fields camelCase on the wire, which is the shape the UI reads
+// (`relation.parentSessionId`). Without it a subagent relation reaches the
+// sidebar with `parent_session_id`, so the child resolves to no family and the
+// Agents panel stays empty.
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum SessionRelation {
     Fork {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -163,18 +214,27 @@ impl SessionFile {
                         .map(|s| s.rsplit('_').next().unwrap_or(s).to_string())
                 })
         });
-        let subagent_status = self
-            .entries
-            .iter()
-            .rev()
-            .find(|entry| {
-                entry_type(entry) == Some("custom")
-                    && entry.get("customType").and_then(Value::as_str)
-                        == Some("pi-star:subagent-status")
-            })
-            .and_then(|entry| entry.pointer("/data/status"))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        // A run's last word is its status entry (pi-star writes one as it
+        // settles), but pi-web only wrote the in-flight statuses and recorded
+        // the outcome in a result entry, so a terminal result counts too.
+        let mut subagent_status: Option<String> = None;
+        for entry in &self.entries {
+            if entry_type(entry) != Some("custom") {
+                continue;
+            }
+            let custom_type = entry.get("customType").and_then(Value::as_str);
+            let status = entry.pointer("/data/status").and_then(Value::as_str);
+            if is_subagent_status_type(custom_type) {
+                if let Some(status) = status {
+                    subagent_status = Some(status.to_owned());
+                }
+            } else if is_subagent_result_type(custom_type)
+                && let Some(status) = status
+                && matches!(status, "completed" | "failed" | "aborted")
+            {
+                subagent_status = Some(status.to_owned());
+            }
+        }
         // The session file can hold other custom entries before this one (the
         // backend choice is written at creation), so look for the type itself
         // rather than the first custom entry.
@@ -182,9 +242,7 @@ impl SessionFile {
             .entries
             .iter()
             .filter(|entry| entry_type(entry) == Some("custom"))
-            .find(|entry| {
-                entry.get("customType").and_then(Value::as_str) == Some("pi-star:subagent")
-            })
+            .find(|entry| is_subagent_meta_type(entry.get("customType").and_then(Value::as_str)))
             .and_then(|entry| {
                 let data = entry.get("data")?;
                 Some(SessionRelation::Subagent {
@@ -399,13 +457,19 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
                 name = value.get("name").and_then(Value::as_str).map(str::to_owned);
             }
             Some("custom") => match value.get("customType").and_then(Value::as_str) {
-                Some("pi-star:subagent-status") => {
+                Some(custom_type) if is_subagent_status_type(Some(custom_type)) => {
                     subagent_status = value
                         .pointer("/data/status")
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                 }
-                Some("pi-star:subagent") if !subagent_seen => {
+                Some(custom_type) if is_subagent_result_type(Some(custom_type)) => {
+                    let status = value.pointer("/data/status").and_then(Value::as_str);
+                    if matches!(status, Some("completed" | "failed" | "aborted")) {
+                        subagent_status = status.map(str::to_owned);
+                    }
+                }
+                Some(custom_type) if is_subagent_meta_type(Some(custom_type)) && !subagent_seen => {
                     subagent_seen = true;
                     if let Some(data) = value.get("data") {
                         subagent = Some((
@@ -1278,14 +1342,8 @@ fn count_turns_before(entries: &[Value], oldest_parent: &str) -> usize {
                 let display = entry.get("display").and_then(Value::as_bool) != Some(false);
                 let custom_type = entry.get("customType").and_then(Value::as_str);
                 display
-                    && matches!(
-                        custom_type,
-                        Some(
-                            "compaction"
-                                | "pi-star:subagent-notification"
-                                | "subagent-notification"
-                        )
-                    )
+                    && (custom_type == Some("compaction")
+                        || is_subagent_notification_type(custom_type))
             }
             _ => false,
         };
@@ -1590,6 +1648,70 @@ mod tests {
             serde_json::to_value(read_session_info(&path).expect("streamed info")).unwrap();
         let full = serde_json::to_value(read_session(&path).unwrap().info()).unwrap();
         assert_eq!(streamed, full);
+    }
+
+    #[test]
+    fn a_session_pi_web_wrote_keeps_its_subagent_relation() {
+        // Files written before the rename declare `pi-web:*`; the list must still
+        // fold the child into its parent's family instead of showing a root row.
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("s.jsonl");
+        let header = json!({
+            "type": "session",
+            "id": "s1",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "cwd": "/tmp/repo",
+        });
+        let lines = vec![
+            header.to_string(),
+            json!({
+                "type":"custom",
+                "id":"e1",
+                "customType":"pi-web:subagent",
+                "data":{"parentSessionId":"p1","profile":"explore","description":"look"},
+            })
+            .to_string(),
+            json!({
+                "type":"custom",
+                "id":"e2",
+                "customType":"pi-web:subagent-status",
+                "data":{"status":"running"},
+            })
+            .to_string(),
+            json!({
+                "type":"custom",
+                "id":"e3",
+                "customType":"pi-web:subagent-result",
+                "data":{"status":"completed","result":"done"},
+            })
+            .to_string(),
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+
+        let info = read_session(&path).unwrap().info();
+        let Some(SessionRelation::Subagent {
+            parent_session_id,
+            profile,
+            description,
+            status,
+        }) = info.relation.as_ref()
+        else {
+            panic!("expected a subagent relation, got {:?}", info.relation);
+        };
+        assert_eq!(parent_session_id, "p1");
+        assert_eq!(profile, "explore");
+        assert_eq!(description, "look");
+        // pi-web wrote the in-flight status and put the outcome in the result.
+        assert_eq!(status, "completed");
+        // The wire shape the sidebar's family tree reads (lib/session-family.ts).
+        let wire = serde_json::to_value(&info).unwrap();
+        assert_eq!(wire["relation"]["kind"], "subagent");
+        assert_eq!(wire["relation"]["parentSessionId"], "p1");
+
+        // The streaming summary read must agree with the full read.
+        let streamed =
+            serde_json::to_value(read_session_info(&path).expect("streamed info")).unwrap();
+        assert_eq!(streamed, serde_json::to_value(info).unwrap());
     }
 
     #[test]

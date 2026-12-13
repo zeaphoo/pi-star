@@ -103,6 +103,18 @@ test("a resumed report is flagged and still reports its body", () => {
   assert.equal(report.body, "新报告。");
 });
 
+test("a notification pi-web wrote is still a report", () => {
+  // The app was ported from pi-web: a session it created keeps its `pi-web:` spelling,
+  // on the entry type and on the details kind.
+  const report = parseSubagentNotification(notification({
+    customType: "pi-web:subagent-notification",
+    details: { ...notification().details, kind: "pi-web-subagent" },
+  }));
+  assert.ok(report);
+  assert.equal(report.status, "completed");
+  assert.equal(report.body, "# DeepSight Rust 后端\n\n正文 `code`。");
+});
+
 test("only a subagent notification with usable details is a report", () => {
   assert.equal(parseSubagentNotification(notification({ customType: "pi-star:other" })), null);
   assert.equal(parseSubagentNotification(notification({ details: undefined })), null);

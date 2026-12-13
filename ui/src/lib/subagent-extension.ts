@@ -94,7 +94,8 @@ function waitTimeoutText(run: SubagentRunInfo | undefined, sessionId: string, ti
 const SUBAGENT_TOOL_EXPOSURE = "model-only" satisfies ToolExposure;
 
 export interface SubagentToolDetails {
-  kind: "pi-star-subagent";
+  /** pi-star writes its own spelling; a session pi-web wrote keeps `pi-web-subagent`. */
+  kind: "pi-star-subagent" | "pi-web-subagent";
   sessionId: string;
   profile: string;
   description: string;

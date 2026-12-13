@@ -391,7 +391,7 @@ test("a long or multi-line value stays inside the card", (t) => {
   assert.ok(textOf(html).includes("line 39"));
 });
 
-test("renders subagents as standard tool calls with only an extra side-panel button", () => {
+test("renders subagents as standard tool calls with an extra session button", () => {
   const block = {
     type: "toolCall",
     toolCallId: "call-agent-1",
@@ -428,10 +428,13 @@ test("renders subagents as standard tool calls with only an extra side-panel but
 
   assert.match(html, /border:1px solid rgba\(34,197,94,0\.25\)/);
   assert.match(html, />Agent</);
-  assert.match(html, />Explore</);
+  // The description names the run; the recorded status is spelled out.
+  assert.match(html, />Find parser</);
+  assert.match(html, />Completed</);
   assert.match(html, /aria-label="View sub-agent transcript"/);
+  // The button names what it opens, instead of leaving it to a 32px icon.
+  assert.ok(textOf(html).includes("View session"));
   assert.doesNotMatch(html, />completed</);
-  assert.doesNotMatch(html, />Find parser</);
 
   const ordinaryHtml = renderMessage({
     role: "assistant",
@@ -443,6 +446,91 @@ test("renders subagents as standard tool calls with only an extra side-panel but
     onOpenSubagent() {},
   });
   assert.doesNotMatch(ordinaryHtml, /View sub-agent transcript/);
+
+  // A result pi-web wrote keeps its own details kind and still opens the child.
+  const piWebHtml = renderMessage({
+    role: "assistant",
+    provider: "anthropic",
+    model: "claude-test",
+    content: [block],
+  }, {
+    toolResults: new Map([[block.toolCallId, { ...result, details: { ...result.details, kind: "pi-web-subagent" } }]]),
+    onOpenSubagent() {},
+  });
+  assert.match(piWebHtml, /aria-label="View sub-agent transcript"/);
+});
+
+test("a tool call waiting on a sub-agent says so while it runs", () => {
+  const block = {
+    type: "toolCall",
+    toolCallId: "call-wait",
+    toolName: "get_subagent_result",
+    input: { session_id: "child-session" },
+  };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  const running = renderMessage(message, { isStreaming: true, toolResults: new Map() });
+  assert.ok(textOf(running).includes("Waiting for sub-agent…"));
+  assert.ok(!textOf(running).includes("Running"));
+  assert.match(running, /animate-spin/);
+  // Not a finished call: no success green, no result, neutral card.
+  assert.match(running, /border:1px solid var\(--border\)/);
+
+  const done = renderMessage(message, {
+    toolResults: new Map([[block.toolCallId, {
+      role: "toolResult",
+      toolCallId: block.toolCallId,
+      content: [{ type: "text", text: "done" }],
+      details: {
+        kind: "pi-star-subagent",
+        sessionId: "child-session",
+        profile: "explore",
+        description: "Inventory coverage",
+        status: "completed",
+        runInBackground: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    }]]),
+  });
+  assert.ok(!textOf(done).includes("Waiting for sub-agent"));
+  assert.ok(textOf(done).includes("Completed"));
+  assert.doesNotMatch(done, /animate-spin/);
+});
+
+test("a sub-agent card follows the child's live state, not the state it was called in", () => {
+  const block = {
+    type: "toolCall",
+    toolCallId: "call-bg",
+    toolName: "Agent",
+    input: { subagent_type: "general-purpose", description: "Probe skia-rs buildability" },
+  };
+  const result = {
+    role: "toolResult",
+    toolCallId: block.toolCallId,
+    content: [{ type: "text", text: "Subagent started in background" }],
+    details: {
+      kind: "pi-star-subagent",
+      sessionId: "child-bg",
+      profile: "general-purpose",
+      description: "Probe skia-rs buildability",
+      status: "running",
+      runInBackground: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  const toolResults = new Map([[block.toolCallId, result]]);
+
+  // The catalog says the child finished: the card says so too.
+  const live = renderMessage(message, { toolResults, subagentStatuses: { "child-bg": "completed" } });
+  assert.ok(textOf(live).includes("Completed"));
+  assert.ok(!textOf(live).includes("Running"));
+  // The call's own description names the run, not its subagent_type.
+  assert.ok(textOf(live).includes("Probe skia-rs buildability"));
+
+  // No live row (an old transcript): the start it recorded stays running.
+  const stale = renderMessage(message, { toolResults });
+  assert.ok(textOf(stale).includes("Running"));
+  assert.match(stale, /border:1px solid var\(--border\)/);
 });
 
 test("a tool card shows the run time pi recorded, else the timestamps' difference, never a tiny one", () => {

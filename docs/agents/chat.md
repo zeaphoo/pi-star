@@ -30,6 +30,21 @@ history pages above it, the notices under a turn, and the composer that sends.
   loaded turn keeps its number as older pages land.
 - The scroll position is saved per session and restored when it is opened again
   (`lib/chat-scroll-position.ts`). Loading history does not move the reader.
+- A tool call with no result while the message streams is drawn as running: a
+  spinner, a neutral card (not the finished green) and, for `Agent` and
+  `get_subagent_result`, a "Waiting for sub-agent…" label. A card whose result
+  names a child also carries that child's state (Running, Completed, Failed) as
+  a filled pill, with the same colour down the card's left edge, read from the
+  family's live catalog (`subagentStatuses`, AppShell →
+  ChatWindow → MessageView) with the result's recorded status as the fallback —
+  a background `Agent` card moves from Running to Completed when the child does.
+  Its label is the run's description, and it has a named "View session" button
+  (the completion report's own button is named the same); both open the
+  transcript in `SubagentDialog`.
+- A thinking block folds and unfolds from a click anywhere on the card, not only
+  from its bulb (`ThinkingBlock` in `MessageView.tsx`). A drag that selects text
+  keeps the block open, and a fold waits 300ms so a double-click selects a word
+  without the text disappearing first.
 - A user message can carry the image notes pi appends after its text for the
   model (a resized image's coordinate mapping, or a conversion). The transcript
   strips those trailing notes, and the editor and copy actions strip them too,

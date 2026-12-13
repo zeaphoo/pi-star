@@ -30,7 +30,9 @@ use crate::agent::harness_backend::HarnessResources;
 use crate::config::Config;
 use crate::prompt::PromptResources;
 use crate::session::{
-    append_lines, append_session_info, create_session_file_with_parent, new_entry, read_session,
+    append_lines, append_session_info, create_session_file_with_parent, is_subagent_meta_type,
+    is_subagent_notification_type, is_subagent_result_type, is_subagent_status_type, new_entry,
+    read_session,
 };
 
 pub const SUBAGENT_META_TYPE: &str = "pi-star:subagent";
@@ -306,21 +308,25 @@ impl SubagentController {
         let mut status: Option<String> = None;
         let mut result: Option<Value> = None;
         for entry in &session.entries {
-            match entry.get("customType").and_then(Value::as_str) {
-                Some(SUBAGENT_META_TYPE) => {
-                    if meta.is_none() {
-                        meta = entry.get("data").cloned();
-                    }
+            let custom_type = entry.get("customType").and_then(Value::as_str);
+            if is_subagent_meta_type(custom_type) {
+                if meta.is_none() {
+                    meta = entry.get("data").cloned();
                 }
-                Some(SUBAGENT_STATUS_TYPE) => {
-                    status = entry
-                        .pointer("/data/status")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                        .or(status);
+            } else if is_subagent_status_type(custom_type) {
+                status = entry
+                    .pointer("/data/status")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or(status);
+            } else if is_subagent_result_type(custom_type) {
+                // pi-web wrote the outcome only here, after an in-flight status.
+                if let Some(outcome) = entry.pointer("/data/status").and_then(Value::as_str)
+                    && matches!(outcome, "completed" | "failed" | "aborted")
+                {
+                    status = Some(outcome.to_owned());
                 }
-                Some(SUBAGENT_RESULT_TYPE) => result = entry.get("data").cloned(),
-                _ => {}
+                result = entry.get("data").cloned();
             }
         }
         let meta = meta?;
@@ -1413,7 +1419,7 @@ fn run_result_text(path: &str, from: usize) -> Option<String> {
 
 fn is_notification(message: &Value, info: &RunInfo) -> bool {
     message.get("role").and_then(Value::as_str) == Some("custom")
-        && message.get("customType").and_then(Value::as_str) == Some(SUBAGENT_NOTIFICATION_TYPE)
+        && is_subagent_notification_type(message.get("customType").and_then(Value::as_str))
         && message
             .pointer("/details/sessionId")
             .and_then(Value::as_str)
@@ -1660,6 +1666,53 @@ mod tests {
         assert_eq!(info.result.as_deref(), Some("done"));
         assert_eq!(info.parent_session_id, "parent");
         assert!(info.final_text().contains("done"));
+    }
+
+    #[test]
+    fn a_run_pi_web_wrote_is_read_back_too() {
+        // Older files spell the subagent entries `pi-web:*`; the reader takes
+        // both, so a session pi-web created shows up the same way here.
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let path = crate::session::create_session_file_with_parent(&config, &cwd, None).unwrap();
+        let id = read_session(&path).unwrap().header.id.clone();
+        append_lines(
+            &path,
+            &[
+                custom_entry(
+                    "pi-web:subagent",
+                    json!({
+                        "version": 1,
+                        "parentSessionId": "parent",
+                        "profile": "explore",
+                        "description": "look",
+                        "task": "t",
+                        "runInBackground": true,
+                        "createdAt": "2026-01-01T00:00:00.000Z",
+                    }),
+                ),
+                custom_entry(
+                    "pi-web:subagent-status",
+                    json!({"version": 1, "status": "running"}),
+                ),
+                custom_entry(
+                    "pi-web:subagent-result",
+                    json!({"status": "completed", "result": "done", "completedAt": "2026-01-01T00:01:00.000Z"}),
+                ),
+            ],
+        )
+        .unwrap();
+        let registry = Arc::new(AgentRegistry::new(
+            config.clone(),
+            Arc::new(crate::file_access::AllowedRoots::new()),
+        ));
+        let controller = SubagentController::new(registry, config, 4);
+        let info = controller.get(&id).expect("persisted run");
+        assert_eq!(info.status, RunStatus::Completed);
+        assert_eq!(info.result.as_deref(), Some("done"));
+        assert_eq!(info.parent_session_id, "parent");
     }
 
     #[test]

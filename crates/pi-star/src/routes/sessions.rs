@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use pi_star_core::models;
 use pi_star_core::session::{
     self, append_lines, append_session_info, build_context, build_tree, compute_stats,
-    create_session_file, entry_id, entry_type, read_session, slice_active_branch, total_active_ms,
+    create_session_file, entry_id, entry_type, is_tool_selection_type, read_session,
+    slice_active_branch, total_active_ms,
 };
 use pi_star_core::session_search;
 use pi_star_core::settings;
@@ -174,8 +175,7 @@ pub async fn get_session(
             .iter()
             .find(|entry| {
                 entry_type(entry) == Some("custom")
-                    && entry.get("customType").and_then(Value::as_str)
-                        == Some("pi-star:tool-selection")
+                    && is_tool_selection_type(entry.get("customType").and_then(Value::as_str))
             })
             .and_then(|entry| entry.pointer("/data/tools").cloned());
         let latest = entries.last().and_then(entry_id).unwrap_or_default();

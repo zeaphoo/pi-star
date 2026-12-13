@@ -52,6 +52,8 @@ cwd; pi-star only commits and reads it.
 - Both render through `TurnFilesBlock`: a line closes the answer, then a
   `Files changed` heading with the total and, where the transcript can reach it,
   an `Artifacts` shortcut that opens the session pane without toggling it shut.
+  A long change list starts folded at `MAX_CHIPS` (12) and the "+N more" control
+  toggles: expanded it reads Collapse, so the list can be folded again.
 - A chip opens a tab with `diffSource = { sessionId, oid }`. `FileViewer` then
   requests `/api/sessions/{id}/checkpoints/diff`, not `/api/git/diff`; the tab
   id includes the oid so two turns of the same file do not share a patch.

@@ -255,6 +255,12 @@ test("treats a background subagent completion as a turn anchor", async () => {
   }), true);
   assert.equal(isMessageGroupAnchor({
     role: "custom",
+    customType: "pi-web:subagent-notification",
+    content: "Subagent child completed.\n\nParser found",
+    display: true,
+  }), true);
+  assert.equal(isMessageGroupAnchor({
+    role: "custom",
     customType: "extension_debug",
     content: "hidden extension payload",
     display: false,

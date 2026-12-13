@@ -11,7 +11,11 @@ that open one session from another.
   same input. A row's menu, drag and rename write through handlers, not by
   mutating the model.
 - A family (a session and its subagents or branches) folds as one row; its badge
-  counts what is running and what awaits input. Pinned and archived state belongs
+  counts what is running and what awaits input. `relation`'s fields are
+  camelCase on the wire (`parentSessionId`): `SessionRelation` needs
+  `#[serde(rename_all_fields = "camelCase")]`, since `rename_all` alone renames
+  only the variants and a snake_case `parent_session_id` makes the UI resolve no
+  family at all. Pinned and archived state belongs
   to the family, and a project's pin/archive is UI state, not a session file
   change.
 - Archive is UI state with an Undo toast: `set archived` through
@@ -48,9 +52,25 @@ that open one session from another.
   (`starting`, `queued`, `running`, `completed`, `failed`, `aborted`,
   `interrupted`) comes from the agent extension and the session file, and the
   status words live in `ui/src/lib/status-labels.ts`.
+- A session file pi-web wrote keeps its `pi-web:subagent`,
+  `-subagent-status`, `-subagent-result` and `-subagent-notification` entry
+  types; pi-star writes `pi-star:` but every reader matches both
+  (`crates/pi-star-core/src/session.rs`, `is_subagent_*_type`). Without that,
+  a child pi-web created lists as a root row instead of folding into its
+  parent's family, the Agents panel stays empty, and the `Agent` tool result
+  loses its link to the child. `pi-web:tool-selection` and the result's
+  `pi-web-subagent` details kind are read the same way.
+- A child's settled status also comes from a terminal `subagent-result` status:
+  pi-web wrote only the in-flight statuses, so the last status entry alone says
+  `running` forever. The session index (`pi-star-session-index.json`) caches the
+  row of an unchanged file, so a change to what `SessionInfo` derives — the
+  relation, the status — must bump its `version` (now 5), or old sessions keep
+  the old row.
 - The Agents panel lists the families' children, opens a transcript, trace or
-  report, and switches to one without leaving the chat. A child's state word is
-  the same in the panel and the report (`ui/src/lib/status-labels.ts`).
+  report, and switches to one without leaving the chat. The transcript opens in
+  `SubagentDialog`, a modal over the chat — the panel's button wears a window,
+  not a side-panel, glyph. A child's state word is the same in the panel and the
+  report (`ui/src/lib/status-labels.ts`).
 - A settled child's row has Delete (`canDeleteSubagent()`, `lib/session-family.ts`):
   never for `starting`, `queued`, `running`, or one the running poll lists, since
   those belong to the parent's turn. Deleting goes through the sidebar's own

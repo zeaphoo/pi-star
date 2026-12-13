@@ -260,6 +260,15 @@ test("a subagent result marks its call as nested", () => {
     }),
   ]);
   assert.equal(events.find((event) => event.lane === "tool").nested, true);
+
+  // pi-web's own kind is the same result in a session it wrote.
+  const piWeb = buildTraceEvents([
+    assistant("a1", [call("c1", "task", { prompt: "go" })]),
+    toolResult("r1", "c1", "done", {
+      details: { kind: "pi-web-subagent", sessionId: "s-1", profile: "default" },
+    }),
+  ]);
+  assert.equal(piWeb.find((event) => event.lane === "tool").nested, true);
 });
 
 test("buildTraceEvents turns metadata entries into meta rows", () => {

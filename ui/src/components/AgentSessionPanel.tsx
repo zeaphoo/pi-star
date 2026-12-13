@@ -17,7 +17,7 @@ interface Props {
   /** The sub-agent whose transcript dialog is open, if any. */
   openSubagentSessionId: string | null;
   /** Opens a subagent's read-only transcript dialog, or closes it when it shows this one. */
-  onToggleSubagentTab: (sessionId: string, label: string) => void;
+  onToggleSubagentSession: (sessionId: string, label: string) => void;
   /** Deletes a settled subagent's session; the panel asks first. */
   onDeleteSubagent: (session: SessionInfo) => void;
 }
@@ -174,8 +174,8 @@ function AgentRow({
   running,
   usage,
   onSelect,
-  tabShown,
-  onToggleTab,
+  transcriptOpen,
+  onToggleTranscript,
   onDelete,
 }: {
   session: SessionInfo;
@@ -184,8 +184,9 @@ function AgentRow({
   running: boolean;
   usage?: SessionUsageSummary;
   onSelect: () => void;
-  tabShown?: boolean;
-  onToggleTab?: () => void;
+  /** Its transcript dialog is the one on screen. */
+  transcriptOpen?: boolean;
+  onToggleTranscript?: () => void;
   /** Only a settled subagent has one: a run still in progress is not deleted. */
   onDelete?: () => void;
 }) {
@@ -276,20 +277,23 @@ function AgentRow({
           )}
         </span>
       </button>
-      {onToggleTab && (
+      {onToggleTranscript && (
+        // A window with a title bar, not a side panel: pi-star reads the
+        // transcript in `SubagentDialog`, a modal over the chat.
         <button
           type="button"
-          onClick={onToggleTab}
-          title={t(tabShown ? "subagent.closeTab" : "subagent.openTab")}
-          aria-label={t(tabShown ? "subagent.closeTab" : "subagent.openTab")}
-          aria-pressed={tabShown}
-          style={{ width: 36, display: "grid", placeItems: "center", border: "none", borderLeft: "1px solid var(--border)", background: "none", color: tabShown ? "var(--accent)" : "var(--text-muted)", cursor: "pointer", flexShrink: 0 }}
-          onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; if (!tabShown) event.currentTarget.style.color = "var(--text)"; }}
-          onMouseLeave={(event) => { event.currentTarget.style.background = "none"; if (!tabShown) event.currentTarget.style.color = "var(--text-muted)"; }}
+          onClick={onToggleTranscript}
+          title={t(transcriptOpen ? "subagent.closeTab" : "subagent.openTab")}
+          aria-label={t(transcriptOpen ? "subagent.closeTab" : "subagent.openTab")}
+          aria-pressed={transcriptOpen}
+          style={{ width: 36, display: "grid", placeItems: "center", border: "none", borderLeft: "1px solid var(--border)", background: "none", color: transcriptOpen ? "var(--accent)" : "var(--text-muted)", cursor: "pointer", flexShrink: 0 }}
+          onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; if (!transcriptOpen) event.currentTarget.style.color = "var(--text)"; }}
+          onMouseLeave={(event) => { event.currentTarget.style.background = "none"; if (!transcriptOpen) event.currentTarget.style.color = "var(--text-muted)"; }}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" />
-            {tabShown && <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4z" fill="currentColor" />}
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M3 9h18" />
+            {transcriptOpen && <path d="M5 9V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3z" fill="currentColor" />}
           </svg>
         </button>
       )}
@@ -312,7 +316,7 @@ function AgentRow({
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentSessionId, onToggleSubagentTab, onDeleteSubagent }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentSessionId, onToggleSubagentSession, onDeleteSubagent }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const askDelete = (session: SessionInfo) => {
@@ -421,11 +425,11 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
               running={runningSessionIds.has(session.id)}
               usage={usage[session.id]}
               onSelect={() => onSelectSession(session)}
-              tabShown={openSubagentSessionId === session.id}
+              transcriptOpen={openSubagentSessionId === session.id}
               onDelete={canDeleteSubagent(session, runningSessionIds) ? () => askDelete(session) : undefined}
-              onToggleTab={() => {
+              onToggleTranscript={() => {
                 const relation = session.relation?.kind === "subagent" ? session.relation : null;
-                onToggleSubagentTab(session.id, relation?.description || relation?.profile || sessionTitle(session));
+                onToggleSubagentSession(session.id, relation?.description || relation?.profile || sessionTitle(session));
               }}
             />
           ))}

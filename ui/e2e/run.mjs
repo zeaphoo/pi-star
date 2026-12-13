@@ -411,6 +411,14 @@ try {
       await page.getByText(text, { exact: false }).waitFor();
     }
     assert.equal(thinkingRequests.length, 3);
+    // The whole card folds, not only its 14px bulb: a click on the expanded text
+    // collapses it, and expanding it again brings the text back.
+    assert.equal(await thinking.first().getAttribute("aria-expanded"), "true");
+    await page.getByText("Intermediate thinking details.", { exact: false }).click();
+    await page.getByText("Intermediate thinking details.", { exact: false }).waitFor({ state: "detached" });
+    assert.equal(await thinking.first().getAttribute("aria-expanded"), "false");
+    await thinking.first().click();
+    await page.getByText("Intermediate thinking details.", { exact: false }).waitFor();
     const processText = await processDetails.locator("..").innerText();
     assert.ok(processText.indexOf("E2E intermediate reasoning") < processText.indexOf("echo E2E tool output"));
     assert.ok(processText.indexOf("echo E2E tool output") < processText.indexOf("E2E follow-up reasoning"));

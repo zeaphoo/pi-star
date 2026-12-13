@@ -6,8 +6,21 @@ import type { CustomMessage, SubagentSessionStatus } from "./types";
  * run, then the report itself. `details` is the human-facing half. These helpers
  * turn the two back into something a card can show.
  */
+/**
+ * The `details.kind` both products write on a subagent tool result. pi-star
+ * writes its own spelling; a session pi-web wrote keeps `pi-web-subagent`, and
+ * the chat must still link its runs to their child sessions.
+ */
+export const SUBAGENT_DETAILS_KINDS = ["pi-star-subagent", "pi-web-subagent"] as const;
+
+export function isSubagentDetailsKind(kind: unknown): boolean {
+  return typeof kind === "string" && (SUBAGENT_DETAILS_KINDS as readonly string[]).includes(kind);
+}
+
 export const SUBAGENT_NOTIFICATION_TYPES = [
   "pi-star:subagent-notification",
+  // Sessions pi-web wrote before the rename are still read (see `docs/agents/sessions.md`).
+  "pi-web:subagent-notification",
   "subagent-notification",
 ] as const;
 
@@ -78,7 +91,7 @@ export function readSubagentNotificationDetails(
   const details = message.details;
   if (!details || typeof details !== "object" || Array.isArray(details)) return null;
   const candidate = details as SubagentNotificationDetails;
-  if (candidate.kind !== "pi-star-subagent" || typeof candidate.sessionId !== "string") return null;
+  if (!isSubagentDetailsKind(candidate.kind) || typeof candidate.sessionId !== "string") return null;
   return candidate;
 }
 
