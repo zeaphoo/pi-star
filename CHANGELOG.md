@@ -25,6 +25,7 @@
 
 ### Changed
 
+- **One glyph for a changed file** — a modified, added, deleted, renamed or conflicted file now looks the same everywhere it is listed: the transcript's changed files, the file explorer's Git decorations, the Diff view's changes and history lists. The `M`/`A`/`D` letters are gone in favour of GitHub Desktop's rounded-square glyph (dot, plus, minus, arrow, exclamation) and one colour per kind, so a file reads as changed before the letters are decoded.
 - **A panel keeps the bundled tools** — a login shell is free to reorder `PATH` and some distributions rebuild it outright, which would have taken `rg`, `fd`, `fodelta`, `just` and `pi` out of the terminal panel. The panel's bash now appends `pi-runtime/bin` only when the profile dropped it, so the user's own tools keep their order and the bundled ones stay reachable.
 - **Bundled pi 1.9.1** — the agent runtime inside the desktop app moves to pi 1.9.1, with its newer model catalog and upstream fixes: Google AI Ultra plan models, more Bedrock and Baseten entries, and the retired OpenRouter/OpenCode rows gone. The session format, RPC surface and extension API this app uses are unchanged, and the prompt now names the model it is sent to in both engines.
 - **A clearer end to a turn** — the files a turn changed now sit under a `Files changed` heading with their count and, when available, an `Artifacts` shortcut, so the output of a finished answer is easy to spot and reopen; the chips themselves behave as before.

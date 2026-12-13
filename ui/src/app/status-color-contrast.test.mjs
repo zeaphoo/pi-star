@@ -100,6 +100,39 @@ for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
   });
 }
 
+// A changed file's glyph reads the same everywhere, so its colours are tokens
+// too: `--file-status-*` alias the status tokens above (the accent for a rename,
+// and a literal orange for a conflict, which needs to read apart from a delete
+// and a modify). A glyph is a graphic, so WCAG 1.4.11 asks 3:1 rather than the
+// 4.5:1 text needs.
+const FILE_STATUS_TOKENS = ["added", "modified", "deleted", "renamed", "conflict"];
+
+/** Follow `var(--x)` aliases down to a literal colour. */
+function resolveColor(variables, value, seen = new Set()) {
+  const alias = /^var\(\s*--([\w-]+)\s*\)$/.exec(value.trim());
+  if (!alias) return parseColor(value);
+  if (seen.has(alias[1])) throw new Error(`--${alias[1]} aliases itself`);
+  seen.add(alias[1]);
+  const next = variables[alias[1]];
+  if (!next) throw new Error(`--${alias[1]} is not defined`);
+  return resolveColor(variables, next, seen);
+}
+
+for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
+  test(`${theme}: file status colours meet WCAG AA for graphics`, () => {
+    const variables = themeVariables(theme);
+    for (const status of FILE_STATUS_TOKENS) {
+      assert.ok(variables[`file-status-${status}`], `--file-status-${status} is defined`);
+      const glyph = resolveColor(variables, variables[`file-status-${status}`]).rgb;
+      for (const surface of SURFACES) {
+        const background = parseColor(variables[surface]).rgb;
+        const ratio = contrast(glyph, background);
+        assert.ok(ratio >= 3, `--file-status-${status} on --${surface}: ${ratio.toFixed(2)}:1`);
+      }
+    }
+  });
+}
+
 // The tokens only help where they are used: status text, an icon's stroke and a
 // border take them, never a literal red, amber or green, which reads on one
 // background and not another. Backgrounds keep their own colors (white text sits
@@ -107,7 +140,7 @@ for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
 // colors, the favicon badge that has to match the sidebar's dots, and the
 // reasoning-level scale.
 test("status text, strokes and borders take the tokens, not literal colors", () => {
-  const STATUS_HEX = /#(?:4ade80|22c55e|16a34a|10b981|34d399|f87171|ef4444|dc2626|b91c1c|f59e0b|fbbf24|d97706|ca8a04|d6a84b|eab308)\b/i;
+  const STATUS_HEX = /#(?:4ade80|22c55e|16a34a|10b981|34d399|f87171|ef4444|dc2626|b91c1c|f59e0b|fbbf24|d97706|ca8a04|d6a84b|eab308|28a745|d73a49|f0b429|6f42c1|f66a0a)\b/i;
   const USE = /\b(?:color|stroke|fill|borderColor|border|border(?:Top|Bottom|Left|Right))\b\s*[:=]/;
   const CATEGORICAL = /^lib\/(?:terminal-theme|favicon-badge)\.ts$/;
   const offenders = [];

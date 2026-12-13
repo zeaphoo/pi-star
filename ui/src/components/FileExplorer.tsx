@@ -2,6 +2,7 @@
 
 import { forwardRef, useState, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { FileIcon, FolderIcon } from "./FileIcons";
+import { FileStatusIcon } from "./FileStatusIcon";
 import { DismissButton } from "./DismissButton";
 import {
   encodeFilePathForApi,
@@ -11,7 +12,8 @@ import {
   joinFilePath,
   normalizeFilePathSlashes,
 } from "@/lib/file-paths";
-import type { GitFileStatus, GitFileStatusKind, GitStatusResponse } from "@/lib/git-types";
+import type { GitFileStatus, GitStatusResponse } from "@/lib/git-types";
+import { fileStatusMessageKey } from "@/lib/file-status";
 import type { FileIndexEntry } from "@/lib/file-fuzzy";
 import { apiJson } from "@/lib/api-fetch";
 import { responseError } from "@/lib/errors";
@@ -40,7 +42,6 @@ import { copyText } from "@/lib/clipboard";
 import { SidebarToast, type SidebarToastData } from "./SidebarToast";
 import { loadFileManagerSupport, revealApplies, revealMenuLabelKey } from "@/lib/context-menu/file-manager.js";
 import { desktopPlatform } from "@/lib/desktop";
-import type { MessageKey } from "@/lib/i18n/types";
 type Translate = ReturnType<typeof useI18n>["t"];
 
 /** Why a listed entry is normally left out; only listings with `hidden=1` report it. */
@@ -159,47 +160,6 @@ async function fetchGitStatus(cwd: string): Promise<GitStatusResponse> {
   const res = await fetch(`/api/git/status?${params.toString()}`);
   if (!res.ok) throw new Error(`Failed to load Git status (HTTP ${res.status})`);
   return res.json() as Promise<GitStatusResponse>;
-}
-
-const GIT_STATUS_KEYS: Record<GitFileStatusKind, MessageKey> = {
-  modified: "files.modified",
-  added: "files.added",
-  deleted: "files.deleted",
-  renamed: "files.renamed",
-  untracked: "files.untracked",
-  conflict: "files.conflict",
-};
-
-const GIT_STATUS_COLORS: Record<GitFileStatusKind, string> = {
-  modified: "var(--warning)",
-  added: "var(--success)",
-  deleted: "var(--danger)",
-  renamed: "#60a5fa",
-  untracked: "var(--success)",
-  conflict: "var(--danger)",
-};
-
-function GitStatusBadge({ status, t }: { status: GitFileStatus; t: Translate }) {
-  return (
-    <span
-      title={t(GIT_STATUS_KEYS[status.status])}
-      aria-label={t(GIT_STATUS_KEYS[status.status])}
-      style={{
-        width: 14,
-        height: 14,
-        flexShrink: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        color: GIT_STATUS_COLORS[status.status],
-        fontFamily: "var(--font-mono)",
-        fontSize: 11,
-        fontWeight: 600,
-      }}
-    >
-      {status.code}
-    </span>
-  );
 }
 
 function MentionIcon({ size = 11 }: { size?: number }) {
@@ -646,7 +606,11 @@ export function TreeNode({
           </span>
         )}
         {!hovered && !node.isDir && gitStatus && (
-          <GitStatusBadge status={gitStatus} t={t} />
+          <FileStatusIcon
+            status={gitStatus.status}
+            size={14}
+            title={t(fileStatusMessageKey(gitStatus.status))}
+          />
         )}
         {!hovered && containsGitChanges && (
           <span
@@ -921,7 +885,7 @@ function ChangeRow({
         position: "relative",
       }}
     >
-      <GitStatusBadge status={status} t={t} />
+      <FileStatusIcon status={status.status} size={14} title={t(fileStatusMessageKey(status.status))} />
       {treeMode && <span style={{ width: 10, flexShrink: 0 }} />}
       <span style={{ flexShrink: 0, display: "flex", alignItems: "center", opacity: 0.85 }}>
         <FileIcon name={name} size={13} />
@@ -1913,8 +1877,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
             <span style={{ color: "var(--text-dim)" }}>
               {t("files.changedCount", { count: gitFiles.length })}
             </span>
-            <span style={{ color: GIT_STATUS_COLORS.added, fontFamily: "var(--font-mono)" }}>+{gitLineStats.additions}</span>
-            <span style={{ color: GIT_STATUS_COLORS.deleted, fontFamily: "var(--font-mono)" }}>-{gitLineStats.deletions}</span>
+            <span style={{ color: "var(--file-status-added)", fontFamily: "var(--font-mono)" }}>+{gitLineStats.additions}</span>
+            <span style={{ color: "var(--file-status-deleted)", fontFamily: "var(--font-mono)" }}>-{gitLineStats.deletions}</span>
             <span style={{ flex: 1 }} />
             <button
               type="button"

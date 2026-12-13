@@ -21,6 +21,14 @@ per-file tabs that hold what was opened.
   `git status --porcelain=v2`, and the expansion reads them on demand).
 - The list is capped (`filesTruncated`, `untrackedTruncated`); the panel says how
   many it shows instead of pretending it has everything.
+- A changed file wears one glyph, `FileStatusIcon`: GitHub Desktop's rounded
+  square with a plus (added, untracked), a dot (modified), a minus (deleted), an
+  arrow (renamed, copied) or an exclamation (conflict). The explorer's Git
+  decorations, this list, a turn's changed files in the transcript and the diff
+  header all draw it, and none of them shows `M`/`A`/`D`: `lib/file-status.ts`
+  owns the glyph's colours (`--file-status-*`, taken from the status tokens —
+  except the conflict's own orange, which no status token supplies) and the name
+  it is announced with.
 - History lists commits (50 at a time) and shows a commit's message and files;
   selecting a file in a commit opens its diff in the same pane, with its own tab.
 - A Shift-click in History selects the run between the anchor and the click. The

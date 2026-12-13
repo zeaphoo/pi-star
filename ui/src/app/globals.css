@@ -490,6 +490,39 @@ html[data-theme="zenburn"],
   --success: #afd8af;
 }
 
+/* File change status: one glyph and one colour per kind, so a changed file
+   reads the same in the file explorer, in Git's change list, in a turn's
+   changed files and in the diff header. Each one takes a status token (which
+   the AA check above covers) rather than a literal colour, so every palette
+   keeps them readable; `renamed` is the accent, a file that moved rather than
+   one that broke.
+
+   Conflict is the exception, and needs its own orange: GitHub Desktop gives it
+   one so that it reads apart from a delete (red) and a modify (amber), and the
+   three status tokens have no orange to borrow. Darkened from Desktop's #f66a0a
+   until it clears 3:1 on the light palettes; the dark ones take a lighter
+   orange, as they do for the other two. `app/status-color-contrast.test.mjs`
+   holds all four to it. */
+:root {
+  --file-status-added: var(--success);
+  --file-status-modified: var(--warning);
+  --file-status-deleted: var(--danger);
+  --file-status-renamed: var(--accent);
+  --file-status-conflict: #c2410c;
+}
+html.dark {
+  --file-status-conflict: #f0883e;
+}
+/* Pine is dark and does not take `html.dark`'s tokens; it keeps its own. */
+html[data-theme="pine"],
+[data-theme="pine"] {
+  --file-status-conflict: #f0883e;
+}
+html[data-theme="zenburn"],
+[data-theme="zenburn"] {
+  --file-status-conflict: #ffa657;
+}
+
 /* Code themes chosen in Settings › Appearance › Code highlighting. The
    attribute lives on <html>; :root[...] out-specifies every [data-theme] block,
    so a palette replaces the appearance theme's code colours, background too. */

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { FileStatusIcon } from "./FileStatusIcon";
 import { apiFetch } from "@/lib/api-fetch";
 import type {
   GitCommitDetail,
@@ -173,56 +174,6 @@ function renameLabel(
 ): string | null {
   if (!originalPath || originalPath === path) return null;
   return `${relativePath(root, originalPath)} → ${relativePath(root, path)}`;
-}
-
-/** GitHub Desktop's status colours. */
-function statusColor(status: string): string {
-  switch (status) {
-    case "added":
-    case "untracked":
-      return "#28a745";
-    case "deleted":
-      return "#d73a49";
-    case "conflict":
-      return "#f66a0a";
-    case "renamed":
-    case "copied":
-      return "#6f42c1";
-    default:
-      return "#f0b429";
-  }
-}
-
-/** A compact, GitHub Desktop-style status glyph: a rounded square with a
- *  plus (added), dot (modified), minus (deleted), arrow (renamed) or an
- *  exclamation (conflict). */
-function StatusIcon({ status, size = 16 }: { status: string; size?: number }) {
-  const added = status === "added" || status === "untracked";
-  const deleted = status === "deleted";
-  const renamed = status === "renamed" || status === "copied";
-  const conflict = status === "conflict";
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      style={{ flexShrink: 0, color: statusColor(status) }}
-    >
-      <rect x="1.6" y="1.6" width="12.8" height="12.8" rx="2.6" stroke="currentColor" strokeWidth="1.3" />
-      {added && <path d="M8 4.6v6.8M4.6 8h6.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
-      {deleted && <path d="M4.6 8h6.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
-      {renamed && <path d="M4.6 8h6.8M8.9 5.6 11.4 8l-2.5 2.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />}
-      {conflict && (
-        <>
-          <path d="M8 4.6v4.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          <circle cx="8" cy="11.1" r="0.85" fill="currentColor" />
-        </>
-      )}
-      {!added && !deleted && !renamed && !conflict && <circle cx="8" cy="8" r="2.4" fill="currentColor" />}
-    </svg>
-  );
 }
 
 function formatDate(value: string): string {
@@ -1120,7 +1071,7 @@ function ChangeRow({
       <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {label}
       </span>
-      <StatusIcon status={file.status} />
+      <FileStatusIcon status={file.status} />
     </button>
   );
 }
@@ -1448,7 +1399,7 @@ function HistoryPane({
                   fontSize: 11,
                 }}
               >
-                <StatusIcon status={file.status} />
+                <FileStatusIcon status={file.status} />
                 <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
                 {!file.binary && (
                   <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 9 }}>

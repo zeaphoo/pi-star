@@ -3,21 +3,16 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { getFileName } from "@/lib/file-paths";
+import { fileStatusMessageKey } from "@/lib/file-status";
 import type { CheckpointDiffSource, GitFileStatus } from "@/lib/git-types";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import { FileIcon } from "./FileIcons";
+import { FileStatusIcon } from "./FileStatusIcon";
 import { TurnFilesBlock } from "./TurnFiles";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 
 const cache = new Map<string, GitFileStatus[]>();
 const MAX_CHIPS = 12;
-
-const STATUS_COLOR: Record<string, string> = {
-  added: "var(--success)",
-  deleted: "var(--danger)",
-  renamed: "var(--accent)",
-  conflict: "var(--warning)",
-};
 
 /**
  * The files a turn changed, from fodelta. While the TurnChanges request is in
@@ -89,7 +84,6 @@ export function TurnChanges({
     <TurnFilesBlock count={files.length} onOpenArtifacts={onOpenArtifacts}>
       {shown.map((file) => {
         const name = getFileName(file.filePath);
-        const color = STATUS_COLOR[file.status] ?? "var(--warning)";
         return (
           <button
             key={`${file.filePath}:${file.status}`}
@@ -112,10 +106,9 @@ export function TurnChanges({
               cursor: "pointer",
             }}
           >
-            <span style={{ width: 6, height: 6, borderRadius: "50%", background: color, flexShrink: 0 }} aria-hidden="true" />
+            <FileStatusIcon status={file.status} size={13} title={t(fileStatusMessageKey(file.status))} />
             <FileIcon name={name} size={12} />
             <span>{name}</span>
-            <span style={{ color, fontSize: 10 }}>{file.code}</span>
           </button>
         );
       })}
