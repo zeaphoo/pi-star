@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { cacheHitRate, contextUsageColor } from "@/lib/session-metrics";
+import { CacheIcon, ContextIcon } from "./SessionVitalIcons";
 
 export interface SessionTokenTotals {
   input: number;
@@ -276,9 +277,7 @@ export function SessionVitals({
           event.currentTarget.style.color = "var(--text-muted)";
         }}
       >
-        <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M1 9 L1 5 Q1 1 5 1 Q9 1 9 5 L9 9" /><line x1="1" y1="9" x2="9" y2="9" />
-        </svg>
+        <ContextIcon size={12} strokeWidth={1.8} />
         <span className="session-vital-label">{t("vitals.context")}</span>
         <span style={{ color: contextColor, fontWeight: 500 }}>{percentText}</span>
       </button>
@@ -303,9 +302,7 @@ export function SessionVitals({
           event.currentTarget.style.color = "var(--text-muted)";
         }}
       >
-        <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M8.5 5a3.5 3.5 0 1 1-1-2.45" /><polyline points="6.5 1.5 8.5 2.5 7.5 4.5" />
-        </svg>
+        <CacheIcon size={12} strokeWidth={1.8} />
         <span className="session-vital-label">{t("vitals.cache")}</span>
         <span style={{ fontWeight: 500 }}>{hitText}</span>
       </button>

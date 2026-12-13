@@ -6,6 +6,7 @@ import { copyText } from "@/lib/clipboard";
 import type { ProjectContext } from "@/lib/project-context";
 import type { WorktreeChoice } from "@/lib/new-session-context";
 import { projectNameOf } from "@/lib/session-tree";
+import { TOOLBAR_ICON_SIZE } from "@/lib/toolbar-layout";
 import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { BranchIcon, ChevronIcon, FolderIcon } from "./SidebarIcons";
 
@@ -134,7 +135,7 @@ export function ProjectContextBar({
         title={contextTitle(context)}
         onClick={openMenu}
       >
-        {variant !== "dock" && <FolderIcon size={12} />}
+        {variant !== "dock" && <FolderIcon size={TOOLBAR_ICON_SIZE} />}
         <span className="project-context-name">{context.displayName}</span>
         {context.worktreeLabel && (
           <span className="project-context-worktree">

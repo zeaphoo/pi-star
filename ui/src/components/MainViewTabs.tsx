@@ -3,25 +3,28 @@
 import { useI18n } from "@/hooks/useI18n";
 import type { ReactNode } from "react";
 import type { MainView } from "@/lib/code-workspace";
+import { TOOLBAR_ICON_SIZE } from "@/lib/toolbar-layout";
 
 interface Props {
   value: MainView;
   onChange: (view: MainView) => void;
   /** Icon-only presentation for a toolbar that has no room for the labels. */
   compact?: boolean;
+  /** A phone keeps its toolbar's icons at the larger touch size. */
+  iconSize?: number;
 }
 
-function ChatIcon() {
+function ChatIcon({ size }: { size: number }) {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
     </svg>
   );
 }
 
-function CodeIcon() {
+function CodeIcon({ size }: { size: number }) {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="m8 6-6 6 6 6" />
       <path d="m16 6 6 6-6 6" />
     </svg>
@@ -30,9 +33,9 @@ function CodeIcon() {
 
 /** Lucide's file-diff: a file with a plus and a minus, not a Git branch:
  *  the tab will hold diffs from more than Git (revisions, comparisons). */
-function DiffIcon() {
+function DiffIcon({ size }: { size: number }) {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
       <path d="M9 10h6" />
       <path d="M12 13V7" />
@@ -41,9 +44,9 @@ function DiffIcon() {
   );
 }
 
-function TerminalIcon() {
+function TerminalIcon({ size }: { size: number }) {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <polyline points="7 9 10 12 7 15" />
       <line x1="13" y1="15" x2="17" y2="15" />
@@ -53,9 +56,9 @@ function TerminalIcon() {
 
 /** The trace view's switch icon: three log entries on a spine, the shape of
  *  the lane rail it opens next to. */
-function TraceIcon() {
+function TraceIcon({ size }: { size: number }) {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="6" cy="5" r="2" />
       <circle cx="6" cy="12" r="2" />
       <circle cx="6" cy="19" r="2" />
@@ -67,16 +70,16 @@ function TraceIcon() {
 }
 
 /** The chat/code switch that sits in the centre of the chat toolbar. */
-export function MainViewTabs({ value, onChange, compact = false }: Props) {
+export function MainViewTabs({ value, onChange, compact = false, iconSize = TOOLBAR_ICON_SIZE }: Props) {
   const { t } = useI18n();
   const tabs: Array<{ id: MainView; label: string; icon: ReactNode }> = [
-    { id: "chat", label: t("mainView.chat"), icon: <ChatIcon /> },
+    { id: "chat", label: t("mainView.chat"), icon: <ChatIcon size={iconSize} /> },
     // The trace is bound to the session, so it sits next to the conversation it
     // inspects rather than with the project-scoped panes on the right.
-    { id: "trace", label: t("mainView.trace"), icon: <TraceIcon /> },
-    { id: "code", label: t("mainView.code"), icon: <CodeIcon /> },
-    { id: "git", label: t("mainView.diff"), icon: <DiffIcon /> },
-    { id: "terminal", label: t("mainView.terminal"), icon: <TerminalIcon /> },
+    { id: "trace", label: t("mainView.trace"), icon: <TraceIcon size={iconSize} /> },
+    { id: "code", label: t("mainView.code"), icon: <CodeIcon size={iconSize} /> },
+    { id: "git", label: t("mainView.diff"), icon: <DiffIcon size={iconSize} /> },
+    { id: "terminal", label: t("mainView.terminal"), icon: <TerminalIcon size={iconSize} /> },
   ];
 
   return (

@@ -106,6 +106,16 @@ height and a colour.
   would read as a toggle) drives the selected wash and the accent line across the
   bar, so a trigger never repeats its open state in a style of its own.
 
+## One icon size
+
+- Every action and tab in the chat's top bar draws at `TOOLBAR_ICON_SIZE`
+  (14px on a desktop, 16px on touch) in a 24-unit viewBox with a 2-unit stroke.
+  The sidebar and dock toggles are the bar's own handles and stay at 16px, so
+  they still read as the edges of the window.
+- The cache and context figures use the same 24-unit marks (`SessionVitalIcons`),
+  not the old 10-unit hand-drawn ones that sat visually smaller and thinner than
+  the tabs beside them. A stats icon is an action icon, not an ornament.
+
 ## A narrow bar gives up text in order
 
 - The chat top bar keeps the centre view switch's labels as long as it can. When
@@ -136,4 +146,4 @@ height and a colour.
   of `project › title`. Collapsed, a tag stands in for it (`.session-menu-tag`),
   since a lone caret says nothing about what it opens.
 
-Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/lib/toolbar-layout.ts`, `ui/src/components/BarMenu.tsx`, `ui/src/lib/bar-menu.ts`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`
+Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/ProjectContextBar.tsx`, `ui/src/components/SessionVitalIcons.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/lib/toolbar-layout.ts`, `ui/src/components/BarMenu.tsx`, `ui/src/lib/bar-menu.ts`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`

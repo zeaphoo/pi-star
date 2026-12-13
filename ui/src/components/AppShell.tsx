@@ -54,6 +54,7 @@ import { AgentSessionPanel } from "./AgentSessionPanel";
 import { ProjectContextBar } from "./ProjectContextBar";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { ArtifactsIcon, EMPTY_ARTIFACT_PANE, SessionArtifactsPane, type ArtifactPaneState } from "./SessionArtifactsPane";
+import { CacheIcon, ContextIcon } from "./SessionVitalIcons";
 import { SubagentDialog } from "./SubagentDialog";
 import { RightDock } from "./RightDock";
 import { DockPanelIcon } from "./dock-icons";
@@ -102,7 +103,7 @@ import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
 } from "@/lib/panel-layout";
-import { actionLabelsWidth, toolbarLayout } from "@/lib/toolbar-layout";
+import { actionLabelsWidth, TOOLBAR_ICON_SIZE, toolbarLayout } from "@/lib/toolbar-layout";
 import {
   DOCK_DEFAULT_WIDTH,
   DOCK_MAX_WIDTH,
@@ -2233,7 +2234,7 @@ export function AppShell() {
       }}
       data-mobile-toolbar-action={mobile ? "agents" : undefined}
     >
-      <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width={mobile ? 16 : TOOLBAR_ICON_SIZE} height={mobile ? 16 : TOOLBAR_ICON_SIZE} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
       </svg>
       {!mobile && <span data-main-toolbar-label>{translate("agentSwitcher.title")}</span>}
@@ -2295,7 +2296,7 @@ export function AppShell() {
             }}
             data-mobile-toolbar-action="branches"
           >
-            <svg width={mobile ? 16 : 12} height={mobile ? 16 : 12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: branchTree.length > 0 ? "var(--accent)" : "var(--text-dim)" }} aria-hidden="true">
+            <svg width={mobile ? 16 : TOOLBAR_ICON_SIZE} height={mobile ? 16 : TOOLBAR_ICON_SIZE} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: branchTree.length > 0 ? "var(--accent)" : "var(--text-dim)" }} aria-hidden="true">
               <line x1="6" y1="3" x2="6" y2="15" />
               <circle cx="18" cy="6" r="3" />
               <circle cx="6" cy="18" r="3" />
@@ -2416,9 +2417,7 @@ export function AppShell() {
           <>
             {tokens && tokens.cacheRead > 0 && (
               <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M8.5 5a3.5 3.5 0 1 1-1-2.45" /><polyline points="6.5 1.5 8.5 2.5 7.5 4.5" />
-                </svg>
+                <CacheIcon size={TOOLBAR_ICON_SIZE} />
                 {formatCompact(tokens.cacheRead)}
               </span>
             )}
@@ -2429,9 +2428,7 @@ export function AppShell() {
             )}
             {desktopContextText && (
               <span style={{ display: "flex", alignItems: "center", gap: 4, color: contextColor }}>
-                <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M1 9 L1 5 Q1 1 5 1 Q9 1 9 5 L9 9" /><line x1="1" y1="9" x2="9" y2="9" />
-                </svg>
+                <ContextIcon size={TOOLBAR_ICON_SIZE} />
                 {desktopContextText}
               </span>
             )}
@@ -2472,7 +2469,7 @@ export function AppShell() {
         onMouseLeave={(event) => { event.currentTarget.style.color = open ? "var(--text)" : "var(--text-muted)"; }}
       >
         <span style={{ display: "flex", color: open ? "var(--accent)" : "var(--text-dim)" }}>
-          <ArtifactsIcon size={mobile ? 16 : 13} open={open} />
+          <ArtifactsIcon size={mobile ? 16 : TOOLBAR_ICON_SIZE} open={open} />
         </span>
         {count > 0 && (
           <span className="artifacts-button-count" aria-hidden="true">{count > 99 ? "99+" : count}</span>
@@ -2514,7 +2511,7 @@ export function AppShell() {
         }}
         data-mobile-toolbar-action={mobile ? "debug" : undefined}
       >
-        <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: open ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
+        <svg width={mobile ? 16 : TOOLBAR_ICON_SIZE} height={mobile ? 16 : TOOLBAR_ICON_SIZE} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: open ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
           <path d="M8 2l1.9 1.9M16 2l-1.9 1.9M9 7.1v-1a3 3 0 0 1 6 0v1" />
           <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6zM12 20v-9" />
           <path d="M6.5 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M21 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4" />
@@ -2767,7 +2764,7 @@ export function AppShell() {
                 className="main-view-tabs-mobile"
                 style={{ display: "flex", alignItems: "center", flexShrink: 0, padding: "0 4px" }}
               >
-                <MainViewTabs compact value={mainView} onChange={handleMainViewChange} />
+                <MainViewTabs compact iconSize={16} value={mainView} onChange={handleMainViewChange} />
               </div>
               {!isNarrowMobile && renderChatToolbarActions(true)}
               {!isNarrowMobile && renderArtifactsButton(true)}

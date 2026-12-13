@@ -10,6 +10,13 @@
 /** Width the labelled centre switch needs for the longest locales. */
 export const MAIN_VIEW_TABS_LABEL_WIDTH = 480;
 
+/**
+ * The optical size of a toolbar action or tab icon. The bar's two edge handles
+ * (the sidebar and the dock) stay one step larger, at 16px, because they open
+ * panels rather than act on the current one.
+ */
+export const TOOLBAR_ICON_SIZE = 14;
+
 /** Below this the bar is too narrow to try labelled tabs at all. */
 export const TOOLBAR_LABEL_MAX_WIDTH = 940;
 
