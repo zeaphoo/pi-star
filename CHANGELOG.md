@@ -43,6 +43,7 @@
 
 ### Fixed
 
+- **A diff row that opened nothing is gone** — a run of unchanged lines was drawn, and offered, even when the patch already showed everything the file had: a hunk that ends on a full run of context may or may not reach the end of the file, so the last row of a diff stayed an unfold arrow that printed no line. A row that hides nothing is no longer drawn, and one the widest patch cannot reach keeps its count and loses its arrow instead of pretending to open.
 - **The version line reports what is running** — Settings reads pi-star's version and the pi it finds on disk from the server (`/api/health`) instead of the constants injected when the bundle or dev server was built, so a dev server started before a release, or a runtime restaged under a running binary, no longer shows the numbers it booted with.
 - **Settings opens on General** — the sidebar's Settings button now opens the General section instead of whichever section was looked at last; Models and a shortcut such as `/mcp` still open their own section.
 - **Translated queued-message badges** — a queued message's badge now reads Steer or Follow-up in the interface's language instead of always showing the internal English word.

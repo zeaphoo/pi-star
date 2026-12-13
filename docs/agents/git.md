@@ -42,6 +42,13 @@ per-file tabs that hold what was opened.
 
 ## The diff
 
+- A gap row is drawn only when it stands for something. The patch on screen is
+  `-U3`, so its last hunk ends on a full run of context whether or not the file
+  continues, and the row that opens the tail is a question the patch alone cannot
+  answer: the widest patch (`DIFF_CONTEXT_MAX`) answers it, and a row that hides
+  nothing is dropped. A run that patch cannot reach — it was cut short, or it is
+  another revision's — keeps its count and loses its arrow, so an unfold row
+  never stands there printing no line.
 - The same pane serves the working tree, a commit and a single file's diff; the
   pipeline is `GitDiffView` → `DiffFileBody` → `SplitDiffView` (paired rows) with
   `diff-split.ts` pairing additions and deletions and `diff-highlight.ts` marking

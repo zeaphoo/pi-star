@@ -23,6 +23,13 @@ export interface SplitDiffGap {
   anchor: string;
   after: string;
   key: string;
+  /**
+   * The widest patch of the same file cannot reach this run — it was cut short,
+   * or it is a patch of another revision — so there is nothing to open here. The
+   * row says how many lines are missing instead of offering an arrow that would
+   * print none.
+   */
+  dead?: boolean;
 }
 
 export type SplitDiffRow =
@@ -303,6 +310,16 @@ function gapRow(count: number | null, edge: boolean): SplitDiffRow {
  * shows next to the gap. Null when the wider patch cannot reach them.
  */
 function hiddenRun(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[]): SplitDiffRow[] | null {
+  const found = locateRun(rows, index, wide);
+  return found && found.length > 0 ? found : null;
+}
+
+/**
+ * The same run, with "there is nothing between these changes" told apart from
+ * "this patch does not reach them": the first is a row to drop, the second a row
+ * that keeps its count and loses its arrow.
+ */
+function locateRun(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[]): SplitDiffRow[] | null {
   const gap = rows[index];
   if (gap.type !== "gap") return null;
   const ids = wide.map(changeAnchor);
@@ -327,8 +344,7 @@ function hiddenRun(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[]): S
     after += 1;
   }
   const upto = slice.length - (tail ? 0 : after);
-  const run = slice.slice(before, Math.max(before, upto));
-  return run.length > 0 ? run : null;
+  return slice.slice(before, Math.max(before, upto));
 }
 
 /**
@@ -356,6 +372,51 @@ function widenLastHeader(rows: SplitDiffRow[], before: number, after: number): v
   }
 }
 
+/** The last new-side line number shown before `upto`, or null. */
+function lastShownLineNo(rows: SplitDiffRow[], upto: number): number | null {
+  for (let index = upto - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row.type === "line" && row.right.lineNo !== null) return row.right.lineNo;
+  }
+  return null;
+}
+
+/** The first new-side line number shown at or after `from`, or null. */
+function firstShownLineNo(rows: SplitDiffRow[], from: number): number | null {
+  for (let index = from; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (row.type === "line" && row.right.lineNo !== null) return row.right.lineNo;
+  }
+  return null;
+}
+
+/**
+ * Whether a gap row stands for nothing at all, which is a state to render, not
+ * to offer: the lines it says are missing are already consecutive with the ones
+ * on screen.
+ *
+ * Two ways to know. A gap between two changes whose shown lines are neighbours
+ * hides nothing, whatever patch produced it. The tail has no line below it to
+ * compare with, so the widest patch of the same file answers instead: when it
+ * ends on the same line as the patch on screen, the file ends there and there is
+ * nothing behind the row to open. Without that patch — or with one of another
+ * revision, whose changes are not the ones on screen — the tail stays open,
+ * which is what `-U<n>`'s silent stop asks for.
+ */
+function hidesNothing(rows: SplitDiffRow[], index: number, wide: SplitDiffRow[] | null): boolean {
+  const gap = rows[index];
+  if (gap.type !== "gap") return false;
+  const above = lastShownLineNo(rows, index);
+  if (above === null) return false;
+  const below = firstShownLineNo(rows, index + 1);
+  if (below !== null) return below <= above + 1;
+  if (!wide) return false;
+  const anchors = wide.map(changeAnchor);
+  if (gap.after && !anchors.includes(gap.after)) return false;
+  const widest = lastShownLineNo(wide, wide.length);
+  return widest !== null && widest <= above;
+}
+
 /**
  * The file as the reader should see it. A gap stays one row, keeping the count
  * of what it still hides, and each arrow reveals one step of its run from that
@@ -381,9 +442,12 @@ export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: 
   else for (let index = 0; index < folded.length; index += 1) {
     const row = folded[index];
     const reveal = row.type === "gap" ? (fold.all ? WHOLE_RUN : fold.opened.get(row.key)) : undefined;
-    const run = reveal ? hiddenRun(folded, index, wide.rows) : null;
+    const reachable = reveal && row.type === "gap" ? locateRun(folded, index, wide.rows) : null;
+    const run = reachable && reachable.length > 0 ? reachable : null;
     if (row.type !== "gap" || !reveal || !run) {
-      rows.push(row);
+      // Asked to open, and the widest patch has nothing to give: the arrow would
+      // print no line. Say how many are missing instead.
+      rows.push(reveal && row.type === "gap" && !reachable ? { ...row, dead: true } : row);
       continue;
     }
     // A gap row stands between the hunk above it and the `@@` header below, so
@@ -408,7 +472,11 @@ export function showDiff(base: SplitDiffFile, wide: SplitDiffFile | null, fold: 
     }
   }
   connectGaps(rows);
-  return { ...base, rows: withoutMergedHeaders(attachGapsToHeaders(rows)) };
+  // A row that hides nothing is not an affordance: opening it would print no
+  // line and leave the row standing, which reads as a diff that will not open.
+  const wideRows = wide ? wide.rows : null;
+  const kept = rows.filter((row, index) => row.type !== "gap" || !hidesNothing(rows, index, wideRows));
+  return { ...base, rows: withoutMergedHeaders(attachGapsToHeaders(kept)) };
 }
 
 /**
@@ -431,7 +499,9 @@ function attachGapsToHeaders(rows: SplitDiffRow[]): SplitDiffRow[] {
   });
   const gapAt = (index: number) => {
     const row = attached[index];
-    return row?.type === "gap" ? { gap: row, index } : undefined;
+    // A run the widest patch cannot reach keeps its row and its count: a header
+    // arrow on it would be a button that opens nothing.
+    return row?.type === "gap" && !row.dead ? { gap: row, index } : undefined;
   };
   // The run a header opens sits above it, past the hunk's own lines when a step
   // has already been taken.

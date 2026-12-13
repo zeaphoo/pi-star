@@ -18,11 +18,12 @@ import {
  * row, arrows in the gutter cell and the light band beside it, and offers the
  * same ways in: up alone at the head, down alone at the tail, one two-way arrow
  * for a short run, a step from each end for a long one. A view that cannot
- * expand says how many lines the run holds instead.
+ * expand, or one whose widest patch cannot be reached, says how many lines the
+ * run holds instead.
  */
 export function DiffGapRow({ gap, onReveal }: { gap: SplitDiffGap; onReveal?: ExpandGapHandler }) {
   const { t } = useI18n();
-  if (!onReveal) {
+  if (!onReveal || gap.dead) {
     return (
       <div className="diff-expand-row">
         <span className="diff-expand-cell" aria-hidden="true" />

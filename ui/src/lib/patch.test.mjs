@@ -518,6 +518,112 @@ test("a file that ends without a newline has no tail to open", async () => {
   assert.ok(!showDiff(file, null, { width: 1, opened: new Map() }).rows.some((row) => row.type === "gap"));
 });
 
+// A last hunk that ends on a full run of context may or may not reach the end
+// of the file — `-U<n>` stops after `n` lines either way — so the patch alone
+// cannot say whether its tail row hides anything. The widest patch of the same
+// file can: when it ends on the same line, the file ends there.
+const ENDS_AT_EOF = `--- a/f.txt
++++ b/f.txt
+@@ -1,10 +1,10 @@
+ a1
+ a2
+ a3
+-old
++new
+ a5
+ a6
+ a7
+ a8
+ a9
+ a10
+`;
+
+test("a tail row that hides nothing is not drawn once the widest patch ends there", async () => {
+  const { parseUnifiedPatch, showDiff } = await loadSubject();
+  const base = parseUnifiedPatch(ENDS_AT_EOF)[0];
+  const wide = parseUnifiedPatch(ENDS_AT_EOF)[0];
+
+  // Without the wider patch the row is a question, and stays: pressing it is
+  // how the file's remaining lines, if any, arrive.
+  assert.deepEqual(
+    showDiff(base, null, { width: 3, opened: new Map() }).rows.filter((row) => row.type === "gap").map((row) => row.key),
+    ["t:a4"],
+  );
+
+  // With it, the file's end is known, and a row that would open nothing is gone.
+  for (const all of [false, true]) {
+    const shown = showDiff(base, wide, { width: 3, opened: new Map(), all });
+    assert.deepEqual(shown.rows.filter((row) => row.type === "gap"), [], `all=${all} still draws a gap`);
+    assert.equal(shown.rows.filter((row) => row.type === "line").length, 10);
+  }
+});
+
+test("a tail row stays when the widest patch shows the file goes on", async () => {
+  const { parseUnifiedPatch, showDiff } = await loadSubject();
+  const base = parseUnifiedPatch(ENDS_AT_EOF)[0];
+  const long = parseUnifiedPatch(`${ENDS_AT_EOF} a11
+ a12
+`)[0];
+  const shown = showDiff(base, long, { width: 3, opened: new Map() });
+  assert.deepEqual(shown.rows.filter((row) => row.type === "gap").map((row) => row.key), ["t:a4"]);
+});
+
+test("a row the widest patch cannot fill keeps its count and loses its arrow", async () => {
+  const { parseUnifiedPatch, showDiff } = await loadSubject();
+  const base = parseUnifiedPatch(NARROW)[0];
+  // The wider patch was cut short before the change the runs surround: it cannot
+  // say which lines they held, so opening them is not offered.
+  const wide = parseUnifiedPatch(WIDE)[0];
+  wide.rows = wide.rows.slice(0, 40);
+
+  const shown = showDiff(base, wide, { width: 3, opened: new Map(), all: true });
+  const gaps = shown.rows.filter((row) => row.type === "gap");
+  assert.deepEqual(gaps.map((gap) => [gap.key, gap.count, gap.dead]), [
+    ["h:a100", 96, true],
+    ["t:a100", null, true],
+  ]);
+  // A dead run is never handed to a header: its arrow would open nothing.
+  assert.equal(shown.rows.find((row) => row.type === "hunk")?.before, undefined);
+
+  // Without the wider patch the rows are undecided, not dead: pressing one is
+  // how that patch is asked for.
+  const undecided = showDiff(base, null, { width: 3, opened: new Map(), all: true });
+  // The head run still rides on the header there, as an arrow to press.
+  assert.deepEqual([undecided.rows.find((row) => row.type === "hunk")?.before?.count], [96]);
+  assert.deepEqual(
+    undecided.rows.filter((row) => row.type === "gap").map((gap) => [gap.count, gap.dead]),
+    [[null, undefined]],
+  );
+});
+
+test("a gap between lines that are already consecutive is not drawn", async () => {
+  const { showDiff } = await loadSubject();
+  const cell = (lineNo) => ({ lineNo, text: `l${lineNo}`, type: "context" });
+  const base = {
+    rows: [
+      { type: "line", left: cell(5), right: cell(5) },
+      { type: "gap", count: 3, edge: false, anchor: "", after: "", key: "" },
+      { type: "line", left: cell(6), right: cell(6) },
+    ],
+  };
+  const shown = showDiff(base, null, { width: 3, opened: new Map() });
+  assert.deepEqual(shown.rows.map((row) => row.type), ["line", "line"]);
+});
+
+test("a gap that really does hide lines keeps its row", async () => {
+  const { showDiff } = await loadSubject();
+  const cell = (lineNo) => ({ lineNo, text: `l${lineNo}`, type: "context" });
+  const base = {
+    rows: [
+      { type: "line", left: cell(5), right: cell(5) },
+      { type: "gap", count: 3, edge: false, anchor: "", after: "", key: "" },
+      { type: "line", left: cell(9), right: cell(9) },
+    ],
+  };
+  const shown = showDiff(base, null, { width: 3, opened: new Map() });
+  assert.deepEqual(shown.rows.map((row) => row.type), ["line", "gap", "line"]);
+});
+
 test("labels a gap's count in the UI language", async () => {
   const { diffGapLabel } = await loadSubject();
   const t = (key, params) => `${key}${params ? JSON.stringify(params) : ""}`;
