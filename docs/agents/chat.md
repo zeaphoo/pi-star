@@ -96,6 +96,11 @@ is checked by `lib/stream-outlets.test.mjs`; the
   level are session settings; changing them applies at the next request. The
   engine (native PI over Node, or QuickPI in Rust) is per session, switchable
   while idle, and locked while it runs.
+- The reasoning menu's "auto" means "no pin: use pi's default when the session
+  starts", so it is offered only in a fresh composer (`offeredThinkingLevels`).
+  A started session's file records a concrete level and its menu lists exactly
+  that, every shown pick applying; a session already created behind the composer
+  still gets the default when auto is picked (#1986).
 - Quoting a selection inserts only the quoted text as a blockquote; the branch
   origin is a separate action ("Fork from here"), and the quote caret is placed
   after the quote, not inside it.

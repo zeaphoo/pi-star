@@ -3080,6 +3080,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       thinkingLevelOverrideRef.current = null;
       setNewSessionThinkingLevel(null);
       setCurrentThinkingOverride(null);
+      // A session records a concrete level, so "auto" only exists before one
+      // starts (the composer hides it afterwards). A session already created
+      // behind this composer still runs the earlier pick: give it the level a
+      // start without a pick would use (#1986).
+      if (!isNew) return;
+      const sid = sessionIdRef.current ?? await ensuringNewSessionRef.current;
+      const automatic = newSessionDefaultThinkingLevel;
+      if (!sid || !automatic || !sessionHookMountedRef.current || sessionIdRef.current !== sid
+        || thinkingLevelOverrideRef.current !== null) return;
+      await sendAgentCommand(sid, { type: "set_thinking_level", level: automatic })
+        .catch((e) => console.error("Failed to set thinking level:", e));
       return;
     }
     if (isNew) {
@@ -3100,7 +3111,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       console.error("Failed to set thinking level:", e);
       setCurrentThinkingOverride(null);
     }
-  }, [isNew]);
+  }, [isNew, newSessionDefaultThinkingLevel]);
 
   const handleSetDefaultThinkingLevel = useCallback(async (level: ConcreteThinkingLevel) => {
     try {

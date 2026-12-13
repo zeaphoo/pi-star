@@ -38,8 +38,8 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import {
   THINKING_LEVEL_DESC_KEYS,
-  THINKING_LEVEL_IDS as THINKING_LEVELS,
   THINKING_LEVEL_LABEL_KEYS,
+  offeredThinkingLevels,
 } from "@/lib/thinking-levels";
 import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
@@ -129,6 +129,8 @@ interface Props {
   thinkingLevel?: "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   /** New session has not committed a thinking level; the button still shows the resolved default. */
   isAutoThinkingSelection?: boolean;
+  /** A fresh composer offers "auto" (no pin); a started session records a concrete level. */
+  autoThinkingAvailable?: boolean;
   onThinkingLevelChange?: (level: "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") => void;
   availableThinkingLevels?: string[] | null;
   thinkingLevelMap?: Record<string, string | null> | null;
@@ -801,7 +803,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   backend, backendOptions, onBackendChange,
-  thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
+  thinkingLevel, isAutoThinkingSelection = false, autoThinkingAvailable = true, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands,
@@ -2942,11 +2944,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     overflow: "hidden", minWidth: 220,
                   }}>
                     <MenuHelp title={t("chat.reasoningHelpTitle")} body={t("chat.reasoningHelp")} />
-                    {THINKING_LEVELS.filter((lvl) => {
-                      if (!availableThinkingLevels) return true;
-                      if (lvl === "auto") return true;
-                      return availableThinkingLevels.includes(lvl);
-                    }).map((lvl) => {
+                    {offeredThinkingLevels(availableThinkingLevels, autoThinkingAvailable).map((lvl) => {
                       const isActive = lvl === "auto"
                         ? isAutoThinkingSelection
                         : !isAutoThinkingSelection && resolvedThinkingLevel === lvl;

@@ -8,6 +8,7 @@ const {
   DEFAULT_THINKING_LEVEL,
   THINKING_LEVEL_IDS,
   isConcreteThinkingLevel,
+  offeredThinkingLevels,
 } = await jiti.import("./thinking-levels.ts");
 
 test("concrete levels are every id except auto", () => {
@@ -23,4 +24,13 @@ test("isConcreteThinkingLevel rejects auto and unknown values", () => {
   assert.equal(isConcreteThinkingLevel("auto"), false);
   assert.equal(isConcreteThinkingLevel(undefined), false);
   assert.equal(isConcreteThinkingLevel(""), false);
+});
+
+test("auto is offered only before a session pins a level", () => {
+  const concrete = THINKING_LEVEL_IDS.filter((id) => id !== "auto");
+  assert.deepEqual(offeredThinkingLevels(null, false), concrete);
+  assert.deepEqual(offeredThinkingLevels(null, true), [...THINKING_LEVEL_IDS]);
+  // The model's supported levels narrow the concrete rows; auto stays.
+  assert.deepEqual(offeredThinkingLevels(["low", "high"], true), ["auto", "low", "high"]);
+  assert.deepEqual(offeredThinkingLevels(["low", "high"], false), ["low", "high"]);
 });

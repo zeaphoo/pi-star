@@ -40,3 +40,19 @@ export const THINKING_LEVEL_DESC_KEYS: Record<ThinkingLevelId, MessageKey> = {
 export function isConcreteThinkingLevel(value: unknown): value is ConcreteThinkingLevelId {
   return typeof value === "string" && (CONCRETE_THINKING_LEVEL_IDS as readonly string[]).includes(value);
 }
+
+/**
+ * The rows the composer's reasoning menu offers. "auto" means "no pin: use the
+ * default when the session starts", which only exists before one starts — a
+ * session's file records a concrete level, so the row is hidden afterwards.
+ * `available` narrows the concrete levels to what the model supports.
+ */
+export function offeredThinkingLevels(
+  available: readonly string[] | null | undefined,
+  allowAuto: boolean,
+): ThinkingLevelId[] {
+  return THINKING_LEVEL_IDS.filter((level) => {
+    if (level === "auto") return allowAuto;
+    return !available || available.includes(level);
+  });
+}
