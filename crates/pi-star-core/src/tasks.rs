@@ -159,7 +159,12 @@ fn manifests_in(dir: &Path) -> Vec<Manifest> {
     }
     if let Some(name) = first_file(
         dir,
-        &["Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "taskfile.yaml"],
+        &[
+            "Taskfile.yml",
+            "Taskfile.yaml",
+            "taskfile.yml",
+            "taskfile.yaml",
+        ],
     ) {
         found.push(Manifest::Taskfile(name));
     }
@@ -179,6 +184,14 @@ fn skip_dir(path: &Path) -> bool {
 /// The path of `dir` relative to `base`, with `/` separators; `..` segments
 /// when the directory is above the project root (a session started inside a
 /// repository still sees the repository's own manifests).
+/// A path as the app spells it: no Windows extended-length prefix, so it can
+/// be compared with a session's own project root and shown in a tool result.
+fn display(path: &Path) -> String {
+    crate::config::simplify_path(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn relative_dir(base: &Path, dir: &Path) -> String {
     if let Ok(rest) = dir.strip_prefix(base) {
         return rest
@@ -248,10 +261,9 @@ pub fn discover_in(base: &Path, repo_filter: Option<&Path>) -> TaskScan {
         // scope; the nearest `.git` above it is that checkout.
         let checkout = enclosing_checkout(&dir, &base, repo_root.as_deref());
         let in_scope = match repo_filter {
-            Some(filter) => crate::project::same_path(
-                &checkout,
-                &crate::project::canonical(filter),
-            ),
+            Some(filter) => {
+                crate::project::same_path(&checkout, &crate::project::canonical(filter))
+            }
             None => true,
         };
         if in_scope {
@@ -312,9 +324,7 @@ pub fn discover_in(base: &Path, repo_filter: Option<&Path>) -> TaskScan {
             Manifest::Taskfile(name) => dir.join(name),
         });
         let checkout = enclosing_checkout(dir, &base, repo_root.as_deref());
-        let repo = repo_roots
-            .contains(&checkout)
-            .then(|| checkout.to_string_lossy().into_owned());
+        let repo = repo_roots.contains(&checkout).then(|| display(&checkout));
         tasks.extend(tasks_from(dir, manifest, &base, repo));
         if tasks.len() >= MAX_TASKS {
             tasks.truncate(MAX_TASKS);
@@ -334,17 +344,17 @@ pub fn discover_in(base: &Path, repo_filter: Option<&Path>) -> TaskScan {
             name: root
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| root.to_string_lossy().into_owned()),
-            root: root.to_string_lossy().into_owned(),
+                .unwrap_or_else(|| display(&root)),
+            root: display(&root),
         })
         .collect::<Vec<_>>();
     repos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.root.cmp(&b.root)));
 
     TaskScan {
-        root: base.to_string_lossy().into_owned(),
+        root: display(&base),
         repos,
         tasks,
-        repo_root: repo_root.map(|root| root.to_string_lossy().into_owned()),
+        repo_root: repo_root.as_deref().map(display),
         manifests: manifest_paths
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
@@ -372,11 +382,18 @@ fn keep_outermost_cargo(
     for (root, dirs) in &groups {
         let shallowest = dirs
             .iter()
-            .map(|dir| dir.strip_prefix(root).map(|rest| rest.components().count()).unwrap_or(0))
+            .map(|dir| {
+                dir.strip_prefix(root)
+                    .map(|rest| rest.components().count())
+                    .unwrap_or(0)
+            })
             .min()
             .unwrap_or(0);
         for dir in dirs {
-            let depth = dir.strip_prefix(root).map(|rest| rest.components().count()).unwrap_or(0);
+            let depth = dir
+                .strip_prefix(root)
+                .map(|rest| rest.components().count())
+                .unwrap_or(0);
             if depth == shallowest {
                 keep.insert(dir.clone());
             }
@@ -413,24 +430,25 @@ fn tasks_from(
     repo: Option<String>,
 ) -> Vec<ProjectTask> {
     let relative = relative_dir(base, dir);
-    let cwd = dir.to_string_lossy().into_owned();
+    let cwd = display(dir);
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
     let mut out = Vec::new();
-    let mut push = |source: TaskSource, key: &str, label: &str, command: String, detail: Option<String>| {
-        if out.len() >= MAX_TASKS {
-            return;
-        }
-        out.push(ProjectTask {
-            id: format!("{}:{}#{}", source_name(source), relative, key),
-            label: label.to_string(),
-            command,
-            repo: repo.clone(),
-            cwd: cwd.clone(),
-            dir: relative.clone(),
-            source,
-            detail,
-        });
-    };
+    let mut push =
+        |source: TaskSource, key: &str, label: &str, command: String, detail: Option<String>| {
+            if out.len() >= MAX_TASKS {
+                return;
+            }
+            out.push(ProjectTask {
+                id: format!("{}:{}#{}", source_name(source), relative, key),
+                label: label.to_string(),
+                command,
+                repo: repo.clone(),
+                cwd: cwd.clone(),
+                dir: relative.clone(),
+                source,
+                detail,
+            });
+        };
     match manifest {
         Manifest::Package => {
             if let Some(text) = read("package.json") {
@@ -449,14 +467,26 @@ fn tasks_from(
         Manifest::Make(name) => {
             if let Some(text) = read(name) {
                 for task in parse_make_targets(&text) {
-                    push(TaskSource::Make, &task.key, &task.label, task.command, task.detail);
+                    push(
+                        TaskSource::Make,
+                        &task.key,
+                        &task.label,
+                        task.command,
+                        task.detail,
+                    );
                 }
             }
         }
         Manifest::Just(name) => {
             if let Some(text) = read(name) {
                 for task in parse_just_recipes(&text) {
-                    push(TaskSource::Just, &task.key, &task.label, task.command, task.detail);
+                    push(
+                        TaskSource::Just,
+                        &task.key,
+                        &task.label,
+                        task.command,
+                        task.detail,
+                    );
                 }
             }
         }
@@ -481,21 +511,39 @@ fn tasks_from(
         Manifest::Deno(name) => {
             if let Some(text) = read(name) {
                 for task in parse_deno_tasks(&text) {
-                    push(TaskSource::Deno, &task.key, &task.label, task.command, task.detail);
+                    push(
+                        TaskSource::Deno,
+                        &task.key,
+                        &task.label,
+                        task.command,
+                        task.detail,
+                    );
                 }
             }
         }
         Manifest::Taskfile(name) => {
             if let Some(text) = read(name) {
                 for task in parse_taskfile_tasks(&text) {
-                    push(TaskSource::Taskfile, &task.key, &task.label, task.command, task.detail);
+                    push(
+                        TaskSource::Taskfile,
+                        &task.key,
+                        &task.label,
+                        task.command,
+                        task.detail,
+                    );
                 }
             }
         }
         Manifest::Vscode => {
             if let Some(text) = read(".vscode/tasks.json") {
                 for task in parse_vscode_tasks(&text, dir) {
-                    push(TaskSource::Vscode, &task.key, &task.label, task.command, task.detail);
+                    push(
+                        TaskSource::Vscode,
+                        &task.key,
+                        &task.label,
+                        task.command,
+                        task.detail,
+                    );
                 }
             }
         }
@@ -568,8 +616,9 @@ pub fn parse_package_scripts(text: &str, manager: &str) -> Vec<Draft> {
 }
 
 pub fn parse_make_targets(text: &str) -> Vec<Draft> {
-    let rule = Regex::new(r"^([A-Za-z0-9_][A-Za-z0-9_.%\-]*(?:\s+[A-Za-z0-9_][A-Za-z0-9_.%\-]*)*)\s*:")
-        .expect("make target pattern");
+    let rule =
+        Regex::new(r"^([A-Za-z0-9_][A-Za-z0-9_.%\-]*(?:\s+[A-Za-z0-9_][A-Za-z0-9_.%\-]*)*)\s*:")
+            .expect("make target pattern");
     let comment = Regex::new(r"##\s*(.+)$").expect("make comment pattern");
     let mut drafts = Vec::new();
     let mut seen = HashSet::new();
@@ -586,7 +635,10 @@ pub fn parse_make_targets(text: &str) -> Vec<Draft> {
             .captures(line)
             .and_then(|caps| caps.get(1).map(|value| value.as_str().trim().to_string()))
             .filter(|value| !value.is_empty());
-        let names = captures.get(1).map(|value| value.as_str()).unwrap_or_default();
+        let names = captures
+            .get(1)
+            .map(|value| value.as_str())
+            .unwrap_or_default();
         for name in names.split_whitespace() {
             if name.contains('%') || !seen.insert(name.to_string()) {
                 continue;
@@ -627,7 +679,10 @@ pub fn parse_just_recipes(text: &str) -> Vec<Draft> {
             comment = None;
             continue;
         };
-        let name = captures.get(1).map(|value| value.as_str()).unwrap_or_default();
+        let name = captures
+            .get(1)
+            .map(|value| value.as_str())
+            .unwrap_or_default();
         if name.is_empty() || !seen.insert(name.to_string()) {
             continue;
         }
@@ -870,7 +925,11 @@ pub fn find_task(list: &[ProjectTask], needle: &str) -> Result<ProjectTask, Stri
                 .join(", ");
             Err(format!(
                 "no task named `{needle}`. Available: {}",
-                if available.is_empty() { "(none)".to_string() } else { available }
+                if available.is_empty() {
+                    "(none)".to_string()
+                } else {
+                    available
+                }
             ))
         }
         _ => {
@@ -927,7 +986,12 @@ pub fn find_repo(scan: &TaskScan, needle: &str) -> Result<PathBuf, String> {
     let suffix = scan
         .repos
         .iter()
-        .filter(|repo| repo.root.replace('\\', "/").to_lowercase().ends_with(&format!("/{normalized}")))
+        .filter(|repo| {
+            repo.root
+                .replace('\\', "/")
+                .to_lowercase()
+                .ends_with(&format!("/{normalized}"))
+        })
         .collect::<Vec<_>>();
     match suffix.len() {
         1 => Ok(PathBuf::from(&suffix[0].root)),
@@ -1052,9 +1116,9 @@ impl TaskRun {
             task_id: self.task_id.clone(),
             label: self.label.clone(),
             command: self.command.clone(),
-            cwd: self.cwd.to_string_lossy().into_owned(),
+            cwd: display(&self.cwd),
             dir: self.dir.clone(),
-            root: self.root.to_string_lossy().into_owned(),
+            root: display(&self.root),
             started_ms: self.started_ms,
             pid: self.pid,
             running: exit_code.is_none(),
@@ -1217,7 +1281,12 @@ impl TaskRunner {
 
     /// Wait for a run to finish, up to `timeout`. The returned view says
     /// whether it is still running when the wait gave up; the run keeps going.
-    pub async fn wait(&self, id: &str, timeout: Duration, tail_lines: usize) -> Option<TaskRunView> {
+    pub async fn wait(
+        &self,
+        id: &str,
+        timeout: Duration,
+        tail_lines: usize,
+    ) -> Option<TaskRunView> {
         let run = self.get(id)?;
         let deadline = std::time::Instant::now() + timeout;
         loop {
@@ -1349,15 +1418,43 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         write(root, "justfile", "dev:\n    cargo run\n");
-        write(root, "apps/web/package.json", r#"{"scripts": {"dev": "vite"}}"#);
-        write(root, "apps/web/.vscode/tasks.json", r#"{"tasks": [{"label": "Vite", "type": "shell", "command": "npx", "args": ["vite", "--port", "3010"]}]}"#);
-        write(root, "apps/api/deno.json", r#"{"tasks": {"serve": "deno run -A main.ts"}}"#);
+        write(
+            root,
+            "apps/web/package.json",
+            r#"{"scripts": {"dev": "vite"}}"#,
+        );
+        write(
+            root,
+            "apps/web/.vscode/tasks.json",
+            r#"{"tasks": [{"label": "Vite", "type": "shell", "command": "npx", "args": ["vite", "--port", "3010"]}]}"#,
+        );
+        write(
+            root,
+            "apps/api/deno.json",
+            r#"{"tasks": {"serve": "deno run -A main.ts"}}"#,
+        );
         write(root, "tools/cli/Cargo.toml", "[package]\nname = \"cli\"\n");
-        write(root, "tools/cli/crates/inner/Cargo.toml", "[package]\nname = \"inner\"\n");
-        write(root, "scripts/Taskfile.yml", "version: '3'\ntasks:\n  release:\n    desc: cut a release\n    cmds:\n      - ./release.sh\n");
+        write(
+            root,
+            "tools/cli/crates/inner/Cargo.toml",
+            "[package]\nname = \"inner\"\n",
+        );
+        write(
+            root,
+            "scripts/Taskfile.yml",
+            "version: '3'\ntasks:\n  release:\n    desc: cut a release\n    cmds:\n      - ./release.sh\n",
+        );
         // Ignored: a dependency's manifest, and a manifest one level too deep.
-        write(root, "apps/web/node_modules/dep/package.json", r#"{"scripts": {"evil": "true"}}"#);
-        write(root, "deep/a/b/c/package.json", r#"{"scripts": {"too-deep": "true"}}"#);
+        write(
+            root,
+            "apps/web/node_modules/dep/package.json",
+            r#"{"scripts": {"evil": "true"}}"#,
+        );
+        write(
+            root,
+            "deep/a/b/c/package.json",
+            r#"{"scripts": {"too-deep": "true"}}"#,
+        );
 
         let scan = discover(root);
         let labels = scan
@@ -1371,20 +1468,50 @@ mod tests {
         assert!(labels.contains(&"tools/cli/test".to_string()), "{labels:?}");
         // `cargo test` at the workspace root covers its crates: six verbs per
         // crate would bury every other task.
-        assert!(!labels.iter().any(|label| label.contains("tools/cli/crates/inner")), "{labels:?}");
-        assert!(labels.contains(&"scripts/release".to_string()), "{labels:?}");
+        assert!(
+            !labels
+                .iter()
+                .any(|label| label.contains("tools/cli/crates/inner")),
+            "{labels:?}"
+        );
+        assert!(
+            labels.contains(&"scripts/release".to_string()),
+            "{labels:?}"
+        );
         assert!(labels.contains(&"apps/web/Vite".to_string()), "{labels:?}");
-        assert!(!labels.iter().any(|label| label.contains("evil")), "{labels:?}");
-        assert!(!labels.iter().any(|label| label.contains("too-deep")), "{labels:?}");
+        assert!(
+            !labels.iter().any(|label| label.contains("evil")),
+            "{labels:?}"
+        );
+        assert!(
+            !labels.iter().any(|label| label.contains("too-deep")),
+            "{labels:?}"
+        );
 
         // The manifest's own directory is where its tasks run.
-        let web = scan.tasks.iter().find(|task| task.label == "dev" && task.dir == "apps/web").unwrap();
+        let web = scan
+            .tasks
+            .iter()
+            .find(|task| task.label == "dev" && task.dir == "apps/web")
+            .unwrap();
         assert_eq!(web.id, "package:apps/web#dev");
-        assert_eq!(Path::new(&web.cwd), root.join("apps/web"));
-        let api = scan.tasks.iter().find(|task| task.label == "serve").unwrap();
+        assert!(
+            crate::project::same_path(Path::new(&web.cwd), &root.join("apps/web")),
+            "{} is not apps/web",
+            web.cwd
+        );
+        let api = scan
+            .tasks
+            .iter()
+            .find(|task| task.label == "serve")
+            .unwrap();
         assert_eq!(api.command, "deno task serve");
         assert_eq!(api.detail.as_deref(), Some("deno run -A main.ts"));
-        let release = scan.tasks.iter().find(|task| task.label == "release").unwrap();
+        let release = scan
+            .tasks
+            .iter()
+            .find(|task| task.label == "release")
+            .unwrap();
         assert_eq!(release.command, "task release");
         assert_eq!(release.detail.as_deref(), Some("cut a release"));
         let vite = scan.tasks.iter().find(|task| task.label == "Vite").unwrap();
@@ -1410,7 +1537,11 @@ mod tests {
             r#"{"tasks": [{"label": "Dev server", "type": "shell", "command": "npm", "args": ["run", "dev"]}]}"#,
         );
         let scan = discover(root);
-        let dev = scan.tasks.iter().filter(|task| task.command == "npm run dev").count();
+        let dev = scan
+            .tasks
+            .iter()
+            .filter(|task| task.command == "npm run dev")
+            .count();
         assert_eq!(dev, 1);
     }
 
@@ -1419,7 +1550,10 @@ mod tests {
         let text = ".PHONY: build\nbuild: ## compile everything\ntest test-unit: build\n%.o: %.c\nVERSION := 3\nall: build test\n";
         let drafts = parse_make_targets(text);
         assert_eq!(
-            drafts.iter().map(|draft| draft.label.as_str()).collect::<Vec<_>>(),
+            drafts
+                .iter()
+                .map(|draft| draft.label.as_str())
+                .collect::<Vec<_>>(),
             vec!["build", "test", "test-unit", "all"]
         );
         assert_eq!(drafts[0].detail.as_deref(), Some("compile everything"));
@@ -1431,7 +1565,10 @@ mod tests {
         let text = "set dotenv-load\nalias b := build\nbuild: # build the binary\n    cargo build\ndev port=\"30151\":\n    cargo run\n";
         let drafts = parse_just_recipes(text);
         assert_eq!(
-            drafts.iter().map(|draft| draft.label.as_str()).collect::<Vec<_>>(),
+            drafts
+                .iter()
+                .map(|draft| draft.label.as_str())
+                .collect::<Vec<_>>(),
             vec!["build", "dev"]
         );
         assert_eq!(drafts[0].detail.as_deref(), Some("build the binary"));
@@ -1441,9 +1578,15 @@ mod tests {
     fn package_scripts_run_through_the_projects_own_manager() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "pnpm-lock.yaml", "");
-        let drafts = parse_package_scripts(r#"{"scripts": {"dev": "vite"}}"#, &package_manager_for(dir.path(), "{}"));
+        let drafts = parse_package_scripts(
+            r#"{"scripts": {"dev": "vite"}}"#,
+            &package_manager_for(dir.path(), "{}"),
+        );
         assert_eq!(drafts[0].command, "pnpm run dev");
-        assert_eq!(package_manager_for(dir.path(), r#"{"packageManager": "yarn@4.0.0"}"#), "yarn");
+        assert_eq!(
+            package_manager_for(dir.path(), r#"{"packageManager": "yarn@4.0.0"}"#),
+            "yarn"
+        );
     }
 
     #[test]
@@ -1487,7 +1630,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         write(root, ".gitignore", "generated/\nnode_modules/\n");
-        write(root, "generated/package.json", r#"{"scripts": {"nope": "true"}}"#);
+        write(
+            root,
+            "generated/package.json",
+            r#"{"scripts": {"nope": "true"}}"#,
+        );
         write(root, "package.json", r#"{"scripts": {"yes": "true"}}"#);
         let status = std::process::Command::new("git")
             .arg("-C")
@@ -1511,7 +1658,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for repo in ["web", "api"] {
-            write(root, &format!("{repo}/package.json"), r#"{"scripts": {"dev": "vite"}}"#);
+            write(
+                root,
+                &format!("{repo}/package.json"),
+                r#"{"scripts": {"dev": "vite"}}"#,
+            );
             let status = std::process::Command::new("git")
                 .arg("-C")
                 .arg(root.join(repo))
@@ -1522,10 +1673,16 @@ mod tests {
         }
         let scan = discover(root);
         assert_eq!(
-            scan.repos.iter().map(|repo| repo.name.as_str()).collect::<Vec<_>>(),
+            scan.repos
+                .iter()
+                .map(|repo| repo.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["api", "web"]
         );
-        assert!(scan.repo_root.is_none(), "the workspace root is not a checkout");
+        assert!(
+            scan.repo_root.is_none(),
+            "the workspace root is not a checkout"
+        );
         assert_eq!(scan.tasks.len(), 2);
         for task in &scan.tasks {
             assert!(task.repo.is_some(), "{} has no checkout", task.id);
@@ -1535,7 +1692,10 @@ mod tests {
         let filtered = discover_in(root, Some(&api));
         assert_eq!(filtered.tasks.len(), 1);
         assert_eq!(filtered.tasks[0].dir, "api");
-        assert_eq!(filtered.tasks[0].repo.as_deref(), Some(api.to_string_lossy().as_ref()));
+        assert_eq!(
+            filtered.tasks[0].repo.as_deref(),
+            Some(api.to_string_lossy().as_ref())
+        );
         // The picker still knows about both checkouts.
         assert_eq!(filtered.repos.len(), 2);
     }
@@ -1545,7 +1705,10 @@ mod tests {
         let text = "# Vite dev server on 30152\nui-dev:\n    cd ui && npm run dev\n\n# Build\nbuild:\n    cargo build\n";
         let drafts = parse_just_recipes(text);
         assert_eq!(drafts[0].label, "ui-dev");
-        assert_eq!(drafts[0].detail.as_deref(), Some("Vite dev server on 30152"));
+        assert_eq!(
+            drafts[0].detail.as_deref(),
+            Some("Vite dev server on 30152")
+        );
         assert_eq!(drafts[1].detail.as_deref(), Some("Build"));
     }
 
@@ -1589,7 +1752,10 @@ mod tests {
         let runner = TaskRunner::new();
         let run = runner.start(dir.path(), &task).await.unwrap();
         assert!(runner.live_run(dir.path(), "package:#server").is_some());
-        let view = runner.wait(&run.id, Duration::from_secs(2), 100).await.unwrap();
+        let view = runner
+            .wait(&run.id, Duration::from_secs(2), 100)
+            .await
+            .unwrap();
         assert!(view.running, "a background task must not block the turn");
         assert!(view.output.contains("started"), "{}", view.output);
 
@@ -1601,7 +1767,10 @@ mod tests {
         assert!(runner.stop(&restarted.id));
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while !runner.get(&restarted.id).unwrap().finished() {
-            assert!(std::time::Instant::now() < deadline, "stop did not end the task");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "stop did not end the task"
+            );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }

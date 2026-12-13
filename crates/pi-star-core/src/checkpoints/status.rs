@@ -64,13 +64,25 @@ pub fn parse(cwd: &Path, output: &FodeltaOutput) -> CheckpointStatus {
     }
 }
 
+/// A status path as the rest of the app spells it: `/`-separated, because the
+/// paths fodelta prints and the ones the diff view compares come from git.
+fn status_path(cwd: &Path, relative: &str) -> String {
+    let text = cwd.join(relative).to_string_lossy().into_owned();
+    #[cfg(windows)]
+    {
+        // A Windows file name cannot contain a backslash, so this is lossless.
+        text.replace('\\', "/")
+    }
+    #[cfg(not(windows))]
+    {
+        text
+    }
+}
+
 fn file(cwd: &Path, path: &[u8], old: Option<&[u8]>, letter: char) -> GitFileStatus {
     let path = String::from_utf8_lossy(path).into_owned();
-    let file_path = cwd.join(&path).to_string_lossy().into_owned();
-    let original_path = old.map(|old| {
-        let old = String::from_utf8_lossy(old).into_owned();
-        cwd.join(old).to_string_lossy().into_owned()
-    });
+    let file_path = status_path(cwd, &path);
+    let original_path = old.map(|old| status_path(cwd, &String::from_utf8_lossy(old)));
     let (status, code) = match letter {
         'A' => ("added", "A"),
         'D' => ("deleted", "D"),

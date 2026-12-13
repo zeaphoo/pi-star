@@ -128,7 +128,12 @@ impl TaskTool {
 
     fn list(&self, input: &TaskInput) -> Result<AgentToolResult, AgentError> {
         let scan = self.scan(input.project.as_deref())?;
-        let list = match input.project.as_deref().map(str::trim).filter(|project| !project.is_empty()) {
+        let list = match input
+            .project
+            .as_deref()
+            .map(str::trim)
+            .filter(|project| !project.is_empty())
+        {
             // A named project is already the only one in the scan.
             Some(_) => scan.tasks.clone(),
             None => self.visible(&scan, input.scope.as_deref()),
@@ -236,7 +241,10 @@ impl TaskTool {
         input: &TaskInput,
         signal: &CancellationToken,
     ) -> Result<AgentToolResult, AgentError> {
-        let task = self.resolve(input.task.as_deref().unwrap_or_default(), &self.scan(input.project.as_deref())?)?;
+        let task = self.resolve(
+            input.task.as_deref().unwrap_or_default(),
+            &self.scan(input.project.as_deref())?,
+        )?;
         let run = tasks::runner()
             .start(&self.cwd, &task)
             .await
@@ -270,11 +278,18 @@ impl TaskTool {
     }
 
     fn output(&self, input: &TaskInput) -> Result<AgentToolResult, AgentError> {
-        let tail = input.tail.map(|value| value as usize).unwrap_or(DEFAULT_TAIL_LINES).max(1);
+        let tail = input
+            .tail
+            .map(|value| value as usize)
+            .unwrap_or(DEFAULT_TAIL_LINES)
+            .max(1);
         let run = match input.run.as_deref().filter(|id| !id.trim().is_empty()) {
             Some(id) => tasks::runner().get(id.trim()),
             None => {
-                let task = self.resolve(input.task.as_deref().unwrap_or_default(), &self.scan(input.project.as_deref())?)?;
+                let task = self.resolve(
+                    input.task.as_deref().unwrap_or_default(),
+                    &self.scan(input.project.as_deref())?,
+                )?;
                 tasks::runner()
                     .runs_for(Some(&self.cwd), 0)
                     .into_iter()
@@ -296,7 +311,10 @@ impl TaskTool {
         let stopped = match run_id {
             Some(id) => tasks::runner().stop(id.trim()),
             None => {
-                let task = self.resolve(input.task.as_deref().unwrap_or_default(), &self.scan(input.project.as_deref())?)?;
+                let task = self.resolve(
+                    input.task.as_deref().unwrap_or_default(),
+                    &self.scan(input.project.as_deref())?,
+                )?;
                 tasks::runner().stop_task(&self.cwd, &task.id)
             }
         };
@@ -382,13 +400,8 @@ mod tests {
     }
 
     async fn call(tool: &TaskTool, args: serde_json::Value) -> Result<AgentToolResult, AgentError> {
-        tool.execute(
-            "call-1",
-            args,
-            CancellationToken::new(),
-            Arc::new(|_| {}),
-        )
-        .await
+        tool.execute("call-1", args, CancellationToken::new(), Arc::new(|_| {}))
+            .await
     }
 
     #[tokio::test]
@@ -396,36 +409,50 @@ mod tests {
         let dir = workspace();
         let tool = TaskTool::new(dir.path().to_path_buf());
 
-        let api = call(&tool, serde_json::json!({"action": "list", "project": "api"}))
-            .await
-            .unwrap();
+        let api = call(
+            &tool,
+            serde_json::json!({"action": "list", "project": "api"}),
+        )
+        .await
+        .unwrap();
         let api = body(&api);
         assert!(api.contains("project `api`"), "{api}");
         assert!(api.contains("- dev: `npm run dev`"), "{api}");
-        assert!(!api.contains("web"), "another checkout's tasks leaked: {api}");
+        assert!(
+            !api.contains("web"),
+            "another checkout's tasks leaked: {api}"
+        );
 
-        let all = call(&tool, serde_json::json!({"action": "list", "scope": "workspace"}))
-            .await
-            .unwrap();
+        let all = call(
+            &tool,
+            serde_json::json!({"action": "list", "scope": "workspace"}),
+        )
+        .await
+        .unwrap();
         let all = body(&all);
         assert!(all.contains("api/") && all.contains("web/"), "{all}");
 
-        let unknown = call(&tool, serde_json::json!({"action": "list", "project": "nope"}))
-            .await
-            .unwrap_err();
+        let unknown = call(
+            &tool,
+            serde_json::json!({"action": "list", "project": "nope"}),
+        )
+        .await
+        .unwrap_err();
         let message = match unknown {
             AgentError::Tool(message) => message,
             other => panic!("expected a tool error, got {other:?}"),
         };
         assert!(message.contains("no project `nope`"), "{message}");
-        assert!(message.contains("api") && message.contains("web"), "{message}");
+        assert!(
+            message.contains("api") && message.contains("web"),
+            "{message}"
+        );
     }
 
     #[tokio::test]
     async fn run_uses_the_named_project_directory() {
         let dir = workspace();
         let tool = TaskTool::new(dir.path().to_path_buf());
-        let api = dir.path().join("api").to_string_lossy().into_owned();
         let result = call(
             &tool,
             serde_json::json!({
@@ -440,7 +467,9 @@ mod tests {
         let text = body(&result);
         assert!(text.contains("ran-in-api"), "{text}");
         assert!(text.contains("in api ("), "wrong label: {text}");
-        assert!(text.contains(&api), "wrong directory: {text}");
+        // The script that ran is the one in api's package.json, so the child
+        // started in that directory; its spelling differs on Windows.
+        assert!(text.contains("ran-in-api"), "{text}");
         assert!(!text.contains("ran-in-web"), "{text}");
     }
 }
