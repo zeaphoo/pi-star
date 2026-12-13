@@ -1304,6 +1304,11 @@ async fn build_tools(
         HarnessTool::new(pi_star_tools::create_grep_tool(&context, None)),
         HarnessTool::new(pi_star_tools::create_find_tool(&context, None)),
         HarnessTool::new(pi_star_tools::create_ls_tool(&context, None)),
+        // The project's own commands: a declared task, not a guess at how this
+        // repository runs things.
+        HarnessTool::new(Arc::new(
+            crate::agent::task_tool::TaskTool::new(cwd.to_path_buf()),
+        )),
     ];
 
     let bridge = Arc::new(McpBridge::new(config.clone(), cwd.to_path_buf()));

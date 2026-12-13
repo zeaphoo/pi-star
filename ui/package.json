@@ -15,6 +15,7 @@
     "test:e2e": "node e2e/run.mjs",
     "test:editor": "node e2e/file-editor-run.mjs",
     "test:terminal": "node e2e/terminal.mjs",
+    "test:tasks": "node e2e/tasks.mjs",
     "test:bus": "node e2e/stream-bus.mjs",
     "test:dock": "node e2e/dock.mjs"
   },

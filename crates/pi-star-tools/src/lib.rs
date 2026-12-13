@@ -48,7 +48,8 @@ pub use image::{detect_supported_image_mime_type, encode_base64};
 pub use in_memory::{InMemoryExecutionEnv, ShellScript};
 pub use os_env::{
     is_host_private_env, is_project_command_env_private, project_command_env_removals,
-    sanitize_std_command, sanitize_tokio_command, OsExecutionEnv, HOST_PRIVATE_ENV,
+    project_shell, sanitize_std_command, sanitize_tokio_command, OsExecutionEnv, ProjectShell,
+    HOST_PRIVATE_ENV,
 };
 pub use path_utils::{normalize_tool_path, resolve_read_tool_path, resolve_tool_path};
 pub use truncate::{

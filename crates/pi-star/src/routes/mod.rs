@@ -11,6 +11,7 @@ pub mod plugins_ops;
 pub mod sessions;
 pub mod settings;
 pub mod skills_install;
+pub mod tasks;
 pub mod terminal;
 
 use axum::http::StatusCode;

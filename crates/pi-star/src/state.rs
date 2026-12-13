@@ -314,6 +314,9 @@ impl AppState {
         self.agents.shutdown();
         self.pi_rpc.shutdown();
         self.terminals.kill_all();
+        // A task started by the agent (a dev server, a watcher) is a child of
+        // this process; quitting must not leave it running.
+        pi_star_core::tasks::runner().stop_all();
     }
 }
 

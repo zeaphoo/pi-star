@@ -4,16 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { openStackedDialog } from "@/lib/stacked-dialog";
+import { rememberRecentTask, type ProjectTask } from "@/lib/project-tasks";
 import {
   closeTerminalPane,
   collectTerminalIds,
+  markTerminalPaneCommandSent,
   countTerminalPanes,
   emptyTerminalWorkspace,
   findTerminalPane,
   maxTerminalPanes,
   maxTerminalTabs,
+  newTaskWorkspaceTab,
   newTerminalWorkspaceTab,
   replaceTerminalPaneId,
+  runTaskInPane,
+  taskSplitDirection,
   resizeTerminalSplit,
   setTerminalActivePane,
   setTerminalPaneCwd,
@@ -26,6 +31,7 @@ import {
   type TerminalWorkspaceState,
   type TerminalWorkspaceTab,
 } from "@/lib/terminal-workspace";
+import { TaskMenu, type RunTaskOptions } from "./TaskMenu";
 import { TerminalPanel, type TerminalStatus } from "./TerminalPanel";
 
 interface Props {
@@ -222,6 +228,7 @@ function TerminalPane({
   onExit,
   onRestart,
   onClose,
+  onCommandSent,
   canClose,
   fallbackCwd,
 }: {
@@ -236,6 +243,7 @@ function TerminalPane({
   onExit: (exitCode: number) => void;
   onRestart: () => void;
   onClose: () => void;
+  onCommandSent: () => void;
   canClose: boolean;
   fallbackCwd: string | null;
 }) {
@@ -250,6 +258,9 @@ function TerminalPane({
   // the close X at the far right edge, where it read as "close all".
   const actions = (
     <div className="terminal-pane-actions">
+      {pane.task && (
+        <span className="terminal-pane-task" title={pane.task.command}>{pane.task.label}</span>
+      )}
       <button
         type="button"
         className="terminal-pane-action"
@@ -282,6 +293,7 @@ function TerminalPane({
       className="terminal-pane"
       data-active={active ? "true" : undefined}
       data-exited={exited ? "true" : undefined}
+      data-task={pane.task ? "true" : undefined}
       style={{
         flex: 1,
         minWidth: 0,
@@ -310,6 +322,8 @@ function TerminalPane({
         onCloseError={() => {}}
         showExtraKeys={active}
         actions={actions}
+        initialCommand={pane.pending ? pane.task?.command : undefined}
+        onInitialCommandSent={onCommandSent}
       />
     </div>
   );
@@ -328,6 +342,7 @@ function TerminalNodeView({
   onExitPane,
   onRestartPane,
   onClosePane,
+  onCommandSentPane,
   canClosePane,
   fallbackCwd,
   onResizeSplit,
@@ -344,6 +359,7 @@ function TerminalNodeView({
   onExitPane: (paneId: string, exitCode: number) => void;
   onRestartPane: (paneId: string) => void;
   onClosePane: (paneId: string) => void;
+  onCommandSentPane: (paneId: string) => void;
   canClosePane: boolean;
   fallbackCwd: string | null;
   onResizeSplit: (splitId: string, sizes: number[]) => void;
@@ -364,6 +380,7 @@ function TerminalNodeView({
         onExit={(exitCode) => onExitPane(node.id, exitCode)}
         onRestart={() => onRestartPane(node.id)}
         onClose={() => onClosePane(node.id)}
+        onCommandSent={() => onCommandSentPane(node.id)}
         canClose={canClosePane}
         fallbackCwd={fallbackCwd}
       />
@@ -407,6 +424,7 @@ function TerminalNodeView({
               onExitPane={onExitPane}
               onRestartPane={onRestartPane}
               onClosePane={onClosePane}
+              onCommandSentPane={onCommandSentPane}
               canClosePane={canClosePane}
               fallbackCwd={fallbackCwd}
               onResizeSplit={onResizeSplit}
@@ -434,6 +452,7 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
   const autoCreatedForRef = useRef<Set<string>>(new Set());
   const [closingTabId, setClosingTabId] = useState<string | null>(null);
   const [paneStatuses, setPaneStatuses] = useState<Record<string, TerminalStatus>>({});
+  const [taskNotice, setTaskNotice] = useState<string | null>(null);
   const closeDialogRef = useRef<HTMLDivElement>(null);
   const workspace = state ?? emptyTerminalWorkspace(projectRoot ?? "");
   const activeTab = workspace.tabs.find((tab) => tab.id === workspace.activeTabId) ?? null;
@@ -524,6 +543,59 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
     if (!activeTab?.activePaneId) return;
     updateTab(activeTab.id, (tab) => splitTerminalPane(tab, tab.activePaneId!, direction));
   };
+
+  /**
+   * A task is a shell with a command: run it beside the pane the user is in,
+   * not in a tab of its own. A tab is only started when there is no window to
+   * split (no terminal yet, or the tab is already at the pane limit).
+   */
+  const runTask = useCallback((task: ProjectTask, options: RunTaskOptions) => {
+    const current = workspaceRef.current;
+    const tab = current.tabs.find((item) => item.id === current.activeTabId) ?? null;
+    const key = projectRoot ?? defaultCwd ?? "";
+    if (key) rememberRecentTask(key, task);
+    setTaskNotice(null);
+    const start = {
+      label: task.label,
+      command: task.command,
+      cwd: task.cwd || defaultCwd || tab?.cwd || "",
+    };
+    const addTab = () => {
+      if (!start.cwd || current.tabs.length >= maxTerminalTabs()) {
+        setTaskNotice(t("terminal.tasks.full"));
+        return;
+      }
+      const created = newTaskWorkspaceTab(start);
+      commit({ ...current, tabs: [...current.tabs, created], activeTabId: created.id });
+    };
+    if (!tab || options.newTab || !tab.activePaneId) {
+      addTab();
+      return;
+    }
+    if (countTerminalPanes(tab.root) >= maxTerminalPanes()) {
+      addTab();
+      return;
+    }
+    const direction = taskSplitDirection(countTerminalPanes(tab.root), isMobile);
+    updateTab(tab.id, (item) => runTaskInPane(item, tab.activePaneId!, direction, start, {
+      // A tab that already runs the same way gains a sibling instead of
+      // nesting another half inside the pane the user is looking at.
+      mergeSameDirection: true,
+    }));
+  }, [commit, defaultCwd, projectRoot, t, updateTab]);
+
+  /** The task's command reached the shell; a reload must not type it again. */
+  const consumePaneCommand = useCallback((paneId: string) => {
+    const tab = workspaceRef.current.tabs.find((item) => item.id === workspaceRef.current.activeTabId);
+    if (!tab) return;
+    updateTab(tab.id, (item) => markTerminalPaneCommandSent(item, paneId));
+  }, [updateTab]);
+
+  useEffect(() => {
+    if (!taskNotice) return;
+    const timer = window.setTimeout(() => setTaskNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [taskNotice]);
 
   const closePane = (paneId: string) => {
     if (!activeTab) return;
@@ -711,7 +783,14 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
             </svg>
           </button>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "0 6px", flexShrink: 0, borderLeft: `1px solid ${chrome.border}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "0 6px", flexShrink: 0 }}>
+          <TaskMenu
+            projectRoot={projectRoot}
+            chrome={chrome}
+            canSplit={activeTab ? countTerminalPanes(activeTab.root) < maxTerminalPanes() : true}
+            onRun={runTask}
+            onRejected={() => setTaskNotice(t("terminal.tasks.full"))}
+          />
           <IconButton label={t("terminal.splitRight")} onClick={() => splitPane("row")} disabled={!canSplit}>
             <SplitIcon direction="row" />
           </IconButton>
@@ -720,6 +799,22 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
           </IconButton>
         </div>
       </div>
+
+      {taskNotice && (
+        <div className="terminal-task-notice" role="status">
+          <span>{taskNotice}</span>
+          <button
+            type="button"
+            className="terminal-task-notice-close"
+            onClick={() => setTaskNotice(null)}
+            aria-label={t("terminal.cancel")}
+          >
+            <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <line x1="2" y1="2" x2="8" y2="8" /><line x1="8" y1="2" x2="2" y2="8" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       {!hasProject ? (
         <EmptyTerminal hasProject={false} onOpen={openTab} t={t} />
@@ -740,6 +835,7 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
             onExitPane={handlePaneExit}
             onRestartPane={restartPane}
             onClosePane={closePane}
+            onCommandSentPane={consumePaneCommand}
             canClosePane={canClosePane}
             fallbackCwd={defaultCwd ?? projectRoot}
             onResizeSplit={resizeSplit}

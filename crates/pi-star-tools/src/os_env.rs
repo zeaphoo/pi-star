@@ -196,6 +196,29 @@ pub fn sanitize_tokio_command(command: &mut tokio::process::Command) {
     }
 }
 
+/// The shell a project command runs in, resolved exactly as the built-in
+/// `bash` tool resolves it: program, the arguments that precede the command,
+/// and whether the command travels on stdin instead of argv.
+///
+/// A caller that owns the child — a background task, which must read output and
+/// stop it later — cannot use `Shell::exec`, because that only returns once the
+/// command has ended.
+#[derive(Debug, Clone)]
+pub struct ProjectShell {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub via_stdin: bool,
+}
+
+pub async fn project_shell() -> Result<ProjectShell, ExecutionError> {
+    let config = OsExecutionEnv::new().get_shell_config().await?;
+    Ok(ProjectShell {
+        program: config.shell,
+        args: config.args,
+        via_stdin: matches!(config.transport, CommandTransport::Stdin),
+    })
+}
+
 /// Real-OS `ExecutionEnv`. Clone shares the tracked-pid set + registry.
 pub struct OsExecutionEnv {
     cwd: PathBuf,

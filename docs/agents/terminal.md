@@ -41,6 +41,42 @@ xterm surface, its appearance and the PTY behind it.
 - On a touch screen the extra-keys row (`TerminalExtraKeys`,
   `lib/terminal-extra-keys.ts`) sends Ctrl/Alt combinations a soft keyboard cannot.
 
+## Project tasks
+
+- The Run button's list is scanned, not stored: `package.json` scripts (through
+  the project's own manager — `packageManager`, else the lockfile),
+  `Makefile` targets, `justfile` recipes, `.vscode/tasks.json` shell tasks, the
+  conventional `cargo` verbs, Deno tasks and Taskfile tasks. There is no task
+  file of Pi Star's own: a project already says somewhere what it runs, and a
+  second copy would drift from it — and a workspace root or a package folder is
+  not a place either.
+- Scan roots: the project root, the checkout it belongs to (a session started
+  in a subdirectory still sees the repository's own manifests), and three
+  folders below it. `node_modules`, `target`, `dist`, `build`, `vendor`,
+  virtualenvs and dot-directories are never entered; a scan stops at 48
+  manifests, 300 tasks or 1500 directories and says that it did.
+- Every task carries the directory of the manifest that declares it. That
+  directory is the run's cwd — the child process is started there, never by
+  joining `cd … &&` into a string — and the task's id is `source:dir#key`, so
+  the same label in `apps/web` and `apps/api` is two different tasks.
+- The menu groups by directory when the tasks come from more than one, and by
+  manifest kind when they all sit in one. Its picker lists every checkout the
+  scan walked: a project that is itself a checkout opens on that one, a folder
+  that holds several repositories opens on "All projects" until one is picked.
+  The pick is a scan filter, not a client-side one, so one repository's tasks
+  cannot fill the cap before another's are read. Recently run tasks (per
+  project, this browser) come first and follow the pick.
+- The same scan feeds the agent's `task` tool (`list`, `run`, `output`, `stop`).
+  It takes the picker as `project` (a folder name or path), which filters the
+  scan server-side exactly as the menu does, so an agent in a workspace of
+  several repositories can name one instead of paging through all of them. A
+  run is a server-owned child: it keeps running after the turn, its output
+  is a ring the tool can tail, and starting it again restarts it. Both the menu
+  and the tool therefore name the same task and the same run.
+- Not yet: a task is arbitrary code from the repository, and neither the Run
+  button nor the tool asks before running it. The project-trust gate still has
+  to be wired in.
+
 ## Appearance
 
 - Theme, font (bundled faces, Nerd Font builds, or custom names), weight, size,
@@ -53,4 +89,4 @@ xterm surface, its appearance and the PTY behind it.
 - The size may follow the chat's size (1px smaller) or stand alone; the setting
   texts say which is in effect.
 
-Files: `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/components/TerminalExtraKeys.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/TerminalAppearanceSettings.tsx`, `ui/src/components/TerminalThemePicker.tsx`, `ui/src/components/terminal-tab-state.ts`, `ui/src/lib/terminal-workspace.ts`, `ui/src/lib/terminal-client.ts`, `ui/src/lib/terminal-manager.ts`, `ui/src/lib/terminal-input.ts`, `ui/src/lib/terminal-extra-keys.ts`, `ui/src/lib/terminal-appearance.ts`, `ui/src/lib/terminal-theme.ts`
+Files: `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/components/TerminalExtraKeys.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/TerminalAppearanceSettings.tsx`, `ui/src/components/TerminalThemePicker.tsx`, `ui/src/components/TaskMenu.tsx`, `ui/src/components/terminal-tab-state.ts`, `ui/src/lib/terminal-workspace.ts`, `ui/src/lib/project-tasks.ts`, `crates/pi-star-core/src/tasks.rs`, `crates/pi-star/src/routes/tasks.rs`, `ui/src/lib/terminal-client.ts`, `ui/src/lib/terminal-manager.ts`, `ui/src/lib/terminal-input.ts`, `ui/src/lib/terminal-extra-keys.ts`, `ui/src/lib/terminal-appearance.ts`, `ui/src/lib/terminal-theme.ts`

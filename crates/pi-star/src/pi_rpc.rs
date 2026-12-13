@@ -854,7 +854,10 @@ pub struct PiRpcRegistry {
     sessions: Arc<Mutex<HashMap<String, Arc<PiRpcSession>>>>,
     command: crate::pi_runtime::PiCommand,
     extension: Option<PathBuf>,
-    extra_env: Vec<(String, String)>,
+    /// Extra environment for the pi child: the control endpoint, and the
+    /// server's own address so the task tool can reach its API. Set a second
+    /// time once the server knows which port it bound.
+    extra_env: parking_lot::RwLock<Vec<(String, String)>>,
     max_sessions: usize,
     completion: Mutex<Option<Arc<dyn Fn(&str, Option<&str>) + Send + Sync>>>,
 }
@@ -871,7 +874,7 @@ impl PiRpcRegistry {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             command: crate::pi_runtime::command(),
             extension: agent_extension_path(),
-            extra_env: Vec::new(),
+            extra_env: parking_lot::RwLock::new(Vec::new()),
             max_sessions,
             completion: Mutex::new(None),
         }
@@ -909,10 +912,22 @@ impl PiRpcRegistry {
                 prefix: Vec::new(),
             },
             extension,
-            extra_env,
+            extra_env: parking_lot::RwLock::new(extra_env),
             max_sessions,
             completion: Mutex::new(None),
         }
+    }
+
+    /// Give the pi child a way back to this server: the RPC backend's `task`
+    /// tool is a thin client of the same API the UI uses.
+    pub fn set_server_env(&self, port: u16, auth_token: &str) {
+        *self.extra_env.write() = vec![
+            (
+                "PI_STAR_SERVER_URL".to_string(),
+                format!("http://127.0.0.1:{port}"),
+            ),
+            ("PI_STAR_SERVER_TOKEN".to_string(), auth_token.to_string()),
+        ];
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<PiRpcSession>> {
@@ -1080,7 +1095,7 @@ impl PiRpcRegistry {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        for (key, value) in &self.extra_env {
+        for (key, value) in self.extra_env.read().iter() {
             command.env(key, value);
         }
         // Project/workspace subagent profiles are the project's own prompt and

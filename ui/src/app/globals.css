@@ -1140,6 +1140,245 @@ html.dark .web-login-error {
 
 /* Restart and close follow the pane they act on. Hidden until the pointer or
    keyboard focus is inside the pane; an exited shell keeps them on screen. */
+/* The terminal's Run button and its task menu: what this project can run.
+   One button in the toolbar, one panel over it; the panel is portalled, so it
+   carries the terminal's own chrome variables instead of inheriting them. */
+.terminal-task-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--terminal-icon, var(--terminal-muted));
+  cursor: pointer;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.terminal-task-button:hover:not(:disabled) {
+  background: var(--terminal-hover-bg);
+  color: var(--terminal-strong);
+}
+.terminal-task-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.terminal-task-button-label {
+  line-height: 1;
+}
+.terminal-task-menu {
+  position: fixed;
+  z-index: 60;
+  width: 430px;
+  max-width: calc(100vw - 16px);
+  max-height: min(70vh, 460px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--terminal-border);
+  border-radius: 6px;
+  background: var(--terminal-panel);
+  color: var(--terminal-strong);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+.terminal-task-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--terminal-border);
+  color: var(--terminal-muted);
+  flex-shrink: 0;
+}
+.terminal-task-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--terminal-strong);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.terminal-task-search input::placeholder {
+  color: var(--terminal-muted);
+}
+.terminal-task-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 0 6px;
+}
+.terminal-task-group {
+  padding: 8px 10px 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--terminal-muted);
+}
+.terminal-task-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--terminal-strong);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.terminal-task-item[data-active="true"] {
+  background: var(--terminal-hover-bg);
+}
+.terminal-task-name {
+  font-size: 12px;
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-task-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--terminal-muted);
+}
+.terminal-task-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--terminal-border);
+  font-size: 11px;
+  color: var(--terminal-muted);
+  flex-shrink: 0;
+}
+.terminal-task-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.terminal-task-check input {
+  margin: 0;
+  accent-color: var(--terminal-accent);
+}
+/* The project picker: one checkout's tasks, or every project the scan found. */
+.terminal-task-repo {
+  flex-shrink: 0;
+  max-width: 45%;
+  padding: 2px 4px;
+  border: 1px solid var(--terminal-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--terminal-muted);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.terminal-task-repo:hover,
+.terminal-task-repo:focus-visible {
+  color: var(--terminal-strong);
+  background: var(--terminal-hover-bg);
+  outline: none;
+}
+.terminal-task-repo option {
+  background: var(--terminal-panel);
+  color: var(--terminal-strong);
+}
+.terminal-task-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--terminal-muted);
+}
+.terminal-task-rescan {
+  border: 0;
+  background: transparent;
+  color: var(--terminal-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.terminal-task-rescan:hover {
+  background: var(--terminal-hover-bg);
+  color: var(--terminal-strong);
+}
+.terminal-task-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--terminal-muted);
+}
+.terminal-task-empty-title {
+  color: var(--terminal-strong);
+}
+/* A pane that runs a task keeps its control row on screen: the label is the
+   answer to "what is this split running?" long after the command scrolled
+   away, and restart is the dev server's most-used button. */
+.terminal-pane[data-task="true"] .terminal-pane-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.terminal-pane-task {
+  display: flex;
+  align-items: center;
+  max-width: 130px;
+  padding: 0 4px;
+  font-size: 10px;
+  color: var(--terminal-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-task-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--terminal-border);
+  background: var(--terminal-header-bg);
+  color: var(--terminal-muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.terminal-task-notice-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--terminal-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.terminal-task-notice-close:hover {
+  background: var(--terminal-hover-bg);
+  color: var(--terminal-strong);
+}
+
 .terminal-pane-actions {
   position: absolute;
   top: 6px;

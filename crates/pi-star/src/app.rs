@@ -124,6 +124,11 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .delete(routes::terminal::kill),
         )
         .route("/terminal/{id}/events", get(routes::terminal::events))
+        .route("/tasks", get(routes::tasks::list))
+        .route("/tasks/run", post(routes::tasks::start))
+        .route("/tasks/runs", get(routes::tasks::runs))
+        .route("/tasks/runs/{id}", get(routes::tasks::run))
+        .route("/tasks/runs/{id}/stop", post(routes::tasks::stop))
         .route("/mcp/oauth/callback", get(routes::mcp_oauth::callback))
         .route("/models", get(routes::settings::models))
         .route("/models/default", put(routes::settings::set_default_model))

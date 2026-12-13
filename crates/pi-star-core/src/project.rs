@@ -211,6 +211,58 @@ fn configured_checkout(common_dir: &Path) -> Option<PathBuf> {
     same_path(&target, common_dir).then_some(candidate)
 }
 
+/// The repository root that contains `cwd`, if it is in a checkout. Used by
+/// the task scanner, which reads the project's manifests from the checkout and
+/// not only from the folder the session was started in.
+pub fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
+    git_output(cwd, &["rev-parse", "--show-toplevel"]).map(|text| canonical(Path::new(&text)))
+}
+
+/// Which of `paths` git ignores, resolved from `root`.
+///
+/// A checkout distinguishes its own manifests from generated and installed
+/// trees — the bundled runtime under `app/pi-runtime`, a `node_modules` a
+/// scanner already skips — by exactly this rule, so the task scanner uses it
+/// instead of growing a list of names.
+pub fn git_ignored_paths(root: &Path, paths: &[PathBuf]) -> std::collections::HashSet<PathBuf> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut ignored = std::collections::HashSet::new();
+    if paths.is_empty() {
+        return ignored;
+    }
+    let Ok(mut child) = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["check-ignore", "--stdin", "-z"])
+        .env("LC_ALL", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return ignored;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        for path in paths {
+            let _ = stdin.write_all(path.to_string_lossy().as_bytes());
+            let _ = stdin.write_all(b"\0");
+        }
+    }
+    let Ok(output) = child.wait_with_output() else {
+        return ignored;
+    };
+    for entry in output.stdout.split(|byte| *byte == 0) {
+        if entry.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(String::from_utf8_lossy(entry).into_owned());
+        ignored.insert(canonical(&path));
+    }
+    ignored
+}
+
 fn git_output(cwd: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(cwd).args(args).env("LC_ALL", "C");

@@ -19,6 +19,8 @@
 - **Resuming a sub-agent** — `Agent` takes `resume`, continuing a settled child on its own session, profile, model and context with a new task. Two resumes of one child cannot both prompt it: the first claims it and the second is told it is already running.
 - **Multi-commit diffs** — hold Shift in History to select a run of commits and read their combined change: the file list and every patch span from the oldest selected commit's parent to the newest selected commit, so a range that starts at the root shows the whole tree as added.
 
+- **Run project tasks** — the terminal toolbar's Run button lists what the project already declares: `package.json` scripts (through the project's own package manager), Makefile targets, justfile recipes, `.vscode/tasks.json`, Cargo, Deno and Taskfile. It scans the checkout the project belongs to and three folders below it, each task running in its manifest's directory, so a workspace of several repositories and a repository of several packages both read correctly. There is no task file of Pi's own, and a search field, a recent list and a project picker keep the list short: the picker lists every checkout the scan found, so a folder that holds several repositories shows one project at a time (the pick also narrows the scan itself). The agent reads the same list as a `task` tool: it can start a task in the background, tail its output, stop it, and running it again restarts it; it takes the same project picker as a `project` argument.
+
 ### Changed
 
 - **Bundled pi 1.9.1** — the agent runtime inside the desktop app moves to pi 1.9.1, with its newer model catalog and upstream fixes: Google AI Ultra plan models, more Bedrock and Baseten entries, and the retired OpenRouter/OpenCode rows gone. The session format, RPC surface and extension API this app uses are unchanged, and the prompt now names the model it is sent to in both engines.
@@ -51,6 +53,7 @@
 
 **新增**
 
+- **运行项目任务**：终端工具栏的「运行」按钮列出项目**已经声明过**的命令——`package.json` 的 scripts（走项目自己的包管理器）、Makefile 目标、justfile 配方、`.vscode/tasks.json`、Cargo、Deno 和 Taskfile。扫描范围是项目所在的 checkout 以及向下三层目录，每条任务都在它自己的清单目录里执行，所以「一个工作区里多个仓库」和「一个仓库里多个包」都能正确读出来。不再新增任务文件；搜索框、最近运行和项目选择负责把列表收窄：选择器列出扫描到的每个仓库，所以「一个目录里多个仓库」可以一次只看一个项目（这个选择同时会收窄扫描本身）。Agent 读的是同一份列表（`task` 工具）：可以后台启动、读取输出、停止，再次启动就是重启；它也接受同一个项目选择（`project` 参数）。
 - **每轮对话的文件变更**：每条完成的回答下方列出这一轮改动的文件，包括 write/edit 之外的工具所做的修改；点击后在 artifacts 面板查看该轮 diff，支持新增、删除、重命名和图片前后对比。
 - **内置 fodelta**：桌面安装包带上目录级 checkpoint 工具，不依赖 Git，也不会修改项目的 Git 历史或文件。
 - **桌面安装包内置 Python**：每个安装包里都带一份 CPython 3.13（含 pip 与 venv），所以在完全没有 Python 的机器上，`python -m …` 形式的 MCP 服务器或 skill 也能用：它出现在 agent 工具的 `PATH` 上，绝对路径也可从 `PI_STAR_PYTHON` 取。Linux 与 macOS 上机器自带的 `python3` 仍排在前面；Windows 上内置的排在应用商店别名之前，否则会弹出商店。

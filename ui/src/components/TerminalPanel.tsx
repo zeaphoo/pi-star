@@ -59,6 +59,10 @@ interface Props {
   /** Close this pane; absent for the last pane. */
   onClosePane?: () => void;
   canClosePane?: boolean;
+  /** A project task's command line, written once to the shell this pane starts. */
+  initialCommand?: string;
+  /** The command has been written; the parent must not send it again. */
+  onInitialCommandSent?: () => void;
 }
 
 export function TerminalPanel({
@@ -78,6 +82,8 @@ export function TerminalPanel({
   onRestart,
   onClosePane,
   canClosePane = false,
+  initialCommand,
+  onInitialCommandSent,
 }: Props) {
   const { t } = useI18n();
   const menu = useContextMenu();
@@ -88,8 +94,12 @@ export function TerminalPanel({
   const writerRef = useRef<ReturnType<typeof createTerminalWriter> | null>(null);
   const cwdRef = useRef(cwd);
   cwdRef.current = cwd;
-  const callbacksRef = useRef({ onClosed, onCloseError, onExpired, onCwdChange, onStarted, onStatusChange, onExit });
-  callbacksRef.current = { onClosed, onCloseError, onExpired, onCwdChange, onStarted, onStatusChange, onExit };
+  const callbacksRef = useRef({ onClosed, onCloseError, onExpired, onCwdChange, onStarted, onStatusChange, onExit, onInitialCommandSent });
+  callbacksRef.current = { onClosed, onCloseError, onExpired, onCwdChange, onStarted, onStatusChange, onExit, onInitialCommandSent };
+  // A task's command belongs to the shell this pane creates, not to the render
+  // that created it: reading it from a ref keeps the terminal from restarting
+  // when the parent clears it.
+  const initialCommandRef = useRef(initialCommand);
   const [status, setStatus] = useState<TerminalStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
   const [exitCode, setExitCode] = useState<number | null>(null);
@@ -228,6 +238,22 @@ export function TerminalPanel({
       return true;
     });
 
+    /**
+     * A task's command must not be typed before the shell's own prompt is on
+     * screen: bash rewrites the line it finds, and the pane opens with the
+     * command printed twice. The first output frame is that prompt.
+     */
+    let commandSent = false;
+    const sendInitialCommand = () => {
+      if (commandSent) return;
+      const command = initialCommandRef.current;
+      if (!command) return;
+      commandSent = true;
+      initialCommandRef.current = undefined;
+      writer.write(command.endsWith("\n") ? command : `${command}\r`);
+      callbacksRef.current.onInitialCommandSent?.();
+    };
+    const commandTimer = window.setTimeout(sendInitialCommand, 2000);
     const writer = createTerminalWriter(id, (reason) => {
       if (disposed) return;
       inputFailed = true;
@@ -308,6 +334,7 @@ export function TerminalPanel({
             if (history) replaying = false;
           });
           offset = event.offset;
+          if (!history && event.data) sendInitialCommand();
         } else {
           exited = true;
           connected = false;
@@ -383,6 +410,7 @@ export function TerminalPanel({
     return () => {
       disposed = true;
       clearTimeout(watchdog);
+      clearTimeout(commandTimer);
       unsubscribe?.();
       osc7.dispose();
       void writer.stop();
