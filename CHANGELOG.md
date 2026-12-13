@@ -6,7 +6,7 @@
 [语义化版本](https://semver.org/lang/zh-CN/)。发布时由 `scripts/release-notes.sh` 抽取对应
 版本段落作为 GitHub Release 正文；发布流水线会校验该段落存在。
 
-## [Unreleased]
+## [0.7.0] - 2026-12-13
 
 ### Added
 
@@ -889,7 +889,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.7.0
 [0.6.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.6.0
 [0.4.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.1
 [0.4.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.0
