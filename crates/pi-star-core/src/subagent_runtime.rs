@@ -1200,8 +1200,10 @@ fn resolve_profile(config: &Config, cwd: &Path, name: &str) -> Result<Value> {
 
 /// What a profile changes about the child's prompt and tools.
 ///
-/// QuickPI has no TypeScript extension host and no Code mode tool, so a profile
-/// that asks for either is refused here instead of silently running without it.
+/// QuickPI has no TypeScript extension host, so a profile that loads extensions
+/// is refused here instead of silently running without them. Code mode is
+/// ignored: QuickPI has no `codemode` tool yet, and a profile asking for it runs
+/// without instead of failing to start.
 fn subagent_resources(profile: &Value, cwd: &Path) -> Result<HarnessResources> {
     if profile
         .get("loadExtensions")
@@ -1214,11 +1216,6 @@ fn subagent_resources(profile: &Value, cwd: &Path) -> Result<HarnessResources> {
     {
         return Err(anyhow!(
             "This subagent profile loads pi extensions, which the QuickPI engine does not run. Switch the session to the standard PI engine or turn extensions off for the profile."
-        ));
-    }
-    if profile.get("codemode").and_then(Value::as_str) == Some("on") {
-        return Err(anyhow!(
-            "This subagent profile enables Code mode, which the QuickPI engine does not provide. Switch the session to the standard PI engine or turn Code mode off for the profile."
         ));
     }
     let system_prompt = profile
@@ -2131,12 +2128,14 @@ mod resource_tests {
     }
 
     #[test]
-    fn quickpi_refuses_extensions_and_code_mode_instead_of_running_without_them() {
+    fn quickpi_refuses_extensions_and_ignores_code_mode() {
         let cwd = std::env::temp_dir();
         let with_extensions = profile(json!({"loadExtensions": true, "extensions": ["x"]}));
         assert!(subagent_resources(&with_extensions, &cwd).is_err());
+        // QuickPI has no Code mode tool yet: a profile that asks for it starts
+        // without instead of failing.
         let with_codemode = profile(json!({"codemode": "on"}));
-        assert!(subagent_resources(&with_codemode, &cwd).is_err());
+        assert!(subagent_resources(&with_codemode, &cwd).is_ok());
         // `inherit` means off here: QuickPI has no Code mode to inherit.
         let inherit = profile(json!({"codemode": "inherit"}));
         assert!(subagent_resources(&inherit, &cwd).is_ok());

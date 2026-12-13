@@ -4143,6 +4143,120 @@ for line in sys.stdin:
     registry.shutdown();
 }
 
+/// A tool preset reaches the live session through the host extension, not as
+/// `--tools`: that flag filters the registry, so it would drop the tools pi
+/// activates on registration (code mode, the built-in subagent tools).
+#[tokio::test]
+async fn pi_rpc_applies_a_tool_selection_without_pis_allowlist() {
+    let temp = tempfile::tempdir().unwrap();
+    let agent_dir = temp.path().join("agent");
+    let cwd = temp.path().join("project");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let argv_file = temp.path().join("argv.json");
+    let host_file = temp.path().join("host.jsonl");
+    let script = temp.path().join("fake-pi-rpc.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import sys, json, os, socket
+argv_file = os.environ.get("FAKE_PI_ARGV")
+if argv_file:
+    open(argv_file, "w").write(json.dumps(sys.argv[1:]))
+host_file = os.environ.get("FAKE_PI_HOST")
+def control_response(request):
+    if host_file:
+        with open(host_file, "a") as log:
+            log.write(json.dumps(request) + "\n")
+    address = os.environ.get("PI_STAR_CONTROL_ADDR", "")
+    token = os.environ.get("PI_STAR_CONTROL_TOKEN", "")
+    host, _, port = address.rpartition(":")
+    sock = socket.create_connection((host, int(port)))
+    sock.sendall((json.dumps({"type": "hello", "token": token}) + "\n").encode())
+    if request["method"] == "get_context_usage":
+        data = {"contextUsage": {"tokens": 1, "contextWindow": 10, "percent": 10.0}}
+    else:
+        data = [{"name": "read", "label": "Read", "description": "Read", "parameters": {"type": "object"}, "active": True}]
+    sock.sendall((json.dumps({"type": "response", "id": request["id"], "success": True, "data": data}) + "\n").encode())
+    sock.close()
+for line in sys.stdin:
+    try:
+        command = json.loads(line)
+    except Exception:
+        continue
+    kind = command.get("type")
+    request_id = command.get("id")
+    message = command.get("message") or ""
+    if kind == "prompt" and message.startswith("/pi-star-host "):
+        control_response(json.loads(message[len("/pi-star-host "):]))
+        print(json.dumps({"id": request_id, "type": "response", "command": "prompt", "success": True, "data": {"disposition": "handled"}}), flush=True)
+        continue
+    if kind == "get_state":
+        print(json.dumps({"id": request_id, "type": "response", "command": "get_state", "success": True, "data": {
+            "model": {"provider": "fake", "id": "fake"},
+            "thinkingLevel": "off", "isStreaming": False, "isCompacting": False,
+            "autoCompactionEnabled": True, "messageCount": 0, "pendingMessageCount": 0
+        }}), flush=True)
+    else:
+        print(json.dumps({"id": request_id, "type": "response", "command": kind, "success": True, "data": {}}), flush=True)
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let extension = temp.path().join("fake-extension.ts");
+    std::fs::write(&extension, "export default function () {}\n").unwrap();
+    let config = pi_star_core::Config::new(Some(agent_dir), None).unwrap();
+    let registry = crate::pi_rpc::PiRpcRegistry::new_with_options(
+        config,
+        script.to_string_lossy(),
+        Some(extension),
+        vec![
+            ("FAKE_PI_ARGV".into(), argv_file.to_string_lossy().into()),
+            ("FAKE_PI_HOST".into(), host_file.to_string_lossy().into()),
+        ],
+        8,
+    );
+    let pinned = vec![
+        "read".to_string(),
+        "bash".to_string(),
+        "edit".to_string(),
+        "write".to_string(),
+        "grep".to_string(),
+        "find".to_string(),
+        "ls".to_string(),
+    ];
+    let session = registry
+        .create(
+            &cwd,
+            crate::pi_rpc::PiSpawnOptions {
+                tool_names: Some(pinned.clone()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let argv = std::fs::read_to_string(&argv_file).unwrap();
+    assert!(!argv.contains("--tools"), "{argv}");
+    assert!(!argv.contains("--no-tools"), "{argv}");
+
+    let host = std::fs::read_to_string(&host_file).unwrap();
+    let selection = host
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|request| request["method"] == "set_tools")
+        .expect("the selection reaches the extension");
+    assert_eq!(selection["params"]["toolNames"], serde_json::json!(pinned));
+
+    let saved = std::fs::read_to_string(session.path()).unwrap();
+    assert!(saved.contains("pi-star:tool-selection"), "{saved}");
+    registry.shutdown();
+}
+
 async fn fake_openai_stream(body: Value) -> String {
     let messages = body.get("messages").and_then(Value::as_array);
     let has_tool = messages.is_some_and(|messages| {

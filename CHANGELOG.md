@@ -10,11 +10,14 @@
 
 ### Changed
 
+- **A QuickPI subagent that asks for Code mode still starts** — the engine has no `codemode` tool yet, so a profile's `codemode: on` used to refuse the run; it is ignored now and the child starts without Code mode, which is how a profile field an engine cannot honour should behave. Profiles that load pi extensions are still refused, since running them without their extensions would change what they do.
+- **The "default" work mode is now "pi native"** — the preset pins pi's own four built-in tools, not the ones Settings enables, so the name now says which set it is instead of reading as "the defaults you configured". The mode's behaviour is unchanged; only the menu label and its translations moved.
 - **A sub-agent's card shows where its run stands** — a tool call still running shows a spinner on a neutral card instead of the finished green one, and a call waiting on a child (`Agent`, `get_subagent_result`) says "Waiting for sub-agent…"; once the child exists its card carries its state — Running, Completed, Failed — as a filled pill, with a stripe down the card's edge in the same colour; the state is taken from the Agents panel's live catalog, so a background `Agent` card turns from Running to Completed when the child does. The card is labelled with the run's description, and its transcript button is wider and named ("View session") instead of a bare 32px icon.
 - **The Agents panel's transcript button wears a window glyph** — pi-star opens a sub-agent's transcript in a dialog over the chat, not in a side tab, so the panel no longer offers a side-panel icon; the Korean and Russian tooltips drop their "side panel" wording too.
 
 ### Fixed
 
+- **A work mode keeps the session's own tools** — choosing Full, pi native or Read only handed pi an allowlist, which dropped every tool it did not name: the built-in subagent's `Agent` (so asking for a subagent did nothing even with the switch on), `codemode` and `tool_search`. A mode now replaces only the coding tools; the tools pi activates on registration stay active, and Chat only is the one selection with no tools. The selection is applied through the host extension once the session starts, so clearing it also comes back to the defaults in a running session.
 - **A sub-agent pi-web created shows under its parent** — a session pi-web wrote stores `pi-web:subagent`, `-subagent-status`, `-subagent-result` and `-subagent-notification` entries, and only the renamed `pi-star:` spelling was read: those children listed as separate root sessions, the Agents panel stayed empty, and the parent's `Agent` call carried no link to the child. Both spellings are read now, the result's `pi-web-subagent` details kind opens its transcript, and a `pi-web:tool-selection` entry keeps the session's tool selection. The relation also reaches the interface with camelCase fields (`parentSessionId`) — it was serialized snake_case, so no subagent ever resolved to a family, which is why the Agents panel listed none even for pi-star's own children. Only pi-star's own spelling is written, and the cached session index is rebuilt once so an unchanged file is not served with the old relation or status.
 - **Reasoning's Auto is only offered where it means something** — a started session records a concrete level, yet the menu still showed "Auto · use pi's default", and picking it only cleared a local override, so the level stayed. The row now belongs to a fresh composer, where it means "no pin, use pi's default at start" (a session already created behind that composer still gets the default, #1986). An existing session's menu lists the level its file recorded, so every option it shows applies.
 - **A long changed-file list folds again** — a turn that changed more than 12 files shows "+N more" to reveal the rest; the same control now reads Collapse and folds the list back, instead of expanding with no way back.
@@ -25,11 +28,14 @@
 
 **变更**
 
+- **要求 Code mode 的 QuickPI 子代理仍会启动**：QuickPI 还没有 `codemode` 工具，此前 profile 写 `codemode: on` 会被直接拒绝启动；现在直接忽略，子代理照常启动，只是没有 Code mode——引擎做不到的 profile 字段本就该这样处理。要求加载 pi 扩展的 profile 仍会拒绝，因为不带扩展运行会改变它的行为。
+- **工作模式的「默认」改名为「pi 原生」**：这个模式固定的是 pi 自带的 4 个内置工具，而不是设置里启用的那组，改名后就不会再和「自定义（由设置决定）」混着理解；模式本身的行为没有变，只改了菜单标签和它的各语言译名。
 - **子代理卡片会显示它跑到哪一步**：仍在运行的调用带转圈图标、卡片不再用「已完成」的绿色，等待子代理的调用（`Agent`、`get_subagent_result`）写明「正在等待子代理…」；子代理存在后，卡片用填充色药丸显示状态——运行中、已完成、失败——卡片左缘还有同色竖条；状态取自 Agents 面板的实时目录，所以后台 `Agent` 卡片会在子代理结束时从「运行中」变成「已完成」。卡片用这次运行的描述作为标题，查看子会话的按钮也加宽并带上文字（「查看会话」），不再只是一个 32px 图标。
 - **Agents 面板的会话按钮换成窗口图标**：pi-star 用一个覆盖在对话之上的对话框打开子代理会话，而不是侧边标签页，所以这里不再使用侧栏图标；韩语和俄语的提示也不再写「侧边面板」。
 
 **修复**
 
+- **工作模式不再关掉会话自带的工具**：选择「全部」「pi 原生」或「只读」时，此前会把这份清单当成 pi 的 `--tools` 白名单，清单之外的工具在注册阶段就被过滤——内置子代理的 `Agent`（开关开着也调不动）、`codemode` 和 `tool_search` 都在其中。现在工作模式只替换编码工具，pi 在注册时激活的工具保持可用，「仅聊天」才是唯一不带工具的选择；选择改为会话启动后经宿主扩展下发，所以运行中的会话清回默认也能立即生效。
 - **pi-web 创建的子代理会回到父会话下面**：pi-web 写的会话里存的是 `pi-web:subagent`、`-subagent-status`、`-subagent-result` 和 `-subagent-notification` 条目，而此前只认改名后的 `pi-star:` 前缀，于是这些子会话被当成独立的根会话列在侧栏里，Agents 面板是空的，父会话里那次 `Agent` 调用的结果也没有指向子会话的链接。现在两种写法都会读取，结果的 `pi-web-subagent` details 也能打开子会话，`pi-web:tool-selection` 也能保住会话的工具选择；关系对象也改成以 camelCase 字段（`parentSessionId`）传给界面——此前序列化成 snake_case，导致任何子代理都归不到 family，这正是 Agents 面板连 pi-star 自己创建的子代理都不显示的原因。写入仍然只用 pi-star 自己的前缀；会话索引缓存会重建一次，未改动的文件也不会继续沿用旧的 relation 或状态。
 - **推理级别的「自动」只在有意义的地方出现**：已开始的会话文件里记录的是具体级别，菜单却仍列出「自动 · 使用 pi 默认设置」，点了也只是清掉本地覆盖，级别保持原样。现在这一项只出现在还没开始的新会话里（含义是「先不 pin，启动时用 pi 默认值」；若会话已在输入框后面创建，则把默认值设置进去，#1986）；已有会话的菜单只列出文件里记录的级别，可见的选项点了都会生效。
 - **较长的文件变更列表可以再次收起**：一轮改动超过 12 个文件时显示的「另有 N 个」用来展开其余文件；同一个控件现在会变成「收起」，可以把列表折回去，而不是只能展开不能收回。

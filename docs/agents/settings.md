@@ -84,8 +84,12 @@ what a route answered, and a route is the only place that reads or writes a file
 - Settings styles are `.settings-*` / `.config-*` in `app/settings.css`; the
   shared blocks (`SettingsUi`) are the only place a row, switch or detail grid is
   defined.
-- Tool presets (`read-only`, `chat only`, `default`, `full`, custom) decide which
-  built-in tools a new session is allowed; the switch list and the preset labels
-  live in `lib/tool-presets.ts`.
+- Tool presets (`read-only`, `chat only`, `default`, `full`, custom) replace a
+  session's **coding** tools only: `codemode`, `tool_search` and the built-in
+  subagent tools the Agents switch registers stay active, so Full or Read only
+  never switches the subagent off. Chat only is the one selection with no tools.
+  Both backends apply a selection through the host extension rather than pi's
+  `--tools`, which filters the registry and would drop those tools as well. The
+  switch list and the preset labels live in `lib/tool-presets.ts`.
 
 Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`

@@ -87,6 +87,10 @@ pub struct HarnessBackend {
     /// The visible tool names, kept so a prompt rebuild (a model switch) renders
     /// the same `<tools>` section without asking the harness.
     active_tools: parking_lot::RwLock<Vec<String>>,
+    /// Whether a tool selection keeps the session's own tools (code mode, the
+    /// built-in subagent). A subagent's profile decides its tools, so its child
+    /// session does not.
+    carries_session_tools: bool,
     queue: parking_lot::RwLock<(Vec<String>, Vec<String>)>,
     auto_compaction: AtomicBool,
     /// The registry that owns this runtime, for the subagent controller (Stop
@@ -209,7 +213,6 @@ impl HarnessBackend {
                 .await
                 .ok()
                 .flatten();
-        let has_explicit_selection = selected_tools.is_some();
         let visible_tools: Vec<String> = match selected_tools {
             Some(selected) => selected,
             None => {
@@ -225,24 +228,13 @@ impl HarnessBackend {
         .into_iter()
         .filter(|name| tool_names.iter().any(|known| known == name))
         .collect();
-        // The subagent tools are active on registration when the feature is on,
-        // as pi-web's `Agent` is: the model does not have to be told to switch
-        // them on first. An explicit tool selection still wins.
-        let mut visible_tools: Vec<String> = visible_tools;
-        if !has_explicit_selection && crate::settings::subagent_settings(config).built_in_enabled {
-            for name in [
-                "subagent",
-                "get_subagent_result",
-                "steer_subagent",
-                "stop_subagent",
-            ] {
-                if tool_names.iter().any(|known| known == name)
-                    && !visible_tools.iter().any(|known| known == name)
-                {
-                    visible_tools.push(name.to_string());
-                }
-            }
-        }
+        // The subagent tools belong to the session rather than to a coding
+        // preset: the Agents setting switches them on, so every non-empty
+        // loadout keeps them, as pi-web's `SESSION_TOOL_NAMES` does. An empty
+        // one is Chat only and stays empty. A subagent's own session keeps the
+        // profile's grant instead: its tools decide whether it may delegate.
+        let visible_tools =
+            with_subagent_tools(config, &tool_names, visible_tools, !is_subagent_child(path));
         let active_tool_names = harness_tool_names(&visible_tools);
         // The same list the prompt's `<tools>` section renders, kept for a
         // rebuild after a model switch.
@@ -367,6 +359,7 @@ impl HarnessBackend {
             thinking: parking_lot::RwLock::new(thinking),
             system_prompt: parking_lot::RwLock::new(stored_prompt),
             active_tools: parking_lot::RwLock::new(visible_for_prompt),
+            carries_session_tools: !is_subagent_child(&path),
             queue: parking_lot::RwLock::new((Vec::new(), Vec::new())),
             auto_compaction: AtomicBool::new(true),
             registry,
@@ -904,8 +897,24 @@ impl HarnessBackend {
                         .collect::<Vec<_>>(),
                     None => crate::prompt::default_tool_names(&self.config, &self.cwd),
                 };
+                // The recorded entry keeps what the preset asked for; the live
+                // loadout is that selection plus the session's own tools, so a
+                // preset cannot switch the built-in subagent off.
+                let registered: Vec<String> = match self.harness.get_tools().await {
+                    Ok(tools) => tools
+                        .iter()
+                        .map(|tool| tool.tool.schema().name.clone())
+                        .collect(),
+                    Err(_) => Vec::new(),
+                };
+                let active = with_subagent_tools(
+                    &self.config,
+                    &registered,
+                    names.clone(),
+                    self.carries_session_tools,
+                );
                 self.lane
-                    .set_active_tools(harness_tool_names(&names))
+                    .set_active_tools(harness_tool_names(&active))
                     .await
                     .map_err(|error| anyhow!(error.to_string()))?;
                 let selection = if command.get("toolNames").is_some() {
@@ -921,8 +930,8 @@ impl HarnessBackend {
                     .map_err(|error| anyhow!(error.to_string()))?;
                 // A subagent's profile prompt (replace/append, skills, MCP) must
                 // survive a tool-selection change; rebuild with its resources.
-                *self.active_tools.write() = names.clone();
-                let prompt = self.system_prompt_for(&names);
+                *self.active_tools.write() = active.clone();
+                let prompt = self.system_prompt_for(&active);
                 self.harness
                     .set_system_prompt(Some(prompt.clone()))
                     .await
@@ -1249,6 +1258,49 @@ fn harness_tool_names(names: &[String]) -> Vec<String> {
     } else {
         names.to_vec()
     }
+}
+
+/// The subagent control tools. They belong to the session (the Agents setting
+/// registers and switches them on), not to a coding preset.
+const SUBAGENT_TOOL_NAMES: [&str; 4] = [
+    "subagent",
+    "get_subagent_result",
+    "steer_subagent",
+    "stop_subagent",
+];
+
+/// Add the registered subagent tools to a non-empty loadout. An empty loadout is
+/// Chat only and stays empty, as pi-web's `resolveActiveToolNames()` does.
+fn with_subagent_tools(
+    config: &Config,
+    registered: &[String],
+    names: Vec<String>,
+    allow: bool,
+) -> Vec<String> {
+    if !allow || names.is_empty() || !crate::settings::subagent_settings(config).built_in_enabled {
+        return names;
+    }
+    let mut names = names;
+    for name in SUBAGENT_TOOL_NAMES {
+        if registered.iter().any(|known| known == name) && !names.iter().any(|known| known == name)
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// Whether this is a subagent's session. Its profile is the tool grant, so the
+/// session-wide subagent tools are not added to it.
+fn is_subagent_child(path: &Path) -> bool {
+    read_session(path).is_ok_and(|session| {
+        session.entries.iter().any(|entry| {
+            entry.get("type").and_then(Value::as_str) == Some("custom")
+                && crate::session::is_subagent_meta_type(
+                    entry.get("customType").and_then(Value::as_str),
+                )
+        })
+    })
 }
 
 fn visible_tool_names(names: &[String]) -> Vec<String> {
@@ -2407,6 +2459,181 @@ mod tests {
         assert!(
             crate::config::session_file_for_id(&config.sessions_dir, fork_id).is_some(),
             "fork must create a new v3 session file"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_tool_selection_keeps_the_subagent_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        std::fs::create_dir_all(config.agent_dir.join("agents")).unwrap();
+        std::fs::write(
+            config.agent_dir.join("agents").join("settings.json"),
+            r#"{"version":1,"builtInEnabled":true}"#,
+        )
+        .unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+
+        let repo = V3SessionRepo::new(config.clone(), &cwd);
+        let storage = repo.create(&SessionCreateOptions::default()).await.unwrap();
+        let id = storage.metadata().id.clone();
+        drop(storage);
+        let path = crate::config::session_file_for_id(&config.sessions_dir, &id).unwrap();
+
+        let provider = FauxProvider::new(FauxScript::new());
+        let model = provider.default_model().clone();
+        let model_def = ModelDef {
+            id: model.id.clone(),
+            name: model.name.clone(),
+            provider: model.provider.clone(),
+            api: "faux".into(),
+            base_url: model.base_url.clone(),
+            api_key: None,
+            reasoning: false,
+            input: vec!["text".into()],
+            context_window: Some(model.context_window),
+            max_tokens: Some(model.max_tokens),
+            cost: json!({}),
+            thinking_level_map: BTreeMap::new(),
+            compat: Value::Null,
+        };
+        let backend = HarnessBackend::build(
+            &config,
+            Arc::new(AllowedRoots::new()),
+            &path,
+            cwd.clone(),
+            id,
+            model_def,
+            vec![provider as Arc<dyn Provider>],
+            Some("test prompt".into()),
+            Weak::new(),
+            HarnessResources::default(),
+        )
+        .await
+        .unwrap();
+
+        // A preset replaces the coding tools; the built-in subagent belongs to
+        // the session (its own switch turns it on) and must survive every
+        // preset, as it does in pi-web.
+        let pinned = ["read", "bash", "edit", "write", "grep", "find", "ls"];
+        backend
+            .send(&json!({"type": "set_tools", "toolNames": pinned}))
+            .await
+            .unwrap();
+        let tools = backend.send(&json!({"type": "get_tools"})).await.unwrap();
+        let active = |name: &str| {
+            tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["name"] == name && tool["active"] == json!(true))
+        };
+        assert!(active("read"), "{tools}");
+        assert!(
+            active("subagent"),
+            "a preset must keep the subagent: {tools}"
+        );
+        assert!(active("stop_subagent"), "{tools}");
+
+        // The pin records the preset, not the carried tools: the next build
+        // re-adds them from the switch.
+        let session = crate::session::read_session(&backend.path).unwrap();
+        let stored = session
+            .entries
+            .iter()
+            .rev()
+            .find_map(|entry| {
+                (entry.get("customType").and_then(Value::as_str) == Some("pi-star:tool-selection"))
+                    .then(|| entry.pointer("/data/tools").cloned())
+                    .flatten()
+            })
+            .expect("selection entry persisted");
+        assert_eq!(stored, json!(pinned));
+
+        // Chat only stays empty: an empty selection is not a preset.
+        backend
+            .send(&json!({"type": "set_tools", "toolNames": []}))
+            .await
+            .unwrap();
+        let tools = backend.send(&json!({"type": "get_tools"})).await.unwrap();
+        assert!(
+            !tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["active"] == json!(true)),
+            "{tools}"
+        );
+
+        // A subagent's session is its profile's tool grant: the selection its
+        // runner applies must not add the subagent tools back.
+        let child_path = crate::session::create_session_file(&config, &cwd).unwrap();
+        let meta = crate::session::new_entry(
+            "custom",
+            None,
+            [
+                (
+                    "customType".to_string(),
+                    Value::String("pi-star:subagent".into()),
+                ),
+                (
+                    "data".to_string(),
+                    json!({"version": 1, "parentSessionId": "parent", "profile": "explore",
+                        "description": "d", "task": "t", "runInBackground": false}),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        crate::session::append_lines(&child_path, &[meta]).unwrap();
+        let child_id = crate::session::read_session(&child_path)
+            .unwrap()
+            .id()
+            .to_string();
+        let provider = FauxProvider::new(FauxScript::new());
+        let model = provider.default_model().clone();
+        let child = HarnessBackend::build(
+            &config,
+            Arc::new(AllowedRoots::new()),
+            &child_path,
+            cwd.clone(),
+            child_id,
+            ModelDef {
+                id: model.id.clone(),
+                name: model.name.clone(),
+                provider: model.provider.clone(),
+                api: "faux".into(),
+                base_url: model.base_url.clone(),
+                api_key: None,
+                reasoning: false,
+                input: vec!["text".into()],
+                context_window: Some(model.context_window),
+                max_tokens: Some(model.max_tokens),
+                cost: json!({}),
+                thinking_level_map: BTreeMap::new(),
+                compat: Value::Null,
+            },
+            vec![provider as Arc<dyn Provider>],
+            Some("test prompt".into()),
+            Weak::new(),
+            HarnessResources::default(),
+        )
+        .await
+        .unwrap();
+        child
+            .send(&json!({"type": "set_tools", "toolNames": ["read", "grep", "find", "ls"]}))
+            .await
+            .unwrap();
+        let tools = child.send(&json!({"type": "get_tools"})).await.unwrap();
+        assert!(
+            !tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["active"] == json!(true)
+                    && tool["name"].as_str().is_some_and(|name| name == "subagent")),
+            "a child keeps its profile's tools: {tools}"
         );
     }
 }

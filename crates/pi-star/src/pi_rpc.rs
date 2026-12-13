@@ -168,6 +168,10 @@ pub struct PiRpcSession {
     last_activity: Mutex<Instant>,
     control: Arc<PiControl>,
     extension_available: bool,
+    /// Whether a tool selection keeps the session's own tools (code mode, the
+    /// built-in subagent). A subagent's profile decides its tools, so its child
+    /// session does not.
+    carries_session_tools: AtomicBool,
     completion: Mutex<Option<Arc<dyn Fn(&str, Option<&str>) + Send + Sync>>>,
     rekey: Mutex<Option<Arc<dyn Fn(&str, &str, &Path) + Send + Sync>>>,
     started_at: Instant,
@@ -206,6 +210,7 @@ impl PiRpcSession {
             last_activity: Mutex::new(Instant::now()),
             control,
             extension_available,
+            carries_session_tools: AtomicBool::new(true),
             completion: Mutex::new(None),
             rekey: Mutex::new(None),
             started_at: Instant::now(),
@@ -441,6 +446,22 @@ impl PiRpcSession {
         self.identity.lock().path.clone()
     }
 
+    /// A subagent's session keeps its profile's tool grant: a selection applied
+    /// to it does not add the session-wide tools back.
+    fn set_carries_session_tools(&self, value: bool) {
+        self.carries_session_tools.store(value, Ordering::Relaxed);
+    }
+
+    /// The host `set_tools` request for a selection. `carry` is only sent when it
+    /// is off, so the extension's default (carry) stays the common case.
+    fn set_tools_request(&self, names: &[String]) -> Value {
+        if self.carries_session_tools.load(Ordering::Relaxed) {
+            json!({"toolNames": names})
+        } else {
+            json!({"toolNames": names, "carry": false})
+        }
+    }
+
     /// pi's RPC `get_state` omits the context usage pi-web reads from the
     /// in-process SDK; the host extension exposes the same reading.
     async fn host_context_usage(&self) -> Option<Value> {
@@ -642,9 +663,13 @@ impl PiRpcSession {
                         .unwrap_or_default()
                     }
                 };
-                let result = self
-                    .host_command("set_tools", json!({"toolNames": names}))
-                    .await;
+                // The host extension applies this as a coding-tool selection: it
+                // keeps the tools pi activated on registration (code mode, the
+                // built-in subagent tools) and leaves an empty list Chat only,
+                // so clearing a pin comes back to the defaults instead of
+                // turning the session's own tools off.
+                let request = self.set_tools_request(&names);
+                let result = self.host_command("set_tools", request).await;
                 if result.is_ok() {
                     let path = self.path();
                     let selection = requested.map(|_| names.clone());
@@ -1061,6 +1086,12 @@ impl PiRpcRegistry {
         let read_path = path.to_path_buf();
         let session = crate::routes::blocking_result(move || read_session(&read_path)).await?;
         let id = session.id().to_string();
+        let child_session = session.entries.iter().any(|entry| {
+            entry.get("type").and_then(Value::as_str) == Some("custom")
+                && pi_star_core::session::is_subagent_meta_type(
+                    entry.get("customType").and_then(Value::as_str),
+                )
+        });
         let lock = self
             .config
             .agent_dir
@@ -1109,12 +1140,21 @@ impl PiRpcRegistry {
         if let Some(name) = &options.name {
             command.arg("--name").arg(name);
         }
-        if let Some(tools) = &options.tool_names {
-            if tools.is_empty() {
-                // A Chat-only composer sends an empty list, not "use the default".
-                command.arg("--no-tools");
-            } else {
-                command.arg("--tools").arg(tools.join(","));
+        // A tool preset is applied through the host extension once pi starts, not
+        // as `--tools`: that flag filters the registry itself, so it would drop
+        // the tools pi activates on registration (`codemode`, `tool_search`, the
+        // built-in subagent tools) and let a preset switch them off. Without the
+        // extension there is nothing to carry them, so pi's own allowlist stays
+        // the fallback.
+        let host_tools = extension.is_some();
+        if !host_tools {
+            if let Some(tools) = &requested_tools {
+                if tools.is_empty() {
+                    // A Chat-only composer sends an empty list, not "use the default".
+                    command.arg("--no-tools");
+                } else {
+                    command.arg("--tools").arg(tools.join(","));
+                }
             }
         }
         let mut child = command.spawn().map_err(|error| {
@@ -1151,6 +1191,9 @@ impl PiRpcRegistry {
             extension.is_some(),
             self.config.clone(),
         );
+        if child_session {
+            session.set_carries_session_tools(false);
+        }
         if let Some(provider) = options.provider {
             if let Some(model_id) = options.model_id {
                 let _ = session
@@ -1179,7 +1222,26 @@ impl PiRpcRegistry {
                 sessions.insert(new.to_string(), session);
             }
         }));
-        session.refresh_state().await;
+        // Apply the session's loadout before the first state read, so the prompt
+        // and the tool list the interface gets match what the model will see. The
+        // extension keeps the tools that are not part of the selection and an
+        // empty list stays Chat only.
+        let applied: Option<Vec<String>> = match &requested_tools {
+            Some(tools) => Some(tools.clone()),
+            None => {
+                let tools_path = path.to_path_buf();
+                crate::routes::blocking(move || persisted_tool_selection(&tools_path))
+                    .await
+                    .ok()
+                    .flatten()
+            }
+        };
+        if host_tools {
+            if let Some(selection) = applied {
+                let request = session.set_tools_request(&selection);
+                let _ = session.host_command("set_tools", request).await;
+            }
+        }
         if let Some(tools) = requested_tools {
             let tools_path = path.to_path_buf();
             let _ = crate::routes::blocking_result(move || {
@@ -1187,21 +1249,8 @@ impl PiRpcRegistry {
                 Ok::<_, anyhow::Error>(())
             })
             .await;
-        } else {
-            let tools_path = path.to_path_buf();
-            let selection = crate::routes::blocking(move || persisted_tool_selection(&tools_path))
-                .await
-                .ok()
-                .flatten();
-            if let Some(selection) = selection {
-                // Apply the pi-web custom entry to the live loadout. The entry
-                // may be an empty list, which pi-web stores for a Chat-only
-                // session.
-                let _ = session
-                    .host_command("set_tools", json!({"toolNames": selection}))
-                    .await;
-            }
         }
+        session.refresh_state().await;
         let id = session.id();
         self.sessions.lock().insert(id, session.clone());
         Ok(session)

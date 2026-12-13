@@ -42,8 +42,11 @@ read only that.
 
 Tools register only while Settings › Sub-agents → **Built-in subagents** is on,
 and are active on registration so the model can use them without switching them
-on first. Toggling needs a session reload: the RPC backend reloads its extension,
-and QuickPI rebuilds the runtime so its tool registry is rebuilt too.
+on first. A composer tool preset (`Full`, `Default`, `Read only`) replaces only
+the coding tools and keeps them active, in both engines — Chat only is the one
+selection with no tools. Toggling needs a session reload: the RPC backend reloads
+its extension, and QuickPI rebuilds the runtime so its tool registry is rebuilt
+too.
 
 Project and workspace profiles are the project's own prompt and tool grant, so
 they load only while the folder is trusted — the same rule pi applies to `.pi/`
@@ -80,14 +83,15 @@ Worktree isolation is likewise not offered; a child runs in its parent's folder.
 | `prompt_mode: replace \| append` | `--system-prompt` / `--append-system-prompt` | replaces / appends the system prompt |
 | `load_skills`, `skills: [...]` | `--no-skills`; a list preloads bodies | hides the catalog / preloads bodies |
 | `load_extensions`, `extensions: [...]` | `--no-extensions`, explicit paths or `builtin:<name>` | **not supported** (no TS extension host) |
-| `codemode: on \| inherit \| off` | `-e builtin:codemode` plus the `codemode` tool | **not supported** (no Code mode tool); `on` is refused |
+| `codemode: on \| inherit \| off` | `-e builtin:codemode` plus the `codemode` tool | **ignored** (no Code mode tool yet); `inherit` is off |
 | `mcp: on \| off` | `--no-mcp` when off | the MCP bridge is skipped when off |
 | `inherit_context` | parent's recent messages prepended to the task (12k characters) | same |
 
 Defaults match pi-web: skills, extensions, MCP and Code mode are **off** unless
-the profile asks for them. QuickPI refuses a profile that requires extensions or
-Code mode with an explicit error instead of running without them; switch the
-session to the standard PI engine for those.
+the profile asks for them. QuickPI refuses a profile that loads extensions with
+an explicit error instead of running without them; switch the session to the
+standard PI engine for those. A profile that enables Code mode starts anyway and
+runs without it, since QuickPI has no `codemode` tool yet.
 
 ## Limits
 

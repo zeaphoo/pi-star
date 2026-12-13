@@ -95,6 +95,43 @@ function parseArgs(args) {
         throw new Error("Expected a JSON request");
     return JSON.parse(args.slice(start));
 }
+/**
+ * The tools a preset picks from. A tool selection replaces these; every other
+ * active tool is carried, because it belongs to the session rather than to a
+ * branch's coding loadout.
+ */
+const CODING_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
+/**
+ * The built-in subagent tools. `registerSubagentTools()` registers them only
+ * while the Agents setting is on, so finding one registered is that setting's
+ * own gate: a preset cannot switch the subagent off.
+ */
+const SUBAGENT_TOOL_NAMES = ["Agent", "get_subagent_result", "steer_subagent", "stop_subagent"];
+/**
+ * The active tools a preset resolves to. The selection replaces the coding
+ * tools; a tool pi activated on registration (`codemode`, `tool_search`, an MCP
+ * tool a server switched on) stays active, and so does a registered subagent
+ * tool. Carrying them first keeps the provider's prompt cache for the same set
+ * of tools, as the `pi` CLI declares them. An empty selection is Chat only, and
+ * `carry: false` (a subagent's profile grant) adds nothing back.
+ */
+export function resolveActiveTools(pi, requested, carry = true) {
+    if (requested.length === 0)
+        return [];
+    const registered = new Set((pi.getAllTools?.() ?? []).map((tool) => tool.name));
+    const carried = carry
+        ? (pi.getActiveTools?.() ?? []).filter((name) => !CODING_TOOL_NAMES.has(name) && registered.has(name))
+        : [];
+    if (carry) {
+        for (const name of SUBAGENT_TOOL_NAMES) {
+            if (registered.has(name) && !carried.includes(name))
+                carried.push(name);
+        }
+    }
+    const selected = requested.filter((name) => CODING_TOOL_NAMES.has(name));
+    const other = requested.filter((name) => !CODING_TOOL_NAMES.has(name));
+    return [...new Set([...carried, ...other.filter((name) => registered.has(name)), ...selected])];
+}
 export default function piStarHost(pi) {
     connect();
     registerSubagentTools(pi);
@@ -129,10 +166,14 @@ export default function piStarHost(pi) {
                         // in-process SDK), so the session toolbar asks here.
                         data = { contextUsage: ctx.getContextUsage?.() ?? null };
                         break;
-                    case "set_tools":
-                        pi.setActiveTools(Array.isArray(params.toolNames) ? params.toolNames : []);
+                    case "set_tools": {
+                        const requested = Array.isArray(params.toolNames)
+                            ? params.toolNames.filter((name) => typeof name === "string")
+                            : [];
+                        pi.setActiveTools(resolveActiveTools(pi, requested, params.carry !== false));
                         data = toolList(pi);
                         break;
+                    }
                     case "navigate_tree":
                         data = await ctx.navigateTree(String(params.targetId), {
                             ...(params.summarize === undefined ? {} : { summarize: params.summarize }),
