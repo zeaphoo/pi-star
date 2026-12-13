@@ -131,6 +131,8 @@ test("each event stream connection reads usage, since connecting resumes an idle
       event: { type: "connected", sessionId: sid ?? "pending", isStreaming },
       sessionIdRef: { current: sid }, sdkAgentActiveRef: { current: false }, agentRunningRef: { current: false },
       dispatch() {}, cancelEventStreamGrace() {}, setAgentRunning() {}, setAgentPhase() {},
+      // The stream holds no answer in this sandbox; a settled connection clears it.
+      streamingStore: { getState: () => ({ isStreaming: false, streamingMessage: null }) },
       refreshContextUsage: (id) => reads.push(id),
     });
     assert.deepEqual(reads, sid ? [sid] : []);

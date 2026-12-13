@@ -43,6 +43,16 @@ is checked by `lib/stream-outlets.test.mjs`; the
   view keeps a stable token rate rather than recomputing on every chunk.
 - Live user entries and tool results come from `message-keys.ts` /
   `message-display.ts`, so a message's React identity never changes mid-run.
+- The streaming state lives in the mount, so switching sessions ends it
+  (`<ChatWindow key={sessionKey}>`). `lib/streaming-cache.ts` keeps the answer a
+  session was still writing, and the next mount starts from that text: the deltas
+  that follow append to it. Without it the mount began empty, every delta it
+  could not attach to a message was dropped, and the answer landed whole when the
+  run finished.
+- A turn's process fold is remembered the same way (`lib/process-fold.ts`), keyed
+  by the turn's message key and its phase: a fold the reader closed stays closed
+  after the switch, and a turn that gains its answer still takes that phase's
+  default rather than the fold before it.
 - `ChatWindow` keeps a phase label (`chat-phase-label.ts`) and a retry banner
   (`retry-banner`, `send-recovery`) for a run that failed or was cut.
 
@@ -87,4 +97,4 @@ is checked by `lib/stream-outlets.test.mjs`; the
   the command; a huge message renders as click-to-reveal plain text
   (`SafeMarkdownBody`, 100k chars).
 
-Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`

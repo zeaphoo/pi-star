@@ -68,6 +68,7 @@ import {
   createStreamingStore,
   type ClientAssistantMessageEvent,
 } from "@/lib/streaming-message";
+import { recallStreamingState, rememberStreamingState } from "@/lib/streaming-cache";
 
 export interface SessionData {
   sessionId: string;
@@ -654,6 +655,27 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   earlierTurnCountRef.current = earlierTurnCount;
   isCompactingRef.current = isCompacting;
   extensionUiCountRef.current = extensionDialogs.length + extensionCustomUis.length;
+
+  // A session left while it was still writing comes back to the text it had
+  // already written (lib/streaming-cache.ts): the deltas that follow append to
+  // it, and the turn's process fold stays closed because the answer is there.
+  // Without this the mount starts empty, drops every delta it cannot attach to a
+  // message, and the answer lands whole when the run completes.
+  useEffect(() => {
+    const sid = session?.id;
+    if (!sid) return;
+    const remembered = recallStreamingState(sid);
+    if (remembered?.streamingMessage) {
+      dispatch({ type: "snapshot", message: remembered.streamingMessage });
+    }
+    const unsubscribe = streamingStore.subscribe(() => {
+      rememberStreamingState(sid, streamingStore.getState());
+    });
+    return () => {
+      unsubscribe();
+      rememberStreamingState(sid, streamingStore.getState());
+    };
+  }, [session?.id, dispatch, streamingStore]);
 
   // Whether the page wants the stream of `sid` open: the connection asks it
   // before each (re)connect, the debug reader to show it.
@@ -1852,7 +1874,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const handleAgentEvent = useCallback((event: AgentEvent) => {
     switch (event.type) {
       case "connected": {
-        dispatch({ type: "end" });
+        // A fresh channel cannot replay what this view missed; the answer it
+        // already holds is still the newest thing known while the server says a
+        // run is under way, so only an idle connection clears it.
+        if (event.isStreaming !== true || !streamingStore.getState().streamingMessage) {
+          dispatch({ type: "end" });
+        }
         if (Array.isArray(event.pendingExtensionUiIds)) {
           // The server replays what it still holds right after this event.
           const pending = new Set(event.pendingExtensionUiIds as string[]);
