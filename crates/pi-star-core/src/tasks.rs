@@ -1692,9 +1692,13 @@ mod tests {
         let filtered = discover_in(root, Some(&api));
         assert_eq!(filtered.tasks.len(), 1);
         assert_eq!(filtered.tasks[0].dir, "api");
-        assert_eq!(
-            filtered.tasks[0].repo.as_deref(),
-            Some(api.to_string_lossy().as_ref())
+        assert!(
+            filtered.tasks[0]
+                .repo
+                .as_deref()
+                .is_some_and(|repo| crate::project::same_path(Path::new(repo), &api)),
+            "{:?} is not {api:?}",
+            filtered.tasks[0].repo
         );
         // The picker still knows about both checkouts.
         assert_eq!(filtered.repos.len(), 2);
