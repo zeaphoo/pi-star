@@ -999,6 +999,7 @@ export const enLocale = {
     "chat.newQuoteChat": "New chat about selected text",
     "chat.attachFiles": "Attach files",
     "chat.previewImage": "Preview image",
+    "chat.fitImage": "Fit to window",
     "chat.filterModels": "Filter models…",
     "chat.modelScopeScoped": "scoped",
     "chat.modelScopeAll": "all",

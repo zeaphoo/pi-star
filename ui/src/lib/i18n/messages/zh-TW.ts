@@ -999,6 +999,7 @@ export const zhTWLocale = {
     "chat.newQuoteChat": "關於選取文字的新對話",
     "chat.attachFiles": "附加檔案",
     "chat.previewImage": "預覽圖片",
+    "chat.fitImage": "適應視窗",
     "chat.filterModels": "篩選模型…",
     "chat.modelScopeScoped": "已限定",
     "chat.modelScopeAll": "全部",

@@ -24,6 +24,11 @@
   columns, indexes and foreign keys, pages through rows with sorting, and runs read-only queries.
   Writes are refused before they reach SQLite, results are bounded by rows, cell size and time, and
   `NULL`, an empty string and `0` stay visibly different.
+- **Zoom and pan in the image viewer** — clicking an image in the chat now opens a viewer that zooms
+  around the pointer with the mouse wheel or a trackpad pinch, and also offers toolbar buttons,
+  double-click, `+`/`-`/`0` shortcuts and two-finger pinch. Dragging or the arrow keys pans a zoomed
+  image without letting it leave the window's edges, and the view returns to fit with one click or a
+  double-click.
 
 ### 中文
 
@@ -32,6 +37,7 @@
 - **预览工作区**：主视图新增第六个标签，里面是按项目保存的标签条，把「运行结果」留在窗口里：网页、它自己的控制台，以及只读的 SQLite 数据库。切换标签不会卸载页面；打开一个已经打开的地址会聚焦那个标签，而不是复制一份。`+` 菜单可以新建网页预览或 SQLite 标签；空状态会列出开发服务器已经打印过的地址。
 - **拒绝被嵌入的网页也能预览**：服务端先探测开发服务器，页面禁止被框住时，改由每个目标独立的本地代理提供，各自拥有独立 origin，根相对 URL、cookie 和 HMR 连接都能正常工作。工具栏会显示当前是直连还是代理、可以固定其中一种、提供四种设备尺寸，并能打开页面自己的 console 抽屉。
 - **只读 SQLite 浏览**：预览会列出项目里的 SQLite 文件，展示表、列、索引和外键，分页浏览并排序，运行只读查询。写语句在到达 SQLite 之前就被拒绝；结果按行数、单元格大小和时间设限，`NULL`、空串和 `0` 在界面上保持可区分。
+- **图片查看器可以缩放和平移**：在对话里点开图片后，可以用鼠标滚轮或触控板双指在指针位置缩放，也可以用工具栏按钮、双击、`+`/`-`/`0` 快捷键和双指捏合。放大后可拖动或用方向键平移，图片不会被拖出窗口边缘，点「适应窗口」或双击即可还原。
 
 ## [0.7.1] - 2026-12-14
 

@@ -999,6 +999,7 @@ export const ruLocale = {
     "chat.newQuoteChat": "Боковой чат о выделенном тексте",
     "chat.attachFiles": "Прикрепить файлы",
     "chat.previewImage": "Просмотр изображения",
+    "chat.fitImage": "По размеру окна",
     "chat.filterModels": "Фильтр моделей…",
     "chat.modelScopeScoped": "ограниченный",
     "chat.modelScopeAll": "все",

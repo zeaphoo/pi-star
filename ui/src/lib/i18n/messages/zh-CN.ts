@@ -999,6 +999,7 @@ export const zhCNLocale = {
     "chat.newQuoteChat": "关于选中文字的新对话",
     "chat.attachFiles": "附加文件",
     "chat.previewImage": "预览图片",
+    "chat.fitImage": "适应窗口",
     "chat.filterModels": "筛选模型…",
     "chat.modelScopeScoped": "已限定",
     "chat.modelScopeAll": "全部",

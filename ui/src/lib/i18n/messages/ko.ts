@@ -999,6 +999,7 @@ export const koLocale = {
     "chat.newQuoteChat": "선택한 부분에 대해 사이드 채팅 열기",
     "chat.attachFiles": "파일 첨부",
     "chat.previewImage": "첨부 이미지 미리보기",
+    "chat.fitImage": "창에 맞추기",
     "chat.filterModels": "모델 검색…",
     "chat.modelScopeScoped": "활성 모델",
     "chat.modelScopeAll": "전체",
