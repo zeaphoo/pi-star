@@ -123,7 +123,10 @@ NOTARY_RETRY_DELAY="${NOTARY_RETRY_DELAY:-30}"
 
 notary_retryable() {
     local output="$1"
-    grep -qiE 'NSURLError|HTTPError|request timed out|timed out|connection (was )?(re)?(lost|reset)|service unavailable|503|502|504|-1001|-1005' <<<"$output"
+    # `abortedUpload(... HTTPClientError.connectTimeout)` is the upload to the
+    # notary S3 bucket giving up on a connect, not a rejected app; it lands in
+    # the same transient bucket as the polling timeouts below.
+    grep -qiE 'NSURLError|HTTPError|HTTPClientError|connectTimeout|abortedUpload|request timed out|timed out|connection (was )?(re)?(lost|reset)|connection timeout|service unavailable|503|502|504|-1001|-1005' <<<"$output"
 }
 
 notarize() {
