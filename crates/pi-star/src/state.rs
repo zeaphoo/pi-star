@@ -81,6 +81,10 @@ pub struct AppState {
     pub debug_streams: Arc<DebugStreams>,
     /// The multiplexed live-stream transport (one WebSocket per browser).
     pub hub: Arc<crate::stream::Hub>,
+    /// Preview targets and the per-target proxy listeners framing them.
+    pub previews: Arc<crate::preview::PreviewRegistry>,
+    /// Read-only database connections the preview workspace has opened.
+    pub sqlite: Arc<crate::sqlite::SqliteRegistry>,
     pub password: Option<String>,
     pub auth_token: String,
     pub allowed_hosts: Vec<String>,
@@ -104,7 +108,7 @@ impl AppState {
     pub(crate) async fn new_with_password(
         agent_dir: Option<PathBuf>,
         ui_dir: Option<PathBuf>,
-        _hostname: &str,
+        hostname: &str,
         password: Option<String>,
     ) -> Result<Arc<Self>> {
         let web_assets = WebAssets::resolve(ui_dir.as_deref()).map_err(anyhow::Error::msg)?;
@@ -155,6 +159,12 @@ impl AppState {
         }
         let hub = crate::stream::Hub::new(crate::stream::HubConfig::default());
         hub.start_maintenance();
+        let auth_token = uuid::Uuid::new_v4().to_string();
+        let previews = Arc::new(crate::preview::PreviewRegistry::new(
+            hostname,
+            password.clone(),
+            auth_token.clone(),
+        ));
         let idle_timeout_ms = std::env::var("PI_WEB_IDLE_TIMEOUT_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
@@ -177,8 +187,10 @@ impl AppState {
             idle_timeout_ms,
             debug_streams: Arc::new(DebugStreams::new()),
             hub,
+            previews,
+            sqlite: Arc::new(crate::sqlite::SqliteRegistry::new()),
             password,
-            auth_token: uuid::Uuid::new_v4().to_string(),
+            auth_token,
             allowed_hosts,
             auth_throttle: Mutex::new(AuthThrottle::default()),
             desktop_beats: Mutex::new(HashMap::new()),
@@ -310,6 +322,7 @@ impl AppState {
     }
 
     pub fn shutdown(&self) {
+        self.previews.shutdown();
         self.hub.shutdown();
         self.agents.shutdown();
         self.pi_rpc.shutdown();

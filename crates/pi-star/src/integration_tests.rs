@@ -5329,3 +5329,261 @@ fn session_entries(agent_dir: &Path) -> Vec<(String, Vec<Value>)> {
     }
     out
 }
+
+/// A dev server that answers every request with the same response.
+async fn spawn_preview_target(body: &'static str, headers: &'static str) -> u16 {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer).await;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn preview_targets_register_probe_and_delete() {
+    let fixture = write_fixture();
+    let port = spawn_preview_target(
+        "<!doctype html><html><head><title>Demo</title></head><body>hi</body></html>",
+        "Content-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\n",
+    )
+    .await;
+    let app = router(&fixture).await;
+    let (status, value) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/previews")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "cwd": fixture.cwd.to_string_lossy(),
+                    "url": format!("http://127.0.0.1:{port}/"),
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["preview"]["probe"]["reach"], "ready");
+    // The page refuses framing, so the UI has to use the proxy.
+    assert_eq!(value["preview"]["probe"]["framing"], "denied");
+    assert_eq!(value["preview"]["probe"]["title"], "Demo");
+    let proxy_origin = value["preview"]["proxyOrigin"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        proxy_origin.starts_with("http://127.0.0.1:"),
+        "{proxy_origin}"
+    );
+    let id = value["preview"]["id"].as_str().unwrap().to_string();
+
+    // The proxy is a real listener on its own origin.
+    let response = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .get(format!("{proxy_origin}/"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers().get("x-frame-options").is_none());
+    let page = response.text().await.unwrap();
+    assert!(page.contains("<title>Demo</title>"), "{page}");
+    assert!(page.contains(crate::preview::AGENT_PATH), "{page}");
+
+    // A public origin is not a local dev server.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/previews")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "cwd": fixture.cwd.to_string_lossy(), "url": "http://example.com:3000" })
+                    .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, value) = call(
+        app.clone(),
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/previews/{id}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["removed"], true);
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/previews/{id}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn sqlite_browsing_is_read_only_and_project_scoped() {
+    let fixture = write_fixture();
+    {
+        let connection = rusqlite::Connection::open(fixture.cwd.join("dev.db")).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+                 INSERT INTO users (name) VALUES ('ada'), ('grace');",
+            )
+            .unwrap();
+    }
+    // A database outside the project: the API must not open it by path.
+    let outside = fixture.agent_dir.join("outside.db");
+    rusqlite::Connection::open(&outside)
+        .unwrap()
+        .execute_batch("CREATE TABLE secret (id INTEGER);")
+        .unwrap();
+
+    let app = router(&fixture).await;
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sqlite/files?cwd={}",
+                urlencoding(&fixture.cwd)
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["files"][0]["path"], "dev.db");
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/sqlite/open")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "cwd": fixture.cwd.to_string_lossy(), "path": "dev.db" }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["connection"]["label"], "dev.db");
+    assert_eq!(body["connection"]["tables"], 1);
+    let id = body["connection"]["id"].as_str().unwrap().to_string();
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/sqlite/{id}/schema"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["schema"]["objects"][0]["name"], "users");
+    assert_eq!(body["schema"]["objects"][0]["columns"][1]["name"], "name");
+    assert_eq!(body["schema"]["objects"][0]["columns"][1]["notNull"], true);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/sqlite/{id}/rows?table=users&limit=1"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(body["result"]["truncated"], true);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/sqlite/{id}/query"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "sql": "SELECT count(*) AS n FROM users" }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"][0][0], 2);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/sqlite/{id}/query"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "sql": "DELETE FROM users" }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("read-only"),
+        "{body}"
+    );
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/sqlite/open")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "cwd": fixture.cwd.to_string_lossy(), "path": "../agent/outside.db" })
+                    .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/sqlite/{id}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["removed"], true);
+}

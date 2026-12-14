@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use base64::Engine;
+
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -8,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 
 use crate::state::AppState;
 
-const COOKIE: &str = "pi-star-auth";
+pub(crate) const COOKIE: &str = "pi-star-auth";
 
 pub async fn security_middleware(
     State(state): State<Arc<AppState>>,
@@ -66,6 +68,13 @@ fn is_public_path(path: &str) -> bool {
 }
 
 pub fn authenticated(state: &AppState, headers: &HeaderMap) -> bool {
+    authenticated_with(&state.auth_token, state.password.as_deref(), headers)
+}
+
+/// The same check without an `AppState`, for a listener that only proxies (the
+/// preview origin): it carries the login cookie because cookies are scoped to a
+/// host, not a port, so the browser sends the one it already has.
+pub fn authenticated_with(token: &str, password: Option<&str>, headers: &HeaderMap) -> bool {
     if let Some(value) = headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())
@@ -74,7 +83,7 @@ pub fn authenticated(state: &AppState, headers: &HeaderMap) -> bool {
             let Some((name, value)) = cookie.trim().split_once('=') else {
                 continue;
             };
-            if name == COOKIE && constant_time_eq(value.trim(), &state.auth_token) {
+            if name == COOKIE && constant_time_eq(value.trim(), token) {
                 return true;
             }
         }
@@ -84,15 +93,15 @@ pub fn authenticated(state: &AppState, headers: &HeaderMap) -> bool {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Basic "))
     {
-        use base64::Engine;
-        if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(value) {
-            let decoded = String::from_utf8_lossy(&decoded);
-            if let Some((user, password)) = decoded.split_once(':') {
-                if user == "pi" {
-                    if let Some(expected) = &state.password {
-                        return constant_time_eq(password, expected);
-                    }
-                }
+        let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(value) else {
+            return false;
+        };
+        let decoded = String::from_utf8_lossy(&decoded);
+        if let Some((user, candidate)) = decoded.split_once(':') {
+            if user == "pi"
+                && password.is_some_and(|expected| constant_time_eq(candidate, expected))
+            {
+                return true;
             }
         }
     }

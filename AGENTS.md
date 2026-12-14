@@ -51,6 +51,9 @@ its area, not here.
   sharing rule.
 - [terminal.md](docs/agents/terminal.md): per-project workspaces, tabs and splits,
   the PTY behind them, input encoding and appearance.
+- [preview.md](docs/agents/preview.md): the preview workspace — mixed tabs, direct
+  and proxied web pages, the console bridge, target discovery, and read-only
+  SQLite browsing.
 - [settings.md](docs/agents/settings.md): the Settings sections, models and
   providers, MCP reads and writes, skills, plugins, agents and project trust.
 - [i18n.md](docs/agents/i18n.md): typed message keys, the five locales,

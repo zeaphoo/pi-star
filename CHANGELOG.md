@@ -8,6 +8,31 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Preview workspace** — the main view's sixth tab holds a project-scoped strip of tabs for looking
+  at a running app without leaving the window: a web page in a frame, its own console, and a
+  read-only SQLite database. Switching tabs keeps the page loaded, and opening an address that is
+  already open focuses its tab instead of copying it. The `+` menu starts a web preview or a SQLite
+  tab; the empty state offers the addresses a dev server already printed.
+- **Web previews that work on pages refusing to be embedded** — the server probes a dev server and,
+  when the page forbids framing, serves it through a loopback proxy with its own origin per target,
+  so root-relative URLs, cookies and the HMR connection keep working. The toolbar shows whether a
+  tab is direct or proxied, can pin either mode, offers four device sizes, and opens a console
+  drawer with the page's own logs.
+- **Read-only SQLite browsing** — the preview lists a project's SQLite files, then shows tables,
+  columns, indexes and foreign keys, pages through rows with sorting, and runs read-only queries.
+  Writes are refused before they reach SQLite, results are bounded by rows, cell size and time, and
+  `NULL`, an empty string and `0` stay visibly different.
+
+### 中文
+
+**新增**
+
+- **预览工作区**：主视图新增第六个标签，里面是按项目保存的标签条，把「运行结果」留在窗口里：网页、它自己的控制台，以及只读的 SQLite 数据库。切换标签不会卸载页面；打开一个已经打开的地址会聚焦那个标签，而不是复制一份。`+` 菜单可以新建网页预览或 SQLite 标签；空状态会列出开发服务器已经打印过的地址。
+- **拒绝被嵌入的网页也能预览**：服务端先探测开发服务器，页面禁止被框住时，改由每个目标独立的本地代理提供，各自拥有独立 origin，根相对 URL、cookie 和 HMR 连接都能正常工作。工具栏会显示当前是直连还是代理、可以固定其中一种、提供四种设备尺寸，并能打开页面自己的 console 抽屉。
+- **只读 SQLite 浏览**：预览会列出项目里的 SQLite 文件，展示表、列、索引和外键，分页浏览并排序，运行只读查询。写语句在到达 SQLite 之前就被拒绝；结果按行数、单元格大小和时间设限，`NULL`、空串和 `0` 在界面上保持可区分。
+
 ## [0.7.1] - 2026-12-14
 
 ### Added

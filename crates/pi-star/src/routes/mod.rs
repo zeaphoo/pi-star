@@ -8,9 +8,11 @@ pub mod mcp_oauth;
 pub mod misc;
 pub mod oauth_bridge;
 pub mod plugins_ops;
+pub mod preview;
 pub mod sessions;
 pub mod settings;
 pub mod skills_install;
+pub mod sqlite;
 pub mod tasks;
 pub mod terminal;
 

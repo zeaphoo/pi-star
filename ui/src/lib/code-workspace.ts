@@ -13,9 +13,9 @@ import type { FileLineRange } from "@/lib/file-links";
  * projects restores that project's previous workspace.
  */
 
-export type MainView = "chat" | "trace" | "code" | "git" | "terminal";
+export type MainView = "chat" | "trace" | "code" | "git" | "terminal" | "preview";
 
-const MAIN_VIEWS: readonly MainView[] = ["chat", "trace", "code", "git", "terminal"];
+const MAIN_VIEWS: readonly MainView[] = ["chat", "trace", "code", "git", "terminal", "preview"];
 
 function isMainView(value: unknown): value is MainView {
   return typeof value === "string" && (MAIN_VIEWS as readonly string[]).includes(value);

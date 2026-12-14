@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::IntoResponse;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use tower_http::compression::CompressionLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
@@ -129,6 +129,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tasks/runs", get(routes::tasks::runs))
         .route("/tasks/runs/{id}", get(routes::tasks::run))
         .route("/tasks/runs/{id}/stop", post(routes::tasks::stop))
+        .route("/previews", post(routes::preview::register))
+        .route("/previews/{id}", delete(routes::preview::remove))
+        .route("/sqlite/files", get(routes::sqlite::files))
+        .route("/sqlite/open", post(routes::sqlite::open))
+        .route("/sqlite/{id}", delete(routes::sqlite::close))
+        .route("/sqlite/{id}/schema", get(routes::sqlite::schema))
+        .route("/sqlite/{id}/rows", get(routes::sqlite::rows))
+        .route("/sqlite/{id}/query", post(routes::sqlite::run))
         .route("/mcp/oauth/callback", get(routes::mcp_oauth::callback))
         .route("/models", get(routes::settings::models))
         .route("/models/default", put(routes::settings::set_default_model))

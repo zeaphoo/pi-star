@@ -5194,3 +5194,1034 @@ span.token.table {
   font-size: 10px;
   letter-spacing: 0.02em;
 }
+
+/* Preview (components/PreviewWorkspace.tsx): one bar, one iframe. The bar takes
+   the shared height and owns its 1px separator, so it ends on the same pixel as
+   the file tabs and the terminal's toolbar beside it. */
+.preview-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: var(--top-bar-height);
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.preview-icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.preview-icon-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.preview-icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.preview-icon-button:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.preview-url {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.preview-url:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.preview-url[data-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.preview-open {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.preview-open:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.preview-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.preview-open:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.preview-device select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.preview-device select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.preview-surface {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-subtle);
+}
+
+.preview-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+/* "Fit" is the same iframe in a box that takes the pane: no frame, no scroll. */
+.preview-frame-fit {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A fixed device size is the frame's own box, centred and scrollable: a page
+   laid out at 1280px keeps its layout instead of being squeezed into the pane. */
+.preview-device-frame {
+  flex-shrink: 0;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+}
+
+.preview-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.preview-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: preview-spin 0.8s linear infinite;
+}
+
+@keyframes preview-spin {
+  to { transform: rotate(360deg); }
+}
+
+.preview-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 32px 24px;
+  overflow: auto;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.preview-empty-icon {
+  color: var(--text-dim);
+}
+
+.preview-empty-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.preview-empty-hint {
+  max-width: 420px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.preview-suggestions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: min(460px, 100%);
+  margin-top: 12px;
+}
+
+.preview-suggestions-title {
+  margin: 0 0 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-align: left;
+}
+
+.preview-suggestion {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.preview-suggestion:hover {
+  background: var(--bg-hover);
+}
+
+.preview-suggestion:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* The proxy's console drawer: the page's own console, forwarded by the one
+   injected script. It sits below the frame and shortens it, like a devtools
+   panel; its lines take the status tokens, never a literal colour. */
+.preview-console {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 180px;
+  min-height: 120px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.preview-console-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.preview-console-head .preview-icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.preview-console-count {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+}
+
+.preview-console-count[data-has-errors="true"] {
+  color: var(--danger);
+}
+
+.preview-console-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.preview-console-line {
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview-console-line[data-level="error"] {
+  color: var(--danger);
+}
+
+.preview-console-line[data-level="warn"] {
+  color: var(--warning);
+}
+
+.preview-console-line[data-level="info"] {
+  color: var(--text);
+}
+
+.preview-console-empty {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.preview-icon-button[data-active="true"] {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.preview-icon-button[data-has-errors="true"] {
+  color: var(--danger);
+}
+
+/* Preview tabs: one strip for everything a project is looking at, whatever the
+   tab's kind. The strip is a bar (height includes its line), and its tabs are
+   the app's own tab idiom — the same separator and active surface as a file
+   strip — while the `+` is a button in that bar, never a cell with a line. */
+.preview-tabs {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  height: var(--top-bar-height);
+  background: var(--bg-panel);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.preview-tabs-list {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.preview-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+
+.preview-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-width: 90px;
+  max-width: 200px;
+  padding: 0 6px 0 12px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s, color 0.1s;
+}
+
+.preview-tab:hover {
+  background: var(--bg-hover);
+}
+
+.preview-tab[aria-selected="true"] {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.preview-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.preview-tab-icon {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.preview-tab[aria-selected="true"] .preview-tab-icon {
+  opacity: 1;
+}
+
+.preview-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+
+.preview-tab[aria-selected="true"] .preview-tab-title {
+  font-weight: 500;
+}
+
+.preview-tab-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: background 0.1s, color 0.1s, opacity 0.1s;
+}
+
+.preview-tab:hover .preview-tab-close,
+.preview-tab[aria-selected="true"] .preview-tab-close,
+.preview-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.preview-tab-close:hover {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.preview-new-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--top-bar-height);
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s;
+}
+
+.preview-new-tab:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.preview-new-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.preview-new-tab:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+/* One tab's toolbar and body, stacked. Hidden tabs keep their DOM (and their
+   iframe) so a page survives a switch; `inert` keeps them out of the tab order. */
+.preview-tab-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+}
+
+.preview-empty-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(460px, 100%);
+  margin-top: 12px;
+}
+
+.preview-empty-open .preview-url {
+  flex: 1;
+}
+
+/* The `+` menu: the kinds a preview tab can have. A popover in the strip's own
+   bar, so it never changes the bar's height. */
+.preview-new-tab-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
+.preview-new-menu {
+  position: absolute;
+  top: calc(var(--top-bar-height) - 2px);
+  right: 4px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.preview-new-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.preview-new-menu-item:hover,
+.preview-new-menu-item:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+/* Database tab (components/SqlitePreviewTabView.tsx): a picker, then an object
+   tree beside the data, schema and query pages. */
+.sqlite-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(520px, 100%);
+  margin: auto;
+  padding: 32px 24px;
+  overflow: auto;
+}
+
+.sqlite-picker-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sqlite-picker-hint {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sqlite-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sqlite-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sqlite-file:hover {
+  background: var(--bg-hover);
+}
+
+.sqlite-file:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.sqlite-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sqlite-file-size {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.sqlite-path-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.sqlite-path-form .preview-url {
+  flex: 1;
+}
+
+.sqlite-muted {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.sqlite-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.sqlite-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sqlite-bar {
+  gap: 10px;
+}
+
+.sqlite-label {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sqlite-path-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.sqlite-pages {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.sqlite-page-button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s;
+}
+
+.sqlite-page-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sqlite-page-button[aria-selected="true"] {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.sqlite-page-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.sqlite-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sqlite-tree {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 220px;
+  min-height: 0;
+  padding: 6px 4px;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.sqlite-tree-group {
+  margin: 8px 8px 2px;
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.sqlite-tree-group:first-child {
+  margin-top: 2px;
+}
+
+.sqlite-tree-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sqlite-tree-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sqlite-tree-item[data-active="true"] {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.sqlite-tree-item[data-view="true"] {
+  font-style: italic;
+}
+
+.sqlite-tree-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.sqlite-tree-empty {
+  padding: 8px;
+}
+
+.sqlite-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 0 0;
+}
+
+.sqlite-table-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 0 12px 8px;
+}
+
+.sqlite-table-name {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sqlite-grid-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+.sqlite-grid {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.sqlite-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.sqlite-th {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sqlite-th:hover {
+  color: var(--text);
+}
+
+.sqlite-sort {
+  color: var(--text);
+}
+
+.sqlite-grid td {
+  max-width: 360px;
+  padding: 3px 10px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.sqlite-grid tbody tr:hover td {
+  background: var(--bg-hover);
+}
+
+.sqlite-grid td[data-kind="null"] {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.sqlite-grid td[data-kind="number"] {
+  text-align: right;
+}
+
+.sqlite-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+}
+
+.sqlite-pager-button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sqlite-pager-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.sqlite-pager-button:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.sqlite-query {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px 12px;
+}
+
+.sqlite-query-input {
+  flex-shrink: 0;
+  height: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  tab-size: 2;
+}
+
+.sqlite-query-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.sqlite-query-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.sqlite-query .sqlite-grid-wrap {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.sqlite-schema {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px 12px;
+  overflow: auto;
+}
+
+.sqlite-schema-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.sqlite-schema-subtitle {
+  margin: 16px 0 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.sqlite-schema-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.sqlite-schema-table th,
+.sqlite-schema-table td {
+  padding: 4px 12px 4px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  color: var(--text-muted);
+}
+
+.sqlite-schema-table th {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.sqlite-schema-table td {
+  color: var(--text);
+}
+
+.sqlite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sqlite-mono {
+  font-family: var(--font-mono);
+}
+
+.preview-empty-secondary {
+  height: 26px;
+  margin-top: 2px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.preview-empty-secondary:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.preview-empty-secondary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}

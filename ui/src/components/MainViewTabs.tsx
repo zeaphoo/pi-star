@@ -69,6 +69,19 @@ function TraceIcon({ size }: { size: number }) {
   );
 }
 
+/** The preview's app-window icon: a frame with a title bar, the shape of the
+ *  page it embeds. */
+function PreviewIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9h18" />
+      <circle cx="6.5" cy="6.5" r="0.5" />
+      <circle cx="9" cy="6.5" r="0.5" />
+    </svg>
+  );
+}
+
 /** The chat/code switch that sits in the centre of the chat toolbar. */
 export function MainViewTabs({ value, onChange, compact = false, iconSize = TOOLBAR_ICON_SIZE }: Props) {
   const { t } = useI18n();
@@ -80,6 +93,7 @@ export function MainViewTabs({ value, onChange, compact = false, iconSize = TOOL
     { id: "code", label: t("mainView.code"), icon: <CodeIcon size={iconSize} /> },
     { id: "git", label: t("mainView.diff"), icon: <DiffIcon size={iconSize} /> },
     { id: "terminal", label: t("mainView.terminal"), icon: <TerminalIcon size={iconSize} /> },
+    { id: "preview", label: t("mainView.preview"), icon: <PreviewIcon size={iconSize} /> },
   ];
 
   return (

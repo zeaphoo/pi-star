@@ -17,6 +17,7 @@ import {
 } from "@/lib/terminal-appearance";
 import { createTerminalWriter, TerminalRequestError, terminalRequest } from "@/lib/terminal-client";
 import { subscribe } from "@/lib/stream-bus";
+import { forgetTerminalOutput, reportTerminalOutput } from "@/lib/preview-urls";
 import {
   applyTerminalModifiers,
   NO_TERMINAL_MODIFIERS,
@@ -333,6 +334,10 @@ export function TerminalPanel({
           terminal.write(event.data, () => {
             if (history) replaying = false;
           });
+          // A dev server announces its URL on stdout; the preview pane reads
+          // that line rather than making the user copy a port by hand. Replay
+          // is included: a shell restored after a reload still printed it.
+          reportTerminalOutput(id, event.data);
           offset = event.offset;
           if (!history && event.data) sendInitialCommand();
         } else {
@@ -417,6 +422,7 @@ export function TerminalPanel({
       resizeObserver.disconnect();
       onData.dispose();
       onResize.dispose();
+      forgetTerminalOutput(id);
       terminal.dispose();
       terminalRef.current = null;
       refitRef.current = () => {};

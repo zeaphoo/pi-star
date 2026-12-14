@@ -1,0 +1,115 @@
+# Preview: a project's tabs, its pages, its proxy, its SQLite
+
+The preview workspace is where a running app is looked at: a web page framed in
+the window, its console, and the SQLite rows it just wrote. It is one main view
+(`preview`) holding a strip of tabs, each tab a different kind of result.
+
+## One workspace, mixed tabs
+
+- A preview workspace is stored per project (and checkout), never per session:
+  switching conversations keeps the strip, switching projects restores that
+  project's own (`lib/preview-workspace.ts`, `PREVIEW_TABS_KEY`).
+- A tab is `{ id, kind, title }` plus its kind's state. `kind` is `web`,
+  `sqlite`, `http` or `report`; only web and SQLite have a body today, and the
+  other two are in the union so their bodies are an addition, not a second panel.
+- Tabs are **kept mounted**; selecting another only hides the previous one (the
+  wrapper is `inert`). A dev server's page keeps its form state and scroll when
+  the tab comes back — tabs are browser tabs, not routes.
+- Closing a tab picks its right-hand neighbour, else its left. Closing never
+  stops a proxy listener: targets are process-scoped, and a second window (or
+  another tab) may still be showing the same page. The registry caps targets at
+  32 and dies with the process.
+- Opening a URL that is already open in a tab focuses that tab; only the `+`
+  menu ("Web preview" / "SQLite database") makes a second one. With no tabs, the
+  empty state has its own URL field, the discovered targets and a SQLite button.
+- The strip's label is `host[:port][/path]`, not the page's `<title>`: several
+  paths of one app would all carry the same title, while the address is exactly
+  what tells two tabs apart.
+
+## Web preview: the target's own origin first
+
+- The iframe points at the target's URL whenever the page can be framed. The
+  target keeps its own origin, cookies, storage and HMR socket, and nothing in
+  the frame shares an origin with pi-star.
+- Framing is decided by a **server-side** probe (`POST /api/previews`): only the
+  server can reach the dev server and start the proxy. `auto` switches to the
+  proxy when the response carries `X-Frame-Options` or a `frame-ancestors`
+  policy; the toolbar can also pin `direct` or `proxy` per tab.
+- An unreachable target is still registered (a dev server may be compiling); the
+  toolbar's reload re-probes.
+- One iframe for every device size: switching presets resizes the box, it does
+  not remount the frame. Presets are Fit, phone, tablet and laptop, desktop only.
+
+## The proxy: one listener per target, at an origin root
+
+- The proxy is **not** a `/p/<id>/` path on pi-star's port. A dev server writes
+  root-relative URLs (`/src/main.tsx`, `/@vite/client`), so the frame must sit at
+  an origin root; each target gets its own loopback listener on an ephemeral
+  port, and `POST /api/previews` returns that origin. The listener binds the same
+  host the window was served on, and the returned origin uses the request's
+  `Host`, so a LAN session frames the LAN address.
+- Targets must be loopback or private addresses; pi-star's own port is refused,
+  so the registry cannot be used to reach the app or the LAN through it.
+- The proxy changes exactly what stops a different origin from showing the page:
+  it drops `X-Frame-Options`, removes only `frame-ancestors` from the CSP, strips
+  `Domain`/`Secure` from `Set-Cookie` and rewrites `SameSite=None` to `Lax`,
+  rewrites a `Location` into the target to its own origin, and **removes
+  pi-star's own session cookie** from anything forwarded. The target's `Origin`
+  and `Referer` are rewritten to the target. `Accept-Encoding` is left to the
+  client library, so the proxy never sees a body it cannot read.
+- WebSocket upgrades are tunneled with `tokio-tungstenite` (HMR); `Origin` is
+  rewritten and `Sec-WebSocket-Extensions` is not forwarded, because a negotiated
+  permessage-deflate would hand the tunnel frames it does not decode.
+- HTML responses are buffered (up to 16 MiB) to inject the console bridge; every
+  other response streams. Request bodies are buffered (up to 32 MiB) so
+  `Content-Length` stays meaningful. A request may take 10 minutes, a hanging one
+  is dropped.
+- When `PI_WEB_PASSWORD` is set the listener also requires the login cookie. It
+  arrives automatically: cookies are scoped to a host, not a port.
+
+## The console bridge
+
+- The proxy injects `/__pi_star_preview.js` into HTML; it forwards `console.*`,
+  `window.onerror` and `unhandledrejection` with `postMessage`.
+- The pane accepts a message only when `event.source` is its own iframe's
+  `contentWindow` and the payload says `pi-star-preview`, so one tab's page can
+  never write into another's console. Entries cap at 200; the drawer is only
+  offered in proxy mode, where the script exists.
+
+## Where targets come from
+
+- The app's own output is the cheapest source: `lib/preview-urls.ts` extracts
+  loopback/private `http(s)://` URLs from text. The terminal's PTY frames are
+  tapped with a 2 KiB tail per shell, and a match that runs into the end of the
+  buffer is not trusted until a frame shows where the URL ends (a shell echoes a
+  typed command one character at a time, so `localhost:51` is not yet `:5173`).
+- Agent `task` runs are polled while the workspace is visible; their output ring
+  is server-owned, so a URL printed by a task the agent started shows up too.
+- History is per project and feeds the empty state after the servers are gone.
+
+## SQLite tab (read-only)
+
+- `data` used to name this kind; it is `sqlite` now, and a stored `kind: "data"`
+  is read back as `sqlite` (tab ids are opaque and stay as written). The UI text
+  says SQLite everywhere; there is no generic "database" surface to live up to.
+- Discovery walks the project four levels deep, skips dependencies and build
+  output, and lists `*.db`/`*.sqlite`/`*.sqlite3`/`*.db3`. A path may also be
+  typed. Files must resolve inside an allowed project root.
+- **Read-only at three levels**: `SQLITE_OPEN_READ_ONLY`, `PRAGMA query_only=ON`,
+  and a statement gate that refuses a write before it is prepared (`WITH` may not
+  wrap a write, `PRAGMA` must be on a read-only allowlist, one statement at a
+  time). `Statement::readonly()` is the final word.
+- A query runs on the blocking pool; after 10 seconds an `InterruptHandle` stops
+  SQLite between rows. Results cap at 500 rows, 64 KiB per cell (cut on a
+  character boundary, `truncated: true`) and 1 MiB total. A table page asks for
+  one row more than it shows, which is how "there is another page" is known.
+- Values keep their type: `NULL` is JSON null, an empty string is `""`, `0` is a
+  number; integers past 2^53 arrive as strings so no digit is rounded away, and
+  blobs show as `<blob N bytes>`. The grid draws `NULL` as a dim italic word so
+  it can never be mistaken for an empty cell.
+- The tab is a picker until a file is chosen, then an object tree beside Data
+  (sortable, paged), Schema (columns, indexes, foreign keys) and Query.
+  `source`, `table`, `view` and the last run statement are persisted; typing a
+  statement is not.
+
+Files: `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`

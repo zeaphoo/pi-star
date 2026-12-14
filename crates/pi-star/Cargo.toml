@@ -23,12 +23,14 @@ ignore.workspace = true
 mime_guess.workspace = true
 parking_lot.workspace = true
 reqwest.workspace = true
+rusqlite = { version = "0.39", features = ["bundled"] }
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tokio-tungstenite = "0.29"
 tower-http = { version = "0.6", features = ["compression-gzip", "limit", "set-header", "trace"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -38,4 +40,3 @@ uuid.workspace = true
 http-body-util = "0.1"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
-tokio-tungstenite = "0.29"

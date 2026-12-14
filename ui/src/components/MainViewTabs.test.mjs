@@ -34,5 +34,5 @@ test("the trace tab sits next to the chat tab and is bound to the session", () =
   const html = render();
   assert.match(html, />Trace</);
   const labels = [...html.matchAll(/<span>([^<]+)<\/span>/g)].map((match) => match[1]);
-  assert.deepEqual(labels, ["Chat", "Trace", "Code", "Diff", "Terminal"]);
+  assert.deepEqual(labels, ["Chat", "Trace", "Code", "Diff", "Terminal", "Preview"]);
 });

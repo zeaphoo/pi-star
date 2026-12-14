@@ -46,6 +46,14 @@ import { sessionDeepLink } from "@/lib/session-links";
 import type { FileLineRange, FileLinkTarget } from "@/lib/file-links";
 import type { CheckpointDiffSource } from "@/lib/git-types";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
+import { PreviewWorkspace } from "./PreviewWorkspace";
+import {
+  emptyPreviewWorkspace,
+  loadPreviewWorkspaces,
+  makePreviewWorkspaceKey,
+  savePreviewWorkspace,
+  type PreviewWorkspaceState,
+} from "@/lib/preview-workspace";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BRANCH_MENU_WIDTH, BranchNavigator, BranchTreeMenuContent, hasSessionBranches } from "./BranchNavigator";
 import { BarMenu, BarMenuProvider, useBarMenuStore } from "./BarMenu";
@@ -217,6 +225,7 @@ export function AppShell() {
   const [codeMounted, setCodeMounted] = useState(() => loadMainView() === "code");
   const [gitMounted, setGitMounted] = useState(() => loadMainView() === "git");
   const [terminalMounted, setTerminalMounted] = useState(() => loadMainView() === "terminal");
+  const [previewMounted, setPreviewMounted] = useState(() => loadMainView() === "preview");
   const [traceMounted, setTraceMounted] = useState(() => loadMainView() === "trace");
   const handleMainViewChange = useCallback((next: MainView) => {
     setMainView(next);
@@ -224,6 +233,7 @@ export function AppShell() {
     if (next === "code") setCodeMounted(true);
     if (next === "git") setGitMounted(true);
     if (next === "terminal") setTerminalMounted(true);
+    if (next === "preview") setPreviewMounted(true);
     saveMainView(next);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -840,6 +850,7 @@ export function AppShell() {
   const [codeWorkspaces, setCodeWorkspaces] = useState<Record<string, CodeWorkspaceState>>(() => loadCodeWorkspaces());
   const [gitWorkspaces, setGitWorkspaces] = useState<Record<string, GitWorkspaceState>>(() => loadGitWorkspaces());
   const [terminalWorkspaces, setTerminalWorkspaces] = useState<Record<string, TerminalWorkspaceState>>(() => loadTerminalWorkspaces());
+  const [previewWorkspaces, setPreviewWorkspaces] = useState<Record<string, PreviewWorkspaceState>>(() => loadPreviewWorkspaces());
 
   // Same @mention format as the chat input's @ autocomplete, so the agent's
   // read tool resolves it the same way (it strips the @ prefix).
@@ -1471,6 +1482,24 @@ export function AppShell() {
     setTerminalWorkspaces((prev) => ({ ...prev, [gitProjectRoot]: next }));
     saveTerminalWorkspace(gitProjectRoot, next);
   }, [gitProjectRoot]);
+
+  // ── Preview ────────────────────────────────────────────────────────────
+  // A project's own preview: which target it opened last and at what size.
+  // Like the code workspace it is keyed by the project (and checkout), never by
+  // a session, so switching conversations keeps the page on screen.
+  const previewWorkspaceKey = gitProjectRoot
+    ? makePreviewWorkspaceKey(activeProjectKey ?? codeProjectIdentity, gitProjectRoot)
+    : null;
+  const previewWorkspace = useMemo(() => {
+    if (!gitProjectRoot || !previewWorkspaceKey) return null;
+    return previewWorkspaces[previewWorkspaceKey]
+      ?? emptyPreviewWorkspace(activeProjectKey ?? codeProjectIdentity ?? gitProjectRoot, gitProjectRoot);
+  }, [activeProjectKey, codeProjectIdentity, gitProjectRoot, previewWorkspaceKey, previewWorkspaces]);
+  const updatePreviewWorkspace = useCallback((next: PreviewWorkspaceState) => {
+    if (!previewWorkspaceKey) return;
+    setPreviewWorkspaces((prev) => ({ ...prev, [previewWorkspaceKey]: next }));
+    savePreviewWorkspace(previewWorkspaceKey, next);
+  }, [previewWorkspaceKey]);
 
   // ── Right dock ─────────────────────────────────────────────────────────
   // A project's own workbench. Every leaf is an independent instance of Code,
@@ -3287,6 +3316,18 @@ export function AppShell() {
                 active={mainView === "terminal"}
                 isMobile={isMobile}
                 onChange={updateTerminalWorkspace}
+              />
+            </div>
+          )}
+          {previewMounted && (
+            <div style={{ display: mainView === "preview" ? "flex" : "none", width: "100%", height: "100%", minWidth: 0, minHeight: 0, flex: 1 }}>
+              <PreviewWorkspace
+                root={gitProjectRoot ?? null}
+                projectKey={activeProjectKey ?? codeProjectIdentity ?? null}
+                state={previewWorkspace}
+                active={mainView === "preview"}
+                isMobile={isMobile}
+                onChange={updatePreviewWorkspace}
               />
             </div>
           )}
