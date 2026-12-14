@@ -8,13 +8,15 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-14
+
 ### Added
 
 - **Code mode on the QuickPI engine** — QuickPI registers its own `codemode` tool: the model writes JavaScript that runs in an embedded QuickJS VM (no Node, no pi), calls the session's active tools, and only the script's output reaches the model. It supports `tools.*`, `text()`, `image()`, `console.*`, `exit()`, `store()`/`load()` within a run, `ALL_TOOLS`, and pi's `// @options: {"max_output_tokens":…,"timeout_ms":…}` line, with the same `Script completed`/`Script failed` result the interface renders as a code-mode card. A loadout that names `codemode` (`defaultTools` `+codemode`) activates it like on the standard engine. Not there yet: `codemode.mode=only`, persisting `store()` between runs, and the `api()`/`searchTools()`/`describeTool()` discovery helpers.
 
 ### Changed
 
-- **A QuickPI subagent that asks for Code mode still starts** — the engine has no `codemode` tool yet, so a profile's `codemode: on` used to refuse the run; it is ignored now and the child starts without Code mode, which is how a profile field an engine cannot honour should behave. Profiles that load pi extensions are still refused, since running them without their extensions would change what they do.
+- **A QuickPI subagent that asks for Code mode still starts** — a profile's `codemode: on` used to refuse the run on this engine; it is ignored now and the child starts, with the tool only when its own tool list names `codemode`. A profile field an engine cannot honour should not fail the run. Profiles that load pi extensions are still refused, since running them without their extensions would change what they do.
 - **The "default" work mode is now "pi native"** — the preset pins pi's own four built-in tools, not the ones Settings enables, so the name now says which set it is instead of reading as "the defaults you configured". The mode's behaviour is unchanged; only the menu label and its translations moved.
 - **A sub-agent's card shows where its run stands** — a tool call still running shows a spinner on a neutral card instead of the finished green one, and a call waiting on a child (`Agent`, `get_subagent_result`) says "Waiting for sub-agent…"; once the child exists its card carries its state — Running, Completed, Failed — as a filled pill, with a stripe down the card's edge in the same colour; the state is taken from the Agents panel's live catalog, so a background `Agent` card turns from Running to Completed when the child does. The card is labelled with the run's description, and its transcript button is wider and named ("View session") instead of a bare 32px icon.
 - **The Agents panel's transcript button wears a window glyph** — pi-star opens a sub-agent's transcript in a dialog over the chat, not in a side tab, so the panel no longer offers a side-panel icon; the Korean and Russian tooltips drop their "side panel" wording too.
@@ -36,7 +38,7 @@
 
 **变更**
 
-- **要求 Code mode 的 QuickPI 子代理仍会启动**：QuickPI 还没有 `codemode` 工具，此前 profile 写 `codemode: on` 会被直接拒绝启动；现在直接忽略，子代理照常启动，只是没有 Code mode——引擎做不到的 profile 字段本就该这样处理。要求加载 pi 扩展的 profile 仍会拒绝，因为不带扩展运行会改变它的行为。
+- **要求 Code mode 的 QuickPI 子代理仍会启动**：此前 profile 写 `codemode: on` 在这个引擎上会被直接拒绝启动；现在直接忽略，子代理照常启动，只有它自己的工具列表写了 `codemode` 才会带上这个工具——引擎做不到的 profile 字段不该让整次运行失败。要求加载 pi 扩展的 profile 仍会拒绝，因为不带扩展运行会改变它的行为。
 - **工作模式的「默认」改名为「pi 原生」**：这个模式固定的是 pi 自带的 4 个内置工具，而不是设置里启用的那组，改名后就不会再和「自定义（由设置决定）」混着理解；模式本身的行为没有变，只改了菜单标签和它的各语言译名。
 - **子代理卡片会显示它跑到哪一步**：仍在运行的调用带转圈图标、卡片不再用「已完成」的绿色，等待子代理的调用（`Agent`、`get_subagent_result`）写明「正在等待子代理…」；子代理存在后，卡片用填充色药丸显示状态——运行中、已完成、失败——卡片左缘还有同色竖条；状态取自 Agents 面板的实时目录，所以后台 `Agent` 卡片会在子代理结束时从「运行中」变成「已完成」。卡片用这次运行的描述作为标题，查看子会话的按钮也加宽并带上文字（「查看会话」），不再只是一个 32px 图标。
 - **Agents 面板的会话按钮换成窗口图标**：pi-star 用一个覆盖在对话之上的对话框打开子代理会话，而不是侧边标签页，所以这里不再使用侧栏图标；韩语和俄语的提示也不再写「侧边面板」。
@@ -933,7 +935,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.7.1
 [0.7.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.7.0
 [0.6.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.6.0
 [0.4.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.4.1
