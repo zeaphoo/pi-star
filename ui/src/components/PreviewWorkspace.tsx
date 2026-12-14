@@ -227,6 +227,7 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
                 root={state.root}
                 tab={tab}
                 isMobile={isMobile}
+                active={selected}
                 onChange={(next) => onChange(updatePreviewTab(state, next.id, () => next))}
               />
             ) : (

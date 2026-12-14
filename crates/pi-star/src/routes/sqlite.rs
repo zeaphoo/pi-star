@@ -119,6 +119,9 @@ pub struct RowsQuery {
     offset: Option<u32>,
     order: Option<String>,
     dir: Option<String>,
+    q: Option<String>,
+    /// JSON array of `{ column, op, value }` filters.
+    filters: Option<String>,
 }
 
 /// `GET /api/sqlite/{id}/rows` — one page of one table.
@@ -140,6 +143,13 @@ pub async fn rows(
         .unwrap_or(DEFAULT_LIMIT)
         .clamp(1, crate::sqlite::MAX_ROWS);
     let offset = query.offset.unwrap_or(0) as usize;
+    let filters = match query.filters.filter(|raw| !raw.trim().is_empty()) {
+        Some(raw) => match serde_json::from_str::<Vec<crate::sqlite::SqliteFilter>>(&raw) {
+            Ok(filters) => filters,
+            Err(error) => return bad_request(format!("Invalid filters: {error}")),
+        },
+        None => Vec::new(),
+    };
     match crate::sqlite::table_page(
         path,
         table,
@@ -147,6 +157,8 @@ pub async fn rows(
         offset,
         query.order.filter(|order| !order.trim().is_empty()),
         query.dir.as_deref() == Some("desc"),
+        query.q.filter(|search| !search.trim().is_empty()),
+        filters,
     )
     .await
     {
@@ -159,6 +171,9 @@ pub async fn rows(
 pub struct QueryBody {
     sql: String,
     limit: Option<u32>,
+    /// Explicitly unlocked by the UI's confirmation; defaults to read-only.
+    #[serde(default)]
+    write: bool,
 }
 
 /// `POST /api/sqlite/{id}/query` — one read-only statement.
@@ -183,9 +198,45 @@ pub async fn run(
         .map(|value| value as usize)
         .unwrap_or(DEFAULT_LIMIT)
         .clamp(1, crate::sqlite::MAX_ROWS);
-    match crate::sqlite::execute(path, sql, limit).await {
+    match crate::sqlite::execute_mode(path, sql, limit, body.write).await {
         Ok(result) => no_store(json!({ "result": result })),
         Err(error) => bad_request(error.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CellBody {
+    table: String,
+    column: String,
+    rowid: serde_json::Value,
+}
+
+/// `POST /api/sqlite/{id}/cell` — one cell's full value (and BLOB preview data).
+pub async fn cell(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<CellBody>,
+) -> Response {
+    let path = match connection_path(&state, &id) {
+        Ok(path) => path,
+        Err(response) => return response,
+    };
+    match crate::sqlite::read_cell(path, body.table, body.column, body.rowid).await {
+        Ok(cell) => no_store(json!({ "cell": cell })),
+        Err(error) => bad_request(error.to_string()),
+    }
+}
+
+/// `GET /api/sqlite/{id}/stat` — file size and modification time for refresh hints.
+pub async fn stat(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<String>) -> Response {
+    let path = match connection_path(&state, &id) {
+        Ok(path) => path,
+        Err(response) => return response,
+    };
+    match blocking(move || crate::sqlite::file_stat(&path)).await {
+        Ok(Ok(stat)) => no_store(json!({ "stat": stat })),
+        Ok(Err(error)) => bad_request(error.to_string()),
+        Err(response) => response,
     }
 }
 

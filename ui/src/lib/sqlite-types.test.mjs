@@ -23,6 +23,8 @@ test("NULL, an empty string and zero stay three different cells", () => {
   // A string that happens to read NULL is still a string.
   assert.equal(sqliteCellText("NULL"), "NULL");
   assert.equal(sqliteCellKind("NULL"), "text");
+  assert.equal(sqliteCellKind("<blob 12 bytes>"), "blob");
+  assert.equal(sqliteCellText("<blob 12 bytes>"), "<blob 12 bytes>");
 });
 
 test("non-primitive values are shown as JSON, never as [object Object]", () => {

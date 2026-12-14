@@ -137,6 +137,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sqlite/{id}/schema", get(routes::sqlite::schema))
         .route("/sqlite/{id}/rows", get(routes::sqlite::rows))
         .route("/sqlite/{id}/query", post(routes::sqlite::run))
+        .route("/sqlite/{id}/cell", post(routes::sqlite::cell))
+        .route("/sqlite/{id}/stat", get(routes::sqlite::stat))
         .route("/mcp/oauth/callback", get(routes::mcp_oauth::callback))
         .route("/models", get(routes::settings::models))
         .route("/models/default", put(routes::settings::set_default_model))

@@ -87,7 +87,7 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   is server-owned, so a URL printed by a task the agent started shows up too.
 - History is per project and feeds the empty state after the servers are gone.
 
-## SQLite tab (read-only)
+## SQLite tab (read-only by default, writes need an explicit unlock)
 
 - `data` used to name this kind; it is `sqlite` now, and a stored `kind: "data"`
   is read back as `sqlite` (tab ids are opaque and stay as written). The UI text
@@ -99,17 +99,38 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   and a statement gate that refuses a write before it is prepared (`WITH` may not
   wrap a write, `PRAGMA` must be on a read-only allowlist, one statement at a
   time). `Statement::readonly()` is the final word.
+- **Writing is an explicit, per-request mode**: the Query page starts locked;
+  unlocking asks for confirmation (never persisted) and sends `write: true`,
+  which opens the file read-write for that statement and returns `changes`. The
+  route default remains read-only, and switching files or locking again closes
+  the window. Locking is the default after every reload.
 - A query runs on the blocking pool; after 10 seconds an `InterruptHandle` stops
   SQLite between rows. Results cap at 500 rows, 64 KiB per cell (cut on a
   character boundary, `truncated: true`) and 1 MiB total. A table page asks for
   one row more than it shows, which is how "there is another page" is known.
+- Table pages carry `rowIds` when the table has rowids; `POST /cell` reads one
+  cell in full by table, column and rowid (up to 2 MiB), returning text, hex and
+  image base64 data so the inspector can expand long values and preview BLOBs.
+  Views and `WITHOUT ROWID` tables simply omit the lookup and keep the grid value.
 - Values keep their type: `NULL` is JSON null, an empty string is `""`, `0` is a
   number; integers past 2^53 arrive as strings so no digit is rounded away, and
-  blobs show as `<blob N bytes>`. The grid draws `NULL` as a dim italic word so
-  it can never be mistaken for an empty cell.
+  blobs show as `<blob N bytes>`. The grid draws `NULL` and blobs as dim italic
+  words so they are never mistaken for empty cells.
 - The tab is a picker until a file is chosen, then an object tree beside Data
-  (sortable, paged), Schema (columns, indexes, foreign keys) and Query.
-  `source`, `table`, `view` and the last run statement are persisted; typing a
-  statement is not.
+  (sortable, searchable, per-column filtered, paged 50–500 rows with resizable
+  and hideable columns), Schema (columns incl. generated, definition, index SQL,
+  triggers, outbound and reverse foreign keys, table/file summary) and Query
+  (Schema-aware SQL editor with autocomplete, history, formatting, `EXPLAIN
+  QUERY PLAN` and the write unlock). `source`, `table`, `view` and the last run
+  statement are persisted; typing a statement is not, and query history is per
+  database file in browser storage. Per-table sort/filter/page/column state is
+  stored per file and table.
+- The Data search matches the text of every column through `q`; per-column
+  filters arrive as a validated JSON array and combine with the search using
+  `AND`. Both the page and its `total` count use the same rendered clause. The
+  cell inspector and result exports work from the page the server returned;
+  only the inspector's full-value lookup is an extra read.
+- A visible tab polls `/stat` and shows a reload banner when the file changed on
+  disk (another process or the previewed app wrote to it).
 
-Files: `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`
+Files: `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`

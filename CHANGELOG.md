@@ -29,6 +29,21 @@
   double-click, `+`/`-`/`0` shortcuts and two-finger pinch. Dragging or the arrow keys pans a zoomed
   image without letting it leave the window's edges, and the view returns to fit with one click or a
   double-click.
+- **A fuller SQLite viewer** — the preview's read-only SQLite tab filters the object tree, searches a
+  table across every column with a filtered total, pages 50–500 rows at a time, and marks column
+  types, primary keys and foreign keys in the grid. Clicking a cell opens its full value (JSON is
+  pretty-printed) with a copy action; results copy as TSV or export to CSV/JSON. Schema shows the
+  `CREATE` statement, triggers and foreign keys that jump to the referenced table, and the Query
+  page has a SQL editor with schema autocomplete, recent statements and `EXPLAIN QUERY PLAN`.
+- **Deeper SQLite browsing** — table views add multiple per-column filters, resizable and hideable
+  columns, a sticky first column, keyboard cell navigation with copy, and remembered sort, filters,
+  page size and column widths per table. The cell inspector fetches the full value, pretty-prints
+  JSON, previews images stored as BLOBs and shows a hex preview for other binary values. Schema adds
+  generated columns, index `CREATE` statements, reverse foreign-key references, table counts and
+  file size.
+- **Write access stays opt-in** — the SQLite Query page is read-only until the reader confirms
+  unlocking writing for the current file; it can be locked again at any time and is never remembered.
+  Query history, SQL formatting and a database-changed reload banner round out the tab.
 
 ### 中文
 
@@ -38,6 +53,9 @@
 - **拒绝被嵌入的网页也能预览**：服务端先探测开发服务器，页面禁止被框住时，改由每个目标独立的本地代理提供，各自拥有独立 origin，根相对 URL、cookie 和 HMR 连接都能正常工作。工具栏会显示当前是直连还是代理、可以固定其中一种、提供四种设备尺寸，并能打开页面自己的 console 抽屉。
 - **只读 SQLite 浏览**：预览会列出项目里的 SQLite 文件，展示表、列、索引和外键，分页浏览并排序，运行只读查询。写语句在到达 SQLite 之前就被拒绝；结果按行数、单元格大小和时间设限，`NULL`、空串和 `0` 在界面上保持可区分。
 - **图片查看器可以缩放和平移**：在对话里点开图片后，可以用鼠标滚轮或触控板双指在指针位置缩放，也可以用工具栏按钮、双击、`+`/`-`/`0` 快捷键和双指捏合。放大后可拖动或用方向键平移，图片不会被拖出窗口边缘，点「适应窗口」或双击即可还原。
+- **更完整的 SQLite 查看器**：预览里的只读 SQLite 标签现在可以筛选对象树、按任意列搜索表格并显示过滤后的总数、每页显示 50–500 行，并在表头标出列类型、主键和外键。点击单元格可查看完整内容（JSON 会自动格式化）并复制；结果可复制为 TSV 或导出 CSV/JSON。结构页会显示 `CREATE` 定义、触发器和可跳转到目标表的外键；查询页换成了带表结构补全的 SQL 编辑器，支持最近查询记录和 `EXPLAIN QUERY PLAN`。
+- **更深入的 SQLite 浏览**：数据页支持多个列级筛选条件、列宽拖动与隐藏列、首列固定、键盘选格与复制，并按表记住排序、筛选、分页大小和列宽。单元格面板会读取完整值、格式化 JSON、预览 BLOB 中的图片，并为其他二进制内容显示十六进制。结构页增加生成列、索引 `CREATE` 语句、反向外键引用、表数量、所选表行数和文件大小。
+- **写入仍需手动解锁**：SQLite 查询页默认只读，只有确认解锁当前文件的写入权限后才能执行写语句；可以随时重新锁定，解锁状态不会记住。查询历史、SQL 格式化和数据库文件变化后的重新加载提示也一并补齐。
 
 ## [0.7.1] - 2026-12-14
 

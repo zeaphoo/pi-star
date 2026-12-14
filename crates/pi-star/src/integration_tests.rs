@@ -5514,6 +5514,12 @@ async fn sqlite_browsing_is_read_only_and_project_scoped() {
     assert_eq!(body["schema"]["objects"][0]["name"], "users");
     assert_eq!(body["schema"]["objects"][0]["columns"][1]["name"], "name");
     assert_eq!(body["schema"]["objects"][0]["columns"][1]["notNull"], true);
+    assert!(
+        body["schema"]["objects"][0]["sql"]
+            .as_str()
+            .is_some_and(|sql| sql.contains("CREATE TABLE users"))
+    );
+    assert!(body["schema"]["objects"][0]["triggers"].is_array());
 
     let (status, body) = call(
         app.clone(),
@@ -5526,6 +5532,63 @@ async fn sqlite_browsing_is_read_only_and_project_scoped() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["result"]["rows"].as_array().unwrap().len(), 1);
     assert_eq!(body["result"]["truncated"], true);
+    assert_eq!(body["result"]["total"], 2);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/sqlite/{id}/rows?table=users&q=grace"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"][0][1], "grace");
+    assert_eq!(body["result"]["total"], 1);
+
+    let filters = urlencoding(Path::new(
+        &json!([{ "column": "name", "op": "contains", "value": "ad" }]).to_string(),
+    ));
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sqlite/{id}/rows?table=users&filters={filters}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(body["result"]["rows"][0][1], "ada");
+    assert!(body["result"]["rowIds"].is_array());
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/sqlite/{id}/cell"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "table": "users", "column": "name", "rowid": 1 }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["cell"]["text"], "ada");
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/sqlite/{id}/stat"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["stat"]["size"].as_u64().is_some());
 
     let (status, body) = call(
         app.clone(),
@@ -5559,6 +5622,23 @@ async fn sqlite_browsing_is_read_only_and_project_scoped() {
         body["error"].as_str().unwrap().contains("read-only"),
         "{body}"
     );
+
+    // The same write runs only when the request explicitly unlocks writing.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/sqlite/{id}/query"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "sql": "UPDATE users SET name = 'ada2' WHERE id = 1", "write": true })
+                    .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["changes"], 1);
 
     let (status, _) = call(
         app.clone(),

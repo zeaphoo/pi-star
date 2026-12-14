@@ -27,6 +27,8 @@ use sha2::{Digest, Sha256};
 pub const MAX_ROWS: usize = 500;
 /// One cell longer than this is cut and the result says so.
 pub const MAX_CELL_BYTES: usize = 64 * 1024;
+/// The cell inspector fetches up to this much; larger values say they were cut.
+pub const MAX_CELL_FETCH_BYTES: usize = 2 * 1024 * 1024;
 /// The whole serialized result stays under this, however many small rows it is.
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 pub const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -76,6 +78,33 @@ pub struct SqliteConnection {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SqliteFileStat {
+    pub size: u64,
+    pub modified_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SqliteCellValue {
+    pub kind: &'static str,
+    pub text: Option<String>,
+    pub base64: Option<String>,
+    pub hex: Option<String>,
+    pub mime: Option<String>,
+    pub size: Option<usize>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct SqliteFilter {
+    pub column: String,
+    pub op: String,
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SqliteColumn {
     pub name: String,
     #[serde(rename = "type")]
@@ -84,6 +113,9 @@ pub struct SqliteColumn {
     pub primary_key: bool,
     #[serde(rename = "default")]
     pub default_value: Option<String>,
+    /// "VIRTUAL" or "STORED" for a generated column.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generated: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,6 +125,7 @@ pub struct SqliteIndex {
     pub unique: bool,
     pub origin: String,
     pub columns: Vec<String>,
+    pub sql: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -107,12 +140,22 @@ pub struct SqliteForeignKey {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SqliteTrigger {
+    pub name: String,
+    pub sql: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SqliteObject {
     pub name: String,
     pub kind: &'static str,
+    /// The CREATE TABLE / CREATE VIEW statement from sqlite_master.
+    pub sql: Option<String>,
     pub columns: Vec<SqliteColumn>,
     pub indexes: Vec<SqliteIndex>,
     pub foreign_keys: Vec<SqliteForeignKey>,
+    pub triggers: Vec<SqliteTrigger>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,6 +171,15 @@ pub struct SqliteResult {
     pub rows: Vec<Value>,
     pub truncated: bool,
     pub ms: u64,
+    /// Only a table page counts its whole result; an arbitrary query does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    /// Row identities for the table page's rows when the table has rowids.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_ids: Option<Vec<Value>>,
+    /// A write statement's affected-row count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<u64>,
 }
 
 /// The connections this process has opened. IDs are stable per file, so two
@@ -204,16 +256,45 @@ fn connection_id(path: &Path) -> String {
     hex::encode(&hasher.finalize()[..8])
 }
 
+pub fn file_stat(path: &Path) -> Result<SqliteFileStat> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| anyhow!("Could not read {}: {error}", path.display()))?;
+    Ok(SqliteFileStat {
+        size: metadata.len(),
+        modified_at: metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or_default(),
+    })
+}
+
 /// Open the file read-only and pin the connection there: the flag stops SQLite
 /// from writing at all, and `query_only` is a second wall for a path that would
 /// bypass the flag.
-fn open_read_only(path: &Path) -> Result<(Connection, rusqlite::InterruptHandle)> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+fn open_connection(path: &Path, writable: bool) -> Result<(Connection, rusqlite::InterruptHandle)> {
+    let flags = if writable {
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+    };
+    let connection = Connection::open_with_flags(path, flags)
         .map_err(|error| anyhow!("Could not open {}: {error}", path.display()))?;
     connection.busy_timeout(Duration::from_millis(2000))?;
-    connection.execute_batch("PRAGMA query_only = ON;")?;
+    if !writable {
+        connection.execute_batch("PRAGMA query_only = ON;")?;
+    }
     let handle = connection.get_interrupt_handle();
     Ok((connection, handle))
+}
+
+fn open_read_only(path: &Path) -> Result<(Connection, rusqlite::InterruptHandle)> {
+    open_connection(path, false)
+}
+
+fn open_read_write(path: &Path) -> Result<(Connection, rusqlite::InterruptHandle)> {
+    open_connection(path, true)
 }
 
 fn count_tables(connection: &Connection) -> Result<usize> {
@@ -292,23 +373,42 @@ fn is_sqlite_file(name: &str) -> bool {
 
 pub fn read_schema(path: &Path) -> Result<SqliteSchema> {
     let (connection, _) = open_read_only(path)?;
-    let objects = connection
+    let entries = connection
         .prepare(
-            "SELECT name, type FROM sqlite_master \
-             WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' \
-             ORDER BY type = 'view', name",
+            "SELECT name, type, sql, tbl_name FROM sqlite_master \
+             WHERE type IN ('table', 'view', 'trigger') AND name NOT LIKE 'sqlite_%' \
+             ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 1 ELSE 2 END, name",
         )?
         .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut objects = Vec::new();
+    let mut triggers: HashMap<String, Vec<SqliteTrigger>> = HashMap::new();
+    for (name, kind, sql, table_name) in entries {
+        if kind == "trigger" {
+            triggers
+                .entry(table_name)
+                .or_default()
+                .push(SqliteTrigger { name, sql });
+        } else {
+            objects.push((name, kind, sql));
+        }
+    }
     let mut out = Vec::with_capacity(objects.len());
-    for (name, kind) in objects {
+    for (name, kind, sql) in objects {
         out.push(SqliteObject {
             columns: table_columns(&connection, &name)?,
             indexes: table_indexes(&connection, &name)?,
             foreign_keys: table_foreign_keys(&connection, &name)?,
+            triggers: triggers.remove(&name).unwrap_or_default(),
             kind: if kind == "view" { "view" } else { "table" },
+            sql,
             name,
         });
     }
@@ -316,19 +416,32 @@ pub fn read_schema(path: &Path) -> Result<SqliteSchema> {
 }
 
 fn table_columns(connection: &Connection, table: &str) -> Result<Vec<SqliteColumn>> {
-    let mut statement = connection
-        .prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?1)")?;
+    let mut statement = connection.prepare(
+        "SELECT name, type, \"notnull\", dflt_value, pk, hidden FROM pragma_table_xinfo(?1)",
+    )?;
     let columns = statement
         .query_map([table], |row| {
-            Ok(SqliteColumn {
-                name: row.get(0)?,
-                declared_type: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                not_null: row.get::<_, i64>(2)? != 0,
-                default_value: row.get(3)?,
-                primary_key: row.get::<_, i64>(4)? != 0,
-            })
+            let hidden: i64 = row.get(5)?;
+            Ok((
+                SqliteColumn {
+                    name: row.get(0)?,
+                    declared_type: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    not_null: row.get::<_, i64>(2)? != 0,
+                    default_value: row.get(3)?,
+                    primary_key: row.get::<_, i64>(4)? != 0,
+                    generated: match hidden {
+                        2 => Some("VIRTUAL".into()),
+                        3 => Some("STORED".into()),
+                        _ => None,
+                    },
+                },
+                hidden,
+            ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .filter_map(|row| row.ok())
+        .filter(|(_, hidden)| *hidden != 1)
+        .map(|(column, _)| column)
+        .collect::<Vec<_>>();
     Ok(columns)
 }
 
@@ -353,11 +466,20 @@ fn table_indexes(connection: &Connection, table: &str) -> Result<Vec<SqliteIndex
             .into_iter()
             .flatten()
             .collect();
+        let sql: Option<String> = connection
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                [&name],
+                |row| row.get(0),
+            )
+            .ok()
+            .flatten();
         out.push(SqliteIndex {
             name,
             unique,
             origin,
             columns,
+            sql,
         });
     }
     Ok(out)
@@ -433,6 +555,18 @@ pub fn check_statement(sql: &str) -> Result<()> {
         }
         _ => bail!("Only read-only statements can run here"),
     }
+}
+
+fn check_one_statement(sql: &str) -> Result<()> {
+    let cleaned = strip_literals_and_comments(sql);
+    let statement = cleaned.trim().trim_end_matches(';').trim();
+    if statement.is_empty() {
+        bail!("Enter a statement");
+    }
+    if statement.contains(';') {
+        bail!("Run one statement at a time");
+    }
+    Ok(())
 }
 
 const WRITE_WORDS: &[&str] = &[
@@ -568,6 +702,7 @@ pub fn quote_identifier(name: &str) -> String {
 
 /// A table's page. The table and order are validated against the schema before
 /// the generated SQL is built; the limit and offset are numbers.
+#[allow(dead_code)]
 pub fn build_rows_sql(
     table: &str,
     limit: usize,
@@ -575,7 +710,40 @@ pub fn build_rows_sql(
     order: Option<&str>,
     descending: bool,
 ) -> String {
-    let mut sql = format!("SELECT * FROM {}", quote_identifier(table));
+    build_rows_sql_where(table, limit, offset, order, descending, None)
+}
+
+fn build_rows_sql_where(
+    table: &str,
+    limit: usize,
+    offset: usize,
+    order: Option<&str>,
+    descending: bool,
+    where_clause: Option<&str>,
+) -> String {
+    build_rows_sql_full(table, limit, offset, order, descending, where_clause, false)
+}
+
+fn build_rows_sql_full(
+    table: &str,
+    limit: usize,
+    offset: usize,
+    order: Option<&str>,
+    descending: bool,
+    where_clause: Option<&str>,
+    include_rowid: bool,
+) -> String {
+    let mut sql = if include_rowid {
+        format!(
+            "SELECT rowid AS \"__pi_star_rowid\", * FROM {}",
+            quote_identifier(table)
+        )
+    } else {
+        format!("SELECT * FROM {}", quote_identifier(table))
+    };
+    if let Some(clause) = where_clause {
+        sql.push_str(&format!(" WHERE {clause}"));
+    }
     if let Some(order) = order {
         sql.push_str(&format!(
             " ORDER BY {} {}",
@@ -585,6 +753,99 @@ pub fn build_rows_sql(
     }
     sql.push_str(&format!(" LIMIT {limit} OFFSET {offset}"));
     sql
+}
+
+fn sql_string_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+fn escape_like_pattern(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        if matches!(character, '\\' | '%' | '_') {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
+/// A search matches the text of any column. LIKE wildcards in the needle are
+/// escaped, so a user searching for `100%` finds that text rather than everything.
+pub fn search_where(columns: &[String], search: &str) -> Option<String> {
+    let search = search.trim();
+    if search.is_empty() || columns.is_empty() {
+        return None;
+    }
+    let literal = sql_string_literal(&format!("%{}%", escape_like_pattern(search)));
+    let conditions: Vec<String> = columns
+        .iter()
+        .map(|column| {
+            format!(
+                "CAST({} AS TEXT) LIKE {literal} ESCAPE '\\'",
+                quote_identifier(column)
+            )
+        })
+        .collect();
+    Some(format!("({})", conditions.join(" OR ")))
+}
+
+/// Validate and render per-column filters. Every column must exist in the
+/// table, and operators are an explicit allowlist so no SQL is interpolated
+/// from the request.
+pub fn filters_where(columns: &[String], filters: &[SqliteFilter]) -> Result<Option<String>> {
+    if filters.is_empty() {
+        return Ok(None);
+    }
+    let mut conditions = Vec::with_capacity(filters.len());
+    for filter in filters {
+        if !columns.iter().any(|column| column == &filter.column) {
+            bail!("Unknown column: {}", filter.column);
+        }
+        let column = quote_identifier(&filter.column);
+        let value = filter.value.as_deref().unwrap_or("");
+        let like = |pattern: String| {
+            format!(
+                "CAST({column} AS TEXT) LIKE {} ESCAPE '\\'",
+                sql_string_literal(&pattern)
+            )
+        };
+        let condition = match filter.op.as_str() {
+            "contains" => like(format!("%{}%", escape_like_pattern(value))),
+            "startsWith" => like(format!("{}%", escape_like_pattern(value))),
+            "endsWith" => like(format!("%{}", escape_like_pattern(value))),
+            "equals" => format!("CAST({column} AS TEXT) = {}", sql_string_literal(value)),
+            "notEquals" => format!("CAST({column} AS TEXT) != {}", sql_string_literal(value)),
+            "gt" | "gte" | "lt" | "lte" => {
+                let comparison = match filter.op.as_str() {
+                    "gt" => ">",
+                    "gte" => ">=",
+                    "lt" => "<",
+                    _ => "<=",
+                };
+                match value.trim().parse::<f64>() {
+                    Ok(number) if number.is_finite() => format!("{column} {comparison} {number}"),
+                    _ => format!(
+                        "CAST({column} AS TEXT) {comparison} {}",
+                        sql_string_literal(value)
+                    ),
+                }
+            }
+            "isNull" => format!("{column} IS NULL"),
+            "isNotNull" => format!("{column} IS NOT NULL"),
+            other => bail!("Unknown filter operator: {other}"),
+        };
+        conditions.push(condition);
+    }
+    Ok(Some(format!("({})", conditions.join(" AND "))))
+}
+
+fn combine_where(first: Option<String>, second: Option<String>) -> Option<String> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(format!("({first} AND {second})")),
+        (Some(only), None) | (None, Some(only)) => Some(only),
+        (None, None) => None,
+    }
 }
 
 /// The column names of a table or view, or an error when it does not exist.
@@ -604,13 +865,35 @@ pub fn table_column_names(connection: &Connection, table: &str) -> Result<Vec<St
     Ok(names)
 }
 
+#[allow(dead_code)]
 pub fn run_query(connection: &Connection, sql: &str, limit: usize) -> Result<SqliteResult> {
+    run_statement(connection, sql, limit, false)
+}
+
+pub fn run_statement(
+    connection: &Connection,
+    sql: &str,
+    limit: usize,
+    allow_write: bool,
+) -> Result<SqliteResult> {
     let mut statement = connection
         .prepare(sql)
         .map_err(|error| anyhow!("{error}"))?;
     // The authoritative check: SQLite itself says whether this reads or writes.
     if !statement.readonly() {
-        bail!("Only read-only statements can run here");
+        if !allow_write {
+            bail!("Only read-only statements can run here");
+        }
+        let changes = statement.execute([])? as u64;
+        return Ok(SqliteResult {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            truncated: false,
+            ms: 0,
+            total: None,
+            row_ids: None,
+            changes: Some(changes),
+        });
     }
     let columns: Vec<String> = (0..statement.column_count())
         .map(|index| {
@@ -652,6 +935,9 @@ pub fn run_query(connection: &Connection, sql: &str, limit: usize) -> Result<Sql
         rows: out,
         truncated,
         ms: 0,
+        total: None,
+        row_ids: None,
+        changes: None,
     })
 }
 
@@ -700,16 +986,36 @@ fn truncate_chars(text: &str, max: usize) -> &str {
 /// flag between row operations, so a runaway recursive query stops instead of
 /// holding the worker until it finishes.
 pub async fn execute(path: PathBuf, sql: String, limit: usize) -> Result<SqliteResult> {
-    check_statement(&sql)?;
+    execute_mode(path, sql, limit, false).await
+}
+
+pub async fn execute_mode(
+    path: PathBuf,
+    sql: String,
+    limit: usize,
+    allow_write: bool,
+) -> Result<SqliteResult> {
+    if allow_write {
+        check_one_statement(&sql)?;
+    } else {
+        check_statement(&sql)?;
+    }
     let started = std::time::Instant::now();
     let opened = tokio::task::spawn_blocking({
         let path = path.clone();
-        move || open_read_only(&path).map(|(connection, handle)| (connection, handle))
+        move || {
+            if allow_write {
+                open_read_write(&path)
+            } else {
+                open_read_only(&path)
+            }
+        }
     })
     .await
     .map_err(|error| anyhow!("SQLite task failed: {error}"))??;
     let (connection, interrupt) = opened;
-    let mut task = tokio::task::spawn_blocking(move || run_query(&connection, &sql, limit));
+    let mut task =
+        tokio::task::spawn_blocking(move || run_statement(&connection, &sql, limit, allow_write));
     tokio::select! {
         result = &mut task => {
             let mut result = result.map_err(|error| anyhow!("SQLite task failed: {error}"))??;
@@ -735,11 +1041,13 @@ pub async fn table_page(
     offset: usize,
     order: Option<String>,
     descending: bool,
+    search: Option<String>,
+    filters: Vec<SqliteFilter>,
 ) -> Result<SqliteResult> {
     let check_path = path.clone();
     let check_table = table.clone();
     let check_order = order.clone();
-    tokio::task::spawn_blocking(move || {
+    let (columns, has_rowid) = tokio::task::spawn_blocking(move || {
         let (connection, _) = open_read_only(&check_path)?;
         let columns = table_column_names(&connection, &check_table)?;
         if let Some(order) = &check_order {
@@ -747,14 +1055,204 @@ pub async fn table_page(
                 bail!("Unknown column: {order}");
             }
         }
-        Ok::<_, anyhow::Error>(())
+        let probe = format!(
+            "SELECT rowid FROM {} LIMIT 0",
+            quote_identifier(&check_table)
+        );
+        let has_rowid = connection.prepare(&probe).is_ok();
+        Ok::<_, anyhow::Error>((columns, has_rowid))
     })
     .await
     .map_err(|error| anyhow!("SQLite task failed: {error}"))??;
+    let search_clause = search
+        .as_deref()
+        .and_then(|value| search_where(&columns, value));
+    let filter_clause = filters_where(&columns, &filters)?;
+    let where_clause = combine_where(search_clause, filter_clause);
     // One row past the page tells us whether another page exists; the query
     // runner trims it back to `limit` and raises `truncated`.
-    let sql = build_rows_sql(&table, limit + 1, offset, order.as_deref(), descending);
-    execute(path, sql, limit).await
+    let sql = build_rows_sql_full(
+        &table,
+        limit + 1,
+        offset,
+        order.as_deref(),
+        descending,
+        where_clause.as_deref(),
+        has_rowid,
+    );
+    let mut result = execute(path.clone(), sql, limit).await?;
+    if has_rowid
+        && result
+            .columns
+            .first()
+            .is_some_and(|name| name == "__pi_star_rowid")
+    {
+        result.columns.remove(0);
+        let mut row_ids = Vec::with_capacity(result.rows.len());
+        result.rows = result
+            .rows
+            .into_iter()
+            .map(|row| match row {
+                Value::Array(mut values) => {
+                    if values.is_empty() {
+                        Value::Array(values)
+                    } else {
+                        row_ids.push(values.remove(0));
+                        Value::Array(values)
+                    }
+                }
+                other => other,
+            })
+            .collect();
+        result.row_ids = Some(row_ids);
+    }
+    let mut count_sql = format!("SELECT count(*) FROM {}", quote_identifier(&table));
+    if let Some(clause) = &where_clause {
+        count_sql.push_str(&format!(" WHERE {clause}"));
+    }
+    if let Ok(count) = execute(path, count_sql, 1).await {
+        result.total = count
+            .rows
+            .first()
+            .and_then(|row| row.as_array())
+            .and_then(|row| row.first())
+            .and_then(|value| value.as_u64());
+    }
+    Ok(result)
+}
+
+fn detect_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    if bytes.starts_with(b"BM") {
+        return Some("image/bmp");
+    }
+    let prefix = String::from_utf8_lossy(&bytes[..bytes.len().min(256)]).to_ascii_lowercase();
+    if prefix.trim_start().starts_with("<svg")
+        || (prefix.contains("<?xml") && prefix.contains("<svg"))
+    {
+        return Some("image/svg+xml");
+    }
+    None
+}
+
+fn cell_value(value: ValueRef<'_>) -> SqliteCellValue {
+    match value {
+        ValueRef::Null => SqliteCellValue {
+            kind: "null",
+            text: Some("NULL".into()),
+            base64: None,
+            hex: None,
+            mime: None,
+            size: None,
+            truncated: false,
+        },
+        ValueRef::Integer(number) => SqliteCellValue {
+            kind: "number",
+            text: Some(number.to_string()),
+            base64: None,
+            hex: None,
+            mime: None,
+            size: None,
+            truncated: false,
+        },
+        ValueRef::Real(number) => SqliteCellValue {
+            kind: "number",
+            text: Some(number.to_string()),
+            base64: None,
+            hex: None,
+            mime: None,
+            size: None,
+            truncated: false,
+        },
+        ValueRef::Text(bytes) => {
+            let truncated = bytes.len() > MAX_CELL_FETCH_BYTES;
+            let slice = &bytes[..bytes.len().min(MAX_CELL_FETCH_BYTES)];
+            let text = String::from_utf8_lossy(slice);
+            let text = if truncated {
+                format!("{}…", truncate_chars(&text, MAX_CELL_FETCH_BYTES))
+            } else {
+                text.into_owned()
+            };
+            SqliteCellValue {
+                kind: "text",
+                text: Some(text),
+                base64: None,
+                hex: None,
+                mime: None,
+                size: Some(bytes.len()),
+                truncated,
+            }
+        }
+        ValueRef::Blob(bytes) => {
+            use base64::Engine;
+            let truncated = bytes.len() > MAX_CELL_FETCH_BYTES;
+            let slice = &bytes[..bytes.len().min(MAX_CELL_FETCH_BYTES)];
+            let mime = detect_mime(slice).map(str::to_string);
+            let hex = hex::encode(&slice[..slice.len().min(256)]);
+            SqliteCellValue {
+                kind: "blob",
+                text: None,
+                base64: if truncated {
+                    None
+                } else {
+                    Some(base64::engine::general_purpose::STANDARD.encode(slice))
+                },
+                hex: Some(hex),
+                mime,
+                size: Some(bytes.len()),
+                truncated,
+            }
+        }
+    }
+}
+
+/// Read one cell in full (up to `MAX_CELL_FETCH_BYTES`) by its rowid.
+pub async fn read_cell(
+    path: PathBuf,
+    table: String,
+    column: String,
+    rowid: Value,
+) -> Result<SqliteCellValue> {
+    let parameter = match rowid {
+        Value::Number(number) => match number.as_i64() {
+            Some(integer) => rusqlite::types::Value::Integer(integer),
+            None => rusqlite::types::Value::Text(number.to_string()),
+        },
+        Value::String(text) => match text.parse::<i64>() {
+            Ok(integer) => rusqlite::types::Value::Integer(integer),
+            Err(_) => rusqlite::types::Value::Text(text),
+        },
+        _ => bail!("That row has no rowid to look up"),
+    };
+    tokio::task::spawn_blocking(move || {
+        let (connection, _) = open_read_only(&path)?;
+        let columns = table_column_names(&connection, &table)?;
+        if !columns.iter().any(|name| name == &column) {
+            bail!("Unknown column: {column}");
+        }
+        let sql = format!(
+            "SELECT {} FROM {} WHERE rowid = ?1 LIMIT 1",
+            quote_identifier(&column),
+            quote_identifier(&table)
+        );
+        let cell = connection
+            .query_row(&sql, [&parameter], |row| Ok(cell_value(row.get_ref(0)?)))
+            .map_err(|error| anyhow!("Could not read cell: {error}"))?;
+        Ok(cell)
+    })
+    .await
+    .map_err(|error| anyhow!("SQLite task failed: {error}"))?
 }
 
 #[cfg(test)]

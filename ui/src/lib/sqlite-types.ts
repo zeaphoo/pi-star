@@ -24,6 +24,7 @@ export interface SqliteColumn {
   notNull: boolean;
   primaryKey: boolean;
   default: string | null;
+  generated?: string | null;
 }
 
 export interface SqliteIndex {
@@ -31,6 +32,7 @@ export interface SqliteIndex {
   unique: boolean;
   origin: string;
   columns: string[];
+  sql?: string | null;
 }
 
 export interface SqliteForeignKey {
@@ -41,12 +43,20 @@ export interface SqliteForeignKey {
   onDelete: string;
 }
 
+export interface SqliteTrigger {
+  name: string;
+  sql: string | null;
+}
+
 export interface SqliteObject {
   name: string;
   kind: "table" | "view";
+  /** The CREATE statement from sqlite_master. */
+  sql: string | null;
   columns: SqliteColumn[];
   indexes: SqliteIndex[];
   foreignKeys: SqliteForeignKey[];
+  triggers: SqliteTrigger[];
 }
 
 export interface SqliteSchema {
@@ -58,13 +68,58 @@ export interface SqliteResult {
   rows: unknown[][];
   truncated: boolean;
   ms: number;
+  /** Table pages count the whole filtered result; arbitrary queries do not. */
+  total?: number | null;
+  /** Table pages carry each row's rowid when the table has one. */
+  rowIds?: unknown[] | null;
+  /** A write statement's affected-row count. */
+  changes?: number | null;
 }
 
-export type SqliteCellKind = "null" | "number" | "text";
+export interface SqliteFileStat {
+  size: number;
+  modifiedAt: number;
+}
+
+export interface SqliteCellValue {
+  kind: "null" | "number" | "text" | "blob";
+  text: string | null;
+  base64: string | null;
+  hex: string | null;
+  mime: string | null;
+  size: number | null;
+  truncated: boolean;
+}
+
+export const SQLITE_FILTER_OPS = [
+  "contains",
+  "equals",
+  "notEquals",
+  "startsWith",
+  "endsWith",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "isNull",
+  "isNotNull",
+] as const;
+
+export type SqliteFilterOp = (typeof SQLITE_FILTER_OPS)[number];
+
+export interface SqliteColumnFilter {
+  id: string;
+  column: string;
+  op: SqliteFilterOp;
+  value: string;
+}
+
+export type SqliteCellKind = "null" | "number" | "text" | "blob";
 
 export function sqliteCellKind(value: unknown): SqliteCellKind {
   if (value === null || value === undefined) return "null";
   if (typeof value === "number") return "number";
+  if (typeof value === "string" && /^<blob \d+ bytes>$/.test(value)) return "blob";
   return "text";
 }
 
