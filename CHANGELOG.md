@@ -8,118 +8,105 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
 ### Added
 
 - **Preview workspace** — the main view's sixth tab holds a project-scoped strip of tabs for looking
   at a running app without leaving the window: a web page in a frame, its own console, and a
-  read-only SQLite database. Switching tabs keeps the page loaded, and opening an address that is
-  already open focuses its tab instead of copying it. The `+` menu starts a web preview or a SQLite
-  tab; the empty state offers the addresses a dev server already printed.
+  read-only SQLite database. Switching tabs keeps the page loaded, an address that is already open
+  focuses its tab, and the `+` menu starts a web preview or a SQLite tab.
 - **Web previews that work on pages refusing to be embedded** — the server probes a dev server and,
-  when the page forbids framing, serves it through a loopback proxy with its own origin per target,
-  so root-relative URLs, cookies and the HMR connection keep working. The toolbar shows whether a
-  tab is direct or proxied, can pin either mode, offers four device sizes, and opens a console
-  drawer with the page's own logs.
+  when a page forbids framing, serves it through a loopback proxy with its own origin per target, so
+  root-relative URLs, cookies and the HMR connection keep working. The toolbar shows whether a tab is
+  direct or proxied, can pin either mode, offers four device sizes, and opens a console drawer with
+  the page's own logs.
 - **Preview in the right dock** — the dock's view picker gains Preview beside Code, Diff and
   Terminal, so a page or SQLite database can sit beside the chat while the main view keeps its own
-  tabs. Every dock preview leaf owns its own workspace, independent of the main view's.
-- **Read-only SQLite browsing** — the preview lists a project's SQLite files, then shows tables,
-  columns, indexes and foreign keys, pages through rows with sorting, and runs read-only queries.
-  Writes are refused before they reach SQLite, results are bounded by rows, cell size and time, and
-  `NULL`, an empty string and `0` stay visibly different.
-- **Zoom and pan in the image viewer** — clicking an image in the chat now opens a viewer that zooms
-  around the pointer with the mouse wheel or a trackpad pinch, and also offers toolbar buttons,
-  double-click, `+`/`-`/`0` shortcuts and two-finger pinch. Dragging or the arrow keys pans a zoomed
-  image without letting it leave the window's edges, and the view returns to fit with one click or a
-  double-click.
-- **A fuller SQLite viewer** — the preview's read-only SQLite tab filters the object tree, searches a
-  table across every column with a filtered total, pages 50–500 rows at a time, and marks column
-  types, primary keys and foreign keys in the grid. Clicking a cell opens its full value (JSON is
-  pretty-printed) with a copy action; results copy as TSV or export to CSV/JSON. Schema shows the
-  `CREATE` statement, triggers and foreign keys that jump to the referenced table, and the Query
-  page has a SQL editor with schema autocomplete, recent statements and `EXPLAIN QUERY PLAN`.
-- **Deeper SQLite browsing** — table views add multiple per-column filters, resizable and hideable
-  columns, a sticky first column, keyboard cell navigation with copy, and remembered sort, filters,
-  page size and column widths per table. The cell inspector fetches the full value, pretty-prints
-  JSON, previews images stored as BLOBs and shows a hex preview for other binary values. Schema adds
-  generated columns, index `CREATE` statements, reverse foreign-key references, table counts and
-  file size.
+  tabs. Each dock preview pane owns its own workspace, independent of the main view's.
+- **Read-only SQLite browsing** — the preview lists a project's SQLite files, shows tables, columns,
+  indexes and foreign keys, filters the object tree, searches a table across every column, pages and
+  sorts rows with resizable or hideable columns, and inspects cells as pretty-printed JSON, image
+  BLOBs or hex. The Query page has a SQL editor with schema completion, recent statements and
+  `EXPLAIN QUERY PLAN`; writes are refused before they reach SQLite, results are bounded by rows, cell
+  size and time, and `NULL`, an empty string and `0` stay visibly different.
 - **Write access stays opt-in** — the SQLite Query page is read-only until the reader confirms
   unlocking writing for the current file; it can be locked again at any time and is never remembered.
   Query history, SQL formatting and a database-changed reload banner round out the tab.
+- **Zoom and pan in the image viewer** — clicking an image in the chat opens a viewer that zooms
+  around the pointer with the mouse wheel or a trackpad pinch, also offering toolbar buttons,
+  double-click, `+`/`-`/`0` shortcuts and two-finger pinch. Dragging or the arrow keys pan a zoomed
+  image without letting it leave the window's edges, and one click or a double-click returns to fit.
 
 ### Changed
 
-- **Bundled pi 1.10.0** — the desktop app's agent runtime moves from pi 1.9.1 to pi 1.10.0 (with its
-  regenerated model catalog: 43 providers, 1693 chat models). The session format, the RPC surface and the
-  extension API this app uses are unchanged; QuickPI's prompt dedupes an `AGENTS.md` reached twice through
-  a symlink.
-- **Composer keys follow the Send key you chose** — on a phone, Enter breaks the line and Ctrl/Cmd+Enter
-  sends until Enter is chosen on that browser, after which Enter sends there too. A `/` or `#` menu with
-  no matches leaves the arrow keys to the caret, and ordered list items renumber when one is inserted or
-  deleted.
-- **`@` completes explicit paths** — `./`, `../`, `~/`, absolute and Windows paths list their directory
-  through the new `/api/file-index/browse` route while typing, folders first, matching names by prefix,
-  substring or letters in order, and capping at 200 with a `200+` label. The project index is not fetched
-  for those tokens.
-- **Sampling parameters are editable** — Settings › Models edits `samplingParams` and
-  `samplingParamsByThinkingLevel` as JSON, and the server refuses a shape pi would drop. A fresh composer
-  shows the reasoning level clamped to what the model supports, and a session started behind it keeps the
+- **Bundled pi 1.10.0** — the desktop app's agent runtime moves from pi 1.9.1 to pi 1.10.0, with its
+  regenerated model catalog (43 providers, 1693 chat models). Session format, RPC surface and the
+  extension API this app uses are unchanged; a duplicated `AGENTS.md` reached through a symlink no
+  longer enters the QuickPI prompt twice.
+- **Composer keys follow the Send key you chose** — on a phone, Enter breaks the line and
+  Ctrl/Cmd+Enter sends until Enter is chosen on that browser, after which Enter sends there too. A
+  `/` or `#` menu with no matches leaves the arrow keys to the caret, and ordered list items renumber
+  when one is inserted or deleted.
+- **`@` completes explicit paths** — `./`, `../`, `~/`, absolute and Windows paths list their folder
+  while typing, folders first, matching names by prefix, substring or letters in order and capping
+  at 200 with a `200+` label.
+- **Sampling parameters are editable** — Settings › Models edits a model's `samplingParams` and
+  `samplingParamsByThinkingLevel` as JSON, and refuses a shape pi would drop. A fresh composer shows
+  the reasoning level clamped to what the model supports, and a session started behind it keeps the
   picked level across a model switch.
 - **Reading position and column alignment** — loading older history keeps the row you are reading in
   place, and the composer and scroll-to-bottom button follow the transcript's scrollbar gutter.
-- **Quote with `Q`** — while the selected-text popover offers it, `Q` quotes the selection (outside fields
-  and without modifiers).
+- **Quote with `Q`** — while the selected-text popover offers it, `Q` quotes the selection (outside
+  fields and without modifiers).
 - **A fork links back to its origin** — Session info shows `Forked from` and opens the origin session.
-- **Extension panels** — Close sends Esc, and an expanded widget no longer repeats its key above its lines.
+- **Extension panels** — Close sends Esc, and an expanded widget no longer repeats its key above its
+  lines.
 
 ### Fixed
 
-- Markdown: bracket display math renders inside blockquotes, a reply opening with `---` keeps its text
-  (only a real YAML mapping is preview metadata), map notation is not read as a Windows path, and SVG
-  fence previews are capped at a Mermaid preview's height. Emoji are never cut in half in titles, previews,
-  toasts, branch labels or shortened errors. Relative times round up to the next unit ("1 day ago"), and a
-  single conflicting upload says "1 file already exists".
-- Closing the only pane's view in the right dock now removes the pane in one step instead of
-  leaving an empty "New pane" strip above a picker that looked unchanged; closing a pane never hides
-  the dock, which keeps its view picker open.
+- Markdown: bracket display math renders inside blockquotes, a reply opening with `---` keeps its
+  text (only a real YAML mapping is preview metadata), map notation is not read as a Windows path,
+  and SVG fence previews are capped at a Mermaid preview's height. Emoji are never cut in half in
+  titles, previews, toasts, branch labels or shortened errors. Relative times round up to the next
+  unit ("1 day ago"), and a single conflicting upload says "1 file already exists".
+- In the right dock, closing a pane never hides the dock: closing the only pane's view removes it in
+  one step instead of leaving an empty "New pane" strip above an apparently unchanged picker.
 - A running tool card stays neutral until its result is final; a truncation notice's Compact context
-  button compacts again; the thread's thinking text, queued box, session rows, search results and toasts
-  take their own RTL direction.
-- Worktrees can only be managed from a repository or worktree root, so a subdirectory workspace cannot
-  widen the file allow-list; the worktree folder suffix is configurable with
+  button compacts again; thinking text, queued messages, session rows, search results and toasts take
+  their own RTL direction.
+- Worktrees can only be managed from a repository or worktree root, so a subdirectory workspace
+  cannot widen the file allow-list; the worktree folder suffix is configurable with
   `PI_STAR_WORKTREE_BASE_SUFFIX`. Removing a plugin the scope does not configure answers 404.
 - Terminal paste on touch screens: the portrait extra keys gain a two-row PASTE button that reads the
-  clipboard, and a one-finger press moves xterm's hidden textarea under the finger so the system Paste
-  menu can find it; a pasted password no longer lingers in that textarea.
-- Skills toggling now asks the server to edit only files the resource loader loads as skills for the
-  session folder, so a skill linked in from any folder can be toggled; a read-only skill file answers
-  `409` with `read_only` and the panel says so in the page language.
-- A dropped event stream reconnects and reads what it missed (missed tool results, assistant messages and
-  a run that settled while the stream was down), and a session read started before a run ended re-reads
+  clipboard, and a one-finger press moves the terminal's hidden input under the finger so the system
+  Paste menu can find it; a pasted password no longer lingers in that input.
+- Skills toggling edits only skills the resource loader loads for the session folder, so a skill
+  linked in from any folder can be toggled; a read-only skill file reports that it is read-only in
+  the page language.
+- A dropped event stream reconnects and reads what it missed (tool results, assistant messages and a
+  run that settled while the stream was down), and a session read started before a run ended re-reads
   instead of showing the run unfinished.
-- Settings, the debug panel and the project trust dialog are lazy-loaded; the top bar's section icon and
-  the debug error boundary live in their own modules so the first paint does not ship their panels.
+- Settings, the debug panel and the project trust dialog load only when opened, so the first screen
+  opens faster.
 
 ### 中文
 
 **新增**
 
-- **预览工作区**：主视图新增第六个标签，里面是按项目保存的标签条，把「运行结果」留在窗口里：网页、它自己的控制台，以及只读的 SQLite 数据库。切换标签不会卸载页面；打开一个已经打开的地址会聚焦那个标签，而不是复制一份。`+` 菜单可以新建网页预览或 SQLite 标签；空状态会列出开发服务器已经打印过的地址。
+- **预览工作区**：主视图新增第六个标签，里面是按项目保存的标签条，把「运行结果」留在窗口里：网页、它自己的控制台，以及只读的 SQLite 数据库。切换标签不会卸载页面；打开一个已经打开的地址会聚焦那个标签，而不是复制一份。`+` 菜单可以新建网页预览或 SQLite 标签。
 - **拒绝被嵌入的网页也能预览**：服务端先探测开发服务器，页面禁止被框住时，改由每个目标独立的本地代理提供，各自拥有独立 origin，根相对 URL、cookie 和 HMR 连接都能正常工作。工具栏会显示当前是直连还是代理、可以固定其中一种、提供四种设备尺寸，并能打开页面自己的 console 抽屉。
-- **右侧停靠栏可放预览**：停靠栏的视图选择器在代码、变更、终端之外新增「预览」，可以把网页或 SQLite 数据库放在对话旁边，主视图仍保留自己的标签。每个停靠栏预览叶子拥有独立工作区，不与主视图共享。
-- **只读 SQLite 浏览**：预览会列出项目里的 SQLite 文件，展示表、列、索引和外键，分页浏览并排序，运行只读查询。写语句在到达 SQLite 之前就被拒绝；结果按行数、单元格大小和时间设限，`NULL`、空串和 `0` 在界面上保持可区分。
-- **图片查看器可以缩放和平移**：在对话里点开图片后，可以用鼠标滚轮或触控板双指在指针位置缩放，也可以用工具栏按钮、双击、`+`/`-`/`0` 快捷键和双指捏合。放大后可拖动或用方向键平移，图片不会被拖出窗口边缘，点「适应窗口」或双击即可还原。
-- **更完整的 SQLite 查看器**：预览里的只读 SQLite 标签现在可以筛选对象树、按任意列搜索表格并显示过滤后的总数、每页显示 50–500 行，并在表头标出列类型、主键和外键。点击单元格可查看完整内容（JSON 会自动格式化）并复制；结果可复制为 TSV 或导出 CSV/JSON。结构页会显示 `CREATE` 定义、触发器和可跳转到目标表的外键；查询页换成了带表结构补全的 SQL 编辑器，支持最近查询记录和 `EXPLAIN QUERY PLAN`。
-- **更深入的 SQLite 浏览**：数据页支持多个列级筛选条件、列宽拖动与隐藏列、首列固定、键盘选格与复制，并按表记住排序、筛选、分页大小和列宽。单元格面板会读取完整值、格式化 JSON、预览 BLOB 中的图片，并为其他二进制内容显示十六进制。结构页增加生成列、索引 `CREATE` 语句、反向外键引用、表数量、所选表行数和文件大小。
+- **右侧停靠栏可放预览**：停靠栏的视图选择器在代码、变更、终端之外新增「预览」，可以把网页或 SQLite 数据库放在对话旁边，主视图仍保留自己的标签。每个停靠栏预览窗格拥有独立工作区，不与主视图共享。
+- **只读 SQLite 浏览**：预览会列出项目里的 SQLite 文件，展示表、列、索引和外键，可筛选对象树、按任意列搜索表格、分页并排序、调整或隐藏列，并以格式化 JSON、图片 BLOB 或十六进制查看单元格。查询页提供带表结构补全的 SQL 编辑器、最近查询和 `EXPLAIN QUERY PLAN`；写语句在到达 SQLite 之前就被拒绝，结果按行数、单元格大小和时间设限，`NULL`、空串和 `0` 在界面上保持可区分。
 - **写入仍需手动解锁**：SQLite 查询页默认只读，只有确认解锁当前文件的写入权限后才能执行写语句；可以随时重新锁定，解锁状态不会记住。查询历史、SQL 格式化和数据库文件变化后的重新加载提示也一并补齐。
+- **图片查看器可以缩放和平移**：在对话里点开图片后，可以用鼠标滚轮或触控板双指在指针位置缩放，也可以用工具栏按钮、双击、`+`/`-`/`0` 快捷键和双指捏合。放大后可拖动或用方向键平移，图片不会被拖出窗口边缘，点「适应窗口」或双击即可还原。
 
 **变更**
 
-- **内置 pi 1.10.0**：桌面版内置的 agent 运行时从 pi 1.9.1 升级到 pi 1.10.0（并重新生成模型目录：43 个 provider、1693 个对话模型）。本应用用到的会话格式、RPC 接口与扩展 API 均未变化；QuickPI 的提示会对通过符号链接重复出现的 `AGENTS.md` 去重。
+- **内置 pi 1.10.0**：桌面版内置的 agent 运行时从 pi 1.9.1 升级到 pi 1.10.0，并重新生成模型目录（43 个 provider、1693 个对话模型）。本应用用到的会话格式、RPC 接口与扩展 API 均未变化；通过符号链接重复出现的 `AGENTS.md` 不再重复进入 QuickPI 的提示。
 - **输入框按键跟随发送键设置**：手机上默认 Enter 换行、Ctrl/Cmd+Enter 发送；在该浏览器里把发送键选为 Enter 后，Enter 也会发送。`/` 或 `#` 菜单没有匹配项时把方向键交还光标，有序列表项插入或删除时自动重排编号。
-- **`@` 支持显式路径补全**：`./`、`../`、`~/`、绝对路径和 Windows 路径在输入时通过新增的 `/api/file-index/browse` 列出目录，文件夹优先，名称按前缀、子串或顺序字母匹配，最多 200 条并显示 `200+`；这类输入不再请求项目索引。
-- **可编辑采样参数**：Settings › Models 可以用 JSON 编辑 `samplingParams` 与 `samplingParamsByThinkingLevel`，服务端也会拒绝 pi 会丢弃的形状。新输入框按模型支持的范围显示思考等级；在输入框背后已启动的会话切换模型时保留所选等级。
+- **`@` 支持显式路径补全**：`./`、`../`、`~/`、绝对路径和 Windows 路径在输入时列出所在目录，文件夹优先，名称按前缀、子串或顺序字母匹配，最多 200 条并显示 `200+`。
+- **可编辑采样参数**：Settings › Models 可以用 JSON 编辑模型的 `samplingParams` 与 `samplingParamsByThinkingLevel`，并拒绝 pi 会丢弃的形状。新输入框按模型支持的范围显示思考等级；在输入框背后已启动的会话切换模型时保留所选等级。
 - **阅读位置与列对齐**：加载更早的历史时保持当前阅读行不动；输入框和回到底部按钮会跟随消息区的滚动条槽宽度对齐。
 - **`Q` 引用**：选中文本的浮层出现时按 `Q` 直接引用（输入框内或带修饰键时不触发）。
 - **分叉可回到原会话**：Session info 显示「分叉自」并可点击打开原会话。
@@ -128,13 +115,13 @@
 **修复**
 
 - Markdown：引用块里的方括号展示公式可渲染，以 `---` 开头的回复保留正文（只有真正的 YAML 映射才算预览元数据），地图标记不再误判为 Windows 路径，SVG 代码块预览高度与 Mermaid 预览一致。标题、预览、提示、分支标签和缩略错误信息不会再把 emoji 截成半个。相对时间会向上取整（「1 天前」），单个冲突上传显示「1 file already exists」。
-- 右侧停靠栏只有一个窗格时，关闭它的视图会直接移除窗格，不再留下一条「新窗格」小横条和看起来没变化的视图选择器；关闭窗格不会收起停靠栏，停靠栏会保持打开并显示视图选择器。
+- 右侧停靠栏关闭窗格不会收起停靠栏：只有一个窗格时，关闭它的视图会直接移除窗格，不再留下一条「新窗格」小横条和看起来没变化的视图选择器。
 - 运行中的工具卡片在结果确定前保持中性色；截断提示里的「压缩上下文」按钮可以再次压缩；思考文本、排队消息、会话行、搜索结果和提示条各自按 RTL 方向排版。
 - 工作树只能在仓库或工作树根目录管理，子目录工作区无法扩大文件白名单；工作树目录后缀可通过 `PI_STAR_WORKTREE_BASE_SUFFIX` 配置。移除当前范围未配置的插件返回 404。
-- 触屏终端粘贴：竖屏扩展按键增加两行高的 PASTE 键读取剪贴板；单指按压会把 xterm 的隐藏输入框移到手指下，系统粘贴菜单即可使用；粘贴过的密码也不会留在输入框里。
-- 技能开关只允许修改资源加载器为当前会话目录加载出的技能文件，因此从任意目录链接进来的技能都能开关；只读的技能文件返回 `409` 与 `read_only`，面板会用当前语言提示。
+- 触屏终端粘贴：竖屏扩展按键增加两行高的 PASTE 键读取剪贴板；单指按压会把终端的隐藏输入框移到手指下，系统粘贴菜单即可使用；粘贴过的密码也不会留在输入框里。
+- 技能开关只允许修改资源加载器为当前会话目录加载出的技能文件，因此从任意目录链接进来的技能都能开关；只读的技能文件会用当前语言提示不可写。
 - 事件流断开重连后会补读错过的内容（错过的工具结果、助手消息以及流断开期间已经结束的运行）；在运行结束前发出的会话读取会重新读取，而不是显示运行尚未结束。
-- 设置面板、调试面板和项目信任对话框改为懒加载；顶栏的分区图标与调试错误边界拆到独立模块，首屏不再加载这些面板。
+- 设置面板、调试面板和项目信任对话框只在打开时加载，首屏打开更快。
 
 ## [0.7.1] - 2026-12-14
 
@@ -1063,7 +1050,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.8.0
 [0.7.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.7.1
 [0.7.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.7.0
 [0.6.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.6.0
