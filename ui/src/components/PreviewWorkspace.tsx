@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { useI18n } from "@/hooks/useI18n";
 import {
-  canonicalPreviewUrl,
   extractPreviewUrls,
   previewCandidates,
   rememberPreviewUrls,
@@ -17,7 +16,6 @@ import {
   closePreviewTab,
   newSqlitePreviewTab,
   newWebPreviewTab,
-  openWebPreviewTab,
   setActivePreviewTab,
   updatePreviewTab,
   webPreviewTitle,
@@ -52,8 +50,6 @@ interface Props {
  */
 export function PreviewWorkspace({ root, projectKey, state, active, isMobile, onChange }: Props) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState("");
-  const [error, setError] = useState(false);
   const [candidates, setCandidates] = useState<PreviewCandidate[]>(() => previewCandidates());
 
   useEffect(() => {
@@ -103,24 +99,13 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
     onChange(updatePreviewTab(withHistory, labelled.id, () => labelled));
   }, [onChange, state]);
 
-  // The empty state's list is what discovery found, newest first, plus the last
+  // The blank web tab lists what discovery found, newest first, then the last
   // targets this project opened (the dev server may be down right now).
   const suggestions = useMemo(() => {
     const found = [...candidates].reverse().map((candidate) => candidate.url);
     const recent = [...(state?.history ?? [])].reverse();
     return [...new Set([...found, ...recent])].slice(0, MAX_PREVIEW_HISTORY);
   }, [candidates, state?.history]);
-
-  const open = useCallback((raw: string) => {
-    if (!state) return;
-    if (!canonicalPreviewUrl(raw)) {
-      setError(true);
-      return;
-    }
-    setError(false);
-    setDraft("");
-    onChange(openWebPreviewTab(state, raw));
-  }, [onChange, state]);
 
   if (!projectKey || !state) {
     return <div className="preview-empty">{t("workspace.selectProject")}</div>;
@@ -132,70 +117,34 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
         <div className="preview-empty">
           <p className="preview-empty-title">{t("preview.empty.title")}</p>
           <p className="preview-empty-hint">{t("preview.empty.hint")}</p>
-          {/* Two parallel ways in, named after the `+` menu's kinds: a web page
-              to open and a SQLite file to browse. Stacked mismatched controls
-              made the URL field read like a search box. */}
+          {/* Two parallel ways in, named after the `+` menu's kinds, and each
+              card is the button: a web tab opens empty and offers the detected
+              addresses, a SQLite tab opens its own file picker. No typing is
+              needed to start either. */}
           <div className="preview-empty-cards">
-            <section className="preview-empty-card">
-              <p className="preview-empty-card-title">
+            <button
+              type="button"
+              className="preview-empty-card"
+              onClick={() => onChange(newWebPreviewTab(state))}
+            >
+              <span className="preview-empty-card-title">
                 <PreviewKindIcon kind="web" size={14} />
                 {t("preview.newWebTab")}
-              </p>
-              <form
-                className="preview-empty-open"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  open(draft);
-                }}
-              >
-                <input
-                  className="preview-url"
-                  type="text"
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label={t("preview.url")}
-                  placeholder="http://localhost:5173/"
-                  aria-invalid={error ? "true" : undefined}
-                  data-invalid={error ? "true" : undefined}
-                  title={error ? t("preview.invalidUrl") : undefined}
-                  value={draft}
-                  onChange={(event) => { setDraft(event.target.value); setError(false); }}
-                />
-                <button type="submit" className="preview-open" disabled={!draft.trim()}>
-                  {t("preview.go")}
-                </button>
-              </form>
-            </section>
-            <section className="preview-empty-card">
-              <p className="preview-empty-card-title">
+              </span>
+              <span className="preview-empty-card-hint">{t("preview.empty.webHint")}</span>
+            </button>
+            <button
+              type="button"
+              className="preview-empty-card"
+              onClick={() => onChange(newSqlitePreviewTab(state))}
+            >
+              <span className="preview-empty-card-title">
                 <PreviewKindIcon kind="sqlite" size={14} />
                 {t("preview.newSqliteTab")}
-              </p>
-              <button
-                type="button"
-                className="preview-open preview-empty-sqlite"
-                onClick={() => onChange(newSqlitePreviewTab(state))}
-              >
-                {t("preview.empty.sqliteAction")}
-              </button>
-            </section>
+              </span>
+              <span className="preview-empty-card-hint">{t("preview.empty.sqliteHint")}</span>
+            </button>
           </div>
-          {suggestions.length > 0 && (
-            <div className="preview-suggestions">
-              <p className="preview-suggestions-title">{t("preview.detected")}</p>
-              {suggestions.map((candidate) => (
-                <button
-                  key={candidate}
-                  type="button"
-                  className="preview-suggestion"
-                  onClick={() => onChange(openWebPreviewTab(state, candidate))}
-                >
-                  {candidate}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     );
@@ -226,6 +175,7 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
                 root={state.root}
                 tab={tab}
                 isMobile={isMobile}
+                suggestions={suggestions}
                 onChange={updateWebTab}
               />
             ) : tab.kind === "sqlite" ? (

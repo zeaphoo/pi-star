@@ -19,6 +19,8 @@ interface Props {
   root: string;
   tab: WebPreviewTab;
   isMobile: boolean;
+  /** Detected and recent addresses, offered while the tab has no URL yet. */
+  suggestions: string[];
   onChange: (next: WebPreviewTab) => void;
 }
 
@@ -111,7 +113,7 @@ function GlobeIcon() {
  * The view stays mounted while another tab is showing (the workspace hides it),
  * so switching tabs does not reload the page and lose its state.
  */
-export function WebPreviewTabView({ root, tab, isMobile, onChange }: Props) {
+export function WebPreviewTabView({ root, tab, isMobile, suggestions, onChange }: Props) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(tab.url);
   const [error, setError] = useState(false);
@@ -381,6 +383,21 @@ export function WebPreviewTabView({ root, tab, isMobile, onChange }: Props) {
           <span className="preview-empty-icon"><GlobeIcon /></span>
           <p className="preview-empty-title">{t("preview.tab.empty.title")}</p>
           <p className="preview-empty-hint">{t("preview.tab.empty.hint")}</p>
+          {suggestions.length > 0 && (
+            <div className="preview-suggestions">
+              <p className="preview-suggestions-title">{t("preview.detected")}</p>
+              {suggestions.map((candidate) => (
+                <button
+                  key={candidate}
+                  type="button"
+                  className="preview-suggestion"
+                  onClick={() => open(candidate)}
+                >
+                  {candidate}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

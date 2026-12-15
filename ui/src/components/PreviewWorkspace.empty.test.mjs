@@ -19,25 +19,28 @@ function render() {
   })));
 }
 
-/** The markup of one `.preview-empty-card` section. */
+/** The markup of one `.preview-empty-card` button. */
 function card(html, title) {
-  const cards = html.match(/<section class="preview-empty-card">[\s\S]*?<\/section>/g) ?? [];
-  const found = cards.find((entry) => entry.includes(`>${title}</p>`));
+  const cards = html.match(/<button[^>]*class="preview-empty-card"[^>]*>[\s\S]*?<\/button>/g) ?? [];
+  const found = cards.find((entry) => entry.includes(`>${title}</span>`));
   assert.ok(found, `no card titled ${title}`);
   return found;
 }
 
-test("the empty state offers web and SQLite as two parallel cards", () => {
+test("the empty state offers web and SQLite as two parallel clickable cards", () => {
   const html = render();
   assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 2);
-  // Both cards are the `+` menu's kinds, named the same way, side by side in
-  // one grid — not a URL field with a stray button under it.
+  // The whole empty state is just those two buttons: no URL field to fill and
+  // no third button hiding under it.
+  assert.equal((html.match(/<button/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /preview-url/);
+  assert.doesNotMatch(html, /preview-suggestions/);
+  // Both cards are the `+` menu's kinds, named the same way.
   const web = card(html, "Web preview");
   const sqlite = card(html, "SQLite database");
-  assert.match(web, /<input[^>]*class="preview-url"/);
-  assert.match(web, /<button type="submit" class="preview-open"[^>]*>Open<\/button>/);
+  assert.match(web, /class="preview-empty-card-hint"/);
   assert.doesNotMatch(web, /SQLite/);
-  assert.match(sqlite, /class="preview-open preview-empty-sqlite"[^>]*>Browse SQLite databases<\/button>/);
+  assert.match(sqlite, /class="preview-empty-card-hint"/);
   assert.doesNotMatch(sqlite, /preview-url/);
   // The old stacked globe icon is gone: the cards carry the kind icons.
   assert.doesNotMatch(html, /preview-empty-icon/);

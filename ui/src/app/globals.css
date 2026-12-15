@@ -5797,21 +5797,36 @@ span.token.table {
   text-align: left;
 }
 
+/* Each card is the button: no field to fill before a tab exists. */
 .preview-empty-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.preview-empty-card:hover {
+  background: var(--bg-hover);
+}
+
+.preview-empty-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .preview-empty-card-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0;
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
@@ -5821,21 +5836,10 @@ span.token.table {
   color: var(--text-muted);
 }
 
-.preview-empty-open {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin-top: auto;
-}
-
-.preview-empty-open .preview-url {
-  flex: 1;
-}
-
-.preview-empty-sqlite {
-  width: 100%;
-  margin-top: auto;
+.preview-empty-card-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* The `+` menu: the kinds a preview tab can have. A popover in the strip's own
