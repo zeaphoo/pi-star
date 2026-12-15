@@ -122,6 +122,18 @@ export function ForkIcon(props: SidebarIconProps) {
   );
 }
 
+/** The Code view in a frame: an artifact's "Open in Code" action. */
+export function CodeViewIcon(props: SidebarIconProps) {
+  return (
+    <SidebarIcon {...props}>
+      <rect x="3" y="4" width="18" height="14" rx="2" />
+      <path d="m9 9-2 2 2 2" />
+      <path d="m15 9 2 2-2 2" />
+      <path d="M9 21h6" />
+    </SidebarIcon>
+  );
+}
+
 export function TrashIcon(props: SidebarIconProps) {
   return (
     <SidebarIcon {...props}>

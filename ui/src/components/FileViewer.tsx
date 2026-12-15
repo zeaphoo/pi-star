@@ -22,6 +22,7 @@ import { DiffOptionsMenu } from "./DiffOptionsMenu";
 import { DiffFileBody } from "./GitDiffView";
 import { FoldGlyph } from "./DiffFoldGlyph";
 import { ImageDiff } from "./GitWorkspace";
+import { CodeViewIcon } from "./SidebarIcons";
 import {
   DOCX_PREVIEW_MAX_BYTES,
   HTML_PREVIEW_MAX_BYTES,
@@ -78,6 +79,8 @@ interface Props {
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   /** Insert this file's relative path into the chat input (@ mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
+  /** Switch to the main Code view with this file open (the artifacts pane). */
+  onOpenInCode?: () => void;
   /** Bumped by the code view's refresh action; re-reads the file in place. */
   refreshKey?: number;
   gitRefreshKey?: number;
@@ -338,6 +341,22 @@ function getFileApiUrl(
   return `/api/files/${encoded}?${searchParams.toString()}`;
 }
 
+function OpenInCodeButton({ onOpenInCode }: { onOpenInCode?: () => void }) {
+  const { t } = useI18n();
+  if (!onOpenInCode) return null;
+  return (
+    <button
+      type="button"
+      onClick={onOpenInCode}
+      title={t("artifacts.openInCode")}
+      aria-label={t("artifacts.openInCode")}
+      className="file-viewer-icon-button"
+    >
+      <CodeViewIcon size={14} />
+    </button>
+  );
+}
+
 function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceSessionId?: string | null }) {
   const { t } = useI18n();
   return (
@@ -487,7 +506,7 @@ function CheckpointImageViewer({
   );
 }
 
-function ImageViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled = true }: Props) {
+function ImageViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled = true, onOpenInCode }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [bust, setBust] = useState(0);
@@ -609,6 +628,7 @@ function ImageViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled 
           />
           {watching ? "live" : "static"}
         </span>
+        <OpenInCodeButton onOpenInCode={onOpenInCode} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
       </div>
       <div
@@ -659,7 +679,7 @@ function formatDuration(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-function AudioViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled = true }: Props) {
+function AudioViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled = true, onOpenInCode }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [bust, setBust] = useState(0);
@@ -779,6 +799,7 @@ function AudioViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled 
           />
           {watching ? "live" : "static"}
         </span>
+        <OpenInCodeButton onOpenInCode={onOpenInCode} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
       </div>
       <div
@@ -812,7 +833,7 @@ function AudioViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled 
   );
 }
 
-function VideoViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled = true }: Props) {
+function VideoViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled = true, onOpenInCode }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [bust, setBust] = useState(0);
@@ -932,6 +953,7 @@ function VideoViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled 
           />
           {watching ? "live" : "static"}
         </span>
+        <OpenInCodeButton onOpenInCode={onOpenInCode} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
       </div>
       <div
@@ -967,7 +989,7 @@ function VideoViewer({ filePath, cwd, sourceSessionId, refreshKey, watchEnabled 
   );
 }
 
-function DocumentViewer({ filePath, cwd, sourceSessionId, refreshKey, initialPage, watchEnabled = true }: Props) {
+function DocumentViewer({ filePath, cwd, sourceSessionId, refreshKey, initialPage, watchEnabled = true, onOpenInCode }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [bust, setBust] = useState(0);
@@ -1103,6 +1125,7 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, refreshKey, initialPag
         </span>
         <span style={{ marginLeft: "auto" }}>{ext === "docx" ? "docx preview" : "pdf"}</span>
         {size != null && <span>{formatSize(size)}</span>}
+        <OpenInCodeButton onOpenInCode={onOpenInCode} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
         <span
           title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
@@ -1148,6 +1171,7 @@ export function FileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  onOpenInCode,
   refreshKey,
   gitRefreshKey,
   initialDisplayMode,
@@ -1166,16 +1190,16 @@ export function FileViewer({
     if (diffSource) {
       return <CheckpointImageViewer filePath={filePath} diffSource={diffSource} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} />;
     }
-    return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} watchEnabled={watchEnabled} />;
+    return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} watchEnabled={watchEnabled} onOpenInCode={onOpenInCode} />;
   }
   if (isAudioPath(filePath)) {
-    return <AudioViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} watchEnabled={watchEnabled} />;
+    return <AudioViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} watchEnabled={watchEnabled} onOpenInCode={onOpenInCode} />;
   }
   if (isVideoPath(filePath)) {
-    return <VideoViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} watchEnabled={watchEnabled} />;
+    return <VideoViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} watchEnabled={watchEnabled} onOpenInCode={onOpenInCode} />;
   }
   if (isDocumentPreviewPath(filePath)) {
-    return <DocumentViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} initialPage={initialPage} watchEnabled={watchEnabled} />;
+    return <DocumentViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} initialPage={initialPage} watchEnabled={watchEnabled} onOpenInCode={onOpenInCode} />;
   }
   return (
     <TextFileViewer
@@ -1186,6 +1210,7 @@ export function FileViewer({
       onOpenFile={onOpenFile}
       onMentionLines={onMentionLines}
       onAtMention={onAtMention}
+      onOpenInCode={onOpenInCode}
       refreshKey={refreshKey}
       gitRefreshKey={gitRefreshKey}
       initialDisplayMode={initialDisplayMode}
@@ -1205,6 +1230,7 @@ function TextFileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  onOpenInCode,
   refreshKey,
   gitRefreshKey,
   initialDisplayMode,
@@ -2127,6 +2153,7 @@ function TextFileViewer({
             )}
           </div>
 
+          {!isDeletedDiff && <OpenInCodeButton onOpenInCode={onOpenInCode} />}
           {!isDeletedDiff && <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />}
         </div>
       </div>

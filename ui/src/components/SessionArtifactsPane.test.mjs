@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
+
+const source = await readFile(new URL("./SessionArtifactsPane.tsx", import.meta.url), "utf8");
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
 const React = await jiti.import("react");
@@ -65,6 +68,24 @@ test("the open file tab replaces the list and can go back to it", () => {
   assert.doesNotMatch(html, /class="artifacts-home is-active"/);
   assert.match(html, /role="tab"/);
   assert.match(html, />a\.ts</);
+});
+
+test("crowded artifact tabs scroll, and Open in Code lives in the viewer toolbar", () => {
+  const html = render({
+    pane: {
+      tabs: [{ id: "file:/work/app/src/a.ts", filePath: "/work/app/src/a.ts", label: "a.ts", sourceSessionId: "s1" }],
+      activeTabId: "file:/work/app/src/a.ts",
+    },
+  });
+  // TabBar's chevrons and scroll shell: many open artifacts stay reachable.
+  assert.match(html, /class="tabbar-scroll-shell"/);
+  assert.match(html, /aria-label="Scroll tabs left"/);
+  assert.match(html, /aria-label="Scroll tabs right"/);
+  // The pane header only keeps Close; Open in Code moved into the file viewer.
+  assert.equal(html.match(/class="artifacts-header-button"/g)?.length, 1);
+  assert.match(source, /<TabBar[\s\S]{0,400}scrollControls/);
+  assert.match(source, /<FileViewer[\s\S]{0,1600}onOpenInCode=\{tab\.filePath/);
+  assert.doesNotMatch(source, /artifacts-header-button[\s\S]{0,200}onOpenInCode/);
 });
 
 test("a missing artifact is marked deleted and cannot be opened", () => {

@@ -15,6 +15,9 @@
   Ctrl/Cmd-click and middle-click on a session link keep the browser's own new-window behaviour.
 - **Commit line totals in the file list header** — History now repeats a commit's or selected
   range's `+n -n` totals at the right of its “changed files” header, matching the summary above.
+- **Crowded artifacts tabs stay reachable** — the artifacts tab strip now scrolls with chevrons,
+  the wheel and active-tab auto-scroll when tabs overflow. “Open in Code” moved from the pane header
+  into the file viewer toolbar with a code-window icon, so it no longer reads as a tab control.
 
 ### 中文
 
@@ -24,6 +27,9 @@
   为主，会话在当前窗口打开；会话链接上的 Ctrl/Cmd 点击和中键仍保留浏览器自身的新窗口行为。
 - **提交文件列表显示行数汇总**：历史视图中，提交或所选提交范围的文件列表标题右侧也会显示
   与上方一致的 `+n -n` 行数汇总。
+- **产出物标签页拥挤时仍可切换**：产出物标签栏在溢出时提供左右滚动按钮、滚轮横向滚动和当前
+  标签自动滚入视野。“在代码视图中打开”从面板标题栏移到文件查看器工具栏，并换成代码窗口
+  图标，避免被误认为标签控制。
 
 ## [0.8.0] - 2026-12-15
 

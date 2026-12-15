@@ -81,6 +81,12 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
   );
 });
 
+test("Open in Code is a file viewer toolbar action, with a code-window icon", () => {
+  assert.match(source, /function OpenInCodeButton/);
+  assert.match(source, /<CodeViewIcon size=\{14\} \/>/);
+  assert.match(source, /<OpenInCodeButton onOpenInCode=\{onOpenInCode\} \/>/);
+});
+
 test("the file viewer's diff is the Git panel's diff, with the runs its rows open", () => {
   const diffView = source.slice(source.indexOf("function DiffView"), source.indexOf("function CheckpointImageViewer"));
   assert.notEqual(source.indexOf("function DiffView"), -1);

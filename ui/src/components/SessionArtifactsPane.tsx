@@ -12,6 +12,7 @@ import type { FileLinkTarget } from "@/lib/file-links";
 import type { SessionArtifact } from "@/lib/session-artifacts";
 import { FileViewer } from "./FileViewer";
 import { FileIcon } from "./FileIcons";
+import { CodeViewIcon } from "./SidebarIcons";
 import { TabBar, type Tab } from "./TabBar";
 
 export interface ArtifactPaneState {
@@ -62,15 +63,6 @@ export function ArtifactsIcon({ size = 16, open = false }: { size?: number; open
       <path d="M12 22V12" />
       <polyline points="3.29 7 12 12 20.71 7" />
       <path d="m7.5 4.27 9 5.15" />
-    </svg>
-  );
-}
-
-function CodeIcon({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m8 6-6 6 6 6" />
-      <path d="m16 6 6 6-6 6" />
     </svg>
   );
 }
@@ -196,21 +188,11 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
               activeTabId={pane.activeTabId ?? ""}
               onSelectTab={(id) => onChange({ ...pane, activeTabId: id })}
               onCloseTab={closeTab}
+              scrollControls
             />
           </div>
         )}
         <span className="artifacts-header-spacer" />
-        {activeTab && (
-          <button
-            type="button"
-            className="artifacts-header-button"
-            onClick={() => onOpenInCode(activeTab.filePath)}
-            title={t("artifacts.openInCode")}
-            aria-label={t("artifacts.openInCode")}
-          >
-            <CodeIcon size={15} />
-          </button>
-        )}
         <button
           type="button"
           className="artifacts-header-button"
@@ -270,7 +252,7 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
                   title={deleted ? t("artifacts.deletedHint") : t("artifacts.openInCode")}
                   aria-label={`${t("artifacts.openInCode")}: ${artifact.relativePath}`}
                 >
-                  <CodeIcon />
+                  <CodeViewIcon />
                 </button>
                 <button
                   type="button"
@@ -297,6 +279,7 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
                 cwd={cwd ?? undefined}
                 sourceSessionId={tab.sourceSessionId ?? sessionId}
                 diffSource={tab.diffSource}
+                onOpenInCode={tab.filePath ? () => onOpenInCode(tab.filePath ?? "") : undefined}
                 initialDisplayMode={tab.initialDisplayMode}
                 initialPage={tab.page}
                 initialLines={tab.lines}

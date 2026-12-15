@@ -9,6 +9,11 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   view. The path is normalized with `normalizeFilePathSlashes()` first: a Windows
   drive or UNC path becomes `/`-separated, POSIX paths are left alone (there a
   backslash is a file name).
+- The artifacts pane's tab strip uses `TabBar`'s scroll controls once the tabs
+  overflow, so a crowded session still reaches every open file. “Open in Code” is
+  a file viewer toolbar action (also on artifact list rows), not a pane-header
+  control: its code-window icon sits with the file's other actions instead of
+  beside the tabs and Close button.
 - Why it matters: the changed-files list opens the server's `C:\p\a.ts` while the
   tree, chat links and the API encode `C:/p/a.ts`. Two spellings meant two tabs of
   one file, a move in the tree (which writes the tree's spelling) missed the tab,
