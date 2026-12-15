@@ -5481,6 +5481,9 @@ span.token.table {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  /* Cards plus a suggestion list can outgrow a short window; plain centering
+     would push the title above the scrollport where it cannot be reached. */
+  justify-content: safe center;
   gap: 8px;
   min-height: 0;
   padding: 32px 24px;
@@ -5513,7 +5516,7 @@ span.token.table {
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
-  width: min(460px, 100%);
+  width: min(620px, 100%);
   margin-top: 12px;
 }
 
@@ -5783,16 +5786,56 @@ span.token.table {
   width: 100%;
 }
 
+/* The empty state's two ways in — a web page to open, a SQLite file to
+   browse — as two parallel cards named after the `+` menu's kinds. */
+.preview-empty-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  width: min(620px, 100%);
+  margin-top: 12px;
+  text-align: left;
+}
+
+.preview-empty-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.preview-empty-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.preview-empty-card-title svg {
+  color: var(--text-muted);
+}
+
 .preview-empty-open {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: min(460px, 100%);
-  margin-top: 12px;
+  width: 100%;
+  margin-top: auto;
 }
 
 .preview-empty-open .preview-url {
   flex: 1;
+}
+
+.preview-empty-sqlite {
+  width: 100%;
+  margin-top: auto;
 }
 
 /* The `+` menu: the kinds a preview tab can have. A popover in the strip's own
@@ -6943,24 +6986,3 @@ span.token.table {
   font-family: var(--font-mono);
 }
 
-.preview-empty-secondary {
-  height: 26px;
-  margin-top: 2px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg-panel);
-  color: var(--text-muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.preview-empty-secondary:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.preview-empty-secondary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-}

@@ -26,7 +26,7 @@ import {
   type WebPreviewTab,
 } from "@/lib/preview-workspace";
 import { SqlitePreviewTabView } from "./SqlitePreviewTabView";
-import { PreviewTabStrip } from "./PreviewTabStrip";
+import { PreviewKindIcon, PreviewTabStrip } from "./PreviewTabStrip";
 import { WebPreviewTabView } from "./WebPreviewTabView";
 
 interface Props {
@@ -36,16 +36,6 @@ interface Props {
   active: boolean;
   isMobile: boolean;
   onChange: (next: PreviewWorkspaceState) => void;
-}
-
-function GlobeIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3 12h18" />
-      <path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18" />
-    </svg>
-  );
 }
 
 /**
@@ -140,41 +130,57 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
     return (
       <div className="preview-workspace">
         <div className="preview-empty">
-          <span className="preview-empty-icon"><GlobeIcon /></span>
           <p className="preview-empty-title">{t("preview.empty.title")}</p>
           <p className="preview-empty-hint">{t("preview.empty.hint")}</p>
-          <form
-            className="preview-empty-open"
-            onSubmit={(event) => {
-              event.preventDefault();
-              open(draft);
-            }}
-          >
-            <input
-              className="preview-url"
-              type="text"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label={t("preview.url")}
-              placeholder="http://localhost:5173/"
-              aria-invalid={error ? "true" : undefined}
-              data-invalid={error ? "true" : undefined}
-              title={error ? t("preview.invalidUrl") : undefined}
-              value={draft}
-              onChange={(event) => { setDraft(event.target.value); setError(false); }}
-            />
-            <button type="submit" className="preview-open" disabled={!draft.trim()}>
-              {t("preview.go")}
-            </button>
-          </form>
-          <button
-            type="button"
-            className="preview-empty-secondary"
-            onClick={() => onChange(newSqlitePreviewTab(state))}
-          >
-            {t("preview.newSqliteTab")}
-          </button>
+          {/* Two parallel ways in, named after the `+` menu's kinds: a web page
+              to open and a SQLite file to browse. Stacked mismatched controls
+              made the URL field read like a search box. */}
+          <div className="preview-empty-cards">
+            <section className="preview-empty-card">
+              <p className="preview-empty-card-title">
+                <PreviewKindIcon kind="web" size={14} />
+                {t("preview.newWebTab")}
+              </p>
+              <form
+                className="preview-empty-open"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  open(draft);
+                }}
+              >
+                <input
+                  className="preview-url"
+                  type="text"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label={t("preview.url")}
+                  placeholder="http://localhost:5173/"
+                  aria-invalid={error ? "true" : undefined}
+                  data-invalid={error ? "true" : undefined}
+                  title={error ? t("preview.invalidUrl") : undefined}
+                  value={draft}
+                  onChange={(event) => { setDraft(event.target.value); setError(false); }}
+                />
+                <button type="submit" className="preview-open" disabled={!draft.trim()}>
+                  {t("preview.go")}
+                </button>
+              </form>
+            </section>
+            <section className="preview-empty-card">
+              <p className="preview-empty-card-title">
+                <PreviewKindIcon kind="sqlite" size={14} />
+                {t("preview.newSqliteTab")}
+              </p>
+              <button
+                type="button"
+                className="preview-open preview-empty-sqlite"
+                onClick={() => onChange(newSqlitePreviewTab(state))}
+              >
+                {t("preview.empty.sqliteAction")}
+              </button>
+            </section>
+          </div>
           {suggestions.length > 0 && (
             <div className="preview-suggestions">
               <p className="preview-suggestions-title">{t("preview.detected")}</p>

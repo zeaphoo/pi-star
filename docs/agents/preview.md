@@ -21,7 +21,9 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   32 and dies with the process.
 - Opening a URL that is already open in a tab focuses that tab; only the `+`
   menu ("Web preview" / "SQLite database") makes a second one. With no tabs, the
-  empty state has its own URL field, the discovered targets and a SQLite button.
+  empty state shows the same two kinds as parallel cards (a URL field under
+  "Web preview", a "Browse SQLite databases" button), then the discovered
+  targets; the URL field lives inside its card so it does not read as search.
 - The `+` follows the last tab (the tab list is shrink-to-fit, not `flex: 1`),
   so it stays next to what it adds; once the tabs outgrow the strip the list
   scrolls and the `+` rests at the right edge. Its menu is `position: fixed`,
