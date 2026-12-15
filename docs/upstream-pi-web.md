@@ -21,8 +21,8 @@ only records what was borrowed, adapted or deliberately not adopted.
   `side-tab-state.ts`, `side-chat-client.ts`, `favicon-badge.ts`, `html-sandbox-polyfill.ts`,
   `panel-tab-order.ts`, and removes `SubagentViewer.tsx`, `subagent-viewer-state.ts`.
 - 0.15 also bumps the dependency from pi 1.4.0 to **pi 1.5.0** (Next 16.3.8 → 16.4.4, irrelevant to
-  pi-star). pi-star now packages **pi 1.9.1** (`packaging/pi-runtime.json`); see the
-  "pi 1.8.0 → 1.9.1" and "pi 1.5.0 → 1.6.0" sections at the end.
+  pi-star). pi-star now packages **pi 1.10.0** (`packaging/pi-runtime.json`); see the
+  "pi 1.9.1 → 1.10.0", "pi 1.8.0 → 1.9.1" and "pi 1.5.0 → 1.6.0" sections at the end.
 - How this was verified: copy the sync script to a temporary directory, point `PI_WEB_DIR` at
   worktrees of `v0.13.0` / `v0.15.0`, run it against each, then `diff -rq`. The conclusion does not
   depend on upstream git history.
@@ -297,6 +297,38 @@ Key implementation points for pi-star:
 - **`lib/extension-ui-theme.ts` server half**: requires executing pi's TS extensions in-process;
   pi-star's `docs/status.md` already lists "Node/TS extension execution" as a runtime boundary. The
   client palette (A.11) can land first.
+
+## pi 1.9.1 → 1.10.0 (done)
+
+pi-web 0.22.2 depends on pi 1.10.0; pi-star now packages **pi 1.10.0** too (the pins file changed and
+the model catalog was regenerated: 43 providers, 1693 chat models, −10 from 1.9.1).
+
+What was checked against the staged 1.10.0 runtime:
+
+- RPC: `docs/rpc.md` is byte-identical to 1.9.1, so `crates/pi-star/src/pi_rpc.rs` needed no change; a
+  spawned `pi --mode rpc` session answers `get_state` with the same fields.
+- CLI flags `pi-star` passes (`--mode`, `--session`, `--session-id`, `--tools`, `--name`, `--model`,
+  `--thinking`, `--extension`, `--append-system-prompt`, `--no-skills`, `--no-extensions`, `--no-mcp`)
+  all still exist.
+- Extension API: `agent-extension/` uses none of the breaking `codemode` `reachesTools` surface, and a
+  session with the extension loads without an `extension_error`.
+- `engines.node >= 22.19.0` — the bundled Node 22.20.0 satisfies it.
+
+Version-specific points that touch pi-star:
+
+- 1.10.0 makes a connecting MCP server with codemode/deferred tools a pending namespace
+  (`pi.registerPendingNamespace()`), so codemode scripts wait only for the namespaces they name. QuickPI
+  has no codemode and the RPC engine gets it from pi; pi-star's `agent-extension` registers no pending
+  namespaces, so nothing to wire.
+- The system prompt's `model` section is now rebuilt correctly on model switches for extensions; QuickPI
+  already builds the prompt per run with the current model (`harness_backend::build_system_prompt_with`).
+- A duplicated `AGENTS.md` reached through a symlink (or different casing on Windows) is fixed upstream;
+  QuickPI's own `project_context_files` now dedupes by canonical identity with a test.
+- GPT-6.3 Astra, llama.cpp thinking levels and Qwen Token Plan fixes live in pi-ai; the RPC engine gets
+  them from pi 1.10.0, and QuickPI has no llama.cpp provider, so nothing else to port.
+
+Not covered by this check: an actual streamed model turn, the session export path, and the
+Windows/macOS installers; run those before a release.
 
 ## pi 1.8.0 → 1.9.1 (done)
 

@@ -19,8 +19,8 @@ pi-web 是**参考与移植来源，不是严格意义上的 upstream**：pi-sta
   `side-tab-state.ts`、`side-chat-client.ts`、`favicon-badge.ts`、`html-sandbox-polyfill.ts`、
   `panel-tab-order.ts`，删除 `SubagentViewer.tsx`、`subagent-viewer-state.ts`。
 - 0.15 同时把依赖从 pi 1.4.0 升到 **pi 1.5.0**（Next 16.3.8 → 16.4.4，与 pi-star 无关）。
-  pi-star 现在打包 **pi 1.9.1**（`packaging/pi-runtime.json`），见文末「pi 1.8.0 → 1.9.1」与
-  「pi 1.5.0 → 1.6.0」两节。
+  pi-star 现在打包 **pi 1.10.0**（`packaging/pi-runtime.json`），见文末「pi 1.9.1 → 1.10.0」、
+  「pi 1.8.0 → 1.9.1」与「pi 1.5.0 → 1.6.0」三节。
 - 复核方式：把 sync 脚本复制到临时目录，用 `PI_WEB_DIR` 指向 `v0.13.0` / `v0.15.0` 的
   worktree 各跑一次，再 `diff -rq`。结论不依赖上游 git 历史。
 
@@ -258,6 +258,36 @@ pi-star 落地要点：
   优先用 `pi --export`，会随 pi 升级自动受益；Rust 的简化导出没有这段补丁，无需动作。
 - **`lib/extension-ui-theme.ts` 服务端一半**：需要进程内执行 pi 的 TS 扩展；pi-star 的
   `docs/status.zh-CN.md` 已把「Node/TS 扩展执行」列为运行时边界。客户端配色（A.11）可以先上。
+
+## pi 1.9.1 → 1.10.0（已完成）
+
+pi-web 0.22.2 依赖 pi 1.10.0；pi-star 现在同样打包 **pi 1.10.0**（改了 pins 文件并重新生成模型目录：
+43 个 provider、1693 个对话模型，比 1.9.1 少 10 条）。
+
+对 staged 的 1.10.0 运行时核对过的内容：
+
+- RPC：`docs/rpc.md` 与 1.9.1 完全一致，`crates/pi-star/src/pi_rpc.rs` 无需改动；实际拉起
+  `pi --mode rpc` 会话，`get_state` 返回的字段一致。
+- pi-star 使用的命令行参数（`--mode`、`--session`、`--session-id`、`--tools`、`--name`、`--model`、
+  `--thinking`、`--extension`、`--append-system-prompt`、`--no-skills`、`--no-extensions`、`--no-mcp`）
+  全部仍在。
+- 扩展 API：`agent-extension/` 未使用 `codemode` 的 `reachesTools` 破坏性变更，加载扩展的会话没有
+  `extension_error`。
+- `engines.node >= 22.19.0` — 内置 Node 22.20.0 满足要求。
+
+涉及 pi-star 的版本变化：
+
+- 1.10.0 把正在连接的、带 codemode/deferred 工具的 MCP 服务器当作 pending namespace
+  （`pi.registerPendingNamespace()`），codemode 脚本只等待它点名的 namespace。QuickPI 没有 codemode，
+  RPC 引擎直接得到 pi 的实现；`agent-extension` 不注册 pending namespace，无需接线。
+- 扩展在模型切换后看到的系统提示 `model` 段落已修正；QuickPI 每次运行都用当前模型重新生成提示
+  （`harness_backend::build_system_prompt_with`）。
+- 通过符号链接（或 Windows 不同大小写）重复的 `AGENTS.md` 已在上游修复；QuickPI 的
+  `project_context_files` 也改为按规范化身份去重并补了测试。
+- GPT-6.3 Astra、llama.cpp 思考等级与 Qwen Token Plan 修复都在 pi-ai；RPC 引擎随 pi 1.10.0 获得，
+  QuickPI 没有 llama.cpp provider，无需额外移植。
+
+未覆盖：真实流式模型回合、会话导出路径、Windows/macOS 安装包；发布前需要实际跑一遍。
 
 ## pi 1.8.0 → 1.9.1（已完成）
 

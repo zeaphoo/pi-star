@@ -221,16 +221,23 @@ fn context_file_in(dir: &Path) -> Option<(PathBuf, String)> {
 
 fn project_context_files(config: &Config, cwd: &Path) -> Vec<(PathBuf, String)> {
     let mut files = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    // The same file reached twice through a symlink or different casing (the
+    // agent dir and an ancestor, on Windows) is one context file, not two.
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut is_seen = |seen: &[PathBuf], path: &Path| {
+        seen.iter()
+            .any(|entry| entry == path || crate::project::same_path(entry, path))
+    };
     if let Some(global) = context_file_in(&config.agent_dir) {
-        seen.insert(global.0.clone());
+        seen.push(global.0.clone());
         files.push(global);
     }
     let mut ancestors = Vec::new();
     let mut current = cwd.to_path_buf();
     loop {
         if let Some(file) = context_file_in(&current) {
-            if seen.insert(file.0.clone()) {
+            if !is_seen(&seen, &file.0) {
+                seen.push(file.0.clone());
                 ancestors.insert(0, file);
             }
         }
@@ -602,6 +609,22 @@ mod tests {
         assert!(prompt.contains("<addendum>\nAPPENDED\n</addendum>"));
         assert!(prompt.contains("<project_context>"));
         assert!(prompt.contains("project notes"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_same_agents_file_through_a_symlink_is_not_added_twice() {
+        let temp = tempfile::tempdir().unwrap();
+        let real = temp.path().join("real");
+        let project = real.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(real.join("AGENTS.md"), "shared notes\n").unwrap();
+        let link = temp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let config = Config::new(Some(real), None).unwrap();
+        let files = project_context_files(&config, &link.join("project"));
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(files[0].1, "shared notes\n");
     }
 }
 

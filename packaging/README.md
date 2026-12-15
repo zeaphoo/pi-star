@@ -27,7 +27,7 @@ needed after installing.
 ```json
 {
   "node": "22.20.0",
-  "pi": "1.9.1",
+  "pi": "1.10.0",
   "python": "3.13.18",
   "pythonBuild": "20261210",
   "fd": "10.5.2",
