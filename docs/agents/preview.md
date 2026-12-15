@@ -4,6 +4,15 @@ The preview workspace is where a running app is looked at: a web page framed in
 the window, its console, and the SQLite rows it just wrote. It is one main view
 (`preview`) holding a strip of tabs, each tab a different kind of result.
 
+## Also a right-dock leaf
+
+- The same `PreviewWorkspace` renders as a fourth dock view (`preview`, beside
+  `code`, `diff` and `terminal`). Each dock preview leaf owns its own
+  `PreviewWorkspaceState` in `DockState.preview[leafId]`, with `projectKey` and
+  `root` from the dock context; it is deliberately **not** shared with the main
+  view's project workspace, like the other dock leaves. Closing the leaf clears
+  its state; a stored dock restores it through `sanitizePreviewWorkspace()`.
+
 ## One workspace, mixed tabs
 
 - A preview workspace is stored per project (and checkout), never per session:
@@ -143,4 +152,4 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
 - A visible tab polls `/stat` and shows a reload banner when the file changed on
   disk (another process or the previewed app wrote to it).
 
-Files: `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`
+Files: `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`

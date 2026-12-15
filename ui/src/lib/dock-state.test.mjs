@@ -21,6 +21,7 @@ const {
   resizeDockSplit,
   sanitizeDockState,
   setDockLeafCode,
+  setDockLeafPreview,
   setDockLeafView,
   splitDockLeaf,
 } = await jiti.import("./dock-state.ts");
@@ -259,4 +260,37 @@ test("a stored split with one surviving child collapses into that child", () => 
   assert.equal(state.layout.root.kind, "leaf");
   assert.equal(state.layout.root.view, "diff");
   assert.equal(state.layout.focusedLeafId, "only");
+});
+test("a preview leaf owns its own workspace and restores from storage", () => {
+  const state = addDockView(emptyDockState(), "preview", "row", context);
+  const [leaf] = dockLeaves(state.layout);
+  assert.equal(leaf.view, "preview");
+  const workspace = state.preview[leaf.id];
+  assert.ok(workspace, "the leaf gets its own preview workspace");
+  assert.equal(workspace.projectKey, "/repo");
+  assert.equal(workspace.root, "/repo");
+  assert.deepEqual(workspace.tabs, []);
+
+  const next = setDockLeafPreview(state, leaf.id, {
+    ...workspace,
+    tabs: [{ id: "web:http://localhost:5173/", kind: "web", title: "localhost:5173", url: "http://localhost:5173/", device: "fit", mode: "auto" }],
+    activeTabId: "web:http://localhost:5173/",
+  });
+  assert.equal(next.preview[leaf.id].tabs.length, 1);
+  assert.equal(state.preview[leaf.id].tabs.length, 0, "the input state is untouched");
+  assert.equal(setDockLeafPreview(state, "missing", workspace), state);
+
+  const restored = sanitizeDockState(JSON.parse(JSON.stringify(next)), "/repo");
+  assert.ok(restored);
+  assert.equal(dockLeaves(restored.layout)[0].view, "preview");
+  assert.equal(restored.preview[leaf.id].tabs[0].title, "localhost:5173");
+
+  const cleared = clearDockLeafContent(next, leaf.id);
+  assert.equal(cleared.state.preview[leaf.id], undefined);
+  assert.equal(dockLeaves(cleared.state.layout)[0].view, null);
+
+  const bare = { ...state, preview: {} };
+  const ensured = ensureDockLeafState(bare, context);
+  assert.ok(ensured.preview[leaf.id]);
+  assert.equal(ensureDockLeafState(ensured, context), ensured);
 });

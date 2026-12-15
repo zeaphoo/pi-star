@@ -19,6 +19,11 @@ import {
   type TerminalWorkspaceState,
 } from "./terminal-workspace";
 import {
+  emptyPreviewWorkspace,
+  sanitizePreviewWorkspace,
+  type PreviewWorkspaceState,
+} from "./preview-workspace";
+import {
   collectTreeLeaves,
   countTreeLeaves,
   findTreeNode,
@@ -30,8 +35,8 @@ import {
   type TreeOps,
 } from "./split-tree";
 
-export type DockView = "code" | "diff" | "terminal";
-export const DOCK_VIEWS: readonly DockView[] = ["code", "diff", "terminal"];
+export type DockView = "code" | "diff" | "terminal" | "preview";
+export const DOCK_VIEWS: readonly DockView[] = ["code", "diff", "terminal", "preview"];
 
 export interface DockLeafNode {
   kind: "leaf";
@@ -62,6 +67,8 @@ export interface DockState {
   code: Record<string, CodeWorkspaceState>;
   diff: Record<string, GitWorkspaceState>;
   terminal: Record<string, TerminalWorkspaceState>;
+  /** Each preview leaf is its own workspace, separate from the main view's. */
+  preview: Record<string, PreviewWorkspaceState>;
 }
 
 /** A dock update either replaces the state or applies to the latest one. */
@@ -102,11 +109,11 @@ export const DOCK_TREE_OPS: TreeOps<DockNode> = {
 };
 
 export function isDockView(value: unknown): value is DockView {
-  return value === "code" || value === "diff" || value === "terminal";
+  return value === "code" || value === "diff" || value === "terminal" || value === "preview";
 }
 
 export function emptyDockState(): DockState {
-  return { layout: { root: null, focusedLeafId: null }, code: {}, diff: {}, terminal: {} };
+  return { layout: { root: null, focusedLeafId: null }, code: {}, diff: {}, terminal: {}, preview: {} };
 }
 
 export function dockLeaves(layout: DockLayout): DockLeafNode[] {
@@ -205,12 +212,15 @@ export function clearDockLeafContent(
   delete diff[leafId];
   const terminal = { ...state.terminal };
   delete terminal[leafId];
+  const preview = { ...state.preview };
+  delete preview[leafId];
   return {
     state: {
       layout: { root: mapDockLeafView(state.layout.root, leafId, null), focusedLeafId: leafId },
       code,
       diff,
       terminal,
+      preview,
     },
     killedTerminalIds,
   };
@@ -257,6 +267,9 @@ function withLeafState(state: DockState, leaf: DockLeafNode, context: DockContex
   if (leaf.view === "terminal") {
     return { ...state, terminal: { ...state.terminal, [leaf.id]: emptyTerminalWorkspace(context.projectKey) } };
   }
+  if (leaf.view === "preview") {
+    return { ...state, preview: { ...state.preview, [leaf.id]: emptyPreviewWorkspace(context.projectKey, context.root) } };
+  }
   return state;
 }
 
@@ -285,12 +298,15 @@ export function closeDockLeaf(
   delete remainingDiff[leafId];
   const remainingTerminal = { ...state.terminal };
   delete remainingTerminal[leafId];
+  const remainingPreview = { ...state.preview };
+  delete remainingPreview[leafId];
   return {
     state: {
       layout: { root: result.node, focusedLeafId },
       code: remaining,
       diff: remainingDiff,
       terminal: remainingTerminal,
+      preview: remainingPreview,
     },
     killedTerminalIds,
   };
@@ -323,6 +339,11 @@ export function setDockLeafTerminal(state: DockState, leafId: string, next: Term
   return { ...state, terminal: { ...state.terminal, [leafId]: next } };
 }
 
+export function setDockLeafPreview(state: DockState, leafId: string, next: PreviewWorkspaceState): DockState {
+  if (!state.preview[leafId]) return state;
+  return { ...state, preview: { ...state.preview, [leafId]: next } };
+}
+
 /** Assign a workspace to a leaf whose state is missing (a new project's first show). */
 export function ensureDockLeafState(state: DockState, context: DockContext): DockState {
   let next = state;
@@ -330,6 +351,7 @@ export function ensureDockLeafState(state: DockState, context: DockContext): Doc
     if (leaf.view === "code" && !next.code[leaf.id]) next = withLeafState(next, leaf, context);
     if (leaf.view === "diff" && !next.diff[leaf.id]) next = withLeafState(next, leaf, context);
     if (leaf.view === "terminal" && !next.terminal[leaf.id]) next = withLeafState(next, leaf, context);
+    if (leaf.view === "preview" && !next.preview[leaf.id]) next = withLeafState(next, leaf, context);
   }
   return next;
 }
@@ -399,6 +421,7 @@ export function sanitizeDockState(value: unknown, projectKey: string): DockState
   const code: Record<string, CodeWorkspaceState> = {};
   const diff: Record<string, GitWorkspaceState> = {};
   const terminal: Record<string, TerminalWorkspaceState> = {};
+  const preview: Record<string, PreviewWorkspaceState> = {};
   for (const leaf of leaves) {
     if (leaf.view === null) continue;
     if (leaf.view === "code") {
@@ -407,12 +430,15 @@ export function sanitizeDockState(value: unknown, projectKey: string): DockState
     } else if (leaf.view === "diff") {
       const stored = isRecord(value.diff) ? sanitizeGitWorkspace(value.diff[leaf.id], projectKey) : null;
       if (stored) diff[leaf.id] = stored;
-    } else {
+    } else if (leaf.view === "terminal") {
       const stored = isRecord(value.terminal) ? sanitizeTerminalWorkspace(value.terminal[leaf.id], projectKey) : null;
       if (stored) terminal[leaf.id] = stored;
+    } else {
+      const stored = isRecord(value.preview) ? sanitizePreviewWorkspace(value.preview[leaf.id]) : null;
+      if (stored) preview[leaf.id] = stored;
     }
   }
-  return { layout: { root, focusedLeafId }, code, diff, terminal };
+  return { layout: { root, focusedLeafId }, code, diff, terminal, preview };
 }
 
 export function loadDockStates(): Record<string, DockState> {

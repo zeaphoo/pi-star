@@ -20,6 +20,9 @@
   so root-relative URLs, cookies and the HMR connection keep working. The toolbar shows whether a
   tab is direct or proxied, can pin either mode, offers four device sizes, and opens a console
   drawer with the page's own logs.
+- **Preview in the right dock** — the dock's view picker gains Preview beside Code, Diff and
+  Terminal, so a page or SQLite database can sit beside the chat while the main view keeps its own
+  tabs. Every dock preview leaf owns its own workspace, independent of the main view's.
 - **Read-only SQLite browsing** — the preview lists a project's SQLite files, then shows tables,
   columns, indexes and foreign keys, pages through rows with sorting, and runs read-only queries.
   Writes are refused before they reach SQLite, results are bounded by rows, cell size and time, and
@@ -77,6 +80,9 @@
   fence previews are capped at a Mermaid preview's height. Emoji are never cut in half in titles, previews,
   toasts, branch labels or shortened errors. Relative times round up to the next unit ("1 day ago"), and a
   single conflicting upload says "1 file already exists".
+- Closing the only pane's view in the right dock now removes the pane in one step instead of
+  leaving an empty "New pane" strip above a picker that looked unchanged; closing a pane never hides
+  the dock, which keeps its view picker open.
 - A running tool card stays neutral until its result is final; a truncation notice's Compact context
   button compacts again; the thread's thinking text, queued box, session rows, search results and toasts
   take their own RTL direction.
@@ -101,6 +107,7 @@
 
 - **预览工作区**：主视图新增第六个标签，里面是按项目保存的标签条，把「运行结果」留在窗口里：网页、它自己的控制台，以及只读的 SQLite 数据库。切换标签不会卸载页面；打开一个已经打开的地址会聚焦那个标签，而不是复制一份。`+` 菜单可以新建网页预览或 SQLite 标签；空状态会列出开发服务器已经打印过的地址。
 - **拒绝被嵌入的网页也能预览**：服务端先探测开发服务器，页面禁止被框住时，改由每个目标独立的本地代理提供，各自拥有独立 origin，根相对 URL、cookie 和 HMR 连接都能正常工作。工具栏会显示当前是直连还是代理、可以固定其中一种、提供四种设备尺寸，并能打开页面自己的 console 抽屉。
+- **右侧停靠栏可放预览**：停靠栏的视图选择器在代码、变更、终端之外新增「预览」，可以把网页或 SQLite 数据库放在对话旁边，主视图仍保留自己的标签。每个停靠栏预览叶子拥有独立工作区，不与主视图共享。
 - **只读 SQLite 浏览**：预览会列出项目里的 SQLite 文件，展示表、列、索引和外键，分页浏览并排序，运行只读查询。写语句在到达 SQLite 之前就被拒绝；结果按行数、单元格大小和时间设限，`NULL`、空串和 `0` 在界面上保持可区分。
 - **图片查看器可以缩放和平移**：在对话里点开图片后，可以用鼠标滚轮或触控板双指在指针位置缩放，也可以用工具栏按钮、双击、`+`/`-`/`0` 快捷键和双指捏合。放大后可拖动或用方向键平移，图片不会被拖出窗口边缘，点「适应窗口」或双击即可还原。
 - **更完整的 SQLite 查看器**：预览里的只读 SQLite 标签现在可以筛选对象树、按任意列搜索表格并显示过滤后的总数、每页显示 50–500 行，并在表头标出列类型、主键和外键。点击单元格可查看完整内容（JSON 会自动格式化）并复制；结果可复制为 TSV 或导出 CSV/JSON。结构页会显示 `CREATE` 定义、触发器和可跳转到目标表的外键；查询页换成了带表结构补全的 SQL 编辑器，支持最近查询记录和 `EXPLAIN QUERY PLAN`。
@@ -121,6 +128,7 @@
 **修复**
 
 - Markdown：引用块里的方括号展示公式可渲染，以 `---` 开头的回复保留正文（只有真正的 YAML 映射才算预览元数据），地图标记不再误判为 Windows 路径，SVG 代码块预览高度与 Mermaid 预览一致。标题、预览、提示、分支标签和缩略错误信息不会再把 emoji 截成半个。相对时间会向上取整（「1 天前」），单个冲突上传显示「1 file already exists」。
+- 右侧停靠栏只有一个窗格时，关闭它的视图会直接移除窗格，不再留下一条「新窗格」小横条和看起来没变化的视图选择器；关闭窗格不会收起停靠栏，停靠栏会保持打开并显示视图选择器。
 - 运行中的工具卡片在结果确定前保持中性色；截断提示里的「压缩上下文」按钮可以再次压缩；思考文本、排队消息、会话行、搜索结果和提示条各自按 RTL 方向排版。
 - 工作树只能在仓库或工作树根目录管理，子目录工作区无法扩大文件白名单；工作树目录后缀可通过 `PI_STAR_WORKTREE_BASE_SUFFIX` 配置。移除当前范围未配置的插件返回 404。
 - 触屏终端粘贴：竖屏扩展按键增加两行高的 PASTE 键读取剪贴板；单指按压会把 xterm 的隐藏输入框移到手指下，系统粘贴菜单即可使用；粘贴过的密码也不会留在输入框里。

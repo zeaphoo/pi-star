@@ -6,6 +6,7 @@ import { openStackedDialog } from "@/lib/stacked-dialog";
 import { CodeWorkspace } from "./CodeWorkspace";
 import { GitWorkspace } from "./GitWorkspace";
 import { TerminalWorkspace } from "./TerminalWorkspace";
+import { PreviewWorkspace } from "./PreviewWorkspace";
 import { DockCloseIcon, DockPlusIcon, dockViewIcon } from "./dock-icons";
 import { openCodeFileTab, rewriteCodeWorkspacePaths } from "@/lib/code-workspace";
 import { getFileName } from "@/lib/file-paths";
@@ -15,6 +16,7 @@ import {
   resizeDockSplit,
   setDockLeafCode,
   setDockLeafDiff,
+  setDockLeafPreview,
   setDockLeafTerminal,
   setDockLeafView,
   type DockContext,
@@ -152,6 +154,13 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
       const state = dock.diff[leaf.id];
       return state?.selectedRepoPath ? getFileName(state.selectedRepoPath) || t("dock.diff") : t("dock.diff");
     }
+    if (leaf.view === "preview") {
+      const state = dock.preview[leaf.id];
+      const tab = state?.tabs.find((item) => item.id === state.activeTabId);
+      return tab
+        ? tab.title || t(tab.kind === "sqlite" ? "preview.sqlite.untitled" : "preview.tabUntitled")
+        : t("dock.preview");
+    }
     const state = dock.terminal[leaf.id];
     const tab = state?.tabs.find((item) => item.id === state.activeTabId);
     return tab?.title ?? t("dock.terminal");
@@ -221,7 +230,7 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
                     onClick={() => onChange((current) => setDockLeafView(current, leaf.id, view, context))}
                   >
                     <span className="dock-empty-choice-icon">{dockViewIcon(view, 22)}</span>
-                    <span>{t(view === "code" ? "dock.code" : view === "diff" ? "dock.diff" : "dock.terminal")}</span>
+                    <span>{t(view === "code" ? "dock.code" : view === "diff" ? "dock.diff" : view === "preview" ? "dock.preview" : "dock.terminal")}</span>
                   </button>
                 );
               })}
@@ -260,6 +269,15 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
             active={active}
             isMobile={isMobile}
             onChange={(next) => onChange((current) => setDockLeafDiff(current, leaf.id, next))}
+          />
+        ) : leaf.view === "preview" ? (
+          <PreviewWorkspace
+            root={context.root}
+            projectKey={context.projectKey}
+            state={dock.preview[leaf.id] ?? null}
+            active={active}
+            isMobile={isMobile}
+            onChange={(next) => onChange((current) => setDockLeafPreview(current, leaf.id, next))}
           />
         ) : (
           <TerminalWorkspace

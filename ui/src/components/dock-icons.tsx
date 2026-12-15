@@ -33,9 +33,20 @@ export function DockTerminalIcon({ size = 14 }: { size?: number }) {
   );
 }
 
+export function DockPreviewIcon({ size = 14 }: { size?: number }) {
+  return (
+    <Icon size={size}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18" />
+    </Icon>
+  );
+}
+
 export function dockViewIcon(view: DockView, size = 14) {
   if (view === "code") return <DockCodeIcon size={size} />;
   if (view === "diff") return <DockDiffIcon size={size} />;
+  if (view === "preview") return <DockPreviewIcon size={size} />;
   return <DockTerminalIcon size={size} />;
 }
 

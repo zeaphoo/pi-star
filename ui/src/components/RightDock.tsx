@@ -115,14 +115,20 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
     onChange((current) => focusDockLeaf(current, leafId));
   }, [onChange]);
 
-  const handleCloseLeaf = useCallback((leafId: string) => {
+  const closeLeaf = useCallback((leafId: string) => {
     const result = closeDockLeaf(state, leafId);
     for (const terminalId of result.killedTerminalIds) {
       void fetch(`/api/terminal/${encodeURIComponent(terminalId)}`, { method: "DELETE", keepalive: true })
         .catch(() => { /* the shell may already be gone */ });
     }
+    // Closing a pane never hides the dock: with no panes left it shows the
+    // dock's own view picker, ready for the next view.
     onChange(result.state);
   }, [onChange, state]);
+
+  const handleCloseLeaf = useCallback((leafId: string) => {
+    closeLeaf(leafId);
+  }, [closeLeaf]);
 
   const handleAdd = useCallback((view: DockView) => {
     onChange((current) => addDockView(current, view, "row", context));
@@ -138,13 +144,20 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
   }, [context, onChange]);
 
   const handleClearContent = useCallback((leafId: string) => {
+    // With one pane there is no layout to keep: closing its view removes the
+    // pane in one step, instead of leaving an empty "New pane" strip above a
+    // picker the empty dock already shows. The dock itself stays open.
+    if (leafCount <= 1) {
+      closeLeaf(leafId);
+      return;
+    }
     const result = clearDockLeafContent(state, leafId);
     for (const terminalId of result.killedTerminalIds) {
       void fetch(`/api/terminal/${encodeURIComponent(terminalId)}`, { method: "DELETE", keepalive: true })
         .catch(() => { /* the shell may already be gone */ });
     }
     onChange(result.state);
-  }, [onChange, state]);
+  }, [closeLeaf, leafCount, onChange, state]);
 
   return (
     <div
@@ -269,7 +282,7 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
                   onClick={() => handleAdd(view)}
                 >
                   <span className="dock-empty-choice-icon">{dockViewIcon(view, 22)}</span>
-                  <span>{t(`dock.add${view === "code" ? "Code" : view === "diff" ? "Diff" : "Terminal"}`)}</span>
+                  <span>{t(view === "code" ? "dock.addCode" : view === "diff" ? "dock.addDiff" : view === "preview" ? "dock.addPreview" : "dock.addTerminal")}</span>
                 </button>
               ))}
             </div>

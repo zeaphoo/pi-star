@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { emptyDockState } = await jiti.import("@/lib/dock-state");
+const { addDockView, emptyDockState } = await jiti.import("@/lib/dock-state");
 const { RightDock } = await jiti.import("./RightDock.tsx");
 
 const h = React.createElement;
@@ -40,4 +40,18 @@ test("the dock header names the project the workbench belongs to", () => {
 test("without a project the dock keeps its generic title", () => {
   const html = render({ projectContextNode: null });
   assert.match(html, /class="dock-header-title">Dock</);
+});
+
+test("the dock offers a Preview view with its own workspace", () => {
+  const empty = render();
+  assert.match(empty, /data-dock-add="preview"/);
+  assert.match(empty, /Add Preview view/);
+
+  const state = addDockView(emptyDockState(), "preview", "row", { projectKey: "/work/app", root: "/work/app" });
+  const html = render({ state, active: true });
+  assert.match(html, /data-dock-view="preview"/);
+  assert.match(html, /class="dock-leaf-title"[^>]*>Preview</);
+  // The preview leaf opens on the same two-card empty state as the main view.
+  assert.match(html, /class="preview-empty-cards"/);
+  assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 2);
 });
