@@ -779,7 +779,6 @@ export const koLocale = {
     "sidebar.uiStateFailed": "저장하지 못했습니다: {error}",
     "sidebar.sessionNotFound": "이 세션은 더 이상 존재하지 않습니다",
     "sidebar.fork": "포크",
-    "sidebar.openInNewTab": "새 탭에서 열기",
     "sidebar.forkedToast": "“{title}” 포크됨",
     "sidebar.forkNotFound": "이 세션은 더 이상 존재하지 않습니다",
     "sidebar.forkUnsaved": "아직 저장되지 않은 세션입니다. 먼저 메시지를 보내세요.",

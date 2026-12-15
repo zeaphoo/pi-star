@@ -8,6 +8,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Sidebar menus stay in the current window** — the session and project menus no longer offer
+  “Open in new tab”. pi-star is primarily a local desktop app; sessions open in place, while
+  Ctrl/Cmd-click and middle-click on a session link keep the browser's own new-window behaviour.
+
+### 中文
+
+**变更**
+
+- **侧边栏菜单不再跳转新标签页**：会话与项目组菜单移除“在新标签页打开”。pi-star 以本地桌面应用
+  为主，会话在当前窗口打开；会话链接上的 Ctrl/Cmd 点击和中键仍保留浏览器自身的新窗口行为。
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

@@ -5,7 +5,6 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useState, useCallback,
 import type { SessionInfo } from "@/lib/types";
 import { isHiddenRelation, listSessionFamilies, type SessionFamily } from "@/lib/session-family";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
-import { newSessionDeepLink, sessionDeepLink } from "@/lib/session-links";
 import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import {
@@ -95,7 +94,6 @@ import {
   FolderPlusIcon,
   MoreIcon,
   ForkIcon,
-  OpenInNewTabIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -236,7 +234,6 @@ const ARCHIVED_DELETE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const TOAST_TITLE_MAX = 28;
 
 const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
-  "open-new-tab": "sidebar.openInNewTab",
   pin: "sidebar.pin",
   unpin: "sidebar.unpin",
   rename: "sidebar.rename",
@@ -250,7 +247,6 @@ const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
 
 function sessionActionIcon(id: SessionMenuActionId): ReactNode {
   switch (id) {
-    case "open-new-tab": return <OpenInNewTabIcon />;
     case "pin": return <PinIcon />;
     case "unpin": return <PinOffIcon />;
     case "rename": return <PencilIcon />;
@@ -1607,22 +1603,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     }
   }, [loadSessions, showToast, t]);
 
-  // Open in new tab (the row menu's T): the row's session in a browser tab of
-  // its own, by the same link its title carries. This tab's selection, cwd and
-  // file tabs stay as they are, and nothing is asked of the server here: the
-  // new tab loads the session as a reload would. Synchronous inside the menu's
-  // click or key press, so the browser counts it as the user's and does not
-  // block it as a popup. Its return value says nothing: with noopener the
-  // browser returns null whether the tab opened or not.
-  const openFamilyInNewTab = useCallback((family: SessionFamily) => {
-    if (family.root.transient) return;
-    window.open(sessionDeepLink(family.root.id), "_blank", "noopener,noreferrer");
-  }, []);
-
   const runSessionAction = (id: SessionMenuActionId, row: SessionRow, shiftKey: boolean) => {
     const { family } = row;
     switch (id) {
-      case "open-new-tab": openFamilyInNewTab(family); break;
       case "pin": setFamilyPinned(family, true); break;
       case "unpin": setFamilyPinned(family, false); break;
       case "rename": startRename(family); break;
@@ -1909,12 +1892,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     if (next) setMoreShown((shown) => showLessFamilies(shown, PINNED_MORE_KEY));
   };
 
-  const openProjectInNewTab = (project: SidebarProject) => {
-    const { cwd } = newSessionTargetForProject(project, selectedCwd);
-    // Navigation only, synchronous in the menu action so the browser permits it.
-    window.open(newSessionDeepLink(cwd), "_blank", "noopener,noreferrer");
-  };
-
   // The folder picker starts the session its folder will hold: the header's
   // New menu is where opening (or creating) a project lives now.
   const handleOpenOtherProject = (opener?: HTMLElement | null) => {
@@ -2031,14 +2008,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         onSelect: () => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: !project.pinned }); },
       },
       ...nameItems,
-      {
-        type: "item",
-        id: "open-new-tab",
-        label: t("sidebar.openInNewTab"),
-        icon: <OpenInNewTabIcon />,
-        shortcut: "T",
-        onSelect: () => openProjectInNewTab(project),
-      },
       { type: "separator", id: "separator-layout" },
       {
         type: "item",

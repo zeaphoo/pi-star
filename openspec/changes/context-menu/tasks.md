@@ -12,7 +12,7 @@
       翻转/portal/分组/子菜单/键盘/typeahead/sheet/焦点归还；验证：组件测试覆盖 point/rect、
       四边翻转、Escape、上下键、首字母、点击外部
 - [ ] 1.2 `SidebarMenu.tsx` 改为渲染 `PopupMenu`，菜单条目与外观保持不变；验证：现有侧栏单测
-      与 Playwright `sidebar.mjs`/`project-navigation.mjs` 通过，手工对比菜单截图无差异
+      与 Playwright `sidebar.mjs` 通过，手工对比菜单截图无差异
 
 ## 2. 菜单宿主与注册表（Phase 2）
 
@@ -29,9 +29,9 @@
 
 - [ ] 3.1 会话行右键改用 `useContextMenu()`，保留 `pi-star:session-row-contextmenu` 优先拦截；
       验证：扩展 claim 时内置菜单不出现，未 claim 时在指针处打开
-- [ ] 3.2 菜单项与现有 `SidebarMenu` 行为对齐（打开/新窗口/重命名/置顶/已读/归档/Fork/复制路径/
+- [ ] 3.2 菜单项与现有 `SidebarMenu` 行为对齐（打开/重命名/置顶/已读/归档/Fork/复制路径/
       删除，Shift 跳过确认）；验证：Playwright 覆盖右键、键盘 `Shift+F10`、Escape、删除确认
-- [ ] 3.3 项目组与项目标签、工作区标签迁移到宿主；验证：`project-navigation.mjs` 通过，
+- [ ] 3.3 项目组与项目标签、工作区标签迁移到宿主；验证：侧栏菜单 e2e 通过，
       菜单锚点与翻转与迁移前一致
 
 ## 4. 消息与代码块菜单（Phase 3）

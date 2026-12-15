@@ -18,7 +18,6 @@ import { checkModelSelector } from "./model-selector.mjs";
 import { checkTrace } from "./trace.mjs";
 import { showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
-import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { chromiumOptions, repoRoot, startServer } from "./server.mjs";
 
 const uiRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -154,8 +153,6 @@ try {
     message("trace-reply", "trace-user", "assistant", "E2E trace answer"),
   ]);
 
-  const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
-
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
   await once(probe, "listening");
@@ -195,7 +192,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, APPEND, TRACE, CODE_BACKGROUND, projectNavigation.id].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, APPEND, TRACE, CODE_BACKGROUND].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -591,7 +588,6 @@ try {
       assert.ok(response.ok, `DELETE session ${id} -> ${response.status}`);
     },
   });
-  await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

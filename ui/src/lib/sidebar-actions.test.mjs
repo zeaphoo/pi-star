@@ -23,11 +23,11 @@ function actions(entries) {
   return entries.map((entry) => entry.kind === "separator" ? "-" : `${entry.id}:${entry.shortcut}${entry.disabledReason ? ` (${entry.disabledReason})` : ""}`);
 }
 
-test("a group row offers pin, rename, fork, unread, archive, new tab and delete", () => {
-  assert.deepEqual(actions(sessionMenuEntries("group", idle)), ["pin:P", "rename:R", "fork:F", "mark-unread:U", "archive:A", "open-new-tab:T", "-", "delete:D"]);
+test("a group row offers pin, rename, fork, unread, archive and delete", () => {
+  assert.deepEqual(actions(sessionMenuEntries("group", idle)), ["pin:P", "rename:R", "fork:F", "mark-unread:U", "archive:A", "-", "delete:D"]);
   assert.deepEqual(
     actions(sessionMenuEntries("pinned", { ...idle, unread: true })),
-    ["unpin:P", "rename:R", "fork:F", "mark-read:U", "archive:A", "open-new-tab:T", "-", "delete:D"],
+    ["unpin:P", "rename:R", "fork:F", "mark-read:U", "archive:A", "-", "delete:D"],
   );
 });
 
@@ -41,40 +41,28 @@ test("a running family cannot be archived yet, but can be forked", () => {
   }
 });
 
-test("an archived row offers unarchive, pin (which restores it), rename, fork, new tab and delete", () => {
-  assert.deepEqual(actions(sessionMenuEntries("archive", idle)), ["unarchive:A", "pin:P", "rename:R", "fork:F", "open-new-tab:T", "-", "delete:D"]);
+test("an archived row offers unarchive, pin (which restores it), rename, fork and delete", () => {
+  assert.deepEqual(actions(sessionMenuEntries("archive", idle)), ["unarchive:A", "pin:P", "rename:R", "fork:F", "-", "delete:D"]);
 });
 
-test("every saved session opens in a new tab, enabled, just before Delete and never first; a transient one cannot", () => {
+test("every saved session offers the same actions; a transient one cannot", () => {
   for (const context of ["group", "pinned", "archive"]) {
     for (const status of [idle, { ...idle, running: true }, { ...idle, running: true, awaiting: true }, { ...idle, unread: true }, { ...idle, selected: true }]) {
       const entries = sessionMenuEntries(context, status);
       const label = `${context} ${JSON.stringify(status)}`;
-      // A menu's first item takes focus when it opens: Enter must not leave the tab.
-      assert.notEqual(entries[0].id, "open-new-tab", label);
-      assert.deepEqual(entries.slice(-3), [
-        { kind: "action", id: "open-new-tab", shortcut: "T" },
+      assert.deepEqual(entries.slice(-2), [
         { kind: "separator" },
         { kind: "action", id: "delete", shortcut: "D" },
       ], label);
-      assert.equal(entries.filter((entry) => entry.id === "open-new-tab").length, 1, label);
     }
-    // In the group and pinned views it follows Archive (disabled or not).
+    // In the group and pinned views Archive stays just before the separator (disabled or not).
     if (context !== "archive") {
       for (const running of [false, true]) {
         const entries = sessionMenuEntries(context, { ...idle, running });
-        assert.equal(entries[entries.length - 4].id, "archive");
+        assert.equal(entries[entries.length - 3].id, "archive");
       }
     }
-    const ids = sessionMenuEntries(context, { ...idle, transient: true }).map((entry) => entry.id);
-    assert.ok(!ids.includes("open-new-tab"));
   }
-  for (const locale of [enLocale, zhCNLocale, zhTWLocale]) {
-    assert.equal(typeof locale.messages["sidebar.openInNewTab"], "string", `${locale.id} has the label`);
-  }
-  assert.equal(enLocale.messages["sidebar.openInNewTab"], "Open in new tab");
-  assert.equal(zhCNLocale.messages["sidebar.openInNewTab"], "在新标签页打开");
-  assert.equal(zhTWLocale.messages["sidebar.openInNewTab"], "在新分頁開啟");
 });
 
 test("a transient session offers nothing that needs its file", () => {

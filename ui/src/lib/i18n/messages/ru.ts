@@ -779,7 +779,6 @@ export const ruLocale = {
     "sidebar.uiStateFailed": "Не удалось сохранить: {error}",
     "sidebar.sessionNotFound": "Этот сеанс больше не существует",
     "sidebar.fork": "Создать ветку",
-    "sidebar.openInNewTab": "Открыть в новой вкладке",
     "sidebar.forkedToast": "Создана ветка «{title}»",
     "sidebar.forkNotFound": "Этот сеанс больше не существует",
     "sidebar.forkUnsaved": "Этот сеанс ещё не сохранён. Сначала отправьте сообщение.",

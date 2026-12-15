@@ -1,7 +1,8 @@
 // Issue #1167: a sidebar session opens in a new browser tab (middle-click,
-// Ctrl/Cmd-click, the row menu's "Open in new tab") while a plain click or
-// Enter keeps selecting it in this tab. Desktop Chromium; one browser context,
-// so the tabs share localStorage (workspace memory) as real tabs do.
+// Ctrl/Cmd-click) while a plain click or Enter keeps selecting it in this tab.
+// The row menus do not offer Open in new tab: pi-star is a local desktop app.
+// Desktop Chromium; one browser context, so the tabs share localStorage
+// (workspace memory) as real tabs do.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 
@@ -140,31 +141,29 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     }
     console.log("PASS: Ctrl/Cmd+click and middle-click open the session in a new tab; the original tab keeps its session");
 
-    // The built-in right-click menu offers it and opens the row it was opened on.
+    // The built-in right-click and ⋯ menus manage the session but do not
+    // offer Open in new tab; Delete stays last after the separator.
     await row(page, b.id).click({ button: "right" });
     const menu = page.getByRole("menu", { name: "Session actions" });
     await menu.waitFor();
     const items = (await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.split("\n")[0].trim());
-    // After the actions that manage the session, just before Delete; never first (it would take the focus).
-    assert.deepEqual(items.slice(-2), ["Open in new tab", "Delete…"], `menu items: ${items.join(" | ")}`);
-    assert.equal(items[items.length - 3], "Archive", `menu items: ${items.join(" | ")}`);
-    let tab = await newTab(() => menu.getByRole("menuitem", { name: /^Open in new tab/ }).click());
-    await expectShows(tab, b.id);
-    await expectShows(page, a.id);
-    await tab.close();
-    // ⋯ has the same item; T is its shortcut.
+    assert.equal(items.at(-1), "Delete…", `menu items: ${items.join(" | ")}`);
+    assert.ok(!items.includes("Open in new tab"), `menu items: ${items.join(" | ")}`);
+    await page.keyboard.press("Escape");
     await row(page, b.id).hover();
     await row(page, b.id).getByRole("button", { name: "More actions" }).click();
     await menu.waitFor();
-    tab = await newTab(() => page.keyboard.press("t"));
-    await expectShows(tab, b.id);
-    await expectShows(page, a.id);
-    console.log("PASS: right-click and ⋯ menus open the clicked row's session in a new tab (click and T)");
+    assert.equal(await menu.getByRole("menuitem", { name: /Open in new tab/i }).count(), 0);
+    await page.keyboard.press("Escape");
+    console.log("PASS: right-click and ⋯ menus no longer offer Open in new tab");
 
     // Each tab keeps its own session through a reload, and an explicit
     // ?session= wins over the other tab's memory. The original tab reloads
     // last, so the shared workspace memory names A; the new tab's own memory
     // still brings B back on a bare URL.
+    let tab = await newTab(() => link(page, b.id).click({ modifiers: ["ControlOrMeta"] }));
+    await expectShows(tab, b.id);
+    await expectShows(page, a.id);
     await tab.reload({ waitUntil: "domcontentloaded" });
     await expectShows(tab, b.id);
     await page.reload({ waitUntil: "domcontentloaded" });

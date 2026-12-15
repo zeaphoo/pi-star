@@ -53,19 +53,12 @@ Coverage:
 - Unknown sessions and paths outside the fixture project are rejected.
 - Sidebar sessions open in browser tabs (`session-navigation.mjs`, desktop
   Chromium, one context so tabs share storage): a plain click and Enter
-  select in place without a page load; Ctrl+click, middle-click and the row
-  menu's Open in new tab (right-click, ⋯, T; just before Delete) open the clicked row's session in
-  a new tab while the original keeps its own; both tabs keep their session
-  through reloads; pinned and archived rows link the same way; nothing
-  creates, copies or prompts a session; a missing session's link selects none
-  in a fresh profile; a keyboard Fork puts focus on the copy row's link.
-- Project groups offer Open in new tab (`project-navigation.mjs`, desktop
-  and mobile Chromium): the current linked worktree, another project's root,
-  and a pinned project without sessions open as fresh composers. Reload keeps
-  that destination, not a remembered session. The original tab keeps its
-  session, directory, draft, files and group expansion; + still opens in the
-  same tab, and no session is created, copied, prompted or stopped. An
-  unavailable directory shows the validation error instead of another session.
+  select in place without a page load; Ctrl+click and middle-click open the
+  clicked row's session in a new tab while the original keeps its own; the
+  row menus do not offer Open in new tab; both tabs keep their session through
+  reloads; pinned and archived rows link the same way; nothing creates, copies
+  or prompts a session; a missing session's link selects none in a fresh
+  profile; a keyboard Fork puts focus on the copy row's link.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard
   (visual viewport shrink, pan, a late height with no event) keeps the same
   filter focused and the list in the visible viewport. Native phone keyboards

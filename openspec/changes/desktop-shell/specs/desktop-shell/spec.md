@@ -174,11 +174,6 @@ MUST NOT 在应用内创建 webview。普通浏览器行为不变。
 - **WHEN** 用户在会话中点击“完整历史”
 - **THEN** 桌面壳打开一个新的原生窗口加载 `/api/sessions/<id>/export?inline=1`，主窗口保持不动
 
-#### Scenario: 会话/项目在新窗口打开
-
-- **WHEN** 用户选择“在新标签页打开”会话或项目
-- **THEN** 桌面壳创建一个同源原生窗口加载 `?session=...` 或 `?cwd=...`
-
 #### Scenario: 外部链接
 
 - **WHEN** 页面打开 OAuth、文档或其他非本地 origin 的链接

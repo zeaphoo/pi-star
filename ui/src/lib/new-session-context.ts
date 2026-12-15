@@ -71,7 +71,7 @@ export interface NewSessionMove {
   branch: string | null;
 }
 
-/** The group's + and Open in new tab use the same directory and project identity. */
+/** The group's + and the New menu use the same directory and project identity. */
 export function newSessionTargetForProject(
   project: Pick<SidebarProject, "key" | "root" | "current">,
   selectedCwd: string | null,
