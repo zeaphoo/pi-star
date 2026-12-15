@@ -1172,7 +1172,11 @@ fn model_from_def(def: &ModelDef) -> Model {
 struct NamedProvider {
     id: String,
     models: Vec<Model>,
-    inner: Arc<dyn Provider>,
+    /// One wire implementation per model API. Providers like `opencode-go` mix
+    /// openai-completions, anthropic-messages and openai-responses models under
+    /// a single provider id; dispatching by `model.api` keeps each request on
+    /// the endpoint its base URL actually serves.
+    inners: BTreeMap<String, Arc<dyn Provider>>,
     config: Config,
 }
 
@@ -1190,16 +1194,46 @@ impl Provider for NamedProvider {
         ctx: &pi_star_ai::types::Context,
         opts: &pi_star_ai::provider::SimpleStreamOptions,
     ) -> pi_star_ai::event_stream::AssistantMessageEventStream {
+        let Some(inner) = self.inners.get(model.api.as_str()) else {
+            let (mut producer, stream) =
+                pi_star_ai::event_stream::create_assistant_message_event_stream();
+            let error = pi_star_ai::types::AssistantMessage::terminal(
+                model.api.clone(),
+                &model.provider,
+                &model.id,
+                pi_star_ai::types::StopReason::Error,
+                format!(
+                    "Provider '{}' does not support API '{}'",
+                    self.id,
+                    model.api.as_str()
+                ),
+                0,
+            );
+            let _ = producer
+                .push(pi_star_ai::types::AssistantMessageEvent::Error {
+                    reason: pi_star_ai::types::ErrorReason::Error,
+                    error,
+                })
+                .await;
+            return stream;
+        };
         // Nothing configured now keeps what the provider was opened with.
         let mut opts = opts.clone();
         if let Some(key) = crate::models::provider_api_key(&self.config, &self.id) {
             opts.api_key = Some(key);
         }
-        self.inner.stream_simple(model, ctx, &opts).await
+        inner.stream_simple(model, ctx, &opts).await
     }
 }
 
 fn build_providers(config: &Config, _cwd: &Path) -> Result<Vec<Arc<dyn Provider>>> {
+    Ok(build_named_providers(config)?
+        .into_iter()
+        .map(|provider| provider as Arc<dyn Provider>)
+        .collect())
+}
+
+fn build_named_providers(config: &Config) -> Result<Vec<Arc<NamedProvider>>> {
     let defs = crate::models::model_defs(config)?;
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
@@ -1211,47 +1245,56 @@ fn build_providers(config: &Config, _cwd: &Path) -> Result<Vec<Arc<dyn Provider>
             .or_default()
             .push(def.clone());
     }
-    let mut out: Vec<Arc<dyn Provider>> = Vec::new();
-    for (provider, models) in grouped {
-        // A stored key may be a `$VAR` template or a `!command`; the provider
-        // sends the resolved value, as pi does.
-        let api_key = models
-            .iter()
-            .filter_map(|def| def.api_key.as_deref())
-            .find_map(crate::models::resolve_config_value);
-        let api = models
-            .iter()
-            .find(|def| def.api != "faux")
-            .map(|def| def.api.clone())
-            .unwrap_or_else(|| models[0].api.clone());
-        let model_list = models.iter().map(model_from_def).collect::<Vec<_>>();
-        let inner: Arc<dyn Provider> = match api.as_str() {
-            "anthropic-messages" => Arc::new(AnthropicProvider::with_models_without_env_api_key(
-                api_key,
-                http.clone(),
-                model_list.clone(),
-            )),
-            "openai-completions" => Arc::new(OpenAiCompletionsProvider::with_models(
-                provider.clone(),
-                api_key,
-                http.clone(),
-                model_list.clone(),
-            )),
-            "openai-responses" => Arc::new(OpenAiResponsesProvider::with_models(
-                provider.clone(),
-                api_key,
-                http.clone(),
-                model_list.clone(),
-            )),
-            // Tests and offline harness fixtures can use the faux wire.
-            "faux" => FauxProvider::with_models(FauxScript::new(), model_list.clone())
-                as Arc<dyn Provider>,
-            _ => continue,
-        };
+    let mut out: Vec<Arc<NamedProvider>> = Vec::new();
+    for (provider, provider_defs) in grouped {
+        let mut models = Vec::with_capacity(provider_defs.len());
+        let mut by_api: BTreeMap<String, Vec<ModelDef>> = BTreeMap::new();
+        for def in &provider_defs {
+            models.push(model_from_def(def));
+            by_api
+                .entry(def.api.clone())
+                .or_default()
+                .push(def.clone());
+        }
+        let mut inners: BTreeMap<String, Arc<dyn Provider>> = BTreeMap::new();
+        for (api, api_defs) in by_api {
+            // A stored key may be a `$VAR` template or a `!command`; the
+            // provider sends the resolved value, as pi does.
+            let api_key = api_defs
+                .iter()
+                .filter_map(|def| def.api_key.as_deref())
+                .find_map(crate::models::resolve_config_value);
+            let model_list = api_defs.iter().map(model_from_def).collect::<Vec<_>>();
+            let inner: Arc<dyn Provider> = match api.as_str() {
+                "anthropic-messages" => {
+                    Arc::new(AnthropicProvider::with_models_without_env_api_key(
+                        api_key,
+                        http.clone(),
+                        model_list,
+                    ))
+                }
+                "openai-completions" => Arc::new(OpenAiCompletionsProvider::with_models(
+                    provider.clone(),
+                    api_key,
+                    http.clone(),
+                    model_list,
+                )),
+                "openai-responses" => Arc::new(OpenAiResponsesProvider::with_models(
+                    provider.clone(),
+                    api_key,
+                    http.clone(),
+                    model_list,
+                )),
+                // Tests and offline harness fixtures can use the faux wire.
+                "faux" => FauxProvider::with_models(FauxScript::new(), model_list),
+                _ => continue,
+            };
+            inners.insert(api, inner);
+        }
         out.push(Arc::new(NamedProvider {
             id: provider,
-            models: model_list,
-            inner,
+            models,
+            inners,
             config: config.clone(),
         }));
     }
@@ -2211,6 +2254,35 @@ mod tests {
     use super::*;
     use pi_star_ai::providers::faux::{FauxProvider, FauxScript, FauxStep};
     use pi_star_harness::session::types::{SessionCreateOptions, SessionRepo, SessionStorage};
+
+    #[test]
+    fn provider_models_route_to_their_own_wire_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        std::fs::create_dir_all(&config.agent_dir).unwrap();
+        std::fs::write(
+            config.agent_dir.join("auth.json"),
+            r#"{"mixed":{"type":"api_key","key":"k"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            config.agent_dir.join("models-store.json"),
+            json!({
+                "mixed": {"models": [
+                    {"id":"claude","name":"Claude","api":"anthropic-messages","baseUrl":"https://opencode.ai/inference/go/anthropic","reasoning":false,"input":["text"]},
+                    {"id":"deepseek","name":"DeepSeek","api":"openai-completions","baseUrl":"https://opencode.ai/inference/go/openai/v1","reasoning":false,"input":["text"]}
+                ]}
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let providers = build_named_providers(&config).unwrap();
+        let mixed = providers.iter().find(|p| p.id() == "mixed").unwrap();
+        assert_eq!(mixed.models.len(), 2);
+        assert!(mixed.inners.contains_key("anthropic-messages"));
+        assert!(mixed.inners.contains_key("openai-completions"));
+    }
 
     #[test]
     fn unset_reasoning_default_resolves_to_pis_medium() {

@@ -19,6 +19,49 @@ pub mod openai_responses;
 #[cfg(feature = "providers")]
 mod request;
 
+/// Whether a model's requests go to OpenCode (Zen/Go), which requires the
+/// per-conversation `x-opencode-session` routing header.
+#[cfg(feature = "providers")]
+pub(crate) fn is_opencode_target(model: &crate::model::Model) -> bool {
+    let provider = model.provider.trim().to_ascii_lowercase();
+    if provider == "opencode" || provider == "opencode-go" {
+        return true;
+    }
+    reqwest::Url::parse(&model.base_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| host == "opencode.ai" || host.ends_with(".opencode.ai"))
+}
+
+/// Identity/routing headers OpenCode expects. Mirrors upstream pi's
+/// `withOpenCodeSessionHeader` + identity attribution headers.
+#[cfg(feature = "providers")]
+pub(crate) fn opencode_identity_headers(
+    model: &crate::model::Model,
+    opts: &crate::provider::SimpleStreamOptions,
+) -> Vec<(&'static str, String)> {
+    if !is_opencode_target(model) {
+        return Vec::new();
+    }
+    let mut headers = Vec::new();
+    if let Some(session_id) = opts.session_id.as_deref().filter(|id| !id.is_empty()) {
+        headers.push(("x-opencode-session", session_id.to_string()));
+    }
+    headers.push(("x-opencode-client", "pi".to_string()));
+    headers
+}
+
+#[cfg(feature = "providers")]
+pub(crate) fn insert_header_if_absent(
+    headers: &mut std::collections::BTreeMap<String, String>,
+    name: &str,
+    value: String,
+) {
+    if !headers.keys().any(|key| key.eq_ignore_ascii_case(name)) {
+        headers.insert(name.to_string(), value);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Streaming delta batching (shared policy)
 // ---------------------------------------------------------------------------

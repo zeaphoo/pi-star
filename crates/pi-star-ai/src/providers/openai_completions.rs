@@ -116,6 +116,10 @@ where
         }
     }
     apply_api_key(&mut headers, api_key);
+    // OpenCode rejects requests without its per-conversation routing header.
+    for (name, value) in crate::providers::opencode_identity_headers(model, opts) {
+        crate::providers::insert_header_if_absent(&mut headers, name, value);
+    }
     // Identify rpi on provider requests (native `getPiUserAgent`), unless the
     // caller/model already set a User-Agent.
     crate::http::ensure_user_agent(&mut headers);
@@ -1545,6 +1549,77 @@ mod tests {
             Some("fixture-agent")
         );
         assert_eq!(prepared.body["model"], "gpt-test");
+    }
+
+    #[test]
+    fn opencode_requests_carry_the_session_routing_header() {
+        let mut model = model();
+        model.provider = "opencode-go".into();
+        model.base_url = "https://opencode.ai/inference/go/openai/v1".into();
+        let opts = SimpleStreamOptions {
+            session_id: Some("sess-123".into()),
+            ..Default::default()
+        };
+        let prepared = prepare_request(
+            &model,
+            &Context::default(),
+            &opts,
+            &None,
+            false,
+            false,
+            build_request,
+        )
+        .unwrap();
+        assert_eq!(
+            prepared
+                .headers
+                .get("x-opencode-session")
+                .map(String::as_str),
+            Some("sess-123")
+        );
+        assert_eq!(
+            prepared
+                .headers
+                .get("x-opencode-client")
+                .map(String::as_str),
+            Some("pi")
+        );
+
+        // An explicit caller header wins over the synthesized routing header.
+        let opts = SimpleStreamOptions {
+            session_id: Some("sess-123".into()),
+            headers: Some(BTreeMap::from([(
+                "X-OpenCode-Session".into(),
+                "caller-session".into(),
+            )])),
+            ..Default::default()
+        };
+        let prepared = prepare_request(
+            &model,
+            &Context::default(),
+            &opts,
+            &None,
+            false,
+            false,
+            build_request,
+        )
+        .unwrap();
+        assert_eq!(
+            prepared
+                .headers
+                .keys()
+                .filter(|name| name.eq_ignore_ascii_case("x-opencode-session"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            prepared
+                .headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("x-opencode-session"))
+                .map(|(_, value)| value.as_str()),
+            Some("caller-session")
+        );
     }
 
     #[test]

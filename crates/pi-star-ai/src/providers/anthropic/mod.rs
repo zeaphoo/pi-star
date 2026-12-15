@@ -824,6 +824,11 @@ fn assemble_headers(
         }
     }
 
+    // OpenCode routing/identity headers (later model/opts headers still win).
+    for (name, value) in crate::providers::opencode_identity_headers(model, opts) {
+        headers.push((name.to_string(), value));
+    }
+
     // model.headers then opts.headers (later wins). Mirrors `mergeHeaders`.
     if let Some(model_headers) = &model.headers {
         for (k, v) in model_headers {
