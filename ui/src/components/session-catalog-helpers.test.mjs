@@ -75,3 +75,31 @@ test("a persisted row clears the transient flag of a fresh session", () => {
   assert.equal(merged.transient, false);
   assert.equal(merged.path, "/s.jsonl");
 });
+
+test("a scan that raced the first message keeps the composer's title", () => {
+  // pi's prompt ack arrives before the user entry hits the JSONL: the details
+  // scan of the header-only file comes back complete but empty.
+  const optimistic = row({ messageCount: 1, firstMessage: "typed first message", transient: true });
+  const raced = row({ messageCount: 0, firstMessage: "(no messages)" });
+  const merged = mergeCatalogRow(optimistic, raced);
+  assert.equal(merged.firstMessage, "typed first message");
+  assert.equal(merged.messageCount, 1);
+  assert.equal(merged.transient, false);
+  assert.equal(merged.path, "/s.jsonl");
+});
+
+test("an empty details row never clears a title a full listing already loaded", () => {
+  const hydrated = row({ messageCount: 12, firstMessage: "real first message" });
+  const empty = row({ messageCount: 0, firstMessage: "(no messages)", detailsPending: true });
+  const merged = mergeCatalogRow(hydrated, empty);
+  assert.equal(merged.firstMessage, "real first message");
+  assert.equal(merged.messageCount, 12);
+});
+
+test("the placeholder firstMessage is not treated as a title over a real one", () => {
+  const current = row({ messageCount: 3, firstMessage: "real title" });
+  const placeholder = row({ messageCount: 3, firstMessage: "(no messages)" });
+  assert.equal(mergeCatalogRow(current, placeholder).firstMessage, "real title");
+  // A real title from the catalogue still replaces a placeholder.
+  assert.equal(mergeCatalogRow(row({ messageCount: 3, firstMessage: "(no messages)" }), current).firstMessage, "real title");
+});

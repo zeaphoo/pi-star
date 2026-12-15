@@ -71,13 +71,11 @@ impl SessionIndex {
             let key = path.to_string_lossy().into_owned();
             let fingerprint = fingerprint(path);
             if let (Some(cached), Some(fingerprint)) = (cached.get(&key), fingerprint) {
-                let reusable = if summary {
-                    true
-                } else {
-                    cached.size == fingerprint.0
-                        && cached.mtime_ms == fingerprint.1
-                        && cached.info.details_pending != Some(true)
-                };
+                // Even a summary listing must notice a file that grew: a row
+                // cached while the session still had no messages would otherwise
+                // keep its "(no messages)" placeholder forever.
+                let same_file = cached.size == fingerprint.0 && cached.mtime_ms == fingerprint.1;
+                let reusable = same_file && (summary || cached.info.details_pending != Some(true));
                 if reusable {
                     let mut entry = cached.clone();
                     // Project identity is derived from the cwd, not from this
@@ -194,8 +192,10 @@ impl SessionIndex {
             // relation of files written before the `pi-star:` rename, which v3
             // cached as a fork. v5 also re-reads their settled status, which v4
             // took from the in-flight `pi-web:subagent-status` only. v6 writes the
-            // relation's fields camelCase, as the UI reads them.
-            version: 6,
+            // relation's fields camelCase, as the UI reads them. v7 re-reads rows
+            // cached while a session had no user message yet (the "(no messages)"
+            // placeholder that later overwrote the live title).
+            version: 7,
             entries: self.entries.lock().clone(),
         };
         if let Ok(bytes) = serde_json::to_vec(&file) {
@@ -224,7 +224,7 @@ fn load_index(path: &Path) -> HashMap<String, CachedInfo> {
     let Ok(file) = serde_json::from_str::<IndexFile>(&text) else {
         return HashMap::new();
     };
-    if file.version != 6 {
+    if file.version != 7 {
         return HashMap::new();
     }
     file.entries
@@ -289,9 +289,45 @@ mod tests {
         assert!(load_index(&path).is_empty());
 
         let mut current = entry.clone();
-        current["version"] = json!(6);
+        current["version"] = json!(7);
         std::fs::write(&path, current.to_string()).unwrap();
         assert_eq!(load_index(&path).len(), 1);
+    }
+
+    #[test]
+    fn a_summary_scan_does_not_reuse_a_stale_row_after_the_file_grew() {
+        // A details scan of a brand-new, header-only file caches "(no messages)".
+        // Once the user message lands, a summary listing must not keep serving it.
+        let temp = tempfile::tempdir().unwrap();
+        let agent = temp.path().join("agent");
+        let config = Config::new(Some(agent.clone()), None).unwrap();
+        let cwd = temp.path().join("project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let dir = config.sessions_dir.join(crate::config::encode_cwd(&cwd));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("2026-01-01T00-00-00.000Z_test.jsonl");
+        let header = json!({"type":"session","version":3,"id":"test","timestamp":"2026-01-01T00:00:00.000Z","cwd":cwd.to_string_lossy()});
+        std::fs::write(&path, format!("{}\n", header)).unwrap();
+
+        let index = SessionIndex::new(&config);
+        let sessions = index.scan(&config, false);
+        assert_eq!(sessions[0].first_message, "(no messages)");
+        assert_eq!(sessions[0].message_count, 0);
+        assert_eq!(sessions[0].details_pending, Some(true));
+
+        let first = json!({"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":"the real title"}});
+        std::fs::write(&path, format!("{}\n{}\n", header, first)).unwrap();
+
+        // Summary listing notices the change: header-only pending row, not the
+        // stale complete "(no messages)" row.
+        let sessions = index.scan(&config, true);
+        assert_eq!(sessions[0].first_message, "");
+        assert_eq!(sessions[0].details_pending, Some(true));
+
+        let sessions = index.scan(&config, false);
+        assert_eq!(sessions[0].first_message, "the real title");
+        assert_eq!(sessions[0].message_count, 1);
+        assert_eq!(sessions[0].details_pending, None);
     }
 
     #[test]

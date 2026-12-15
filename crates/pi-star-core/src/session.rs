@@ -189,6 +189,16 @@ impl SessionFile {
             .unwrap_or_default()
     }
 
+    /// True once the transcript holds a user entry, even one without text
+    /// (an image-only message). A file without one is a brand-new session
+    /// whose title is still to come, not a settled "(no messages)" row.
+    pub fn has_user_entry(&self) -> bool {
+        self.entries.iter().any(|entry| {
+            entry_type(entry) == Some("message")
+                && entry.pointer("/message/role").and_then(Value::as_str) == Some("user")
+        })
+    }
+
     pub fn message_count(&self) -> usize {
         self.entries
             .iter()
@@ -280,6 +290,7 @@ impl SessionFile {
                 })
         });
         let first = self.first_user_text();
+        let has_user_entry = self.has_user_entry();
         let mut info = SessionInfo {
             path: self.path.to_string_lossy().into_owned(),
             id: self.header.id.clone(),
@@ -293,7 +304,7 @@ impl SessionFile {
             } else {
                 first
             },
-            details_pending: None,
+            details_pending: if has_user_entry { None } else { Some(true) },
             parent_session_id,
             relation,
             project_root: None,
@@ -533,6 +544,7 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
         .map(format_time)
         .unwrap_or_else(|| header.timestamp.clone());
     let cwd = header.cwd.clone();
+    let has_user_entry = first_message.is_some();
     let first = first_message.unwrap_or_default();
     let mut info = SessionInfo {
         path: path.to_string_lossy().into_owned(),
@@ -547,7 +559,7 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
         } else {
             first
         },
-        details_pending: None,
+        details_pending: if has_user_entry { None } else { Some(true) },
         parent_session_id,
         relation,
         project_root: None,
@@ -1648,6 +1660,41 @@ mod tests {
             serde_json::to_value(read_session_info(&path).expect("streamed info")).unwrap();
         let full = serde_json::to_value(read_session(&path).unwrap().info()).unwrap();
         assert_eq!(streamed, full);
+    }
+
+    #[test]
+    fn a_transcript_without_a_user_entry_is_pending_not_settled() {
+        let temp = tempfile::tempdir().unwrap();
+        let header = json!({
+            "type": "session",
+            "id": "s1",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "cwd": "/tmp/repo",
+        });
+        // Brand new file: system entry only, no user entry yet.
+        let empty_path = temp.path().join("empty.jsonl");
+        let empty_lines = vec![
+            header.to_string(),
+            json!({"type":"message","id":"e1","message":{"role":"system","content":""}}).to_string(),
+        ];
+        std::fs::write(&empty_path, empty_lines.join("\n") + "\n").unwrap();
+        let streamed = read_session_info(&empty_path).expect("streamed info");
+        assert_eq!(streamed.first_message, "(no messages)");
+        assert_eq!(streamed.details_pending, Some(true));
+        let full = read_session(&empty_path).unwrap().info();
+        assert_eq!(full.details_pending, Some(true));
+
+        // A user entry with no text (e.g. image only) is settled.
+        let image_path = temp.path().join("image.jsonl");
+        let image_lines = vec![
+            header.to_string(),
+            json!({"type":"message","id":"e1","message":{"role":"user","content":[{"type":"image","data":"x"}]}}).to_string(),
+        ];
+        std::fs::write(&image_path, image_lines.join("\n") + "\n").unwrap();
+        let streamed = read_session_info(&image_path).expect("streamed info");
+        assert_eq!(streamed.first_message, "(no messages)");
+        assert_eq!(streamed.details_pending, None);
+        assert_eq!(read_session(&image_path).unwrap().info().details_pending, None);
     }
 
     #[test]
