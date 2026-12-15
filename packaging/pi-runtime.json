@@ -7,13 +7,13 @@
   "ripgrep": "16.0.0",
   "minGit": "2.56.0.4",
   "minGitTag": "v2.56.0.windows.4",
-  "fodelta": "0.3.2",
+  "fodelta": "0.4.0",
   "just": "1.59.0",
   "fodeltaSha256": {
-    "aarch64-apple-darwin": "132f426195d74665f122d51bdb52902da9301e7f78637d23efa4ea49871d2cf5",
-    "aarch64-unknown-linux-musl": "89cf341327992f604bf320a4998c6ee8a60a5f5ee7e10bd179d7c9d517b56015",
-    "x86_64-apple-darwin": "84dc0321981a9aeac81a42da4c869bdfba7c68552f8c627937409391ab55cec4",
-    "x86_64-pc-windows-msvc": "23dddc66a7ad06d8274c5052fd6f3b380149489d8837681f6b5ba8fb6fe340b8",
-    "x86_64-unknown-linux-musl": "ba0326c23d6664d36cfc55348b50eec08e73b2bed022a35b22b20f0474045285"
+    "aarch64-apple-darwin": "eea7c10b37cfb3adb1df50e6f72c8ef7aa3cf8f076ca2f56824403b4894a194f",
+    "aarch64-unknown-linux-musl": "68977f08e8e378ed88a2ceb1adb54e959e508890ce9213758965f2818f9e5078",
+    "x86_64-apple-darwin": "e7d24969af114c72b7d97907be2cf2d26ba47521ec8d50d73543cf3424d58e73",
+    "x86_64-pc-windows-msvc": "f971563bb3d9e55efda6a228a19bd478d14b733bae9a79e81dfdad36ccdc314e",
+    "x86_64-unknown-linux-musl": "8adced0e5f4d4597ccf99d06008823d8fe004da2fd677cdcef601593f1defba4"
   }
 }

@@ -72,10 +72,10 @@ export function TurnChanges({
   if ((files === null && !failed) || (failed && fallbackFiles && fallbackFiles.length > 0)) {
     return <TurnWrittenFiles files={fallbackFiles ?? []} missingPaths={missingPaths} onOpenFile={(filePath) => onOpenTurnFile?.(filePath, { sessionId, oid })} onOpenArtifacts={onOpenArtifacts} />;
   }
+  // A settled status response is authoritative: an empty list means every
+  // change was filtered (for example a build output), so the written-file
+  // fallback must not bring it back.
   if (!files || files.length === 0) {
-    if (fallbackFiles && fallbackFiles.length > 0) {
-      return <TurnWrittenFiles files={fallbackFiles} missingPaths={missingPaths} onOpenFile={(filePath) => onOpenTurnFile?.(filePath, { sessionId, oid })} onOpenArtifacts={onOpenArtifacts} />;
-    }
     return null;
   }
 

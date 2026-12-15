@@ -230,6 +230,11 @@ impl Fodelta {
             .arg("-C")
             .arg(&self.cwd)
             .args(["--color", "never", "--jobs", "2"]);
+        // fodelta 0.4.0 added the strict snapshot view. Keep older bundled
+        // binaries working instead of turning the flag into a hard failure.
+        if supports_filter_ignored(&self.version) {
+            command.arg("--filter-ignored");
+        }
         // A user's FODELTA_* (including a future external data dir) must not
         // redirect this repository. The adapter owns its identity.
         for (key, _) in std::env::vars_os() {
@@ -329,6 +334,19 @@ fn probe_version(bin: &Path) -> Result<String> {
     Ok(version.trim_start_matches('v').to_string())
 }
 
+/// Whether this fodelta understands `--filter-ignored` (added in 0.4.0).
+fn supports_filter_ignored(version: &str) -> bool {
+    let mut parts = version.split('.');
+    let major = parts.next().and_then(|part| part.parse::<u64>().ok());
+    let minor = parts.next().and_then(|part| part.parse::<u64>().ok());
+    let patch = parts
+        .next()
+        .and_then(|part| part.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|part| part.parse::<u64>().ok());
+    matches!((major, minor, patch), (Some(major), Some(minor), Some(patch))
+        if (major, minor, patch) >= (0, 4, 0))
+}
+
 fn bin_name() -> &'static str {
     if cfg!(windows) {
         "fodelta.exe"
@@ -421,6 +439,66 @@ mod tests {
         assert!(String::from_utf8_lossy(&reverse.stdout).contains("-two"));
         // Reading a diff must not write the file back.
         assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn filter_flag_requires_fodelta_0_4() {
+        assert!(!supports_filter_ignored("0.3.2"));
+        assert!(supports_filter_ignored("0.4.0"));
+        assert!(supports_filter_ignored("0.4.1"));
+        assert!(supports_filter_ignored("0.10.0"));
+        assert!(supports_filter_ignored("1.0.0"));
+        assert!(!supports_filter_ignored("not-a-version"));
+    }
+
+    #[test]
+    fn filtered_view_hides_tracked_ignored_changes() {
+        let Ok(bin) = std::env::var("FODELTA_BIN") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let fodelta = Fodelta::from_bin(dir.path(), PathBuf::from(bin)).unwrap();
+        if !supports_filter_ignored(fodelta.version()) {
+            return;
+        }
+        let rlib = dir.path().join("target/debug/liba.rlib");
+        std::fs::create_dir_all(rlib.parent().unwrap()).unwrap();
+        std::fs::write(&rlib, "old").unwrap();
+        let source = dir.path().join("src/a.rs");
+        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+        std::fs::write(&source, "one\n").unwrap();
+
+        fodelta.init().unwrap().ensure_success("init").unwrap();
+        fodelta
+            .commit("baseline", true)
+            .unwrap()
+            .ensure_success("baseline")
+            .unwrap();
+        let baseline = fodelta.head_oid().unwrap().unwrap();
+
+        std::fs::write(dir.path().join(".gitignore"), "*.rlib\n/target/\n").unwrap();
+        std::fs::write(&rlib, "rebuilt").unwrap();
+        std::fs::write(&source, "two\n").unwrap();
+        let status = fodelta.diff_name_status("HEAD", None).unwrap();
+        assert!(status.success());
+        let text = String::from_utf8_lossy(&status.stdout);
+        assert!(!text.contains("rlib"), "{text}");
+        assert!(text.contains("src/a.rs"), "{text}");
+
+        fodelta
+            .commit("turn 1", false)
+            .unwrap()
+            .ensure_success("turn")
+            .unwrap();
+        let turn = fodelta.head_oid().unwrap().unwrap();
+        let diff = fodelta.diff_name_status(&baseline, Some(&turn)).unwrap();
+        assert!(diff.success());
+        let diff = String::from_utf8_lossy(&diff.stdout);
+        assert!(!diff.contains("rlib"), "{diff}");
+        assert!(diff.contains("src/a.rs"), "{diff}");
+        // The filtered commit drops the accidentally tracked artifact from HEAD
+        // without touching the worktree file.
+        assert_eq!(std::fs::read(&rlib).unwrap(), b"rebuilt");
     }
 
     #[test]

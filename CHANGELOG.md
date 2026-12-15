@@ -10,6 +10,11 @@
 
 ### Changed
 
+- **Turn changes leave out build output** — per-turn change lists and diffs use fodelta's strict
+  snapshot view when the bundled fodelta supports it, so ignored files stay hidden even when an
+  older snapshot tracked them, and common build/cache directories are skipped when a project has
+  no ignore rule. Browsing old turns is filtered the same way, and a turn whose only changes were
+  ignored shows no file chips instead of falling back to the raw written-file list.
 - **Sidebar menus stay in the current window** — the session and project menus no longer offer
   “Open in new tab”. pi-star is primarily a local desktop app; sessions open in place, while
   Ctrl/Cmd-click and middle-click on a session link keep the browser's own new-window behaviour.
@@ -23,6 +28,9 @@
 
 **变更**
 
+- **每轮改动不再包含构建产物**：内置 fodelta 支持时，每轮改动列表与 diff 使用其严格快照视图，
+  被忽略文件即使曾被旧快照跟踪也不再显示；项目没有忽略规则时也会跳过常见构建/缓存目录。浏览旧
+  轮次同样过滤，只有被忽略产物变化的轮次不再回退显示原始写入文件列表。
 - **侧边栏菜单不再跳转新标签页**：会话与项目组菜单移除“在新标签页打开”。pi-star 以本地桌面应用
   为主，会话在当前窗口打开；会话链接上的 Ctrl/Cmd 点击和中键仍保留浏览器自身的新窗口行为。
 - **提交文件列表显示行数汇总**：历史视图中，提交或所选提交范围的文件列表标题右侧也会显示

@@ -30,7 +30,7 @@ Linux 安装位置为 `/usr/lib/PiStar/`，macOS 为 `Contents/Resources/`，Win
   "pythonBuild": "20261210",
   "fd": "10.5.2",
   "ripgrep": "16.0.0",
-  "fodelta": "0.3.2",
+  "fodelta": "0.4.0",
   "just": "1.59.0",
   "minGit": "2.56.0.4",
   "minGitTag": "v2.56.0.windows.4"

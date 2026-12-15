@@ -13,6 +13,12 @@ cwd; pi-star only commits and reads it.
   appends it to the local `.git/info/exclude`. It does not edit `.gitignore`
   or any worktree file. `.fodelta` is hidden by the tree and index filters even
   when that exclude write fails.
+- With fodelta 0.4.0+, the adapter passes `--filter-ignored` to every command.
+  That strict view applies `.gitignore` to already-tracked paths and skips
+  common build/cache output (`target/`, `node_modules/`, `dist/`, `build/`,
+  `__pycache__/`, `.cache/`, and similar) unless `.gitignore` negates it or Git
+  tracks it. It never writes worktree files. Older fodelta binaries keep
+  working without the flag.
 - A `.fodelta/` without `pi-star.json` is someone else's; pi-star reports
   `foreign-repository` and never writes it. An ancestor `.fodelta/` is
   `ancestor-repository` for the same reason.
@@ -30,6 +36,10 @@ cwd; pi-star only commits and reads it.
   file gets a `pi-star:checkpoints` entry with the oid, parent, turn and the
   final assistant entry id (`afterEntryId`). The chat maps an answer to its
   turn by that id; it does not maintain a global turn timeline.
+- The filtered commit view drops ignored paths from the new tree even when an
+  earlier snapshot tracked them, so a later real turn heals a polluted
+  checkpoint without touching the worktree; status/diff reads filter the same
+  paths out of old and new revisions.
 - Empty turns make no commit. History is append-only and not trimmed; session
   deletion leaves the shared `.fodelta/` alone.
 
@@ -48,7 +58,9 @@ cwd; pi-star only commits and reads it.
   rather than a second `--name-status` walk of the store.
 - `TurnChanges` is rendered where `TurnWrittenFiles` used to be. It fetches
   `GET /api/sessions/{id}/checkpoints/status?rev=<oid>`; while that request is
-  unresolved it shows the written-file fallback (write/edit/apply_patch only).
+  unresolved or failed it shows the written-file fallback (write/edit/apply_patch
+  only). A successful empty list is authoritative and renders nothing, so a
+  turn that only produced ignored artifacts does not leak through the fallback.
 - Both render through `TurnFilesBlock`: a line closes the answer, then a
   `Files changed` heading with the total and, where the transcript can reach it,
   an `Artifacts` shortcut that opens the session pane without toggling it shut.
