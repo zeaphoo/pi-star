@@ -27,6 +27,7 @@ import {
   type TerminalModifiers,
 } from "@/lib/terminal-extra-keys";
 import type { TerminalEvent } from "@/lib/terminal-manager";
+import { attachTouchPaste, canReadClipboard, keepPasteOutOfTextarea } from "@/lib/terminal-touch-paste";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible } from "./TerminalExtraKeys";
 import type { TerminalTab } from "./terminal-tab-state";
 
@@ -154,6 +155,13 @@ export function TerminalPanel({
     setModifiers(next);
   };
 
+  // The extra keys' Paste key. iOS shows its own Paste button first; dismissing it rejects.
+  const pasteFromClipboard = () => {
+    void navigator.clipboard.readText().then((text) => {
+      if (text) terminalRef.current?.paste(text);
+    }, () => {});
+  };
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -201,6 +209,11 @@ export function TerminalPanel({
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container);
+    const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+    const detachTouchPaste = terminal.element && screen && terminal.textarea && window.matchMedia("(any-pointer: coarse)").matches
+      ? attachTouchPaste(terminal.element, screen, terminal.textarea)
+      : () => {};
+    const detachPasteGuard = terminal.textarea ? keepPasteOutOfTextarea(terminal.textarea) : () => {};
     // xterm measures its cell grid from the font it can see. A bundled webfont
     // may still be arriving, and setting an option re-measures, so re-apply the
     // family through a throwaway one once the file is in.
@@ -423,6 +436,8 @@ export function TerminalPanel({
       onData.dispose();
       onResize.dispose();
       forgetTerminalOutput(id);
+      detachTouchPaste();
+      detachPasteGuard();
       terminal.dispose();
       terminalRef.current = null;
       refitRef.current = () => {};
@@ -555,7 +570,7 @@ export function TerminalPanel({
         {status === "exited" && <div className="terminal-panel-exit" role="status">{exitCode === null ? t("terminal.exited") : t("terminal.exitCode", { code: exitCode })}</div>}
       </div>
       <div className="terminal-xterm"><div ref={containerRef} className="terminal-xterm-host" /></div>
-      {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}
+      {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} onPaste={canReadClipboard() ? pasteFromClipboard : undefined} />}
       {actions}
     </section>
   );

@@ -263,6 +263,16 @@ test("does not normalize LaTeX delimiters inside Markdown code", () => {
   assert.equal(normalizeDisplayMath(markdown), markdown);
 });
 
+test("renders map notation as inline math in completed and streamed replies", () => {
+  const markdown = String.raw`Let \(F:\Sigma\to S^3\) be a minimal immersion, with \(x\in\Sigma\).`;
+  for (const isStreaming of [false, true]) {
+    const html = renderMarkdown(markdown, { isStreaming });
+    assert.equal((html.match(/class="katex"/g) ?? []).length, 2, html);
+    assert.doesNotMatch(html, /katex-error|katex-display/);
+    assert.match(html, /<annotation encoding="application\/x-tex">F:\\Sigma\\to S\^3<\/annotation>/);
+  }
+});
+
 test("does not normalize LaTeX delimiters inside raw HTML code", () => {
   const markdown = "<code>\\(inline\\)</code>\n\n<pre>\n\\(block\\)\n</pre>";
 
@@ -512,4 +522,12 @@ test("shows a user message's HTML as the text typed, like pi's TUI", () => {
   assert.match(mixed, /<strong>bold<\/strong> &lt;u&gt;x&lt;\/u&gt; <a href="https:\/\/example\.com"[^>]*>link<\/a> <code[^>]*>&lt;b&gt;<\/code>/);
   assert.match(mixed, /&lt;p&gt;code&lt;\/p&gt;/);
   assert.match(renderMarkdown("normal <kbd>Ctrl</kbd>"), /<kbd>Ctrl<\/kbd>/);
+});
+
+test("renders bracket display math inside a blockquote", () => {
+  const html = renderMarkdown("> \\[\n> x^2\n> \\]");
+
+  assert.match(html, /<blockquote[ >]/);
+  assert.match(html, /class="katex-display"/);
+  assert.doesNotMatch(html, /katex-error/);
 });

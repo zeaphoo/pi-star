@@ -50,6 +50,11 @@ function setup(fetchImpl) {
   for (const name of ["ModelError", "ModelsMissingCwd", "ModelNames", "ModelScopeWarnings", "IsModelScopeActive", "AllModelList", "ModelThinkingLevels", "ModelThinkingLevelMaps", "ModelList", "NewSessionDefaultModel", "NewSessionDefaultThinkingLevel", "SavedDefaultThinkingLevel", "NewSessionModel"]) {
     context[`set${name}`] = (value) => writes.push([name, value]);
   }
+  context.newSessionDefaultThinkingLevelRef = { current: null };
+  context.setDefaultThinkingLevel = (value) => {
+    context.newSessionDefaultThinkingLevelRef.current = value;
+    writes.push(["NewSessionDefaultThinkingLevel", value]);
+  };
   context.loadModels = loadScript.runInNewContext(context);
   return { context, writes, delays, run: () => retryScript.runInNewContext(context) };
 }

@@ -31,6 +31,7 @@ function createHarness({ readinessTimeoutMs = 100, reconnectDelayMs = 5, staleAf
   const sources = [];
   const events = [];
   const unexpectedErrors = [];
+  const resumed = [];
   let activeSession = "session-a";
   let demand = false;
   const connection = new AgentEventConnection({
@@ -46,12 +47,14 @@ function createHarness({ readinessTimeoutMs = 100, reconnectDelayMs = 5, staleAf
     reconnectDelayMs,
     staleAfterMs,
     onUnexpectedError(error) { unexpectedErrors.push(error); },
+    onResumed(sessionId) { resumed.push({ sessionId, after: events.at(-1)?.type }); },
   });
   return {
     connection,
     sources,
     events,
     unexpectedErrors,
+    resumed,
     setActiveSession(sessionId) { activeSession = sessionId; },
     setDemand(value) { demand = value; },
   };
@@ -470,4 +473,34 @@ test("snapshot() changes nothing: no source, no timer, and a copy each time", as
   await nextTurn();
   assert.deepEqual(events.map((event) => event.type), ["connected", "connected"]);
   connection.close();
+});
+
+test("a live stream that drops resumes once it is connected again; a deliberate close does not", async () => {
+  const { connection, sources, resumed, setDemand } = createHarness();
+  setDemand(true);
+  connection.maintain("session-a");
+  sources[0].open();
+  sources[0].message({ type: "connected" });
+  await nextTurn();
+  assert.deepEqual(resumed, [], "the first open is the page's own read");
+
+  sources[0].error();
+  await wait(15);
+  sources[1].error(); // a retry that never got through
+  await wait(15);
+  sources[2].open();
+  sources[2].message({ type: "connected" });
+  await nextTurn();
+  assert.deepEqual(resumed, [{ sessionId: "session-a", after: "connected" }]);
+  sources[2].message({ type: "agent_start" });
+  assert.equal(resumed.length, 1);
+
+  connection.close("deselected");
+  connection.maintain("session-a");
+  await nextTurn();
+  const afterClose = sources.length - 1;
+  sources[afterClose].open();
+  sources[afterClose].message({ type: "connected" });
+  await nextTurn();
+  assert.equal(resumed.length, 1, "a deliberate close forgets the loss");
 });

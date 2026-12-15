@@ -83,6 +83,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(routes::files::preview_asset).options(routes::files::preview_asset_preflight),
         )
         .route("/file-index", get(routes::files::file_index))
+        .route("/file-index/browse", get(routes::files::file_index_browse))
         .route("/sessions/{id}/checkpoints", get(routes::checkpoints::list))
         .route(
             "/sessions/{id}/checkpoints/status",

@@ -10,30 +10,24 @@ const script = new Script(ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
 }).outputText);
 
-function fixture({ initial, refusesWrites = false } = {}) {
+function fixture({ initial, mobile = false, refusesWrites = false } = {}) {
   const stored = new Map(initial === undefined ? [] : [[STORAGE_KEY, initial]]);
-  const handlers = new Map();
   const localStorage = {
     getItem(key) { return stored.get(key) ?? null; },
     setItem(key, value) {
-      // A browser can refuse storage (private mode, quota); the choice still
-      // applies in memory.
       if (refusesWrites) throw new Error("storage disabled");
       stored.set(key, value);
     },
     removeItem(key) { stored.delete(key); },
   };
+  const viewport = { mobile };
   const exported = {};
   script.runInNewContext({
     exports: exported,
     require(id) {
-      // As React does: subscribe on mount, re-read the snapshot.
       if (id === "react") {
         return { useSyncExternalStore: (subscribe, getSnapshot) => { subscribe(() => {}); return getSnapshot(); } };
       }
-      // The store is tested on its own (lib/stored-choice.test.mjs); here it
-      // stands in against this fixture's window, so the hook's own mapping —
-      // what it parses, what it applies — is what these tests check.
       if (id === "@/lib/stored-choice") {
         return {
           createStoredChoice(options) {
@@ -42,53 +36,62 @@ function fixture({ initial, refusesWrites = false } = {}) {
               const raw = localStorage.getItem(options.key);
               if (raw !== null) current = options.parse(raw) ?? options.fallback;
             } catch {}
-            options.apply?.(current);
+            const listeners = new Set();
             return {
               get: () => current,
               set(next) {
+                if (next === current) return;
                 current = next;
-                options.apply?.(next);
                 try {
-                  if (next === options.fallback) localStorage.removeItem(options.key);
+                  if (options.removeWhenDefault && next === options.fallback) localStorage.removeItem(options.key);
                   else localStorage.setItem(options.key, String(next));
                 } catch {}
+                for (const listener of listeners) listener();
               },
-              subscribe() { return () => {}; },
+              subscribe(listener) {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+              },
               use: () => current,
             };
           },
         };
       }
+      if (id === "@/hooks/useIsMobile") {
+        return { useIsMobile: () => viewport.mobile };
+      }
       throw new Error(`Unexpected import ${id}`);
     },
-    window: {
-      localStorage,
-      addEventListener(type, handler) { handlers.set(type, handler); },
-      removeEventListener(type) { handlers.delete(type); },
-    },
   });
-  return { ...exported, stored, handlers };
+  return { ...exported, stored, viewport };
 }
 
-test("Enter sends by default", () => {
-  const store = fixture();
-  assert.equal(store.useEnterSendMode(), "enter");
+test("without a choice on this browser, Enter sends on a desktop and Ctrl/Cmd+Enter on a phone", () => {
+  assert.equal(fixture().useEnterSendMode(), "enter");
+  assert.equal(fixture({ mobile: true }).useEnterSendMode(), "ctrlEnter");
+  assert.equal(fixture({ mobile: true, initial: "bogus" }).useEnterSendMode(), "ctrlEnter");
 });
 
-test("a stored choice is read on mount", () => {
-  const store = fixture({ initial: "ctrlEnter" });
-  assert.equal(store.useEnterSendMode(), "ctrlEnter");
+test("a Send key chosen on this browser applies on a phone too", () => {
+  assert.equal(fixture({ mobile: true, initial: "enter" }).useEnterSendMode(), "enter");
+  assert.equal(fixture({ initial: "ctrlEnter" }).useEnterSendMode(), "ctrlEnter");
+
+  const phone = fixture({ mobile: true });
+  phone.setEnterSendMode("enter");
+  assert.equal(phone.stored.get(STORAGE_KEY), "enter", "picking Enter on a phone is stored");
+  assert.equal(phone.useEnterSendMode(), "enter");
+
+  const desktop = fixture();
+  desktop.setEnterSendMode("enter");
+  assert.equal(desktop.stored.get(STORAGE_KEY), "enter", "picking the option already shown makes it explicit");
+  desktop.viewport.mobile = true;
+  assert.equal(desktop.useEnterSendMode(), "enter", "an explicit Enter holds at a phone's width");
 });
 
-test("changing the choice persists it", () => {
-  const store = fixture();
-  store.setEnterSendMode("ctrlEnter");
-  assert.equal(store.useEnterSendMode(), "ctrlEnter");
-  assert.equal(store.stored.get(STORAGE_KEY), "ctrlEnter");
-});
-
-test("a choice the browser refused to save still applies until a reload", () => {
-  const store = fixture({ refusesWrites: true });
-  store.setEnterSendMode("ctrlEnter");
-  assert.equal(store.useEnterSendMode(), "ctrlEnter");
+test("the effective mode is the stored choice, else the device's default", () => {
+  const { effectiveEnterSendMode } = fixture();
+  assert.equal(effectiveEnterSendMode("unset", false), "enter");
+  assert.equal(effectiveEnterSendMode("unset", true), "ctrlEnter");
+  assert.equal(effectiveEnterSendMode("enter", true), "enter");
+  assert.equal(effectiveEnterSendMode("ctrlEnter", false), "ctrlEnter");
 });

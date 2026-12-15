@@ -75,11 +75,12 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     ["native composition blocks sending", { altKey: true, nativeEvent: { isComposing: true } }, {}, "native"],
     ["IME keyCode blocks sending", { altKey: true, nativeEvent: { keyCode: 229 } }, {}, "native"],
     ["composition grace blocks sending", { altKey: true }, { lastCompositionEndAtRef: { current: 950 } }, "prevented"],
-    ["mobile Alt+Enter keeps native behavior", { altKey: true }, { isMobile: true }, "native"],
-    ["mobile composition grace cannot send", { altKey: true }, { isMobile: true, lastCompositionEndAtRef: { current: 950 } }, "native"],
-    ["mobile Ctrl+Alt+Enter follows up", { altKey: true, ctrlKey: true }, { isMobile: true }, "followup"],
-    ["mobile Cmd+Alt+Enter follows up", { altKey: true, metaKey: true }, { isMobile: true }, "followup"],
-    ["mobile modified Enter respects composition grace", { altKey: true, ctrlKey: true }, { isMobile: true, lastCompositionEndAtRef: { current: 950 } }, "prevented"],
+    // A phone with no Send key chosen uses Ctrl/Cmd+Enter (effectiveEnterSendMode).
+    ["mobile Alt+Enter keeps native behavior", { altKey: true }, { enterSendMode: "ctrlEnter", isMobile: true }, "native"],
+    ["mobile composition grace cannot send", { altKey: true }, { enterSendMode: "ctrlEnter", isMobile: true, lastCompositionEndAtRef: { current: 950 } }, "native"],
+    ["mobile Ctrl+Alt+Enter follows up", { altKey: true, ctrlKey: true }, { enterSendMode: "ctrlEnter", isMobile: true }, "followup"],
+    ["mobile Cmd+Alt+Enter follows up", { altKey: true, metaKey: true }, { enterSendMode: "ctrlEnter", isMobile: true }, "followup"],
+    ["mobile modified Enter respects composition grace", { altKey: true, ctrlKey: true }, { enterSendMode: "ctrlEnter", isMobile: true, lastCompositionEndAtRef: { current: 950 } }, "prevented"],
     ["Enter falls back to follow-up", {}, { onSteer: undefined }, "followup"],
     ["Alt+Enter falls back to steer", { altKey: true }, { onFollowUp: undefined }, "steer"],
     ["slash completion takes priority", { altKey: true }, { slashMenuOpen: true, slashQuery: "help" }, "slash"],
@@ -97,6 +98,12 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     ["Ctrl+Enter mode: Enter completes an exact slash command instead of sending it", {}, { enterSendMode: "ctrlEnter", isStreaming: false, slashMenuOpen: true, slashQuery: "copy", value: "/copy", displayedSlashCommands: [{ name: "copy", source: "builtin" }] }, "slash"],
     ["Ctrl+Enter mode: Ctrl+Enter sends an exact slash command", { ctrlKey: true }, { enterSendMode: "ctrlEnter", isStreaming: false, slashMenuOpen: true, slashQuery: "copy", value: "/copy", displayedSlashCommands: [{ name: "copy", source: "builtin" }] }, "send"],
     ["mobile ignores Ctrl+Enter mode for plain Enter", {}, { enterSendMode: "ctrlEnter", isMobile: true }, "native"],
+    // Enter sends on a phone once Send key is set to Enter there.
+    ["mobile Enter mode: Enter sends", {}, { enterSendMode: "enter", isMobile: true, isStreaming: false }, "send"],
+    ["mobile Enter mode: Enter steers", {}, { enterSendMode: "enter", isMobile: true }, "steer"],
+    ["mobile Enter mode: Shift+Enter inserts a newline", { shiftKey: true }, { enterSendMode: "enter", isMobile: true }, "native"],
+    ["mobile Enter mode: Enter picks a file", {}, { enterSendMode: "enter", isMobile: true, atMenuOpen: true, atQuery: {} }, "file"],
+    ["mobile Enter mode: Enter picks from history", {}, { enterSendMode: "enter", isMobile: true, historyMenuOpen: true }, "history"],
   ];
   for (const [name, keys, state, expected] of cases) {
     let action = "native";

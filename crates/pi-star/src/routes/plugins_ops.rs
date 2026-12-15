@@ -153,7 +153,7 @@ pub async fn update(
     install(state, source, scope, cwd).await
 }
 
-pub fn remove(state: &AppState, source: &str, scope: &str, cwd: Option<&Path>) -> Result<()> {
+pub fn remove(state: &AppState, source: &str, scope: &str, cwd: Option<&Path>) -> Result<bool> {
     let parsed = parse_source(source)?;
     let local = matches!(parsed.kind, SourceKind::Local(_));
     if !local {
@@ -261,18 +261,24 @@ fn remove_setting_package(
     source: &str,
     scope: &str,
     cwd: Option<&Path>,
-) -> Result<()> {
+) -> Result<bool> {
     let path = settings_path(config, scope, cwd)?;
     let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(mut settings) = pi_star_core::models::parse_json_text(&text) else {
-        return Ok(());
+        return Ok(false);
     };
+    let mut removed = false;
     if let Some(packages) = settings.get_mut("packages").and_then(Value::as_array_mut) {
+        let before = packages.len();
         packages.retain(|entry| package_source(entry) != Some(source));
+        removed = packages.len() != before;
     }
-    pi_star_core::settings::write_json_atomic(&path, &settings, 0o600)
+    if removed {
+        pi_star_core::settings::write_json_atomic(&path, &settings, 0o600)?;
+    }
+    Ok(removed)
 }
 
 fn package_source(entry: &Value) -> Option<&str> {

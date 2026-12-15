@@ -139,14 +139,14 @@ test("renders long expanded thinking in pieces and short thinking as one text no
       null,
       React.createElement(ThinkingBlock, { block: { type: "thinking", thinking }, blockIndex: 0 }),
     ));
-    return html.match(/overflow-wrap:anywhere">([\s\S]*)<\/div><\/div>$/)[1];
+    return html.match(/overflow-wrap:anywhere[^"]*">([\s\S]*)<\/div><\/div>$/)[1];
   };
   const piecesOf = (thinking) => {
     const content = contentOf(thinking);
-    const pieces = [...content.matchAll(/<div>([^<]*)<\/div>/g)].map((match) => match[1]);
-    assert.equal(pieces.map((piece) => `<div>${piece}</div>`).join(""), content);
-    assert.ok(pieces.length > 1);
-    return pieces;
+    const matches = [...content.matchAll(/<div style="[^"]*">([^<]*)<\/div>/g)];
+    assert.equal(matches.map((match) => match[0]).join(""), content);
+    assert.ok(matches.length > 1);
+    return matches.map((match) => match[1]);
   };
   try {
     assert.equal(contentOf("First <b>line</b>\n\nSecond line."), "First &lt;b&gt;line&lt;/b&gt;\n\nSecond line.");
@@ -637,6 +637,30 @@ test("offers compaction on an unanswered truncation and keeps its error with the
   assert.match(html, /Compact context/);
   assert.match(html, /generation hit the token cap/);
   assert.equal(compacted, 0);
+});
+
+test("the Compact context button does not hand its click event to the compaction", () => {
+  // onClick={onCompact} passed the React click event as the compaction's
+  // instructions. The event is not JSON-serializable, so the POST failed with
+  // "Converting circular structure to JSON" and nothing was compacted.
+  const source = ts.createSourceFile("MessageView.tsx", readFileSync(new URL("./MessageView.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const buttons = [];
+  (function visit(node) {
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(source) === "button"
+      && node.getText(source).includes("chat.compactContext")) {
+      buttons.push(node);
+    }
+    ts.forEachChild(node, visit);
+  })(source);
+  assert.equal(buttons.length, 1, "the truncation notice keeps one Compact context button");
+  const onClick = buttons[0].openingElement.attributes.properties
+    .filter(ts.isJsxAttribute)
+    .find((attribute) => attribute.name.getText(source) === "onClick");
+  assert.ok(
+    onClick?.initializer && ts.isJsxExpression(onClick.initializer)
+      && onClick.initializer.expression && ts.isArrowFunction(onClick.initializer.expression),
+    "the Compact context button must call the compaction without its click event",
+  );
 });
 
 test("renders partial assistant content before the provider error", () => {
@@ -1269,4 +1293,25 @@ test("a tool result's ANSI escapes are stripped instead of drawn as `[33m` text"
   assert.match(text, /✘ 无响应/);
   assert.ok(!html.includes("\x1b"), "no escape byte reaches the DOM");
   assert.ok(!text.includes("[33m") && !text.includes("[0m"), "no SGR body left behind as text");
+});
+
+test("a tool card stays neutral until its call has a final result, as pi's TUI pending box (#2062)", () => {
+  const block = { type: "toolCall", toolCallId: "call-bash-state", toolName: "bash", input: { command: "sleep 5" } };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  const stateOf = (props) => renderMessage(message, props).match(/data-tool-state="(\w+)"/)?.[1];
+  const output = (isError) => ({ role: "toolResult", toolCallId: block.toolCallId, toolName: "bash", content: [{ type: "text", text: "out" }], isError });
+
+  assert.equal(stateOf({ toolResults: new Map(), isStreaming: true }), "pending", "no result yet while streaming");
+  assert.equal(stateOf({ toolResults: new Map() }), "done", "a call that will never run keeps the finished look");
+  assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(false)]]) }), "done");
+  assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(true)]]) }), "error");
+});
+
+test("a collapsed custom message's preview never ends in half an emoji", async () => {
+  const { customMessagePreview } = await jiti.import("./MessageView.tsx");
+  // 299 letters, then an emoji whose two UTF-16 halves straddle the 300th place.
+  const preview = customMessagePreview(`${"a".repeat(299)}\u{1F680} and more`);
+  assert.equal(preview, "a".repeat(299));
+  assert.equal(preview.isWellFormed(), true);
+  assert.equal(customMessagePreview(`${"a".repeat(298)}\u{1F680} and more`), `${"a".repeat(298)}\u{1F680}`);
 });

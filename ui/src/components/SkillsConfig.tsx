@@ -1,3 +1,4 @@
+import type { MessageKey } from "@/lib/i18n/types";
 "use client";
 
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
@@ -93,6 +94,11 @@ export function applySkillToggleResults<
   return skills.map((skill) =>
     changed.has(skill.filePath) ? { ...skill, disableModelInvocation } : skill,
   );
+}
+
+/** What a refused toggle shows: a read-only file in the page's language, any other refusal as the route words it. */
+export function skillToggleError(result: Pick<SkillToggleResult, "error" | "code">, t: (key: MessageKey, params?: Record<string, string | number>) => string): string | undefined {
+  return result.code === "read_only" ? t("skills.readOnly") : result.error;
 }
 
 function updateKey(skill: Skill): string | null {
@@ -798,13 +804,14 @@ export function SkillsConfig({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          cwd,
           filePath: skill.filePath,
           disableModelInvocation: next,
         }),
       });
-      const d = (await res.json()) as { success?: boolean; error?: string };
+      const d = (await res.json()) as { success?: boolean } & Pick<SkillToggleResult, "error" | "code">;
       if (!res.ok || d.error) {
-        setSaveError(d.error ?? `HTTP ${res.status}`);
+        setSaveError(skillToggleError(d, t) ?? `HTTP ${res.status}`);
         return;
       }
       setSkills((prev) =>
@@ -823,7 +830,7 @@ export function SkillsConfig({
         return n;
       });
     }
-  }, []);
+  }, [cwd, t]);
 
   // One PATCH for the whole group: each file is edited on its own and
   // reported separately, so the skills the route refuses keep their state and
@@ -841,7 +848,7 @@ export function SkillsConfig({
       const res = await fetch("/api/skills", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filePaths, disableModelInvocation }),
+        body: JSON.stringify({ cwd, filePaths, disableModelInvocation }),
       });
       const d = (await res.json()) as { results?: SkillToggleResult[]; error?: string };
       if (!res.ok || d.error || !d.results) throw new Error(d.error ?? `HTTP ${res.status}`);
@@ -854,7 +861,7 @@ export function SkillsConfig({
           group,
           error: [
             t("skills.bulkFailed", { count: failures.length, total: results.length }),
-            ...failures.map((failure) => `${names.get(failure.filePath) ?? failure.filePath}: ${failure.error}`),
+            ...failures.map((failure) => `${names.get(failure.filePath) ?? failure.filePath}: ${skillToggleError(failure, t)}`),
           ].join("\n"),
         });
       }
@@ -868,7 +875,7 @@ export function SkillsConfig({
         return next;
       });
     }
-  }, [t]);
+  }, [cwd, t]);
 
   const selectedSkill = skills.find((s) => s.filePath === selected) ?? null;
   const bulkBusy = loading || toggling.size > 0 || updatingSkill !== null;

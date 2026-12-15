@@ -112,7 +112,7 @@ function hasUsage(usage: SessionUsageSummary | undefined): usage is SessionUsage
   return Boolean(usage && (usage.tokens.total > 0 || usage.totalActiveMs > 0));
 }
 
-function sessionTitle(session: SessionInfo): string {
+export function sessionTitle(session: SessionInfo): string {
   return session.name || session.firstMessage || session.id.slice(0, 12);
 }
 

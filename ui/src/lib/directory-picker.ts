@@ -64,7 +64,7 @@ export function directoryFilterText(input: string, currentPath: string): string 
   if (rest === undefined) {
     // A relative name is an entry of the shown folder; an absolute path, a
     // drive root or a home path names somewhere else.
-    if (typedPath.startsWith("/") || typedPath === "~" || typedPath.startsWith("~/") || /^[A-Za-z]:($|\/)/.test(typedPath)) return "";
+    if (typedPath.startsWith("/") || typedPath === "~" || typedPath.startsWith("~/") || typedPath.startsWith("~\\") || /^[A-Za-z]:($|\/)/.test(typedPath)) return "";
     rest = typedPath;
   }
   const first = rest.split("/")[0] ?? "";

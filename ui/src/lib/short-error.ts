@@ -1,3 +1,5 @@
+import { sliceText } from "@/lib/text-cut";
+
 /** How much of a failure message a panel shows before it is clipped. */
 export const SHORT_ERROR_MAX = 160;
 
@@ -8,5 +10,5 @@ export const SHORT_ERROR_MAX = 160;
  */
 export function shortError(message: string): string {
   const text = message.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  return text.length > SHORT_ERROR_MAX ? `${text.slice(0, SHORT_ERROR_MAX)}…` : text;
+  return text.length > SHORT_ERROR_MAX ? `${sliceText(text, 0, SHORT_ERROR_MAX)}…` : text;
 }

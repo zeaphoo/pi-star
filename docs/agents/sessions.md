@@ -124,4 +124,9 @@ that open one session from another.
 - A failure is the panel's own line (`shortError()` clips a provider's HTML error
   page to a sentence); nothing flashes red in the bar.
 
+- A dropped event stream reconnects through `AgentEventConnection.onResumed` and the
+  page re-reads history and state (`readAfterStreamDropRef`), settling a run the server
+  no longer reports; a session read started before `agent_end` re-reads instead of
+  landing a stale snapshot (`readsBeforeRunEndRef`).
+
 Files: `ui/src/components/SessionSidebar.tsx`, `ui/src/components/SessionTree.tsx`, `ui/src/components/SessionSearch.tsx`, `ui/src/components/SessionContextPanel.tsx`, `ui/src/components/SessionVitals.tsx`, `ui/src/components/AgentSessionPanel.tsx`, `ui/src/components/SubagentDialog.tsx`, `ui/src/components/SubagentViewer.tsx`, `ui/src/components/SubagentReport.tsx`, `ui/src/components/SubagentTrace.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/lib/short-error.ts`, `ui/src/components/ProjectWorktreePicker.tsx`, `ui/src/components/WorktreeCreateForm.tsx`, `ui/src/components/NewSessionContextBar.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/lib/session-tree.ts`, `ui/src/lib/session-family.ts`, `ui/src/lib/session-ui-state-shared.ts`, `ui/src/lib/session-links.ts`, `ui/src/lib/session-reference.ts`, `ui/src/lib/session-stats.ts`, `ui/src/lib/session-metrics.ts`, `ui/src/lib/session-artifacts.ts`, `ui/src/lib/session-fork-name.ts`, `ui/src/lib/favicon-badge.ts`, `ui/src/lib/new-session-context.ts`, `ui/src/lib/worktree.ts`, `ui/src/lib/subagents.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/lib/status-labels.ts`, `ui/src/lib/session-row-context-menu.ts`

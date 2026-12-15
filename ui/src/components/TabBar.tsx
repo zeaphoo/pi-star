@@ -236,6 +236,7 @@ export function TabBar({
               ) : <FileIcon name={tab.label} size={13} />}
             </span>
             <span
+              dir="auto"
               style={{
                 overflow: "hidden",
                 textOverflow: "ellipsis",

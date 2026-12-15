@@ -122,4 +122,32 @@ is checked by `lib/stream-outlets.test.mjs`; the
   zoomed image. The fitted size is the 100% baseline, and panning stops at the
   viewport's edges (`components/ImagePreview.tsx`, `lib/image-zoom.ts`).
 
-Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`
+- The composer's key decision is pure (`sendShortcut`, menus, IME): on a phone
+  with no Send key chosen, Enter breaks a line and Ctrl/Cmd+Enter sends; once
+  Enter is chosen on that browser it sends there too (`effectiveEnterSendMode`,
+  stored `unset` kept apart from an explicit `enter`). A `/` or `#` menu without
+  rows still takes Esc but leaves the arrow keys to the caret.
+- `@` tokens naming a directory (`./`, `../`, `~/`, absolute, Windows) list that
+  directory through `/api/file-index/browse` (debounced with `useDebouncedQuery`)
+  instead of filtering the project index; names match by the TUI's ladder,
+  folders first, capped at 200 with `chat.manyMatches`. `narrowPathListing()`
+  keeps the previous listing narrowed while the next is in flight.
+- Selected text is quoted with `Q` while the popover offers it (never inside a
+  field, never with a modifier) as well as the button; `isQuoteKey()` owns the
+  test.
+- The transcript keeps the reader's row in place when an older page lands
+  (window catch-up and scroll restore are layout effects, and the distance from
+  the bottom follows the reader's own scrolling while a page is in flight). The
+  composer and the scroll-to-bottom button add `--chat-scrollbar`, measured from
+  the transcript's stable scrollbar gutter, so their columns stay aligned.
+- Markdown in chat has no front matter: a reply opening with `---` is a rule and
+  the text below renders as written (`splitMarkdownMetadata` applies only to
+  file previews). Bracket display math also normalizes inside blockquotes.
+- Display text cut by a budget never splits a surrogate pair: `lib/text-cut.ts`
+  (`sliceText`, `shortenText`) is used for titles, previews, toasts, branch
+  labels and shortened errors.
+- A tool card is neutral (`data-tool-state="pending"`) until its result is
+  final; an extension's custom panel Close sends Esc (the key extensions close
+  on), not Ctrl+C.
+
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`

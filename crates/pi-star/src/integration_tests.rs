@@ -862,6 +862,70 @@ async fn files_list_read_and_index() {
 }
 
 #[tokio::test]
+async fn file_index_browse_lists_one_directory_under_the_typed_prefix() {
+    let fixture = write_fixture();
+    std::fs::create_dir_all(fixture.cwd.join("sub/inner")).unwrap();
+    std::fs::write(fixture.cwd.join("sub/zeta.txt"), "z").unwrap();
+    std::fs::write(fixture.cwd.join("sub/alpha.ts"), "a").unwrap();
+    std::fs::create_dir_all(fixture.cwd.join("sub/.git")).unwrap();
+    let app = router(&fixture).await;
+    let cwd = urlencoding(&fixture.cwd);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/file-index/browse?cwd={cwd}&path=./sub/"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let entries = body["entries"].as_array().unwrap();
+    let paths: Vec<&str> = entries
+        .iter()
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        vec!["./sub/inner", "./sub/alpha.ts", "./sub/zeta.txt"]
+    );
+    assert!(entries[0]["isDir"].as_bool().unwrap());
+    assert_eq!(body["truncated"], false);
+
+    // Mid-typing prefixes name no directory yet: empty, not an error.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/file-index/browse?cwd={cwd}&path=./missing/"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["entries"].as_array().unwrap().is_empty());
+
+    // A token without a directory part is not a listing; a relative cwd is refused.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/file-index/browse?cwd={cwd}&path=src"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .uri("/api/file-index/browse?cwd=relative&path=./")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn html_preview_assets_resolve_through_a_capability_url() {
     let fixture = write_fixture();
     std::fs::write(
@@ -2874,16 +2938,14 @@ async fn skills_check_reports_an_unsupported_lock_entry() {
             .uri("/api/skills")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(
-                json!({"filePath": skill_file, "disableModelInvocation": true}).to_string(),
+                json!({"cwd": fixture.cwd, "filePath": skill_file, "disableModelInvocation": true})
+                    .to_string(),
             ))
             .unwrap(),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        body["results"][0]["filePath"],
-        skill_file.to_string_lossy().as_ref()
-    );
+    assert_eq!(body["success"], true);
     assert!(
         std::fs::read_to_string(&skill_file)
             .unwrap()

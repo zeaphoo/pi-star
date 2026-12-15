@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import { Suspense, lazy, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
@@ -45,7 +45,7 @@ import { normalizeFilePathSlashes } from "@/lib/file-paths";
 import { sessionDeepLink } from "@/lib/session-links";
 import type { FileLineRange, FileLinkTarget } from "@/lib/file-links";
 import type { CheckpointDiffSource } from "@/lib/git-types";
-import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
+import { SettingsSectionIcon } from "./SettingsSectionIcon";
 import { PreviewWorkspace } from "./PreviewWorkspace";
 import {
   emptyPreviewWorkspace,
@@ -54,13 +54,13 @@ import {
   savePreviewWorkspace,
   type PreviewWorkspaceState,
 } from "@/lib/preview-workspace";
-import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
+import type { ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BRANCH_MENU_WIDTH, BranchNavigator, BranchTreeMenuContent, hasSessionBranches } from "./BranchNavigator";
 import { BarMenu, BarMenuProvider, useBarMenuStore } from "./BarMenu";
 import { anchoredSpec, sheetSpec } from "@/lib/bar-menu";
-import { AgentSessionPanel } from "./AgentSessionPanel";
+import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
 import { ProjectContextBar } from "./ProjectContextBar";
-import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
+import { DebugPanelBoundary } from "./DebugPanelBoundary";
 import { ArtifactsIcon, EMPTY_ARTIFACT_PANE, SessionArtifactsPane, type ArtifactPaneState } from "./SessionArtifactsPane";
 import { CacheIcon, ContextIcon } from "./SessionVitalIcons";
 import { SubagentDialog } from "./SubagentDialog";
@@ -140,6 +140,12 @@ import { settingsSectionRequiresProject, type SettingsSection } from "@/lib/sett
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { findMissingArtifacts, loadSessionArtifacts, mergeSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
 import type { MessageKey } from "@/lib/i18n/types";
+
+// Lazy-load default-closed heavy panels so the first paint avoids parsing and
+// shipping their bundles until one opens.
+const SettingsPanel = lazy(() => import("./SettingsPanel").then((mod) => ({ default: mod.SettingsPanel })));
+const ProjectTrustDialog = lazy(() => import("./ProjectTrustDialog").then((mod) => ({ default: mod.ProjectTrustDialog })));
+const DebugPanel = lazy(() => import("./DebugPanel").then((mod) => ({ default: mod.DebugPanel })));
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 // app/globals.css: 36px, 44px on a phone or touch screen.
@@ -2888,11 +2894,15 @@ export function AppShell() {
                   {sessionStats ? (() => {
                     const totalActiveMs = sessionStats.totalActiveMs ?? 0;
                     const ws = selectedSession;
-                    const sessionRows = [
+                    // A fork links back to its origin while that session still exists.
+                    const forkOriginId = ws?.relation?.kind === "fork" ? ws.relation.originSessionId : undefined;
+                    const forkParent = forkOriginId ? sessionCatalog.find((entry) => entry.id === forkOriginId) : undefined;
+                    const sessionRows: { label: string; value: string; copyField: SessionCopyField | null; onOpen?: () => void }[] = [
                        ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
                        { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
                        { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
                        ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs), copyField: null }] : []),
+                       ...(forkParent ? [{ label: translate("session.forkedFrom"), value: sessionTitle(forkParent), copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
                     ];
                     const projectRows = [
                       ...(ws ? [{ label: translate("session.projectDir"), value: ws.projectRoot ?? ws.cwd, copyField: "projectDir" as const }] : []),
@@ -3015,13 +3025,19 @@ export function AppShell() {
                           {sessionRows.map((row) => (
                             <div key={`session-info:${row.label}`} style={{ display: "contents" }}>
                               <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{row.label}</div>
-                              <div style={{
-                                color: "var(--text-muted)",
-                                minWidth: 0,
-                                overflowWrap: "anywhere",
-                                wordBreak: "break-word",
-                                whiteSpace: "normal",
-                              }}>{row.value}</div>
+                              {row.onOpen ? (
+                                <button type="button" className="session-info-link" onClick={row.onOpen}>
+                                  {row.value}
+                                </button>
+                              ) : (
+                                <div style={{
+                                  color: "var(--text-muted)",
+                                  minWidth: 0,
+                                  overflowWrap: "anywhere",
+                                  wordBreak: "break-word",
+                                  whiteSpace: "normal",
+                                }}>{row.value}</div>
+                              )}
                               <div>{row.copyField ? copyButton(row.copyField, row.value) : null}</div>
                             </div>
                           ))}
@@ -3086,14 +3102,16 @@ export function AppShell() {
           </BarMenu>
           <BarMenu id="debug" title={translate("debug.title")}>
 
-                <DebugPanelBoundary fallback={translate("debug.failed")}>
-                  <DebugPanel
-                    readerRef={debugSnapshotReaderRef}
-                    selectedSessionId={selectedSession?.id ?? null}
-                    sessions={sessionsWithSelection}
-                    onClose={closeDebugPanel}
-                  />
-                </DebugPanelBoundary>
+                <Suspense fallback={null}>
+                  <DebugPanelBoundary fallback={translate("debug.failed")}>
+                    <DebugPanel
+                      readerRef={debugSnapshotReaderRef}
+                      selectedSessionId={selectedSession?.id ?? null}
+                      sessions={sessionsWithSelection}
+                      onClose={closeDebugPanel}
+                    />
+                  </DebugPanelBoundary>
+                </Suspense>
           </BarMenu>
         </div>
         {isMobile && renderProjectTrustWarning(true)}
@@ -3384,6 +3402,7 @@ export function AppShell() {
       />
     )}
     {settingsSection && (
+      <Suspense fallback={null}>
       <SettingsPanel
         cwd={projectTrustCwd}
         sessionId={selectedSession?.id ?? null}
@@ -3400,9 +3419,11 @@ export function AppShell() {
         onOpenTrustDialog={openProjectTrustDialog}
         onProjectTrustChanged={handleProjectTrustChanged}
       />
+      </Suspense>
     )}
     {/* After Settings, so it opens above it (z-index 1100 over 1000) when Settings › MCP asks for it. */}
     {projectTrustDialogOpen && projectTrustCwd && (
+      <Suspense fallback={null}>
       <ProjectTrustDialog
         cwd={projectTrustCwd}
         busy={projectTrustBusy}
@@ -3413,6 +3434,7 @@ export function AppShell() {
         onConfirm={() => void handleTrustProject()}
         onStatus={setProjectTrust}
       />
+      </Suspense>
     )}
     </BarMenuProvider>
   );

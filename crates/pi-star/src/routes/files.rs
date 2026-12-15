@@ -834,6 +834,193 @@ pub async fn file_index(
     }
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub struct IndexBrowseQuery {
+    cwd: Option<String>,
+    path: Option<String>,
+}
+
+/// `GET /api/file-index/browse?cwd=/abs/path&path=../other/src`
+///
+/// The project index holds only the cwd's files; this lists one directory for
+/// the composer's @ menu: file and folder names under the typed prefix,
+/// capped (`truncated`). Reading a listed file still goes through `/api/files`
+/// and its allow-list — the user names the path, the menu never wanders on its
+/// own. A prefix that names nothing yet answers no entries rather than an
+/// error, since every keystroke is a request.
+pub async fn file_index_browse(
+    State(_state): State<Arc<AppState>>,
+    Query(query): Query<IndexBrowseQuery>,
+) -> Response {
+    const MAX_PATH_LENGTH: usize = 500;
+    const PATH_LISTING_LIMIT: usize = 200;
+
+    let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("cwd must be an absolute path");
+    };
+    if !Path::new(&cwd).is_absolute() {
+        return bad_request("cwd must be an absolute path");
+    }
+    let Some(raw) = query.path.filter(|value| !value.is_empty()) else {
+        return bad_request("path is required");
+    };
+    // Refused rather than cut: a cut path lists another directory than typed.
+    if raw.chars().count() > MAX_PATH_LENGTH {
+        return bad_request("path is too long");
+    }
+
+    let Some((display_base, name_prefix)) = split_at_path(&raw) else {
+        return no_store(json!({ "entries": [], "truncated": false }));
+    };
+    let directory = if let Some(rest) = display_base.strip_prefix("~/") {
+        let Some(home) = pi_star_core::config::home_dir() else {
+            return no_store(json!({ "entries": [], "truncated": false }));
+        };
+        home.join(rest)
+    } else if Path::new(&display_base).is_absolute() {
+        PathBuf::from(&display_base)
+    } else {
+        PathBuf::from(&cwd).join(&display_base)
+    };
+
+    let listing = blocking(move || -> std::io::Result<(Vec<serde_json::Value>, bool)> {
+        let mut entries: Vec<(String, bool, i32)> = Vec::new();
+        for entry in std::fs::read_dir(&directory)? {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => continue,
+            };
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == ".git" || name == ".DS_Store" {
+                continue;
+            }
+            // A symlink to a directory lists as one; a broken one as neither.
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(_) => continue,
+            };
+            let is_dir = if file_type.is_symlink() {
+                match std::fs::metadata(entry.path()) {
+                    Ok(meta) => meta.is_dir(),
+                    Err(_) => continue,
+                }
+            } else {
+                file_type.is_dir()
+            };
+            let score = match_name_score(&name, &name_prefix);
+            if score > 0 {
+                entries.push((name, is_dir, score));
+            }
+        }
+        entries.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        let truncated = entries.len() > PATH_LISTING_LIMIT;
+        let entries = entries
+            .into_iter()
+            .take(PATH_LISTING_LIMIT)
+            .map(|(name, is_dir, _)| {
+                json!({ "path": format!("{display_base}{name}"), "isDir": is_dir })
+            })
+            .collect();
+        Ok((entries, truncated))
+    })
+    .await;
+
+    match listing {
+        Ok(Ok((entries, truncated))) => {
+            no_store(json!({ "entries": entries, "truncated": truncated }))
+        }
+        // Mid-typing prefixes name no directory yet; without entries that is not an error.
+        Ok(Err(error))
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound
+                    | std::io::ErrorKind::NotADirectory
+                    | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            no_store(json!({ "entries": [], "truncated": false }))
+        }
+        Ok(Err(error)) => internal(error),
+        Err(response) => response,
+    }
+}
+
+/// Whether `value` uses Windows path syntax (`C:\`, `C:/`, `\\host\share`).
+fn is_windows_path_syntax(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/'))
+        || value.starts_with("\\\\")
+}
+
+/// The byte index of the last path separator: a backslash separates only
+/// inside a Windows-style path.
+fn last_path_separator(value: &str) -> Option<usize> {
+    let slash = value.rfind('/');
+    if is_windows_path_syntax(value) {
+        match (slash, value.rfind('\\')) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    } else {
+        slash
+    }
+}
+
+/// Splits a typed @ path into the prefix its entries are displayed under and
+/// the part of its last segment already typed: `~/Dev/ap` displays under
+/// `~/Dev/` what starts with `ap`. `~`, `.` and `..` name a directory of their
+/// own. `None` for a token without a directory part (`src`).
+fn split_at_path(raw: &str) -> Option<(String, String)> {
+    match raw {
+        "~" => return Some(("~/".to_string(), String::new())),
+        "." => return Some(("./".to_string(), String::new())),
+        ".." => return Some(("../".to_string(), String::new())),
+        _ => {}
+    }
+    let separator = last_path_separator(raw)?;
+    Some((
+        raw[..=separator].to_string(),
+        raw[separator + 1..].to_string(),
+    ))
+}
+
+/// The TUI's name-match ladder: exact 100, prefix 80, substring 50, letters in
+/// order 10.
+fn match_name_score(name: &str, segment: &str) -> i32 {
+    let lower_name = name.to_lowercase();
+    let lower_query = segment.to_lowercase();
+    if lower_query.is_empty() {
+        return 1;
+    }
+    if lower_name == lower_query {
+        return 100;
+    }
+    if lower_name.starts_with(&lower_query) {
+        return 80;
+    }
+    if lower_name.contains(&lower_query) {
+        return 50;
+    }
+    let mut needle = lower_query.chars();
+    let mut current = needle.next();
+    for ch in lower_name.chars() {
+        if Some(ch) == current {
+            current = needle.next();
+            if current.is_none() {
+                return 10;
+            }
+        }
+    }
+    0
+}
+
 fn api_path_to_path(path: &str) -> PathBuf {
     // A caller may send either spelling of a Windows folder; the
     // extended-length one would otherwise be read as a relative POSIX path.

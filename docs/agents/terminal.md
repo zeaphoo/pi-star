@@ -98,4 +98,11 @@ xterm surface, its appearance and the PTY behind it.
 - The size may follow the chat's size (1px smaller) or stand alone; the setting
   texts say which is in effect.
 
-Files: `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/components/TerminalExtraKeys.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/TerminalAppearanceSettings.tsx`, `ui/src/components/TerminalThemePicker.tsx`, `ui/src/components/TaskMenu.tsx`, `ui/src/components/terminal-tab-state.ts`, `ui/src/lib/terminal-workspace.ts`, `ui/src/lib/project-tasks.ts`, `crates/pi-star-core/src/tasks.rs`, `crates/pi-star/src/routes/tasks.rs`, `ui/src/lib/terminal-client.ts`, `ui/src/lib/terminal-manager.ts`, `ui/src/lib/terminal-input.ts`, `ui/src/lib/terminal-extra-keys.ts`, `ui/src/lib/terminal-appearance.ts`, `ui/src/lib/terminal-theme.ts`
+- On a portrait touch screen the extra keys include a two-row PASTE key that reads the
+  clipboard when the page is secure, and a one-finger press moves xterm's hidden
+  textarea under the finger (`lib/terminal-touch-paste.ts`) so the system Paste menu
+  finds it; a `paste` event's text no longer stays in that textarea. The terminal itself
+  is server-owned, so a page closing or reloading only detaches — the shell keeps
+  running until it exits or is killed.
+
+Files: `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/components/TerminalExtraKeys.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/TerminalAppearanceSettings.tsx`, `ui/src/components/TerminalThemePicker.tsx`, `ui/src/components/TaskMenu.tsx`, `ui/src/components/terminal-tab-state.ts`, `ui/src/lib/terminal-workspace.ts`, `ui/src/lib/project-tasks.ts`, `crates/pi-star-core/src/tasks.rs`, `crates/pi-star/src/routes/tasks.rs`, `ui/src/lib/terminal-client.ts`, `ui/src/lib/terminal-manager.ts`, `ui/src/lib/terminal-input.ts`, `ui/src/lib/terminal-extra-keys.ts`, `ui/src/lib/terminal-appearance.ts`, `ui/src/lib/terminal-theme.ts`, `ui/src/lib/terminal-touch-paste.ts`

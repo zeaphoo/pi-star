@@ -311,6 +311,21 @@ pub struct WorktreeQuery {
     cwd: Option<String>,
 }
 
+/// Whether `cwd` is a repository root or a linked worktree's top-level directory,
+/// rather than a subdirectory inside a repository. Worktree mutations belong to a
+/// root: a subdirectory workspace could otherwise create (and auto-allow) or
+/// delete worktrees of its enclosing repository (#1972).
+fn is_worktree_root(cwd: &Path) -> bool {
+    if let Some(repo_root) = git::repository_root(cwd)
+        && pi_star_core::project::same_path(&repo_root, cwd)
+    {
+        return true;
+    }
+    git::list_worktrees(cwd)
+        .iter()
+        .any(|worktree| pi_star_core::project::same_path(Path::new(&worktree.path), cwd))
+}
+
 pub async fn worktrees(
     State(state): State<Arc<AppState>>,
     Query(query): Query<WorktreeQuery>,
@@ -337,24 +352,52 @@ pub async fn worktrees(
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
-    let (project, list, current, project_key) = prepared;
-    for worktree in &list {
-        state.roots.add(&worktree.path);
+    let (project, mut list, mut current, project_key) = prepared;
+    // Only a repository root or a worktree's own top level may see the
+    // repository's worktrees and grant the file explorer access to them. A
+    // subdirectory keeps its own project root and file allow-list boundary:
+    // keep `isGit` for the sidebar's disabled "Open repo root" guide, but do
+    // not expose or grant access to the enclosing repo or its worktrees.
+    let is_top_level = project.is_top_level && current.is_some();
+    if is_top_level {
+        for worktree in &list {
+            state.roots.add(&worktree.path);
+        }
+    } else {
+        list.clear();
+        current = None;
     }
     no_store(json!({
         "projectRoot": project.project_root,
         "projectKey": project_key,
-        "isGit": !list.is_empty(),
-        "isTopLevel": project.is_top_level,
+        "isGit": is_top_level || !list.is_empty() || git_has_repository(&project.project_root),
+        "isTopLevel": is_top_level,
         "currentWorktreePath": current,
         "worktrees": list,
     }))
+}
+
+/// Whether the folder is inside any git checkout (for the sidebar's guide),
+/// without granting file access to anything.
+fn git_has_repository(dir: &str) -> bool {
+    git::repository_root(Path::new(dir)).is_some()
 }
 
 #[derive(Debug, Deserialize)]
 pub struct AddWorktreeBody {
     cwd: String,
     branch: String,
+}
+
+/// The folder holding a repository's linked worktrees is `<repository path>` plus
+/// this suffix. `PI_STAR_WORKTREE_BASE_SUFFIX` replaces it; blank falls back to
+/// the default, so nothing changes until someone sets it.
+fn worktree_base_suffix() -> String {
+    std::env::var("PI_STAR_WORKTREE_BASE_SUFFIX")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "-worktrees".to_string())
 }
 
 pub async fn add_worktree(
@@ -371,6 +414,11 @@ pub async fn add_worktree(
     }
     let branch_for_work = branch.clone();
     let outcome = match blocking(move || -> Result<PathBuf, Response> {
+        if !is_worktree_root(&cwd) {
+            return Err(forbidden(
+                "Worktrees can only be managed from a repository or worktree root",
+            ));
+        }
         let Some(repo_root) = git::repository_root(&cwd) else {
             return Err(bad_request("Not a git repository"));
         };
@@ -393,7 +441,11 @@ pub async fn add_worktree(
                 .into_response());
         }
         let dir_name = sanitize_branch(&branch_for_work);
-        let base = PathBuf::from(format!("{}-worktrees", repo_root.to_string_lossy()));
+        let base = PathBuf::from(format!(
+            "{}{}",
+            repo_root.to_string_lossy(),
+            worktree_base_suffix()
+        ));
         let worktree_path = base.join(dir_name);
         if worktree_path.exists() {
             return Err(bad_request(format!(
@@ -468,6 +520,11 @@ pub async fn remove_worktree(
     }
     let force = body.force.unwrap_or(false);
     let outcome = match blocking(move || -> Result<(), Response> {
+        if !is_worktree_root(&cwd) {
+            return Err(forbidden(
+                "Worktrees can only be managed from a repository or worktree root",
+            ));
+        }
         let list = git::list_worktrees(&cwd);
         let Some(target) = list
             .iter()

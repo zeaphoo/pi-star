@@ -18,6 +18,7 @@ import { stripImageNotes, stripImageNotesFromMessage } from "@/lib/image-notes";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { stripAnsi } from "@/lib/ansi";
+import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration } from "@/lib/turn-duration";
 import { diffGapText, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
 import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatchPaths, getApplyPatchInputText, parseApplyPatchInput } from "@/lib/apply-patch";
@@ -1037,7 +1038,7 @@ function AssistantMessageView({
           {unansweredTruncation && onCompact && (
             <button
               type="button"
-              onClick={onCompact}
+              onClick={() => onCompact()}
               disabled={isCompacting}
               style={{
                 display: "block",
@@ -1165,7 +1166,7 @@ function ThinkingText({ text: rawText }: { text: string }) {
   // No memo: React already skips a div whose text is unchanged, and a memo
   // bailout keeps the old props, each a slice pinning the whole thinking of
   // its chunk (995 MB retained streaming 2M Chinese characters).
-  return pieces.map((piece, index) => <div key={index}>{piece.text}</div>);
+  return pieces.map((piece, index) => <div key={index} style={{ unicodeBidi: "plaintext", textAlign: "start" }}>{piece.text}</div>);
 }
 
 export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
@@ -1307,7 +1308,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
       >
         <ThinkingIcon active={expanded} />
         {!expanded && (
-          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span dir="auto" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {preview ? <ReactMarkdown allowedElements={[]} unwrapDisallowed skipHtml>{preview}</ReactMarkdown> : "..."}
           </span>
         )}
@@ -1424,6 +1425,10 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
   const childActive = childStatus === "running" || childStatus === "queued" || childStatus === "starting";
   const childFailed = childStatus === "failed";
   const cardIsError = isError || childFailed;
+  // Neutral until the call has its final result, as pi's TUI draws a call in
+  // `toolPendingBg` until then: a running card must not read as a finished one.
+  const pending = !cardIsError && (running || childActive);
+  const divider = cardIsError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
   // `get_subagent_result` is the call that waits for the child; a background
   // `Agent` has already returned while the child runs on. While the call's own
   // arguments still stream, nothing has started yet.
@@ -1438,16 +1443,17 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
 
   return (
     <div
+      data-tool-state={cardIsError ? "error" : pending ? "pending" : "done"}
       style={{
         borderRadius: 7,
         overflow: "hidden",
         fontSize: 12,
         border: cardIsError
           ? "1px solid rgba(248,113,113,0.45)"
-          : (running || childActive) ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
+          : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
         background: cardIsError
           ? "rgba(248,113,113,0.05)"
-          : (running || childActive) ? "var(--bg-panel)" : "rgba(34,197,94,0.04)",
+          : pending ? "var(--bg-panel)" : "rgba(34,197,94,0.04)",
         // A subagent card is marked down its edge in the run's own colour, so it
         // reads as a child run at a glance instead of as one more tool call.
         ...(childStatus ? { boxShadow: `inset 3px 0 0 ${statusColor(childStatus)}` } : {}),
@@ -1479,7 +1485,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
           )}
           <span
             title={mcpLabel ? block.toolName : undefined}
-            style={{ color: cardIsError ? "var(--danger)" : (running || childActive) ? "var(--text-muted)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
+            style={{ color: cardIsError ? "var(--danger)" : pending ? "var(--text-muted)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
           >
             {mcpLabel ? (
               <>
@@ -1488,7 +1494,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
               </>
             ) : block.toolName}
           </span>
-          <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+          <span dir="auto" style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
             {previewText}
           </span>
           {waitingSubagent ? (
@@ -1553,7 +1559,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
             style={{
               padding: "6px 10px 8px",
               background: "var(--bg-subtle)",
-              borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)",
+              borderTop: divider,
             }}
           >
             <ToolFieldRows fields={toolFields} />
@@ -1568,7 +1574,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
               lineHeight: 1.5,
               overflow: "auto",
               background: "var(--bg-subtle)",
-              borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)",
+              borderTop: divider,
               whiteSpace: "pre-wrap",
               wordBreak: "break-all",
             }}
@@ -1580,7 +1586,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
 
       {/* ── Expanded: the calls a codemode script made ── */}
       {expanded && codemode && (
-        <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} isError={isError} />
+        <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} divider={divider} />
       )}
 
       {/* ── Result images — always visible, independent of the collapsed details ── */}
@@ -1588,7 +1594,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
 
       {/* ── Expanded: applied-patch split diff ── */}
       {expanded && patchFiles && (
-        <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg)" }}>
+        <div style={{ borderTop: divider, background: "var(--bg)" }}>
           <SplitFilesView files={patchFiles} />
         </div>
       )}
@@ -1611,6 +1617,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
             text={resultText ?? ""}
             isEmpty={resultIsEmpty}
             isError={isError}
+            pending={pending}
           />
         )
       )}
@@ -1979,7 +1986,7 @@ function getApplyPatchFiles(block: ToolCallContent, result?: ToolResultMessage):
 function summarizeApplyPatchInput(block: ToolCallContent): string | null {
   const paths = extractApplyPatchPaths(getApplyPatchInputText(block.input, block.rawInput));
   if (paths.length === 0) return null;
-  return paths.join(", ").slice(0, 120);
+  return sliceText(paths.join(", "), 0, 120);
 }
 
 function getResultDiff(result: ToolResultMessage): ResultDiff | null {
@@ -2048,16 +2055,18 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
   );
 }
 
-function PairedResult({ text, isEmpty, isError }: {
+function PairedResult({ text, isEmpty, isError, pending = false }: {
   text: string;
   isEmpty: boolean;
   isError: boolean;
+  /** A shell's live output, before the call's final result. */
+  pending?: boolean;
 }) {
   const { t } = useI18n();
   return (
     <div
       style={{
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "rgba(34,197,94,0.15)"}`,
+        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
         background: isError ? "rgba(248,113,113,0.04)" : "var(--bg-subtle)",
       }}
     >
@@ -2216,6 +2225,11 @@ function CompactionFileList({ title, files }: { title: string; files: string[] }
   );
 }
 
+/** A collapsed custom message's one-line preview: its first 300 units, never half an emoji. */
+export function customMessagePreview(text: string): string {
+  return sliceText(text, 0, 300).replace(/\s+/g, " ").trim();
+}
+
 function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessage; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
   const { t } = useI18n();
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
@@ -2282,8 +2296,8 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
               {title}
             </span>
             {!contentExpanded && text && (
-              <span style={{ color: "var(--text-dim)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-                {text.slice(0, 300).replace(/\s+/g, " ").trim()}
+              <span dir="auto" style={{ color: "var(--text-dim)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+                {customMessagePreview(text)}
               </span>
             )}
             {time && <span style={{ marginLeft: "auto", color: "var(--text-dim)", fontSize: 10, flexShrink: 0 }}>{time}</span>}

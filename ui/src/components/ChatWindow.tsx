@@ -635,16 +635,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [active, sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadOlderPage, sessionIdRef, scrollContainerRef]);
 
   // Keep the rendered window at least as large as what's loaded, so prepended
-  // (older) pages stay visible instead of being sliced off the top.
-  useEffect(() => {
+  // (older) pages stay visible instead of being sliced off the top. A layout
+  // effect: passive, the browser would paint the page standing at the top for a
+  // frame before the restore below pulled it back.
+  useLayoutEffect(() => {
     setVisibleCount((current) => Math.max(current, messages.length));
   }, [messages.length]);
 
   // After visibleCount increases (more messages prepended), restore the
-  // scroll position so the viewport doesn't jump. A page that landed while the
-  // chat was hidden waits: it is restored on the way back, not against a 0-height
-  // container.
-  useEffect(() => {
+  // scroll position so the viewport doesn't jump. Before paint: moving the
+  // scroll after the page has been painted is the jump itself. A page that
+  // landed while the chat was hidden waits: it is restored on the way back,
+  // not against a 0-height container.
+  useLayoutEffect(() => {
     if (!active) return;
     if (prevScrollDistanceRef.current == null) return;
     const container = scrollContainerRef.current;
@@ -652,6 +655,22 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [active, visibleCount, scrollContainerRef]);
+
+  // While a page is in flight, follow the reader's own scrolling: re-capture
+  // the distance from the bottom, so the restore above holds what they are
+  // reading now, not the row that was at the top when the sentinel showed. Keyed
+  // on the sentinel (present whenever a restore can be pending), so the listener
+  // attaches once its container has rendered.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const track = () => {
+      if (prevScrollDistanceRef.current === null) return;
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    };
+    container.addEventListener("scroll", track, { passive: true });
+    return () => container.removeEventListener("scroll", track);
+  }, [sentinel, scrollContainerRef, session?.id]);
 
   // Push session stats up to AppShell for the top bar.
   // Compare scalar fields to avoid loops from new object identity each render.
@@ -787,6 +806,37 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
+  // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
+  // stable), so its column centres in a box that much narrower than the
+  // composer's. Its width depends on the browser (Chromium's styled 10px, 6px
+  // on a coarse pointer, Firefox's native one, which zoom resizes, none for an
+  // overlay scrollbar), so it is measured into --chat-scrollbar for the
+  // composer and the scroll-to-bottom button to centre on the same box (#1991).
+  // The container has no side padding or border: its border box less its
+  // content box is the gutter, fractional where zoom makes it so.
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
+  const transcriptShown = !loading && !error && !isEmptyNew;
+  useLayoutEffect(() => {
+    const root = chatRootRef.current;
+    const container = scrollContainerRef.current;
+    if (!transcriptShown || !root || !container || typeof ResizeObserver === "undefined") return;
+    let width: string | null = null;
+    const observer = new ResizeObserver(([entry]) => {
+      const border = entry?.borderBoxSize?.[0]?.inlineSize;
+      const content = entry?.contentBoxSize?.[0]?.inlineSize;
+      // A hidden tab has no box to measure; keep the last width.
+      if (!border || content === undefined) return;
+      const next = `${Math.max(0, border - content)}px`;
+      if (next === width) return;
+      width = next;
+      root.style.setProperty("--chat-scrollbar", next);
+    });
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--chat-scrollbar");
+    };
+  }, [scrollContainerRef, transcriptShown]);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   // Only completed results: a streaming bash card changes activeToolResults
   // on every chunk and must not recompute (or republish) the artifact list.
@@ -1037,6 +1087,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   return (
     <div
+      ref={chatRootRef}
       className="chat-content relative flex h-full min-w-0 flex-col overflow-hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       onDragEnter={handleDragEnter}
@@ -1425,7 +1476,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               position: "absolute",
               bottom: "100%",
               left: 0,
-              right: isMobile ? 0 : CHAT_MINIMAP_WIDTH,
+              // Centred over the transcript's column: the minimap and the scrollbar's gutter stay out.
+              right: `calc(${isMobile ? 0 : CHAT_MINIMAP_WIDTH}px + var(--chat-scrollbar, 0px))`,
               display: "flex",
               justifyContent: "center",
               paddingBottom: 10,
@@ -1731,6 +1783,7 @@ function ExtensionDialog({
   // fit (a code block or table that would scroll sideways), so no extension has to ask
   // for room. The maximize button is the user's own override for this dialog (#947).
   const dialogRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [fitWidth, setFitWidth] = useState<number | null>(null);
   const [full, setFull] = useState(false);
@@ -1745,19 +1798,21 @@ function ExtensionDialog({
   useLayoutEffect(() => {
     if (collapsed) return;
     const dialog = dialogRef.current;
+    const title = titleRef.current;
     const body = bodyRef.current;
-    if (!dialog || !body) return;
+    if (!dialog || !title || !body) return;
     let disposed = false;
     const fit = () => {
       if (disposed) return;
-      const blocks = body.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap");
+      // The title is Markdown too, and `select` has no message: its table or fence is often there.
+      const blocks = [title, body].flatMap((part) => Array.from(part.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap")));
       if (blocks.length === 0) return;
       // Code fences wrap their long lines; measured unwrapped, they still widen
       // the dialog as far as the screen allows and wrap only past that. The
       // class is an attribute change, which the observer below does not watch.
-      body.classList.add("extension-dialog-measuring");
-      const overflows = Array.from(blocks, (block) => block.scrollWidth - block.clientWidth);
-      body.classList.remove("extension-dialog-measuring");
+      dialog.classList.add("extension-dialog-measuring");
+      const overflows = blocks.map((block) => block.scrollWidth - block.clientWidth);
+      dialog.classList.remove("extension-dialog-measuring");
       const needed = fitExtensionDialogWidth(dialog.offsetWidth, overflows);
       // Only ever grow: shrinking again would make the dialog jump while it is read.
       if (needed !== null) setFitWidth((prev) => (prev !== null && prev >= needed ? prev : needed));
@@ -1765,7 +1820,9 @@ function ExtensionDialog({
     fit();
     // Highlighted code replaces its plain fallback after the first paint, and a web
     // font can change glyph widths once it arrives.
+    // Not the whole dialog: its header's countdown changes every second.
     const mutations = new MutationObserver(fit);
+    mutations.observe(title, { childList: true, subtree: true, characterData: true });
     mutations.observe(body, { childList: true, subtree: true, characterData: true });
     void document.fonts?.ready.then(fit);
     return () => {
@@ -1875,9 +1932,12 @@ function ExtensionDialog({
       >
         <div style={{ flexShrink: 1, minHeight: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)", maxHeight: "50vh", overflowY: "auto" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            {/* Pi's TUI shows the title verbatim, newlines included; select/input have no
-                separate message field, so extensions put multi-line text here. */}
-            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stripAnsi(request.title)}</div>
+            {/* select/input/editor have no separate message field, so extensions put
+                multi-line text, tables and fences here. Markdown like the confirm message
+                and the options, with every line break and indent kept as pi's TUI shows them. */}
+            <div ref={titleRef} style={{ color: "var(--text)", overflowWrap: "anywhere" }}>
+              <MarkdownBody className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
+            </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
               <ExtensionWaitingCount count={waitingCount} />
@@ -2266,7 +2326,13 @@ function ExtensionCustomPanel({
               </svg>
             </button>
             <button
-              onClick={() => onInput(request, "\x03")}
+              // A TUI component gets Esc: pi's cancel key, the one extensions listen
+              // for (pi-system-prompt closes on Esc or q, not Ctrl+C). One that ignores
+              // it stays open, so its keys go back to it.
+              onClick={() => {
+                onInput(request, "\x1b");
+                inputRef.current?.focus();
+              }}
               style={{
                 padding: "5px 9px",
                 borderRadius: 6,

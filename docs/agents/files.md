@@ -107,4 +107,14 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   A project that needs JSX/TypeScript transformed (a Vite dev `index.html`) still
   needs its own dev server or a build.
 
-Files: `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`
+- Worktree mutations (create, remove, list) belong to a repository or linked
+  worktree root; a subdirectory workspace is refused and the worktree list is
+  not exposed or added to the file allow-list from inside a subdirectory. The
+  worktree folder suffix is `PI_STAR_WORKTREE_BASE_SUFFIX` (default
+  `-worktrees`).
+- `plugin` removal answers 404 when the scope does not configure that source;
+  a local package path stored relative to its settings folder is already
+  resolved by `pi_star_core::resources::install_path`.
+- The directory picker treats `~\` (Windows) as a home path like `~/`.
+
+Files: `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`, `crates/pi-star/src/routes/git.rs`

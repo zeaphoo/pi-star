@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -600,6 +601,55 @@ pub async fn models_config(State(state): State<Arc<AppState>>) -> Response {
     }
 }
 
+/// pi's schema wants `samplingParams` to be an object and
+/// `samplingParamsByThinkingLevel` an object of objects per thinking level; it
+/// drops the whole models.json on anything else, so refuse the save instead.
+fn check_sampling_params(config: &Value) -> Result<(), String> {
+    const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+    let Some(providers) = config.get("providers").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    for (provider_id, provider) in providers {
+        let Some(models) = provider.get("models").and_then(Value::as_array) else {
+            continue;
+        };
+        for model in models {
+            let Some(entry) = model.as_object() else {
+                continue;
+            };
+            // The store drops models with a blank id before writing.
+            if entry
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| id.trim().is_empty())
+            {
+                continue;
+            }
+            let model_id = entry.get("id").and_then(Value::as_str).unwrap_or("?");
+            if let Some(params) = entry.get("samplingParams")
+                && !params.is_object()
+            {
+                return Err(format!(
+                    "samplingParams of {provider_id}/{model_id} must be a JSON object"
+                ));
+            }
+            if let Some(by_level) = entry.get("samplingParamsByThinkingLevel") {
+                let valid = by_level.as_object().is_some_and(|map| {
+                    LEVELS
+                        .iter()
+                        .all(|level| map.get(*level).is_none_or(Value::is_object))
+                });
+                if !valid {
+                    return Err(format!(
+                        "samplingParamsByThinkingLevel of {provider_id}/{model_id} must be a JSON object of objects per thinking level"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub async fn set_models_config(
     State(state): State<Arc<AppState>>,
     Json(body): Json<Value>,
@@ -608,6 +658,9 @@ pub async fn set_models_config(
         return bad_request("Expected a JSON object");
     }
     if let Err(error) = pi_star_core::models::check_image_max_bytes(&body) {
+        return bad_request(error);
+    }
+    if let Err(error) = check_sampling_params(&body) {
         return bad_request(error);
     }
     if let Some(providers) = body.get("providers").and_then(Value::as_object) {
@@ -2343,57 +2396,117 @@ fn skill_roots(state: &AppState, cwd: Option<&Path>) -> Vec<PathBuf> {
 }
 
 pub async fn patch_skills(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
-    let state_for = state.clone();
-    let results = match blocking(move || {
-        let disable = body
-            .get("disableModelInvocation")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let mut files = Vec::new();
-        if let Some(path) = body.get("filePath").and_then(Value::as_str) {
-            files.push(path.to_string());
-        }
-        if let Some(paths) = body.get("filePaths").and_then(Value::as_array) {
-            files.extend(paths.iter().filter_map(Value::as_str).map(str::to_owned));
-        }
-        let mut results = Vec::new();
-        for file in files {
-            let path = PathBuf::from(&file);
-            if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
-                results.push(json!({"filePath": file, "error": "Not a skill file"}));
-                continue;
-            }
-            let in_skill_root = skill_roots(&state_for, None)
+    let Some(disable) = body.get("disableModelInvocation").and_then(Value::as_bool) else {
+        return bad_request("disableModelInvocation must be a boolean");
+    };
+    let Some(cwd) = body
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+    else {
+        return bad_request("cwd is required");
+    };
+    let cwd = PathBuf::from(cwd);
+    if !state.roots.is_allowed_existing(&cwd) {
+        return forbidden("Access denied");
+    }
+    let single = body
+        .get("filePath")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let batch: Option<Vec<String>> = body
+        .get("filePaths")
+        .and_then(Value::as_array)
+        .map(|paths| {
+            paths
                 .iter()
-                .any(|root| path.starts_with(root));
-            if !state_for.roots.is_allowed_existing(&path)
-                && !path.starts_with(&state_for.config.agent_dir)
-                && !in_skill_root
-            {
-                results.push(json!({"filePath": file, "error": "Access denied"}));
-                continue;
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        });
+    if single.is_none() && batch.is_none() {
+        return bad_request("filePath required");
+    }
+
+    let state_for = state.clone();
+    let outcome = blocking(move || -> Result<Response, Response> {
+        // The resource loader is the allow-list, as for /api/skills/content: only a
+        // file it loads as a skill for this cwd, whatever folder a link puts it in,
+        // a link to the skill's folder or to its file alike: the write lands on the
+        // file pi read the skill from.
+        let (loaded, _, _) = pi_star_core::resources::load_skills(&state_for.config, &cwd);
+        let loaded_paths: Vec<PathBuf> = loaded.into_iter().map(|skill| skill.file_path).collect();
+        let toggle = |file: &str| -> Result<(), (StatusCode, &'static str, Option<&'static str>)> {
+            let path = PathBuf::from(file);
+            let known = loaded_paths.iter().any(|candidate| {
+                pi_star_core::project::same_path(candidate, &path) || candidate == &path
+            });
+            if !known || !path.is_file() {
+                return Err((StatusCode::NOT_FOUND, "Skill not found", None));
             }
             let Ok(text) = std::fs::read_to_string(&path) else {
-                results.push(json!({"filePath": file, "error": "file not found"}));
-                continue;
+                return Err((StatusCode::NOT_FOUND, "Skill not found", None));
             };
             let updated = set_skill_disabled(&text, disable);
-            if updated != text {
-                if let Err(error) = std::fs::write(&path, updated) {
-                    results.push(json!({"filePath": file, "error": error.to_string()}));
+            // A skill already in the requested state keeps its file and mtime.
+            if updated != text
+                && let Err(error) = std::fs::write(&path, updated)
+            {
+                let read_only = error.kind() == std::io::ErrorKind::PermissionDenied
+                    || error.raw_os_error() == Some(30);
+                if read_only {
+                    return Err((
+                        StatusCode::CONFLICT,
+                        "Skill file is read-only",
+                        Some("read_only"),
+                    ));
+                }
+                return Err((
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not write the skill file",
+                    None,
+                ));
+            }
+            Ok(())
+        };
+
+        if let Some(paths) = batch {
+            let mut results = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for file in paths {
+                if !seen.insert(file.clone()) {
                     continue;
                 }
+                match toggle(&file) {
+                    Ok(()) => results.push(json!({"filePath": file})),
+                    Err((_, message, code)) => {
+                        let mut result = json!({"filePath": file, "error": message});
+                        if let Some(code) = code {
+                            result["code"] = Value::String(code.to_string());
+                        }
+                        results.push(result);
+                    }
+                }
             }
-            results.push(json!({"filePath": file}));
+            return Ok(no_store(json!({ "results": results })));
         }
-        results
+        let file = single.unwrap_or_default();
+        match toggle(&file) {
+            Ok(()) => Ok(no_store(json!({ "success": true }))),
+            Err((status, message, code)) => {
+                let mut body = json!({ "error": message });
+                if let Some(code) = code {
+                    body["code"] = Value::String(code.to_string());
+                }
+                Ok((status, Json(body)).into_response())
+            }
+        }
     })
-    .await
-    {
-        Ok(results) => results,
-        Err(response) => return response,
-    };
-    no_store(json!({"results": results}))
+    .await;
+    match outcome {
+        Ok(Ok(response)) | Ok(Err(response)) => response,
+        Err(response) => response,
+    }
 }
 
 fn set_skill_disabled(text: &str, disabled: bool) -> String {
@@ -3177,7 +3290,10 @@ pub async fn plugins_post(State(state): State<Arc<AppState>>, Json(body): Json<V
         })
         .await
         {
-            Ok(Ok(())) => {}
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => {
+                return not_found(&format!("No matching package found for {source}"));
+            }
             Ok(Err(error)) => return internal(error),
             Err(response) => return response,
         }

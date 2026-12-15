@@ -98,4 +98,21 @@ what a route answered, and a route is the only place that reads or writes a file
   `only`, persisted `store()` values and the discovery helpers (`api()`,
   `searchTools()`, `describeTool()`) are not on QuickPI yet.
 
-Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`
+- Settings › Models edits a model's `samplingParams` and
+  `samplingParamsByThinkingLevel` as JSON text; text that is not an object
+  stays local while typing and Save refuses it (`lib/model-sampling-params.ts`,
+  and the server checks the same shape in `set_models_config`).
+- A fresh composer shows the reasoning level clamped to what the shown model
+  offers (`clampThinkingLevel`); a session already started behind the composer
+  gets the picked level (or its automatic default) when the model changes.
+- Session info shows `Forked from <origin>` when a fork's origin still exists
+  and opens it on click.
+
+- `PATCH /api/skills` takes the session `cwd` and edits only files the resource loader
+  loads as skills for it (so a skill linked in from another folder can be toggled);
+  a read-only file answers `409` with `code: "read_only"`, which the panel renders as
+  `skills.readOnly`. Lazy panels: `SettingsPanel`, `DebugPanel` and
+  `ProjectTrustDialog` load on demand in `AppShell`, with `SettingsSectionIcon` and
+  `DebugPanelBoundary` in their own modules.
+
+Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star/src/routes/settings.rs`

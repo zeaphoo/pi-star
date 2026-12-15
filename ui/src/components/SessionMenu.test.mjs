@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { createJiti } from "jiti";
 
 const source = await readFile(new URL("./SessionMenu.tsx", import.meta.url), "utf8");
 const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
-const { shortError } = await import("../lib/short-error.ts");
+const { shortError } = await createJiti(import.meta.url, { tsconfigPaths: true }).import("../lib/short-error.ts");
 
 test("the session fills a constant slot, and a tight bar shows its tag", () => {
   // The slot's width is a number, not the text's: renaming must not reflow the

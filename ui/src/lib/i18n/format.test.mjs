@@ -74,3 +74,14 @@ test("compact sidebar times accept ISO strings and tolerate odd input", () => {
   assert.equal(formatShortRelativeTime(new Date(Number.NaN), "zh-CN", now), "");
   assert.equal(formatShortRelativeTime("2026-10-07T11:55:00.000Z", "fr", now), "5m", "unknown locales use English");
 });
+
+test("relative time moves to the next unit once the rounded count reaches it", () => {
+  const now = new Date("2026-01-01T00:00:00.000Z");
+  const ago = (ms) => formatRelativeTime(new Date(now.getTime() - ms), "en", now);
+  assert.equal(ago(59_400), "59 seconds ago");
+  assert.equal(ago(59_600), "1 minute ago");
+  assert.equal(ago(59 * 60_000 + 40_000), "1 hour ago");
+  assert.equal(ago(23 * 3_600_000 + 40 * 60_000), "1 day ago");
+  assert.equal(ago(23 * 3_600_000 + 20 * 60_000), "23 hours ago");
+  assert.equal(formatRelativeTime(new Date(now.getTime() + 59_600), "en", now), "in 1 minute");
+});

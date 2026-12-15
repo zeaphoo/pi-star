@@ -114,7 +114,7 @@
   font-weight: 500;
   letter-spacing: 0;
   line-height: 18px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   overflow: hidden;
   transition: background 100ms ease;
@@ -201,7 +201,7 @@
   letter-spacing: 0;
   line-height: 18px;
   overflow: hidden;
-  text-align: left;
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;

@@ -241,3 +241,24 @@ test("branch labels drop the ANSI a tool result carried, from either preview", (
   assert.match(fromPreview, /curl 失败/);
   assert.ok(!fromPreview.includes("\x1b[2m"), "no escape sequence as text");
 });
+
+test("a branch label cut at 40 characters never cuts an emoji in half", () => {
+  // 39 letters, then an emoji whose two UTF-16 halves straddle the 40th place.
+  const long = `${"x".repeat(39)}\u{1F680} and more`;
+  const html = renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(BranchTreeMenuContent, {
+      tree: [node(msg("u1", "user", "question"), [
+        node(msg("a1", "assistant", "first answer")),
+        node(msg("a2", "assistant", long)),
+      ])],
+      activeLeafId: "a1",
+      onLeafChange() {},
+      hasSession: true,
+      locked: false,
+    }),
+  ));
+  assert.match(html, new RegExp(`${"x".repeat(39)}\u{1F680}\u2026`, "u"));
+  assert.doesNotMatch(html, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+});

@@ -1503,6 +1503,43 @@ html[data-keyboard-open] .terminal-extra-keys {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The Paste key, two rows tall after the seven columns. */
+.terminal-extra-keys.has-paste {
+  grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.3fr);
+}
+
+.terminal-extra-keys .terminal-extra-keys-paste {
+  grid-column: 8;
+  grid-row: 1 / span 2;
+}
+
+/* Press-and-hold Paste on a touch screen (lib/terminal-touch-paste.ts). WebKit shows no
+   edit menu for a text box that cannot be selected or is transparent, so xterm's hidden
+   text box is made editable and drawn with nothing visible instead of `opacity: 0`. */
+.terminal-xterm .xterm.touch-paste .xterm-helper-textarea {
+  opacity: 1;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: transparent;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Under the finger while a touch lasts: `!important` beats the inline position xterm
+   gives it at the cursor. */
+.terminal-xterm .xterm.touch-paste.touch-paste-held .xterm-helper-textarea {
+  left: var(--touch-paste-x) !important;
+  top: var(--touch-paste-y) !important;
+  width: 44px !important;
+  height: 44px !important;
+  z-index: 20 !important;
+}
+
 .terminal-extra-keys button:active {
   background: var(--terminal-hover-bg);
 }
@@ -1663,18 +1700,6 @@ html[data-keyboard-open] .terminal-extra-keys {
   background: transparent;
 }
 
-.extension-widget-panel-heading {
-  height: 26px;
-  padding: 5px 12px 0;
-  overflow: hidden;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The widget triggers and the status line are one row that scrolls sideways as a
    whole. The expanded panel sits above it and stays put. */
 .extension-status-row {
@@ -1812,7 +1837,7 @@ button.extension-widget-trigger:focus-visible {
 
 .extension-widget-content {
   margin: 0;
-  padding: 3px 12px 8px;
+  padding: 8px 12px;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: calc(14px + var(--chat-font-size-offset, 0px));
@@ -2332,6 +2357,27 @@ pre, code {
 .extension-dialog-measuring .markdown-code-line-text {
   white-space: pre;
 }
+/* An extension dialog's title keeps the header's tighter line height, and its
+   paragraphs the line indents keepTextLayout restores (a tree, aligned columns).
+   Its opening paragraph is the question and stays bold, as a plain title was;
+   a table or list after it reads at normal weight. */
+.markdown-body.extension-dialog-title {
+  line-height: 1.45;
+}
+.extension-dialog-title p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+/* A blank line between paragraphs stays a line high, as in the TUI. */
+.extension-dialog-title p + p {
+  margin-top: 1.45em;
+}
+.extension-dialog-title > :first-child {
+  margin-top: 0;
+}
+.extension-dialog-title > p:first-child {
+  font-weight: 650;
+}
 .markdown-code-header {
   padding: 5px 10px;
   background: var(--bg-panel);
@@ -2421,11 +2467,12 @@ pre, code {
   height: auto;
 }
 /* An SVG with only a viewBox has a ratio but no size, so it would fill the
-   column: cap its height like a diagram's. */
+   column: cap its height at a Mermaid preview's (.mermaid-preview-button), so a
+   tall diagram is not shrunk below what a Mermaid one of the same shape gets. */
 .svg-block-image {
   width: auto;
   max-width: 100%;
-  max-height: min(360px, 50dvh);
+  max-height: min(600px, 60dvh);
 }
 .svg-block-image.is-unsized {
   width: 100%;
@@ -6990,3 +7037,31 @@ span.token.table {
   font-family: var(--font-mono);
 }
 
+
+/* A Session info value that opens something (a fork's origin session): the row
+   is a button, so keyboard users reach it too. */
+.session-info-link {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .session-info-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+.session-info-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
