@@ -30,7 +30,9 @@ per-file tabs that hold what was opened.
   except the conflict's own orange, which no status token supplies) and the name
   it is announced with.
 - History lists commits (50 at a time) and shows a commit's message and files;
-  selecting a file in a commit opens its diff in the same pane, with its own tab.
+  the file-list header repeats the commit's or selected range's `+n -n` totals on
+  its right, matching the header above. Selecting a file in a commit opens its
+  diff in the same pane, with its own tab.
 - A Shift-click in History selects the run between the anchor and the click. The
   pane reads that run as one net change, from the oldest selected commit's first
   parent (the empty tree when it is a root) to the newest selected commit, so

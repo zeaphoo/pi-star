@@ -1180,6 +1180,9 @@ function HistoryPane({
   const menu = useContextMenu();
   const rangeMode = selection.length > 1;
   const files = range?.files ?? detail?.files ?? [];
+  const totals = range
+    ? { additions: range.additions, deletions: range.deletions }
+    : detail ? { additions: detail.additions, deletions: detail.deletions } : null;
   const selectedFile = files.find((file) => file.path === selectedFilePath) ?? null;
   const oldestSha = selection[selection.length - 1] ?? null;
   const newestSha = selection[0] ?? null;
@@ -1356,8 +1359,17 @@ function HistoryPane({
             flexShrink: 0,
           } as React.CSSProperties}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 30, padding: "0 10px", color: "var(--text-muted)", fontSize: 11 }}>
-            {t("git.changedFiles", { count: files.length })}
+          <div style={{ display: "flex", alignItems: "center", height: 30, padding: "0 10px", color: "var(--text-muted)", fontSize: 11 }}>
+            <span style={{ flex: 1, minWidth: 0 }} />
+            <span style={{ flexShrink: 0 }}>{t("git.changedFiles", { count: files.length })}</span>
+            <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, fontFamily: "var(--font-mono)", fontSize: 9 }}>
+              {totals && (
+                <>
+                  <span style={{ color: "var(--success)" }}>+{totals.additions}</span>
+                  <span style={{ color: "var(--danger)" }}>-{totals.deletions}</span>
+                </>
+              )}
+            </span>
           </div>
           {files.map((file) => {
             const selected = selectedFile?.path === file.path;

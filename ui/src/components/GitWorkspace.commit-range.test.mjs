@@ -21,3 +21,8 @@ test("a run is read as one range, from its oldest parent to its newest commit", 
   assert.match(source, /range=\{rangeDetail\}/);
   assert.match(source, /rangeCommits=\{selectedCommits\}/);
 });
+
+test("the commit file list header repeats the commit's line totals", () => {
+  assert.match(source, /const totals = range\n\s+\? \{ additions: range\.additions, deletions: range\.deletions \}\n\s+: detail \? \{ additions: detail\.additions, deletions: detail\.deletions \} : null;/);
+  assert.match(source, /\+\{totals\.additions\}[\s\S]*?-\{totals\.deletions\}/);
+});
