@@ -22,6 +22,11 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
 - Opening a URL that is already open in a tab focuses that tab; only the `+`
   menu ("Web preview" / "SQLite database") makes a second one. With no tabs, the
   empty state has its own URL field, the discovered targets and a SQLite button.
+- The `+` follows the last tab (the tab list is shrink-to-fit, not `flex: 1`),
+  so it stays next to what it adds; once the tabs outgrow the strip the list
+  scrolls and the `+` rests at the right edge. Its menu is `position: fixed`,
+  placed under the button and pulled back inside the window on whichever side
+  would overflow.
 - The strip's label is `host[:port][/path]`, not the page's `<title>`: several
   paths of one app would all carry the same title, while the address is exactly
   what tells two tabs apart.

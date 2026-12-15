@@ -5644,10 +5644,12 @@ span.token.table {
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
+/* Shrink-to-fit, not `flex: 1`: the `+` sits right after the last tab, and
+   when the tabs run out of room this list shrinks to the space left and
+   scrolls, leaving the `+` pinned at the strip's right edge. */
 .preview-tabs-list {
   display: flex;
   align-items: stretch;
-  flex: 1;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -5796,16 +5798,16 @@ span.token.table {
 /* The `+` menu: the kinds a preview tab can have. A popover in the strip's own
    bar, so it never changes the bar's height. */
 .preview-new-tab-wrap {
-  position: relative;
   display: flex;
   align-items: stretch;
   flex-shrink: 0;
 }
 
+/* Fixed, placed from the button's rect in PreviewTabStrip: the button now
+   follows the tabs instead of living at the far right, so the menu has to
+   open toward whichever side of the window has room. */
 .preview-new-menu {
-  position: absolute;
-  top: calc(var(--top-bar-height) - 2px);
-  right: 4px;
+  position: fixed;
   z-index: 30;
   display: flex;
   flex-direction: column;

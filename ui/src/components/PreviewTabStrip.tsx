@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { PreviewTab, PreviewTabKind } from "@/lib/preview-workspace";
 
@@ -84,7 +84,9 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
   const { t } = useI18n();
   const listRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -95,12 +97,34 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMenuOpen(false);
     };
+    // The menu is fixed to where the button was; if that moves, close it.
+    const dismiss = () => setMenuOpen(false);
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", escape);
+    window.addEventListener("resize", dismiss);
+    listRef.current?.addEventListener("scroll", dismiss, { passive: true });
     return () => {
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", escape);
+      window.removeEventListener("resize", dismiss);
+      listRef.current?.removeEventListener("scroll", dismiss);
     };
+  }, [menuOpen]);
+
+  // The `+` follows the tabs, so the menu opens under the button, pulled back
+  // inside the window on whichever side would otherwise overflow.
+  useLayoutEffect(() => {
+    if (!menuOpen) {
+      setMenuPos(null);
+      return;
+    }
+    const wrap = wrapRef.current;
+    const menu = menuRef.current;
+    if (!wrap || !menu) return;
+    const rect = wrap.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - width - 4));
+    setMenuPos({ top: rect.bottom - 2, left });
   }, [menuOpen]);
 
   // A newly added tab with no name yet still says what it will be.
@@ -161,7 +185,7 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
           );
         })}
       </div>
-      <div className="preview-new-tab-wrap" ref={menuRef}>
+      <div className="preview-new-tab-wrap" ref={wrapRef}>
         <button
           type="button"
           className="preview-new-tab"
@@ -178,7 +202,17 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
           </svg>
         </button>
         {menuOpen && (
-          <div className="preview-new-menu" role="menu" aria-label={t("preview.newTab")}>
+          <div
+            ref={menuRef}
+            className="preview-new-menu"
+            role="menu"
+            aria-label={t("preview.newTab")}
+            style={{
+              top: menuPos?.top ?? 0,
+              left: menuPos?.left ?? 0,
+              visibility: menuPos ? undefined : "hidden",
+            }}
+          >
             <button
               type="button"
               role="menuitem"
