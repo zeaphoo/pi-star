@@ -1155,9 +1155,8 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
 const THINKING_COLLAPSE_DELAY_MS = 300;
 
 // A model looping in its thinking can write megabytes. As one text node, every
-// streamed chunk laid all of it out again (the prompt anchor reads layout after
-// each commit). As pieces, only the last one changes. Thinking that fits one
-// piece stays one text node.
+// streamed chunk laid all of it out again. As pieces, only the last one changes.
+// Thinking that fits one piece stays one text node.
 function ThinkingText({ text: rawText }: { text: string }) {
   // Escape sequences dropped, as in TextBlock.
   const text = useMemo(() => stripAnsi(rawText), [rawText]);

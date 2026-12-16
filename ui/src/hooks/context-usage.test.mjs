@@ -115,7 +115,8 @@ test("only completed assistant messages trigger an immediate usage read", () => 
       event: { type: "message_end", message: { role, content: [] } },
       agentRunningRef: { current: true }, sessionIdRef: { current: "a" }, optimisticUserMessageKeyRef: { current: null },
       isSystemMessageEvent: (event) => event.message.role === "system",
-      normalizeToolCalls: (message) => message, userMessageKey: () => "user", setMessages() {}, dispatch() {}, setAgentPhase() {}, setActiveToolResults() {},
+      normalizeToolCalls: (message) => message, userMessageKey: () => "user",
+      withTranscriptNotices: (message) => message, dispatchSession() {}, dispatch() {}, setAgentPhase() {},
       refreshContextUsage: (sid) => reads.push(sid),
     });
     assert.deepEqual(reads, role === "assistant" ? ["a"] : []);

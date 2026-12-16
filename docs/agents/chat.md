@@ -20,6 +20,21 @@ history pages above it, the notices under a turn, and the composer that sends.
 
 ## Transcript and history
 
+- The session transcript state is one reducer in `lib/session-state.ts`: the
+  message window and its entry ids, the early copy of a running tool result, the
+  held `!` command card, the run phase and the compaction banner all live in the
+  same state. A canonical tool result replaces its early copy and supersedes a
+  replayed result for the same call; a context read replaces or prepends messages
+  and entry ids in one action; settling a run clears its phase and early tool
+  copies together. Streaming chunks remain in `streaming-message.ts` so a token
+  update does not re-render the whole chat.
+- Process details stay mounted while a live turn finishes: the turn rendered
+  flat as a live tail mounts its fold group expanded once it settles, instead of
+  collapsing the steps the reader just watched when the answer arrives. Completed
+  turns loaded later still start folded, and only an explicit toggle is remembered
+  (`lib/process-fold.ts`). Toggling a fold adjusts `scrollTop` so the visible final
+  answer stays put when it is in view, otherwise the header does; expanding keeps
+  the header fixed (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`).
 - The chat renders the last `visibleCount` rows and pages older ones in with a
   sentinel above them (`lib/chat-lazy-load.ts`, `ChatWindow.tsx`). The cursor is
   held until another one renders, so a page is never requested twice; a failed or
@@ -136,10 +151,16 @@ is checked by `lib/stream-outlets.test.mjs`; the
   field, never with a modifier) as well as the button; `isQuoteKey()` owns the
   test.
 - The transcript keeps the reader's row in place when an older page lands
-  (window catch-up and scroll restore are layout effects, and the distance from
-  the bottom follows the reader's own scrolling while a page is in flight). The
-  composer and the scroll-to-bottom button add `--chat-scrollbar`, measured from
-  the transcript's stable scrollbar gutter, so their columns stay aligned.
+  (window catch-up and anchored-row scroll restore are layout effects). The
+  pending anchor is the visible row and its viewport offset, refreshed as the
+  reader scrolls while a page is in flight, so output appended below does not
+  move the view. Any upward scroll input detaches live follow immediately, before
+  the scroll event or the next streamed frame can pull the reader back down; the
+  scroll-to-latest button reattaches before its smooth scroll. A sent prompt
+  joins the transcript in normal flow and scrolls the tail into view instead of
+  being pinned to the top with a blank spacer below it. The composer and the
+  scroll-to-bottom button add `--chat-scrollbar`, measured from the transcript's
+  stable scrollbar gutter, so their columns stay aligned.
 - Markdown in chat has no front matter: a reply opening with `---` is a rule and
   the text below renders as written (`splitMarkdownMetadata` applies only to
   file previews). Bracket display math also normalizes inside blockquotes.
@@ -150,4 +171,4 @@ is checked by `lib/stream-outlets.test.mjs`; the
   final; an extension's custom panel Close sends Esc (the key extensions close
   on), not Ctrl+C.
 
-Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`

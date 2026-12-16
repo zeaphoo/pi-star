@@ -70,6 +70,15 @@ import {
   type ClientAssistantMessageEvent,
 } from "@/lib/streaming-message";
 import { recallStreamingState, rememberStreamingState } from "@/lib/streaming-cache";
+import {
+  INITIAL_SESSION_STATE,
+  sessionStateReducer,
+  type AgentPhase,
+  type CompactResultInfo,
+  type PendingBash,
+} from "@/lib/session-state";
+
+export type { AgentPhase, CompactResultInfo, PendingBash } from "@/lib/session-state";
 
 export interface SessionData {
   sessionId: string;
@@ -169,18 +178,6 @@ type NoticeAction =
   | { type: "add"; notice: NoticeItem }
   | { type: "mark_oldest_exiting" }
   | { type: "remove"; id: string };
-
-export type AgentPhase =
-  | { kind: "waiting_model" }
-  | { kind: "running_command" }
-  | { kind: "running_tools"; tools: { id: string; name: string; progress?: string }[] }
-  | null;
-
-export interface CompactResultInfo {
-  reason: "manual" | "threshold" | "overflow" | "auto" | string;
-  tokensBefore: number;
-  estimatedTokensAfter: number;
-}
 
 export interface SlashCommandInfo {
   name: string;
@@ -470,9 +467,39 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [loading, setLoading] = useState(!isNew);
   const [error, setError] = useState<string | null>(null);
   const [activeLeafId, setActiveLeafId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<AgentMessage[]>([]);
-  const [activeToolResults, setActiveToolResults] = useState<Map<string, ToolResultMessage>>(new Map());
-  const [entryIds, setEntryIds] = useState<string[]>([]);
+  const [sessionState, dispatchSession] = useReducer(sessionStateReducer, INITIAL_SESSION_STATE);
+  const {
+    messages,
+    entryIds,
+    activeToolResults,
+    pendingBash,
+    agentRunning,
+    agentPhase,
+    isCompacting,
+    compactError,
+    compactResult,
+  } = sessionState;
+  const setMessages = useCallback((update: AgentMessage[] | ((previous: AgentMessage[]) => AgentMessage[])) => {
+    dispatchSession({ type: "messages/update", update });
+  }, []);
+  const setPendingBash = useCallback((pending: PendingBash | null) => {
+    dispatchSession({ type: "bash/pending", pending });
+  }, []);
+  const setAgentRunning = useCallback((update: boolean | ((previous: boolean) => boolean)) => {
+    dispatchSession({ type: "run/updateRunning", update });
+  }, []);
+  const setAgentPhase = useCallback((update: AgentPhase | ((previous: AgentPhase) => AgentPhase)) => {
+    dispatchSession({ type: "phase/update", update });
+  }, []);
+  const setIsCompacting = useCallback((active: boolean) => {
+    dispatchSession({ type: "compaction/setActive", active });
+  }, []);
+  const setCompactError = useCallback((error: string | null) => {
+    dispatchSession({ type: "compaction/setError", error });
+  }, []);
+  const setCompactResult = useCallback((result: CompactResultInfo | null) => {
+    dispatchSession({ type: "compaction/setResult", result });
+  }, []);
   // Entry ids for user messages the run has not read back yet, keyed by the
   // message's userMessageKey (or `ts:` timestamp): the mid-run New session button.
   const [liveUserEntryIds, setLiveUserEntryIds] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -484,9 +511,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // Outside React state: a streamed chunk must not re-render the whole chat (see StreamingStore).
   const [streamingStore] = useState(createStreamingStore);
   const dispatch = streamingStore.dispatch;
-  const [agentRunning, setAgentRunning] = useState(false);
   const [bashRunning, setBashRunning] = useState(false);
-  const [pendingBash, setPendingBash] = useState<{ command: string; excludeFromContext: boolean } | null>(null);
   const [modelNames, setModelNames] = useState<Record<string, string>>({});
   const [modelList, setModelList] = useState<ModelEntry[]>([]);
   const [modelError, setModelError] = useState<string | null>(null);
@@ -545,12 +570,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [liveModel, setLiveModel] = useState<{ provider: string; modelId: string } | null>(null);
   const [pendingModel, setPendingModel] = useState<{ provider: string; modelId: string } | null>(null);
   const [modelSwitching, setModelSwitching] = useState(false);
-  const [isCompacting, setIsCompacting] = useState(false);
   const [autoCompactionEnabled, setAutoCompactionEnabled] = useState(true);
-  const [compactError, setCompactError] = useState<string | null>(null);
-  const [compactResult, setCompactResult] = useState<CompactResultInfo | null>(null);
-  const [agentPhase, setAgentPhase] = useState<AgentPhase>(null);
-  const [promptAnchorActive, setPromptAnchorActive] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [slashCommands, setSlashCommands] = useState<SlashCommandInfo[]>([]);
   const [slashCommandsLoading, setSlashCommandsLoading] = useState(false);
@@ -601,7 +621,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const bashRecoveryIdRef = useRef(0);
   const handleAgentEventRef = useRef<((event: AgentEvent) => void) | null>(null);
   const initialScrollDoneRef = useRef(Boolean(opts.deferInitialScroll));
-  const lastUserMsgRef = useRef<HTMLDivElement | null>(null);
+  // Set when a sent prompt is appended: the next layout scrolls the tail into
+  // view so the new message and the answer's growth follow the normal flow.
   const pendingScrollToUserRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const previousScrollTopRef = useRef(0);
@@ -787,6 +808,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     previousScrollTopRef.current = container.scrollTop;
   }, []);
 
+  const scrollToLatest = useCallback(() => {
+    // The reader asked for the tail, so attach now: a smooth scroll that is
+    // still short of the bottom would otherwise leave live follow detached
+    // when the reply grows meanwhile.
+    if (liveFollowFrameRef.current !== null) {
+      cancelAnimationFrame(liveFollowFrameRef.current);
+      liveFollowFrameRef.current = null;
+    }
+    isNearBottomRef.current = true;
+    scrollToBottom("smooth");
+  }, [scrollToBottom]);
+
   const currentModel = currentModelOverride ?? liveModel ?? data?.context.model ?? pendingModel ?? null;
   const displayModel = isNew
     ? (newSessionModel ?? newSessionDefaultModel)
@@ -941,8 +974,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (showLoading) {
           setData(null);
           setActiveLeafId(null);
-          setMessages([]);
-          setEntryIds([]);
+          dispatchSession({ type: "messages/replace", messages: [], entryIds: [] });
           setLiveUserEntryIds(new Map());
           setHistoryCursor(null);
           setHasEarlierMessages(false);
@@ -1011,8 +1043,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const previous = { messages: messagesRef.current, entryIds: entryIdsRef.current };
         const next = { messages: persistedMessages, entryIds: d.context.entryIds ?? [] };
         setMessageKeyAliases((aliases) => carryMessageKeys({ ...previous, aliases }, next));
-        setMessages(next.messages);
-        setEntryIds(next.entryIds);
+        dispatchSession({ type: "messages/replace", messages: next.messages, entryIds: next.entryIds });
         setLiveUserEntryIds(new Map());
         setHistoryCursor(d.context.oldestEntryId);
         setHasEarlierMessages(d.context.hasMore);
@@ -1133,14 +1164,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         } : d.context;
         return { ...prev, context };
       });
-      if (before) {
-        // Older page: prepend so scroll position stays anchored.
-        setMessages((prev) => [...d.context.messages, ...prev]);
-        setEntryIds((prev) => [...d.context.entryIds, ...prev]);
-      } else {
-        setMessages(d.context.messages);
-        setEntryIds(d.context.entryIds ?? []);
-      }
+      // Prepend an older page, or replace the window, in one reducer action so
+      // the message list and its entry ids never render out of step.
+      dispatchSession({
+        type: "messages/context",
+        mode: before ? "prepend" : "replace",
+        messages: d.context.messages,
+        entryIds: d.context.entryIds ?? [],
+      });
       return d.context;
     } catch (e) {
       if (!options?.signal?.aborted) console.error("Failed to load context:", e);
@@ -1566,7 +1597,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // a file the prompt never changed keeps the view's messages (the snapshot
   // revision is the same), so it would never drop the bubble itself.
   const dropUnconfirmedBubble = useCallback((pending: UnconfirmedSend) => {
-    if (sessionHookMountedRef.current) setMessages((prev) => withoutMessage(prev, pending.bubble));
+    if (sessionHookMountedRef.current) dispatchSession({ type: "messages/remove", message: pending.bubble });
     const snapshot = getSessionViewSnapshot(pending.sid);
     if (snapshot?.messages.includes(pending.bubble)) {
       setSessionViewSnapshot({ ...snapshot, messages: withoutMessage(snapshot.messages, pending.bubble) });
@@ -1667,10 +1698,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const settleUiStage = useCallback(() => {
     const wasRunning = agentRunningRef.current;
     agentRunningRef.current = false;
-    setAgentRunning(false);
-    setAgentPhase(null);
+    dispatchSession({ type: "run/settled" });
     setRetryInfo(null);
-    setActiveToolResults(new Map());
     dispatch({ type: "end" });
     return wasRunning;
   }, [dispatch]);
@@ -2100,34 +2129,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           // already appended it optimistically. Consume only the still-adjacent
           // optimistic bubble; later same-text queue deliveries must render.
           const delivered = normalizeToolCalls(completed);
-          const deliveredKey = userMessageKey(delivered);
           const optimisticKey = optimisticUserMessageKeyRef.current;
           optimisticUserMessageKeyRef.current = null;
           // While the run's own bubble waits, a delivered user message is its prompt.
           if (optimisticKey) markPromptLanded();
-          setMessages((prev) => {
-            const last = prev[prev.length - 1];
-            if (optimisticKey && last?.role === "user" && userMessageKey(last) === optimisticKey) {
-              return optimisticKey === deliveredKey
-                ? prev
-                : [...prev.slice(0, -1), delivered];
-            }
-            return [...prev, delivered];
-          });
+          dispatchSession({ type: "messages/deliverUser", optimisticKey, delivered });
         } else if (completed) {
-          // The canonical result replaces the early display copy of the same
-          // call; keeping it would pin a second payload per tool call.
-          if (completed.role === "toolResult") {
-            setActiveToolResults((prev) => {
-              if (!prev.has(completed.toolCallId)) return prev;
-              const next = new Map(prev);
-              next.delete(completed.toolCallId);
-              return next;
-            });
-          }
           // pi's notices.* (#1265): the stream adds them beside the message.
+          // The reducer also removes the early copy of a canonical toolResult
+          // and ignores a replayed result for the same call.
           const notices = Array.isArray(event.transcriptNotices) ? event.transcriptNotices as TranscriptNotice[] : undefined;
-          setMessages((prev) => [...prev, withTranscriptNotices(normalizeToolCalls(completed), notices)]);
+          dispatchSession({
+            type: "messages/append",
+            message: withTranscriptNotices(normalizeToolCalls(completed), notices),
+          });
           if (completed.role === "assistant") {
             const sid = sessionIdRef.current;
             if (sid) void refreshContextUsage(sid);
@@ -2144,11 +2159,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (isNestedToolExecutionEvent(event)) break;
         const id = event.toolCallId as string;
         const name = event.toolName as string;
-        setAgentPhase((prev) => {
-          const tools = prev?.kind === "running_tools" ? [...prev.tools] : [];
-          if (!tools.some((t) => t.id === id)) tools.push({ id, name });
-          return { kind: "running_tools", tools };
-        });
+        dispatchSession({ type: "toolExecution/start", id, name });
         break;
       }
       case "tool_execution_update": {
@@ -2158,35 +2169,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const partialResult = event.partialResult as Partial<ToolResultMessage> | undefined;
         const content = partialResult?.content;
         // Live output for shells; for codemode, the calls its script has made so far.
-        if ((name === "bash" || name === "powershell" || name === CODEMODE_TOOL_NAME) && Array.isArray(content)) {
-          setActiveToolResults((prev) => {
-            const next = new Map(prev);
-            next.set(id, {
-              role: "toolResult",
-              toolCallId: id,
-              toolName: name,
-              content,
-              isError: partialResult?.isError,
-              details: partialResult?.details,
-            });
-            return next;
-          });
-        }
+        const liveResult = (name === "bash" || name === "powershell" || name === CODEMODE_TOOL_NAME)
+          && Array.isArray(content)
+          ? partialResult
+          : undefined;
         const progress = name === CODEMODE_TOOL_NAME
           ? getCodemodeProgress(event.partialResult)
           : getToolExecutionProgress(event.partialResult);
-        setAgentPhase((prev) => {
-          const tools = prev?.kind === "running_tools" ? [...prev.tools] : [];
-          const existing = tools.find((tool) => tool.id === id);
-          const updated = {
-            id,
-            name: name || existing?.name || "tool",
-            progress: progress ?? existing?.progress,
-          };
-          return {
-            kind: "running_tools",
-            tools: [...tools.filter((tool) => tool.id !== id), updated],
-          };
+        dispatchSession({
+          type: "toolExecution/update",
+          id,
+          name,
+          result: liveResult,
+          progress,
         });
         break;
       }
@@ -2199,29 +2194,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // tool-result message arrives, instead of blanking the card. The
         // message then replaces it and removes this early copy.
         const result = event.result as Partial<ToolResultMessage> | undefined;
-        setActiveToolResults((prev) => {
-          const next = new Map(prev);
-          if (result && Array.isArray(result.content)) {
-            next.set(id, {
-              role: "toolResult",
-              toolCallId: id,
-              toolName: name,
-              content: result.content,
-              isError: result.isError ?? (event.isError as boolean | undefined),
-              details: result.details,
-              usage: result.usage,
-              durationMs: (event.durationMs as number | undefined) ?? result.durationMs,
-            });
-          } else {
-            next.delete(id);
-          }
-          return next;
-        });
-        setAgentPhase((prev) => {
-          if (prev?.kind !== "running_tools") return prev;
-          const tools = prev.tools.filter((t) => t.id !== id);
-          if (tools.length === 0) return { kind: "waiting_model" };
-          return { kind: "running_tools", tools };
+        dispatchSession({
+          type: "toolExecution/end",
+          id,
+          name,
+          result,
+          isError: event.isError as boolean | undefined,
+          durationMs: event.durationMs as number | undefined,
         });
         break;
       }
@@ -2240,24 +2219,25 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       case "auto_compaction_start":
       case "compaction_start":
-        setIsCompacting(true);
-        setCompactError(null);
-        setCompactResult(null);
+        dispatchSession({ type: "compaction/start" });
         break;
       case "auto_compaction_end":
-      case "compaction_end":
-        setIsCompacting(false);
-        if (event.errorMessage) {
-          setCompactError(event.errorMessage as string);
-          setCompactResult(null);
-        } else if (!event.aborted) {
-          // The event is the authority: a late transport error from the
-          // command POST must not outlive the compaction it reported on.
-          setCompactError(null);
-          setCompactResult(readCompactResult(event.result, (event.reason as string | undefined) ?? "auto"));
-          if (sessionIdRef.current) loadSession(sessionIdRef.current);
-        }
+      case "compaction_end": {
+        const error = typeof event.errorMessage === "string" && event.errorMessage
+          ? event.errorMessage
+          : undefined;
+        const aborted = event.aborted === true;
+        dispatchSession({
+          type: "compaction/finish",
+          error,
+          aborted,
+          result: error || aborted
+            ? undefined
+            : readCompactResult(event.result, (event.reason as string | undefined) ?? "auto"),
+        });
+        if (!error && !aborted && sessionIdRef.current) loadSession(sessionIdRef.current);
         break;
+      }
       case "extension_ui_request":
         handleExtensionUiRequest(event as ExtensionUiRequest);
         break;
@@ -2349,24 +2329,22 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const savedViewIds = entryIdsRef.current;
     const lastEntryIdAtSend = savedViewIds.at(-1) ?? null;
     const sameTextAfterSend = countUserMessages(messagesRef.current.slice(savedViewIds.length), userKey);
-    setMessages((prev) => [...prev, userMsg]);
+    dispatchSession({ type: "messages/append", message: userMsg });
     optimisticUserMessageKeyRef.current = userKey;
     promptRunIdRef.current = promptRunId;
     agentRunningRef.current = true;
-    setAgentRunning(true);
-    setAgentPhase(isSlashCommandPrompt ? { kind: "running_command" } : { kind: "waiting_model" });
+    dispatchSession({
+      type: "run/started",
+      phase: isSlashCommandPrompt ? { kind: "running_command" } : { kind: "waiting_model" },
+    });
     dispatch({ type: "start" });
     pendingScrollToUserRef.current = true;
-    setPromptAnchorActive(true);
 
     // A queued prompt (parked behind compaction, or queued into a run) is not a
     // sent message yet: the queue rows show it, and the transcript shows it when
     // the flush delivers it. Drop the optimistic bubble for it.
     const dropOptimisticUserMessage = () => {
-      setMessages((prev) => {
-        const index = prev.lastIndexOf(userMsg);
-        return index === -1 ? prev : [...prev.slice(0, index), ...prev.slice(index + 1)];
-      });
+      dispatchSession({ type: "messages/remove", message: userMsg });
       optimisticUserMessageKeyRef.current = null;
     };
     const piImages = images?.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }));
@@ -2449,7 +2427,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return;
       }
       rpcPromptPendingRef.current = false;
-      setMessages((prev) => withoutMessage(prev, userMsg));
+      dispatchSession({ type: "messages/remove", message: userMsg });
       // A folder that no longer exists never reached the model: the composer's
       // banner names it (translated) instead of the server's English notice.
       if (e instanceof AgentCommandError && e.missingCwd) setPromptMissingCwd(e.missingCwd);
@@ -2471,8 +2449,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       agentRunningRef.current = false;
       closeEvents("send_failed");
-      setAgentRunning(false);
-      setAgentPhase(null);
+      dispatchSession({ type: "run/idle" });
       dispatch({ type: "end" });
     }
   }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit]);
@@ -3250,7 +3227,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     initialScrollDoneRef.current = true;
     pendingScrollToUserRef.current = false;
     isNearBottomRef.current = false;
-    setPromptAnchorActive(false);
     container.scrollTo({
       top: element.getBoundingClientRect().top
         - container.getBoundingClientRect().top
@@ -3259,23 +3235,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       behavior: "instant",
     });
     previousScrollTopRef.current = container.scrollTop;
-  }, []);
-
-  const scrollUserMsgToTop = useCallback(() => {
-    const container = scrollContainerRef.current;
-    const el = lastUserMsgRef.current;
-    if (!container || !el) return;
-    const elAbsTop = el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
-    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
-    const targetTop = Math.min(Math.max(0, elAbsTop - 16), maxScrollTop);
-
-    if (liveFollowFrameRef.current !== null) {
-      cancelAnimationFrame(liveFollowFrameRef.current);
-      liveFollowFrameRef.current = null;
-    }
-    isNearBottomRef.current = true;
-    previousScrollTopRef.current = targetTop;
-    container.scrollTo({ top: targetTop, behavior: "auto" });
   }, []);
 
   const handleScrollPositionChange = useCallback(() => {
@@ -3448,8 +3407,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           stats: cached.stats as SessionData["stats"],
         });
         setActiveLeafId(cached.leafId);
-        setMessages(cached.messages);
-        setEntryIds(cached.entryIds);
+        dispatchSession({ type: "messages/replace", messages: cached.messages, entryIds: cached.entryIds });
         setHistoryCursor(cached.oldestEntryId);
         setHasEarlierMessages(cached.hasMore);
         setEarlierTurnCount(cached.turnsBefore);
@@ -3581,21 +3539,47 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (!container) return;
     previousScrollTopRef.current = container.scrollTop;
     container.addEventListener("scroll", handleScrollPositionChange, { passive: true });
+    // Detach live follow on the input that starts an upward scroll, before
+    // the scroll event (and the next streamed chunk's frame) can race it.
+    const detachUpward = () => {
+      isNearBottomRef.current = false;
+      if (liveFollowFrameRef.current !== null) {
+        cancelAnimationFrame(liveFollowFrameRef.current);
+        liveFollowFrameRef.current = null;
+      }
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) detachUpward();
+    };
+    let touchY: number | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY ?? null;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+      // A finger moving down drags the transcript upward.
+      if (touchY !== null && y !== undefined && y > touchY) detachUpward();
+    };
+    container.addEventListener("wheel", onWheel, { passive: true });
+    container.addEventListener("touchstart", onTouchStart, { passive: true });
+    container.addEventListener("touchmove", onTouchMove, { passive: true });
     return () => {
       container.removeEventListener("scroll", handleScrollPositionChange);
+      container.removeEventListener("wheel", onWheel);
+      container.removeEventListener("touchstart", onTouchStart);
+      container.removeEventListener("touchmove", onTouchMove);
     };
   }, [messages.length, loading, handleScrollPositionChange]);
-
-  useEffect(() => {
-    if (!agentRunning) setPromptAnchorActive(false);
-  }, [agentRunning]);
 
   useLayoutEffect(() => {
     if (messages.length > 0) {
       if (pendingScrollToUserRef.current) {
+        // A sent prompt joins the transcript in normal flow; bring its tail
+        // into view and let the answer grow from there.
         pendingScrollToUserRef.current = false;
         initialScrollDoneRef.current = true;
-        scrollUserMsgToTop();
+        isNearBottomRef.current = true;
+        scrollToBottom("auto");
       } else if (!initialScrollDoneRef.current) {
         initialScrollDoneRef.current = true;
         scrollToBottom("instant");
@@ -3603,7 +3587,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         scrollToBottom("auto");
       }
     }
-  }, [messages.length, agentRunning, scrollToBottom, scrollUserMsgToTop]);
+  }, [messages.length, agentRunning, scrollToBottom]);
 
   // Load the model list with bounded retries; loadModels exposes each failure.
   useEffect(() => {
@@ -3707,11 +3691,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     agentPhase,
     isNew,
     editEntryId,
-    promptAnchorActive,
     showScrollToBottom,
     // Refs
     sessionIdRef, scrollContainerRef,
-    lastUserMsgRef, pendingScrollToUserRef, initialScrollDoneRef,
+    pendingScrollToUserRef, initialScrollDoneRef,
     // Actions
     handleSend, handleAbort, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
@@ -3724,7 +3707,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     addNotice,
     setNoticePaused: setPausedNoticeId,
     handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, handleBackendChange, loadTools, loadSlashCommands, loadAllModels, setActiveLeafId, setData, setMessages, loadContext,
-    scrollToBottom, scrollUserMsgToTop, scrollToMessage,
+    scrollToBottom, scrollToLatest, scrollToMessage,
     dispatch, setAgentRunning, setForkingEntryId,
     bashRunning, pendingBash,
     // Subscriptions

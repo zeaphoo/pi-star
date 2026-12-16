@@ -4,16 +4,16 @@ import test from "node:test";
 import { recallProcessFold, rememberProcessFold } from "./process-fold.ts";
 
 test("a fold the reader chose comes back after the chat is mounted again", () => {
-  rememberProcessFold("turn-1\0answered", false);
-  assert.equal(recallProcessFold("turn-1\0answered"), false, "closed stays closed");
+  rememberProcessFold("turn-1", false);
+  assert.equal(recallProcessFold("turn-1"), false, "closed stays closed");
 });
 
-test("the phase is part of the key, so a turn that gains its answer takes the default", () => {
-  // Open while the answer is still being written, closed once it lands: the two
-  // phases are separate keys, and a key nobody chose has no memo at all.
-  rememberProcessFold("turn-2\0processing", true);
-  assert.equal(recallProcessFold("turn-2\0processing"), true);
-  assert.equal(recallProcessFold("turn-2\0answered"), undefined);
+test("a remembered choice belongs to the turn, not to an answer phase", () => {
+  // The group stays mounted when the answer lands, so the reader's choice is
+  // remembered under one stable key.
+  rememberProcessFold("turn-2", true);
+  assert.equal(recallProcessFold("turn-2"), true);
+  assert.equal(recallProcessFold("turn-2:answered"), undefined);
 });
 
 test("an unknown turn has no opinion, so the caller's default applies", () => {

@@ -1,7 +1,7 @@
 "use client";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import Image from "next/image";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, BlockingExtensionUiRequest, ExtensionUiRequest, SessionInfo, SessionTreeNode, SubagentSessionStatus, ToolResultMessage } from "@/lib/types";
 import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeText } from "@/lib/notice-text";
@@ -54,13 +54,16 @@ import { getTranscriptNotices, summarizeCacheMisses, type CacheMissSummary } fro
 import { cacheMissSummaryText, TRANSCRIPT_NOTICE_WARNING_COLOR, TranscriptNoticeLines } from "@/components/TranscriptNotices";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
 import {
+  captureHistoryAnchor,
   captureScrollDistance,
   getNextVisibleCount,
-  getPromptAnchorSpacerHeight,
   getVisibleRenderWindow,
   isScrollAtTail,
+  resolveFoldAnchorScroll,
+  resolveHistoryAnchorScroll,
   restoreScrollTop,
   VISIBLE_PAGE_SIZE,
+  type HistoryScrollAnchor,
 } from "@/lib/chat-lazy-load";
 
 interface Props {
@@ -200,6 +203,42 @@ function NewSessionUpdateLink({
   );
 }
 
+function renderedEntryRows(content: HTMLElement): { entryId: string; top: number; bottom: number }[] {
+  const rows: { entryId: string; top: number; bottom: number }[] = [];
+  for (const child of Array.from(content.children)) {
+    if (!(child instanceof HTMLElement) || !child.dataset.entryId) continue;
+    const rect = child.getBoundingClientRect();
+    rows.push({ entryId: child.dataset.entryId, top: rect.top, bottom: rect.bottom });
+  }
+  return rows;
+}
+
+function captureDomHistoryAnchor(container: HTMLElement, content: HTMLElement | null): HistoryScrollAnchor | null {
+  if (!content) return null;
+  const viewportTop = container.getBoundingClientRect().top;
+  return captureHistoryAnchor(
+    renderedEntryRows(content),
+    viewportTop,
+    container.scrollHeight,
+    container.scrollTop,
+  );
+}
+
+function firstRenderedEntryId(content: HTMLElement | null): string | null {
+  if (!content) return null;
+  for (const child of Array.from(content.children)) {
+    if (child instanceof HTMLElement && child.dataset.entryId) return child.dataset.entryId;
+  }
+  return null;
+}
+
+function findRenderedEntryRow(content: HTMLElement, entryId: string): HTMLElement | null {
+  for (const child of Array.from(content.children)) {
+    if (child instanceof HTMLElement && child.dataset.entryId === entryId) return child;
+  }
+  return null;
+}
+
 function hasFinalAssistantAnswer(message: AgentMessage): boolean {
   if (message.role !== "assistant") return false;
   return splitFinalAssistantBlocks(message as AssistantMessage).answerBlocks.some((block) => (
@@ -231,17 +270,54 @@ function getUserInputText(message: AgentMessage): string | null {
   return text.length > 0 ? text : null;
 }
 
-function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, children, t }: { turnKey: string; messageCount: number; toolCallCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
-  // A fold the reader chose survives the session switch that remounts the chat;
-  // `turnKey` carries the turn's phase, so a turn that gains its answer still
-  // takes that phase's default rather than the fold from the one before.
+function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, hasFinalAnswer = false, scrollContainerRef, children, t }: { turnKey: string; messageCount: number; toolCallCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; hasFinalAnswer?: boolean; scrollContainerRef: RefObject<HTMLDivElement | null>; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
+  // The reader's choice survives the session switch that remounts the chat. A
+  // live turn keeps its mount when its answer lands, so its default expansion
+  // is not re-applied at the moment the answer appears.
   const [expanded, setExpanded] = useState(() => recallProcessFold(turnKey) ?? defaultExpanded);
-  useEffect(() => {
-    rememberProcessFold(turnKey, expanded);
-  }, [turnKey, expanded]);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const pendingAnchorRef = useRef<{ element: HTMLElement; top: number } | null>(null);
   useLayoutEffect(() => {
     if (reveal) setExpanded(true);
   }, [reveal]);
+  // Toggling a disclosure must not move the reader's page: collapse keeps the
+  // visible final answer fixed when it is in view, else the header; expansion
+  // keeps the header fixed while the steps open below it.
+  useLayoutEffect(() => {
+    const anchor = pendingAnchorRef.current;
+    pendingAnchorRef.current = null;
+    if (!anchor) return;
+    const container = scrollContainerRef.current;
+    if (!container || !anchor.element.isConnected) return;
+    const currentTop = anchor.element.getBoundingClientRect().top;
+    const nextScrollTop = resolveFoldAnchorScroll(container.scrollTop, anchor.top, currentTop);
+    if (Math.abs(nextScrollTop - container.scrollTop) > 0.5) {
+      container.scrollTop = nextScrollTop;
+    }
+  }, [expanded, scrollContainerRef]);
+  const toggleExpanded = () => {
+    const next = !expanded;
+    const root = rootRef.current;
+    const container = scrollContainerRef.current;
+    if (root && container) {
+      let anchorElement: HTMLElement = root;
+      let anchorTop = root.getBoundingClientRect().top;
+      if (expanded && hasFinalAnswer) {
+        const answer = root.parentElement?.nextElementSibling;
+        if (answer instanceof HTMLElement) {
+          const rect = answer.getBoundingClientRect();
+          const containerRect = container.getBoundingClientRect();
+          if (rect.bottom > containerRect.top && rect.top < containerRect.bottom) {
+            anchorElement = answer;
+            anchorTop = rect.top;
+          }
+        }
+      }
+      pendingAnchorRef.current = { element: anchorElement, top: anchorTop };
+    }
+    rememberProcessFold(turnKey, next);
+    setExpanded(next);
+  };
   // The chevron already says this folds; the words stay in the accessible name.
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
@@ -250,12 +326,12 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
   const cacheMissText = cacheMisses && !(expanded || reveal) ? cacheMissSummaryText(t, cacheMisses) : undefined;
 
   return (
-    <div style={{ marginBottom: 14 }}>
+    <div ref={rootRef} style={{ marginBottom: 14 }}>
       <button
         type="button"
         aria-expanded={expanded || reveal}
         aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggleExpanded}
         style={{
           display: "flex",
           alignItems: "center",
@@ -363,14 +439,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     editEntryId,
     showScrollToBottom,
     sessionIdRef, scrollContainerRef,
-    lastUserMsgRef, promptAnchorActive,
     handleSend, handleAbort, handleFork, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, handleBackendChange, loadSlashCommands, loadAllModels, scrollUserMsgToTop,
-    loadContext, activeLeafId, scrollToBottom, scrollToMessage,
+    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, handleBackendChange, loadSlashCommands, loadAllModels,
+    loadContext, activeLeafId, scrollToBottom, scrollToLatest, scrollToMessage,
   } = useAgentSession({
     session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
     modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
@@ -421,6 +496,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const messageContentRef = useRef<HTMLDivElement | null>(null);
   const skipOffscreenRows = useSkipOffscreenRows(messageContentRef);
   const prevScrollDistanceRef = useRef<number | null>(null);
+  const prevScrollAnchorRef = useRef<HistoryScrollAnchor | null>(null);
   const loadingOlderRef = useRef(false);
   const restoreStartedRef = useRef(false);
   const pendingScrollRestoreRef = useRef(pendingScrollRestore);
@@ -561,7 +637,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       if (!found && !sessionBusy && history.hasEarlierMessages && history.historyCursor && !loadingOlderRef.current) {
         loadingOlderRef.current = true;
         const container = scrollContainerRef.current;
-        if (container) prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+        if (container) {
+          prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+          prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
+        }
         // ponytail: one extra page of 200 entries; deeper or other-branch hits just open the session.
         const context = await loadOlderPage(searchTarget.sessionId, history.historyCursor, { tail: 200, signal: controller.signal });
         loadingOlderRef.current = false;
@@ -570,6 +649,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       if (controller.signal.aborted) return;
       if (found) {
         prevScrollDistanceRef.current = null;
+        prevScrollAnchorRef.current = null;
         setVisibleCount((current) => Math.max(current, (searchHistoryRef.current.entryIds.length + 200) * 2));
         setPendingSearchScroll(searchTarget);
       } else {
@@ -612,6 +692,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           // two), so widen the window. The observer is renewed with it, in case
           // the sentinel stays in view.
           prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+          prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
           setVisibleCount((current) => getNextVisibleCount(current));
           return;
         }
@@ -624,7 +705,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         if (!sid) return;
         loadingOlderRef.current = true;
         prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-        void loadOlderPage(sid, oldestId).finally(() => {
+        prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
+        void loadOlderPage(sid, oldestId).then((context) => {
+          if (context) return;
+          prevScrollDistanceRef.current = null;
+          prevScrollAnchorRef.current = null;
+        }).finally(() => {
           loadingOlderRef.current = false;
         });
       },
@@ -642,31 +728,61 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     setVisibleCount((current) => Math.max(current, messages.length));
   }, [messages.length]);
 
-  // After visibleCount increases (more messages prepended), restore the
-  // scroll position so the viewport doesn't jump. Before paint: moving the
+  // After prepended rows render, restore the anchored row so the viewport
+  // doesn't jump. Keyed on both the message list and the mounted window: a
+  // prepend can land in one commit and grow visibleCount in the next, while a
+  // bottom append must not consume the pending anchor. Before paint: moving the
   // scroll after the page has been painted is the jump itself. A page that
   // landed while the chat was hidden waits: it is restored on the way back,
   // not against a 0-height container.
   useLayoutEffect(() => {
     if (!active) return;
-    if (prevScrollDistanceRef.current == null) return;
+    const anchor = prevScrollAnchorRef.current;
+    const distance = prevScrollDistanceRef.current;
+    if (anchor == null && distance == null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
-    container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
+    const content = messageContentRef.current;
+    if (anchor && content) {
+      const firstRowId = firstRenderedEntryId(content);
+      // Only a row inserted above the current window changes the first row;
+      // streaming output appended below leaves it and the anchor untouched.
+      if (firstRowId === null || firstRowId === anchor.firstRowId) return;
+      const row = findRenderedEntryRow(content, anchor.entryId);
+      if (row) {
+        const currentOffset = row.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        // Rows prepended above move the anchor down (or browser scroll
+        // anchoring keeps it in place). A window shrink drops rows above and
+        // moves it up; do not consume the pending history anchor for that.
+        if (currentOffset < anchor.offset - 1) return;
+        if (Math.abs(currentOffset - anchor.offset) > 0.5) {
+          container.scrollTop = resolveHistoryAnchorScroll(anchor.offset, currentOffset, container.scrollTop);
+        }
+        prevScrollAnchorRef.current = null;
+        prevScrollDistanceRef.current = null;
+        return;
+      }
+    }
+    if (distance != null) {
+      container.scrollTop = restoreScrollTop(container.scrollHeight, distance);
+    }
+    prevScrollAnchorRef.current = null;
     prevScrollDistanceRef.current = null;
-  }, [active, visibleCount, scrollContainerRef]);
+  }, [active, visibleCount, messages.length, entryIds, scrollContainerRef]);
 
   // While a page is in flight, follow the reader's own scrolling: re-capture
-  // the distance from the bottom, so the restore above holds what they are
-  // reading now, not the row that was at the top when the sentinel showed. Keyed
-  // on the sentinel (present whenever a restore can be pending), so the listener
-  // attaches once its container has rendered.
+  // the row they are reading now (and the distance fallback), so the restore
+  // above holds the current reading position rather than the row that was at
+  // the top when the sentinel showed. Keyed on the sentinel (present whenever a
+  // restore can be pending), so the listener attaches once its container has
+  // rendered.
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
     const track = () => {
-      if (prevScrollDistanceRef.current === null) return;
+      if (prevScrollDistanceRef.current === null && prevScrollAnchorRef.current === null) return;
       prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+      prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current) ?? prevScrollAnchorRef.current;
     };
     container.addEventListener("scroll", track, { passive: true });
     return () => container.removeEventListener("scroll", track);
@@ -800,6 +916,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return history.reverse();
   }, [messages]);
   const messageRefs = useMessageRefs(visibleMessages.length);
+  // Turns rendered flat while live: when one settles and gains its Process
+  // details group, mount it expanded instead of collapsing the transcript the
+  // reader just watched. Session remounts clear this, so completed history opens
+  // folded as before.
+  const liveTurnKeysRef = useRef<Set<string>>(new Set());
   const revealHistoryForMinimap = useCallback(() => {
     setVisibleCount((current) => Math.max(current, messages.length * 2));
   }, [messages.length]);
@@ -897,106 +1018,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useEffect(() => {
     onArtifactsChange?.(liveSessionArtifacts);
   }, [liveSessionArtifacts, onArtifactsChange]);
-  const promptAnchorSpacerRef = useRef<HTMLDivElement | null>(null);
-  const promptAnchorSpacerHeightRef = useRef(0);
-  const promptAnchorMeasureFrameRef = useRef<number | null>(null);
-  const promptAnchorAdjustmentDoneRef = useRef(false);
-  const promptAnchorUpdateRef = useRef<(() => void) | null>(null);
-
-  useLayoutEffect(() => {
-    const spacer = promptAnchorSpacerRef.current;
-    if (!agentRunning || !promptAnchorActive) {
-      promptAnchorUpdateRef.current = null;
-      promptAnchorSpacerHeightRef.current = 0;
-      promptAnchorAdjustmentDoneRef.current = false;
-      if (spacer) spacer.style.height = "";
-      return;
-    }
-
-    const container = scrollContainerRef.current;
-    const messageContent = messageContentRef.current;
-    const userMessage = lastUserMsgRef.current;
-    if (!container || !messageContent || !userMessage || !spacer) return;
-
-    let disposed = false;
-    const updatePromptAnchorSpacer = () => {
-      if (
-        disposed
-        || scrollContainerRef.current !== container
-        || messageContentRef.current !== messageContent
-        || lastUserMsgRef.current !== userMessage
-        || promptAnchorSpacerRef.current !== spacer
-      ) return;
-
-      const containerTop = container.getBoundingClientRect().top;
-      const userMessageTop = userMessage.getBoundingClientRect().top
-        - containerTop
-        + container.scrollTop;
-      const targetTop = Math.max(0, userMessageTop - 16);
-      const contentEnd = spacer.getBoundingClientRect().top
-        - containerTop
-        + container.scrollTop;
-      const nextPromptAnchorSpacerHeight = getPromptAnchorSpacerHeight(
-        targetTop,
-        contentEnd,
-        container.clientHeight,
-      );
-
-      const isInitialMeasurement = !promptAnchorAdjustmentDoneRef.current;
-      const needsInitialAdjustment = isInitialMeasurement
-        && nextPromptAnchorSpacerHeight > 0;
-      if (isInitialMeasurement) promptAnchorAdjustmentDoneRef.current = true;
-      if (nextPromptAnchorSpacerHeight === promptAnchorSpacerHeightRef.current) return;
-
-      promptAnchorSpacerHeightRef.current = nextPromptAnchorSpacerHeight;
-      spacer.style.height = nextPromptAnchorSpacerHeight > 0
-        ? `${nextPromptAnchorSpacerHeight}px`
-        : "";
-      if (needsInitialAdjustment) scrollUserMsgToTop();
-    };
-
-    promptAnchorUpdateRef.current = updatePromptAnchorSpacer;
-    const schedulePromptAnchorMeasure = () => {
-      if (disposed || promptAnchorMeasureFrameRef.current !== null) return;
-      promptAnchorMeasureFrameRef.current = requestAnimationFrame(() => {
-        promptAnchorMeasureFrameRef.current = null;
-        updatePromptAnchorSpacer();
-      });
-    };
-
-    updatePromptAnchorSpacer();
-    const observer = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(schedulePromptAnchorMeasure);
-    observer?.observe(container);
-    observer?.observe(messageContent);
-    observer?.observe(userMessage);
-    return () => {
-      disposed = true;
-      if (promptAnchorUpdateRef.current === updatePromptAnchorSpacer) {
-        promptAnchorUpdateRef.current = null;
-      }
-      observer?.disconnect();
-      if (promptAnchorMeasureFrameRef.current !== null) {
-        cancelAnimationFrame(promptAnchorMeasureFrameRef.current);
-        promptAnchorMeasureFrameRef.current = null;
-      }
-    };
-  }, [
-    agentRunning,
-    lastUserMsgRef,
-    messages.length,
-    promptAnchorActive,
-    scrollContainerRef,
-    scrollUserMsgToTop,
-  ]);
-
-  // Each streamed chunk StreamingReply commits, and the bubble coming and going.
-  const updatePromptAnchor = useCallback(() => {
-    promptAnchorUpdateRef.current?.();
-  }, []);
-  useLayoutEffect(updatePromptAnchor, [isStreaming, hasStreamingContent, updatePromptAnchor]);
-
   const availableThinkingLevels = displayModelValue
     ? (modelThinkingLevels[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
@@ -1168,13 +1189,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 which is the shape skipping gives it; see the hook. */}
             <div ref={skipOffscreenRows} className="transcript-rows" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
             {(() => {
-              let lastUserIdx = -1;
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (messages[i].role === "user") { lastUserIdx = i; break; }
-              }
               // Anchor for live-tail detection. A compaction summary or subagent
               // completion can sit after the last user message and own the
-              // still-streaming segment. lastUserIdx stays the scroll target.
+              // still-streaming segment.
               let lastAnchorIdx = -1;
               for (let i = messages.length - 1; i >= 0; i--) {
                 if (isMessageGroupAnchor(messages[i])) { lastAnchorIdx = i; break; }
@@ -1190,7 +1207,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
               const attachVisibleRef = (idx: number, refIndex: number) => (el: HTMLDivElement | null) => {
                 messageRefs.current[refIndex] = el;
-                if (idx === lastUserIdx) { (lastUserMsgRef as { current: HTMLDivElement | null }).current = el; }
               };
 
               const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean } = {}): ReactNode => {
@@ -1300,6 +1316,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
                 const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
                 if (isLiveTail) {
+                  const liveKey = messageKeys[groupStartIdx];
+                  if (liveKey) {
+                    const liveKeys = liveTurnKeysRef.current;
+                    liveKeys.delete(liveKey);
+                    liveKeys.add(liveKey);
+                    while (liveKeys.size > 32) {
+                      const oldest = liveKeys.values().next().value;
+                      if (oldest === undefined) break;
+                      liveKeys.delete(oldest);
+                    }
+                  }
                   for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
                     rendered.push(renderMessage(renderIdx));
                   }
@@ -1362,17 +1389,25 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 else if (processViews.length > 0) {
                   const answered = collapsesProcessDetails(finalAnswerMessage);
                   const processCacheMisses = summarizeCacheMisses(messages.slice(userIdx + 1, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1));
+                  const groupKey = messageKeys[groupStartIdx];
+                  const wasLive = liveTurnKeysRef.current.has(groupKey);
                   rendered.push(
                     <div
-                      key={`process-group-${messageKeys[groupStartIdx]}`}
+                      key={`process-group-${groupKey}`}
                       ref={processRefIdx === undefined ? undefined : (el) => { messageRefs.current[processRefIdx] = el; }}
                     >
-                      {/* Re-key on answer availability: useState reads defaultExpanded only
-                          on mount, so a turn first rendered without an answer (expanded)
-                          would otherwise stay open once its answer shows up, e.g. when
-                          switching between an answered and an unanswered leaf of the same
-                          turn. Manual toggles survive every other re-render. */}
-                      <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} turnKey={`${messageKeys[groupStartIdx]}\0${answered ? "answered" : "processing"}`} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cacheMisses={processCacheMisses} defaultExpanded={!answered} reveal={revealProcess} t={t}>
+                      <ProcessDetailsGroup
+                        turnKey={groupKey}
+                        messageCount={processMessageCount}
+                        toolCallCount={processToolCount}
+                        durationMs={turnDurationMs}
+                        cacheMisses={processCacheMisses}
+                        defaultExpanded={!answered || wasLive}
+                        reveal={revealProcess}
+                        hasFinalAnswer={Boolean(finalAnswerMessage)}
+                        scrollContainerRef={scrollContainerRef}
+                        t={t}
+                      >
                         {processViews}
                       </ProcessDetailsGroup>
                     </div>,
@@ -1419,7 +1454,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               );
             })()}
             {isStreaming && hasStreamingContent && (
-              <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />
+              <StreamingReply store={streamingStore} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />
             )}
 
             {(agentRunning || isCompacting) && !hasStreamingContent && (agentPhase || isCompacting) && (
@@ -1447,7 +1482,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               />
             )}
 
-            <div ref={promptAnchorSpacerRef} aria-hidden="true" />
             </div>
           </div>
         </div>
@@ -1490,7 +1524,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               className={`chat-scroll-to-bottom${showScrollToBottom && !pendingScrollRestore ? " is-visible" : ""}`}
               title={t("chat.scrollToLatest")}
               aria-label={t("chat.scrollToLatest")}
-              onClick={() => scrollToBottom("smooth")}
+              onClick={() => scrollToLatest()}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 5v14M5 12l7 7 7-7" />
@@ -1571,10 +1605,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 }
 
 // The reply being streamed: the one part of the chat a chunk re-renders.
-const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses }: {
+const StreamingReply = memo(function StreamingReply({ store, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses }: {
   store: StreamingStore;
-  /** Runs after each chunk is in the DOM. */
-  onCommit: () => void;
   toolResults: Map<string, ToolResultMessage>;
   modelNames: Record<string, string>;
   cwd?: string;
@@ -1585,7 +1617,6 @@ const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResul
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
 }) {
   const message = useStreamingSelector(store, selectStreamingMessage);
-  useLayoutEffect(onCommit, [message, onCommit]);
   if (!message) return null;
   return <MessageView message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
 });

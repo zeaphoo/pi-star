@@ -1104,6 +1104,14 @@ fn counts_toward_tail(entry: &Value) -> bool {
         )
 }
 
+/// Entry kinds `entry_to_ui_message` can project into the transcript.
+fn is_context_entry(entry: &Value) -> bool {
+    matches!(
+        entry_type(entry),
+        Some("message" | "compaction" | "branch_summary" | "custom_message")
+    )
+}
+
 pub fn build_context(
     session_id: &str,
     entries: &[Value],
@@ -1123,7 +1131,24 @@ pub fn build_context(
             false,
         ),
     };
-    let sliced = slice_active_branch(entries, leaf.as_deref(), tail, exclude);
+    let mut branch_leaf = leaf;
+    let mut sliced = slice_active_branch(entries, branch_leaf.as_deref(), tail, exclude);
+    // Older sub-agent files appended their status/result custom entries with a
+    // null parentId. That made the last entry look like its own one-node branch:
+    // the trace (raw entries) still showed the run while `/context` projected no
+    // messages at all. When the chosen leaf contributes no transcript entries,
+    // read back from the newest message-bearing entry on the file instead.
+    if before.is_none() && !sliced.iter().any(is_context_entry) {
+        let fallback = entries
+            .iter()
+            .rev()
+            .find(|entry| is_context_entry(entry))
+            .and_then(entry_id);
+        if let Some(fallback) = fallback {
+            branch_leaf = Some(fallback.clone());
+            sliced = slice_active_branch(entries, Some(&fallback), tail, false);
+        }
+    }
     let has_more = sliced.first().and_then(entry_parent_id).is_some();
     let turns_before = if has_more {
         sliced
@@ -1144,7 +1169,7 @@ pub fn build_context(
             }
         }
     }
-    let (thinking_level, model) = session_settings(entries, leaf.as_deref());
+    let (thinking_level, model) = session_settings(entries, branch_leaf.as_deref());
     SessionContext {
         messages,
         entry_ids,
@@ -1832,5 +1857,26 @@ mod tests {
         let context = build_context("s", &entries, Some("b"), 50, None, false, false);
         assert_eq!(context.entry_ids, vec!["a", "b"]);
         assert!(!context.has_more);
+    }
+
+    #[test]
+    fn an_orphan_trailing_subagent_entry_does_not_empty_the_transcript() {
+        // Older sub-agent files appended status/result custom entries at the root
+        // of the file. The last entry is not on the message branch, but its trace
+        // still shows the run; the transcript must fall back to that branch.
+        let entries = vec![
+            json!({"type":"custom","id":"meta","parentId":null,"customType":"pi-star:subagent","data":{"parentSessionId":"p"}}),
+            json!({"type":"message","id":"u1","parentId":"meta","message":{"role":"user","content":"task"}}),
+            json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}),
+            json!({"type":"custom","id":"s1","parentId":null,"customType":"pi-star:subagent-status","data":{"status":"completed"}}),
+            json!({"type":"custom","id":"r1","parentId":null,"customType":"pi-star:subagent-result","data":{"status":"completed"}}),
+        ];
+        let leaf = entries.last().and_then(entry_id);
+        let context = build_context("s", &entries, leaf.as_deref(), 50, None, false, false);
+        assert_eq!(context.entry_ids, vec!["u1", "a1"]);
+        assert_eq!(context.messages.len(), 2);
+        // Paging above the branch still stops at the cursor as before.
+        let older = build_context("s", &entries, leaf.as_deref(), 1, None, false, false);
+        assert_eq!(older.entry_ids, vec!["a1"]);
     }
 }

@@ -66,6 +66,12 @@ that open one session from another.
   row of an unchanged file, so a change to what `SessionInfo` derives — the
   relation, the status — must bump its `version` (now 5), or old sessions keep
   the old row.
+- Sub-agent metadata, status and result custom entries stay on the child's
+  message branch (`parentId` chains from the current leaf). When an older file
+  has them as detached roots, `/context` falls back to the newest message-bearing
+  entry so the transcript is not empty while the trace still has entries; resuming
+  repairs the chain before pi opens the session. A transient empty tail poll
+  never wipes an already loaded transcript in `SubagentViewer`.
 - The Agents panel lists the families' children, opens a transcript, trace or
   report, and switches to one without leaving the chat. The transcript opens in
   `SubagentDialog`, a modal over the chat — the panel's button wears a window,

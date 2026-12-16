@@ -34,6 +34,11 @@ test("a poll that no longer overlaps, or covers the whole branch, replaces the t
   assert.deepEqual(mergeTailPage(EMPTY_TRANSCRIPT, page(["a1"])).entryIds, ["a1"]);
 });
 
+test("an empty tail poll never wipes a loaded transcript", () => {
+  const shown = page(["e1", "e2"]);
+  assert.equal(mergeTailPage(shown, page([])), shown);
+});
+
 test("an older page is prepended once, and only onto the cursor it was asked for", () => {
   const shown = page(["e1", "e2"], { hasMore: true, oldest: "e1" });
   const older = page(["a1", "a2"], { hasMore: false, oldest: "a1" });

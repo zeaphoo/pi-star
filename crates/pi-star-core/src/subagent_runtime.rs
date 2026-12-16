@@ -30,9 +30,9 @@ use crate::agent::harness_backend::HarnessResources;
 use crate::config::Config;
 use crate::prompt::PromptResources;
 use crate::session::{
-    append_lines, append_session_info, create_session_file_with_parent, is_subagent_meta_type,
-    is_subagent_notification_type, is_subagent_result_type, is_subagent_status_type, new_entry,
-    read_session,
+    append_lines, append_session_info, create_session_file_with_parent, entry_id,
+    is_subagent_meta_type, is_subagent_notification_type, is_subagent_result_type,
+    is_subagent_status_type, new_entry, read_session,
 };
 
 pub const SUBAGENT_META_TYPE: &str = "pi-star:subagent";
@@ -510,16 +510,18 @@ impl SubagentController {
             "runInBackground": run_in_background,
             "createdAt": now_iso(),
         });
-        let status_entry = status_entry(RunStatus::Queued);
         let write_path = path.clone();
         let meta_for_file = meta.clone();
         let name_for_file = description.clone();
         tokio::task::spawn_blocking(move || -> Result<()> {
-            append_lines(
+            append_custom_chain(
                 &write_path,
-                &[
-                    custom_entry(SUBAGENT_META_TYPE, meta_for_file),
-                    status_entry,
+                vec![
+                    (SUBAGENT_META_TYPE, meta_for_file),
+                    (
+                        SUBAGENT_STATUS_TYPE,
+                        json!({"version": 1, "status": RunStatus::Queued.as_str()}),
+                    ),
                 ],
             )?;
             append_session_info(&write_path, &name_for_file)
@@ -645,6 +647,12 @@ impl SubagentController {
                 "Subagent {id}'s session file is missing ({}). Start a new subagent instead.",
                 previous.session_path
             ));
+        }
+        // Older sub-agent files appended status/result custom entries as new
+        // roots. Rechain them before opening the session so pi resumes from the
+        // transcript's leaf instead of a detached metadata entry.
+        if let Err(error) = repair_subagent_chain(&path) {
+            tracing::warn!(path = %path.display(), %error, "could not repair sub-agent entry chain");
         }
         let cwd = read_session(&path)
             .map(|session| PathBuf::from(session.cwd()))
@@ -971,7 +979,13 @@ impl SubagentController {
     }
 
     fn write_status(&self, info: &RunInfo, status: RunStatus) {
-        let _ = append_lines(Path::new(&info.session_path), &[status_entry(status)]);
+        let _ = append_custom_chain(
+            Path::new(&info.session_path),
+            vec![(
+                SUBAGENT_STATUS_TYPE,
+                json!({"version": 1, "status": status.as_str()}),
+            )],
+        );
     }
 
     async fn finish(
@@ -986,21 +1000,27 @@ impl SubagentController {
         info.completed_at = Some(now_iso());
         info.result = result;
         info.error = error;
-        let result_entry = custom_entry(
-            SUBAGENT_RESULT_TYPE,
-            json!({
-                "version": 1,
-                "status": status.as_str(),
-                "result": info.result,
-                "error": info.error,
-                "completedAt": info.completed_at,
-            }),
-        );
+        let result_data = json!({
+            "version": 1,
+            "status": status.as_str(),
+            "result": info.result,
+            "error": info.error,
+            "completedAt": info.completed_at,
+        });
         let path = PathBuf::from(&info.session_path);
-        let status_entry = status_entry(status);
-        let _ =
-            tokio::task::spawn_blocking(move || append_lines(&path, &[status_entry, result_entry]))
-                .await;
+        let _ = tokio::task::spawn_blocking(move || {
+            append_custom_chain(
+                &path,
+                vec![
+                    (
+                        SUBAGENT_STATUS_TYPE,
+                        json!({"version": 1, "status": status.as_str()}),
+                    ),
+                    (SUBAGENT_RESULT_TYPE, result_data),
+                ],
+            )
+        })
+        .await;
         let stopped = self
             .runs
             .lock()
@@ -1317,10 +1337,10 @@ fn inherit_parent_context(parent_path: &Path, max_chars: usize) -> String {
     )
 }
 
-fn custom_entry(custom_type: &str, data: Value) -> Value {
+fn custom_entry_with_parent(custom_type: &str, data: Value, parent_id: Option<&str>) -> Value {
     new_entry(
         "custom",
-        None,
+        parent_id,
         [
             (
                 "customType".to_string(),
@@ -1333,11 +1353,86 @@ fn custom_entry(custom_type: &str, data: Value) -> Value {
     )
 }
 
+#[cfg(test)]
+fn custom_entry(custom_type: &str, data: Value) -> Value {
+    custom_entry_with_parent(custom_type, data, None)
+}
+
+#[cfg(test)]
 fn status_entry(status: RunStatus) -> Value {
     custom_entry(
         SUBAGENT_STATUS_TYPE,
         json!({ "version": 1, "status": status.as_str() }),
     )
+}
+
+/// Append custom entries after the session's current leaf, each one parented to
+/// the previous entry. Keeping the metadata/status/result entries on the branch
+/// matters: pi and `/context` read the last entry as the leaf, so an orphan
+/// status/result root would hide the whole transcript after a run finishes.
+fn append_custom_chain(path: &Path, entries: Vec<(&str, Value)>) -> Result<()> {
+    let mut parent = read_session(path)
+        .ok()
+        .and_then(|session| session.leaf_id());
+    let mut values = Vec::with_capacity(entries.len());
+    for (custom_type, data) in entries {
+        let entry = custom_entry_with_parent(custom_type, data, parent.as_deref());
+        parent = entry_id(&entry);
+        values.push(entry);
+    }
+    append_lines(path, &values)
+}
+
+/// Repair files written before status/result entries were parented: attach
+/// orphan sub-agent custom entries after the previous entry, in file order.
+fn repair_subagent_chain(path: &Path) -> Result<bool> {
+    let text = std::fs::read_to_string(path)?;
+    let mut lines = text.lines();
+    let Some(header_line) = lines.next() else {
+        return Ok(false);
+    };
+    let mut output = vec![header_line.to_string()];
+    let mut previous_id: Option<String> = None;
+    let mut changed = false;
+    for line in lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut value: Value = serde_json::from_str(line)?;
+        let custom_type = value.get("customType").and_then(Value::as_str);
+        let is_subagent_custom = value.get("type").and_then(Value::as_str) == Some("custom")
+            && (is_subagent_meta_type(custom_type)
+                || is_subagent_status_type(custom_type)
+                || is_subagent_result_type(custom_type));
+        let parent_is_null = matches!(value.get("parentId"), None | Some(Value::Null));
+        if is_subagent_custom && parent_is_null {
+            if let Some(previous) = previous_id.as_deref() {
+                value["parentId"] = Value::String(previous.to_string());
+                changed = true;
+            }
+        }
+        if let Some(id) = entry_id(&value) {
+            previous_id = Some(id);
+        }
+        output.push(serde_json::to_string(&value)?);
+    }
+    if !changed {
+        return Ok(false);
+    }
+    let body = format!("{}\n", output.join("\n"));
+    let temp = path.with_file_name(format!(
+        ".{}-{}.tmp",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("session"),
+        uuid::Uuid::new_v4()
+    ));
+    if std::fs::write(&temp, &body).is_ok() && std::fs::rename(&temp, path).is_ok() {
+        return Ok(true);
+    }
+    let _ = std::fs::remove_file(&temp);
+    std::fs::write(path, body)?;
+    Ok(true)
 }
 
 fn entries_len(path: &str) -> usize {
@@ -1557,6 +1652,88 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         std::fs::write(path, format!("{text}\n")).unwrap();
+    }
+
+    #[test]
+    fn custom_entries_chain_onto_the_current_leaf() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let path = crate::session::create_session_file(&config, &cwd).unwrap();
+        append_custom_chain(
+            &path,
+            vec![
+                (SUBAGENT_META_TYPE, json!({"parentSessionId": "parent"})),
+                (
+                    SUBAGENT_STATUS_TYPE,
+                    json!({"version": 1, "status": "running"}),
+                ),
+            ],
+        )
+        .unwrap();
+        let session = read_session(&path).unwrap();
+        assert_eq!(session.entries.len(), 2);
+        assert_eq!(session.entries[0]["parentId"], Value::Null);
+        assert_eq!(
+            session.entries[1]["parentId"],
+            session.entries[0]["id"].clone()
+        );
+        // The session's leaf is the status entry, not a detached root.
+        assert_eq!(
+            session.leaf_id(),
+            session.entries[1]["id"].as_str().map(str::to_owned)
+        );
+    }
+
+    #[test]
+    fn repair_rechains_old_root_status_and_result_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("subagent.jsonl");
+        let header = json!({
+            "type": "session",
+            "version": 3,
+            "id": "child",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "cwd": dir.path().to_string_lossy(),
+        });
+        let entries = vec![
+            json!({"type":"custom","id":"meta","parentId":null,"customType":"pi-star:subagent","data":{"parentSessionId":"parent"}}),
+            json!({"type":"message","id":"u1","parentId":"meta","message":{"role":"user","content":"task"}}),
+            json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}),
+            json!({"type":"custom","id":"s1","parentId":null,"customType":"pi-star:subagent-status","data":{"status":"completed"}}),
+            json!({"type":"custom","id":"r1","parentId":null,"customType":"pi-star:subagent-result","data":{"status":"completed"}}),
+        ];
+        let body = std::iter::once(header.to_string())
+            .chain(entries.iter().map(|entry| entry.to_string()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, format!("{body}\n")).unwrap();
+
+        // Before repair, the last result entry is a detached root.
+        let before = read_session(&path).unwrap();
+        assert_eq!(before.leaf_id().as_deref(), Some("r1"));
+        assert!(before.entries[4]["parentId"].is_null());
+
+        assert!(repair_subagent_chain(&path).unwrap());
+        let repaired = read_session(&path).unwrap();
+        assert_eq!(repaired.entries[3]["parentId"], "a1");
+        assert_eq!(repaired.entries[4]["parentId"], "s1");
+        assert_eq!(repaired.leaf_id().as_deref(), Some("r1"));
+        let context = crate::session::build_context(
+            "child",
+            &repaired.entries,
+            repaired.leaf_id().as_deref(),
+            50,
+            None,
+            false,
+            false,
+        );
+        assert_eq!(context.entry_ids, vec!["u1", "a1"]);
+        assert!(
+            !repair_subagent_chain(&path).unwrap(),
+            "a repaired file stays unchanged"
+        );
     }
 
     #[test]

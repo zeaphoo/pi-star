@@ -27,6 +27,9 @@ export function buildToolResultsMap(messages: readonly AgentMessage[]): Map<stri
  * memo skips it.
  */
 export function mergeTailPage(current: SubagentTranscript, page: SubagentTranscript): SubagentTranscript {
+  // A transient empty context read (for example while a just-finished session
+  // is being reread) must not wipe the transcript the reader is looking at.
+  if (page.entryIds.length === 0 && current.entryIds.length > 0) return current;
   const known = new Map<string, AgentMessage>();
   current.entryIds.forEach((id, index) => known.set(id, current.messages[index]));
   const messages = page.messages.map((message, index) => known.get(page.entryIds[index]) ?? message);

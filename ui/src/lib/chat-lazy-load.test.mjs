@@ -95,64 +95,39 @@ test("shows the scroll-to-latest affordance only when the tail is out of reach",
   assert.equal(shouldShowScrollToLatest(300, 600, 4000), true);
 });
 
-test("prompt anchor spacer uses the rendered content end", async () => {
-  const { getPromptAnchorSpacerHeight } = await loadSubject();
-  const initial = getPromptAnchorSpacerHeight(400, 700, 600);
-  const afterRender = getPromptAnchorSpacerHeight(400, 700, 600);
-
-  assert.equal(initial, 300);
-  assert.equal(afterRender, initial);
+test("a fold keeps its anchored element at the same viewport offset", async () => {
+  const { resolveFoldAnchorScroll } = await loadSubject();
+  // Collapsing 200px above the anchor moves it up 200px; scroll up 200px to keep it put.
+  assert.equal(resolveFoldAnchorScroll(700, 300, 100), 500);
+  // Expanding 50px above the anchor moves it down 50px; scroll down to follow it.
+  assert.equal(resolveFoldAnchorScroll(100, 100, 150), 150);
+  // Near the top the scroll container cannot go negative.
+  assert.equal(resolveFoldAnchorScroll(50, 100, 20), 0);
 });
 
-test("prompt anchor spacer includes the viewport deficit for short conversations", async () => {
-  const { getPromptAnchorSpacerHeight } = await loadSubject();
-  const targetTop = 168;
-  const clientHeight = 579;
-
-  let contentHeight = 411;
-  let spacerHeight = getPromptAnchorSpacerHeight(targetTop, contentHeight, clientHeight);
-  assert.equal(spacerHeight, 336);
-  assert.equal(contentHeight + spacerHeight - clientHeight, targetTop);
-
-  contentHeight += 24;
-  spacerHeight = getPromptAnchorSpacerHeight(targetTop, contentHeight, clientHeight);
-  assert.equal(spacerHeight, 312);
-  assert.equal(contentHeight + spacerHeight - clientHeight, targetTop);
+test("any upward scroll detaches live follow even inside the tail tolerance", async () => {
+  const { getLiveFollowAttached } = await loadSubject();
+  // At the tail, moving up by a few pixels used to stay attached; the next
+  // streamed chunk then pulled the reader back down.
+  assert.equal(getLiveFollowAttached(true, 400, 396, 600, 1000), false);
+  assert.equal(getLiveFollowAttached(true, 400, 400, 600, 1000), true);
 });
 
-test("prompt anchor spacer clamps at zero once content can reach the target", async () => {
-  const { getPromptAnchorSpacerHeight } = await loadSubject();
-  assert.equal(getPromptAnchorSpacerHeight(100, 750, 600), 0);
-  assert.equal(getPromptAnchorSpacerHeight(-20, 200, 600), 0);
-});
+test("history loading anchors the reading row instead of the bottom distance", async () => {
+  const { captureHistoryAnchor, resolveHistoryAnchorScroll } = await loadSubject();
+  const rows = [
+    { entryId: "e1", top: 40, bottom: 100 },
+    { entryId: "e2", top: 100, bottom: 160 },
+    { entryId: "e3", top: 160, bottom: 220 },
+  ];
+  const anchor = captureHistoryAnchor(rows, 90, 2000, 300);
+  assert.equal(anchor.entryId, "e1");
+  assert.equal(anchor.offset, -50);
+  assert.equal(anchor.firstRowId, "e1");
+  assert.equal(anchor.distance, 1700);
 
-test("prompt anchor spacer rounds fractional layout measurements up", async () => {
-  const { getPromptAnchorSpacerHeight } = await loadSubject();
-  assert.equal(getPromptAnchorSpacerHeight(400.25, 700, 600), 301);
-});
-
-test("streaming content consumes the prompt anchor before advancing the tail", async () => {
-  const { getPromptAnchorSpacerHeight } = await loadSubject();
-  const targetTop = 400;
-  const clientHeight = 600;
-
-  let contentHeight = 700;
-  let spacerHeight = getPromptAnchorSpacerHeight(targetTop, contentHeight, clientHeight);
-  assert.equal(spacerHeight, 300);
-  assert.equal(contentHeight + spacerHeight - clientHeight, targetTop);
-
-  contentHeight += 120;
-  spacerHeight = getPromptAnchorSpacerHeight(targetTop, contentHeight, clientHeight);
-  assert.equal(spacerHeight, 180);
-  assert.equal(contentHeight + spacerHeight - clientHeight, targetTop);
-
-  contentHeight += 180;
-  spacerHeight = getPromptAnchorSpacerHeight(targetTop, contentHeight, clientHeight);
-  assert.equal(spacerHeight, 0);
-  assert.equal(contentHeight - clientHeight, targetTop);
-
-  contentHeight += 40;
-  spacerHeight = getPromptAnchorSpacerHeight(targetTop, contentHeight, clientHeight);
-  assert.equal(spacerHeight, 0);
-  assert.equal(contentHeight - clientHeight, targetTop + 40);
+  // Older history inserted above moves the row down by 400px; content appended
+  // below does not matter. Restoring the row must only add the 400px.
+  const restored = resolveHistoryAnchorScroll(anchor.offset, 350, 300);
+  assert.equal(restored, 700);
 });

@@ -29,9 +29,10 @@ function mount({ hasEarlierMessages, landed = true }) {
   const context = createContext({
     active: true,
     sentinel: {}, scrollContainerRef: { current: { scrollHeight: 4000, scrollTop: 0 } },
-    loadingOlderRef: { current: false }, prevScrollDistanceRef: { current: null }, requestedCursorRef: { current: null },
+    messageContentRef: { current: null },
+    loadingOlderRef: { current: false }, prevScrollDistanceRef: { current: null }, prevScrollAnchorRef: { current: null }, requestedCursorRef: { current: null },
     hasEarlierMessages, historyCursor: "older", session: { id: "a" }, sessionIdRef: { current: "a" }, activeLeafId: "leaf",
-    captureScrollDistance, getNextVisibleCount,
+    captureScrollDistance, getNextVisibleCount, captureDomHistoryAnchor: () => null,
     setVisibleCount: (update) => { calls.visibleCount = update(calls.visibleCount); },
     loadContext: (...args) => { calls.loads.push(args); return Promise.resolve(landed ? { oldestEntryId: "oldest" } : undefined); },
     IntersectionObserver: class { constructor(callback) { observed = callback; } observe() {} disconnect() {} },

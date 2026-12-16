@@ -23,6 +23,26 @@
 - **Crowded artifacts tabs stay reachable** — the artifacts tab strip now scrolls with chevrons,
   the wheel and active-tab auto-scroll when tabs overflow. “Open in Code” moved from the pane header
   into the file viewer toolbar with a code-window icon, so it no longer reads as a tab control.
+- **Scrolling up stays where you are** — paging older history keeps the visible row anchored instead
+  of the distance from the bottom, while new streamed output no longer pulls the view back down as
+  soon as the reader scrolls upward. The scroll-to-latest button reattaches live follow before its
+  smooth scroll, and fast scrolling lays out rows already entering the viewport before the next paint.
+  Sending a message appends it in normal flow and follows the tail instead of jumping the prompt to
+  the top and inserting a large blank spacer below it.
+- **A finished turn keeps its progress in place** — the steps watched during a live run no longer
+  collapse all at once when the answer arrives, so the transcript no longer changes height and jumps
+  under the reader. Completed turns opened later still start folded, and manually toggling process
+  details keeps the visible answer or header anchored instead of moving the page.
+
+### Fixed
+
+- **Completed tool cards leave no stale copy** — a canonical tool result replaces its live running
+  copy, a replayed result for the same call updates the existing card instead of adding a duplicate,
+  and replacing or paging the transcript clears early copies already present in the snapshot.
+- **Completed subagents still show their conversation** — a finished subagent's status/result
+  entries no longer detach from its message branch, so opening its transcript after completion shows
+  the conversation instead of an empty view while the trace has content. Older affected sessions are
+  read back from their message branch, and resuming one repairs its entry chain first.
 
 ### 中文
 
@@ -38,6 +58,21 @@
 - **产出物标签页拥挤时仍可切换**：产出物标签栏在溢出时提供左右滚动按钮、滚轮横向滚动和当前
   标签自动滚入视野。“在代码视图中打开”从面板标题栏移到文件查看器工具栏，并换成代码窗口
   图标，避免被误认为标签控制。
+- **向上滚动时保持阅读位置**：加载更早历史时以当前可见行为锚点，而不是按距底部距离恢复；
+  读者向上滚动后，新流式输出不会再立刻把视图拉回底部。回到底部按钮先恢复实时跟随再平滑滚动，
+  快速滚动也会在下一帧绘制前先布局即将进入视口的行。发送消息会按正常顺序追加并跟随底部，
+  不再把输入消息跳到顶部或在下方插入大片空白。
+- **回合结束后过程内容留在原位**：实时运行时看到的过程步骤不会在答案到达时一次性全部折叠，
+  页面高度不再突然变化、把阅读位置顶走。之后打开的已完成回合仍默认收起；手动展开或收起
+  处理详情时，会以可见的回答或标题行为锚点，避免整页跳动。
+
+**修复**
+
+- **已完成的工具卡片不再残留旧副本**：正式工具结果会替换运行中的临时副本，同一次调用的
+  重放结果只更新原卡片而不新增重复卡片，替换或分页加载记录时也会清理快照中已有的临时副本。
+- **已完成的 subagent 仍能查看对话**：subagent 的状态与结果条目不再脱离消息分支，完成后
+  打开对话会显示完整记录，而不是轨迹有内容但对话为空。受影响的旧会话也会从消息分支读回，
+  继续运行前会先修复条目链。
 
 ## [0.8.0] - 2026-12-15
 

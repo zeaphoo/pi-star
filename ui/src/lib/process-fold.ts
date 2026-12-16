@@ -1,13 +1,14 @@
 /**
- * Whether a turn's process details were open, remembered across mounts.
+ * Whether a turn's process details were opened or closed by the reader,
+ * remembered across mounts.
  *
  * The chat is remounted whenever the session in view changes
  * (`<ChatWindow key={sessionKey}>`), and the fold is component state: a reader
  * who had closed a turn's steps found them open again on coming back. Nothing
- * about a fold is durable, so this is a page-lifetime memo, keyed by the turn's
- * message key and its phase — a turn still being answered defaults to open and
- * one with an answer defaults to closed, and that default still wins when the
- * answer lands (the phase is part of the key).
+ * about a fold is durable, so this is a page-lifetime memo keyed by the turn's
+ * message key. Only an explicit toggle is remembered; a live turn that settles
+ * stays as the reader last saw it, while a completed turn loaded later takes its
+ * default (closed) unless the reader chose otherwise.
  */
 const MAX_KEYS = 32;
 const folds = new Map<string, boolean>();
