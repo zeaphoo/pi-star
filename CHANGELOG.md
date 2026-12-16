@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-16
+
 ### Changed
 
 - **Turn changes leave out build output** — per-turn change lists and diffs use fodelta's strict
@@ -56,6 +58,15 @@
   now appears in the composer's queued rows instead of the transcript, and is sent in order once
   compaction ends. Compaction failures and completion are reported on both engines, and Recall or
   Stop returns parked messages (including images) to the composer instead of losing or bouncing them.
+- **QuickPI models use their own wire API** — a provider that serves models through more than one API
+  shape no longer sends an OpenAI-compatible model to the Anthropic endpoint, which returned an empty
+  response. Requests to OpenCode also carry the session header it requires, so those models work in
+  QuickPI.
+- **New sessions no longer look empty** — a session without a user message yet stays pending instead
+  of showing “(no messages)”, and a cached empty row refreshes when the first message arrives instead
+  of hiding the real title.
+- **The commit file list resizes live** — dragging its divider updates the list while the pointer
+  moves instead of only after the drag ends.
 
 ### 中文
 
@@ -94,6 +105,11 @@
 - **压缩期间发送的消息会排队等待**：压缩进行时发送的消息现在会显示在输入框上方的排队列表，
   不会再先出现在对话里再被退回；压缩结束后会按顺序发送。两个引擎都会正确报告压缩状态与
   失败结果，召回或停止时也会把排队消息连同图片退回输入框。
+- **QuickPI 按模型使用对应的 API**：同一提供商下的不同 API 模型不再被发到错误的接口（此前会
+  返回空响应或 404），发往 OpenCode 的请求也会携带其必需的会话头，这些模型可以正常使用。
+- **新会话不再显示为空**：还没有用户消息的会话保持等待状态，不再显示“(无消息)”，已缓存的空行
+  会在第一条消息到达后刷新，不会盖住真实标题。
+- **提交文件列表拖动时实时缩放**：拖动分隔条时文件列表立即跟随调整，不必等到松开鼠标。
 
 ## [0.8.0] - 2026-12-15
 
@@ -1137,7 +1153,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.9.0
 [0.8.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.8.0
 [0.7.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.7.1
 [0.7.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.7.0
