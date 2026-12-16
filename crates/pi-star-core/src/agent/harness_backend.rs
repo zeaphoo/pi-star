@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 
 use pi_star_agent::QueueMode;
 use pi_star_agent::agent_tool::AgentTool;
@@ -149,6 +149,10 @@ pub struct HarnessBackend {
     parking: parking_lot::Mutex<Vec<ParkedPrompt>>,
     flushing_parked: tokio::sync::Mutex<()>,
     compacting: Arc<AtomicBool>,
+    /// Signalled by the wire emitter once the current prompt's user message
+    /// has been persisted; `send("prompt")` waits for it so an accepted prompt
+    /// is never lost to a start-up failure or a new-session remount race.
+    prompt_persisted: Arc<parking_lot::Mutex<Option<oneshot::Sender<()>>>>,
     _compaction_watcher: HarnessWatcher,
     auto_compaction: AtomicBool,
     /// The registry that owns this runtime, for the subagent controller (Stop
@@ -354,8 +358,10 @@ impl HarnessBackend {
         .unwrap_or_default();
         let model = model_from_def(&model_def);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
+        let prompt_persisted = Arc::new(parking_lot::Mutex::new(None));
         let emitter = Arc::new(WireEmitter {
             events: events.clone(),
+            prompt_persisted: prompt_persisted.clone(),
         });
         let compacting = Arc::new(AtomicBool::new(false));
 
@@ -447,6 +453,7 @@ impl HarnessBackend {
             parking: parking_lot::Mutex::new(Vec::new()),
             flushing_parked: tokio::sync::Mutex::new(()),
             compacting,
+            prompt_persisted,
             _compaction_watcher: compaction_watcher,
             auto_compaction: AtomicBool::new(true),
             registry,
@@ -696,7 +703,10 @@ impl HarnessBackend {
         self.emit_queue_update();
     }
 
-    fn start_prompt_run(self: &Arc<Self>, command: &Value) {
+    /// Start a prompt run and return only once its user message has been
+    /// persisted (or return the failure when it could not start). The model
+    /// turn itself keeps running in the background.
+    async fn start_prompt_run(self: &Arc<Self>, command: &Value) -> Result<()> {
         let text = super::prompt_text(command);
         let images = super::prompt_images(command)
             .into_iter()
@@ -706,20 +716,23 @@ impl HarnessBackend {
                 mime_type: mime,
             })
             .collect::<Vec<_>>();
+        let (persisted_tx, mut persisted_rx) = oneshot::channel::<()>();
+        *self.prompt_persisted.lock() = Some(persisted_tx);
+        let (done_tx, mut done_rx) = oneshot::channel::<Option<String>>();
         let this = self.clone();
         this.running.store(true, Ordering::SeqCst);
         tokio::spawn(async move {
             let result = this.lane.prompt_text(&text, images).await;
             this.running.store(false, Ordering::SeqCst);
-            let aborted = result
-                .as_ref()
-                .err()
-                .map(|error| error.to_string().contains("abort"))
+            let error_message = result.as_ref().err().map(|error| error.to_string());
+            let aborted = error_message
+                .as_deref()
+                .map(|message| message.contains("abort"))
                 .unwrap_or(false);
-            if let Err(error) = result {
+            if let Some(message) = &error_message {
                 this.emit(json!({
                     "type": "prompt_error",
-                    "errorMessage": error.to_string(),
+                    "errorMessage": message,
                 }));
             }
             this.emit(json!({ "type": "agent_settled", "aborted": aborted }));
@@ -729,7 +742,29 @@ impl HarnessBackend {
                 // manager must commit them too.
                 registry.notify_completion(&this.id, None);
             }
+            let _ = done_tx.send(error_message);
         });
+        tokio::select! {
+            biased;
+            persisted = &mut persisted_rx => {
+                if persisted.is_ok() {
+                    return Ok(());
+                }
+            }
+            done = &mut done_rx => {
+                if persisted_rx.try_recv().is_ok() {
+                    return Ok(());
+                }
+                self.prompt_persisted.lock().take();
+                return Err(match done {
+                    Ok(Some(message)) => anyhow!(message),
+                    Ok(None) => anyhow!("Prompt could not be saved before the run ended"),
+                    Err(_) => anyhow!("Prompt task ended before the prompt was saved"),
+                });
+            }
+        }
+        self.prompt_persisted.lock().take();
+        Err(anyhow!("Prompt could not be saved"))
     }
 
     fn prompt_agent_message(command: &Value) -> AgentMessage {
@@ -787,8 +822,12 @@ impl HarnessBackend {
                         return;
                     }
                 }
-            } else {
-                self.start_prompt_run(&entry.command);
+            } else if self.start_prompt_run(&entry.command).await.is_err() {
+                // The task emits its own prompt_error. Keep the message in the
+                // queue so Recall can bring it back instead of dropping it.
+                self.parking.lock().insert(0, entry);
+                self.emit_queue_update();
+                return;
             }
         }
     }
@@ -986,7 +1025,7 @@ impl HarnessBackend {
                     self.emit_queue_update();
                     return Ok(json!({ "queued": true }));
                 }
-                self.start_prompt_run(command);
+                self.start_prompt_run(command).await?;
                 Ok(json!({ "queued": false }))
             }
             "abort" => {
@@ -2293,11 +2332,23 @@ impl AgentTool for StopSubagentTool {
 
 struct WireEmitter {
     events: broadcast::Sender<Value>,
+    prompt_persisted: Arc<parking_lot::Mutex<Option<oneshot::Sender<()>>>>,
 }
 
 impl WireEmitter {
     fn send(&self, event: Value) {
         let _ = self.events.send(event);
+    }
+
+    fn signal_prompt_persisted(&self, event: &AgentEvent) {
+        if let AgentEvent::MessageEnd { message } = event
+            && matches!(message, AgentMessage::User(_))
+        {
+            let sender = self.prompt_persisted.lock().take();
+            if let Some(sender) = sender {
+                let _ = sender.send(());
+            }
+        }
     }
 }
 
@@ -2306,6 +2357,7 @@ impl AgentEmitter for WireEmitter {
         if let Some(value) = agent_event_to_wire(&event) {
             self.send(value);
         }
+        self.signal_prompt_persisted(&event);
         Box::pin(async {})
     }
 
@@ -2313,6 +2365,7 @@ impl AgentEmitter for WireEmitter {
         if let Some(value) = agent_event_to_wire(&event) {
             self.send(value);
         }
+        self.signal_prompt_persisted(&event);
     }
 }
 
@@ -2703,8 +2756,18 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response["queued"], false);
+        // The command answers only after the prompt is durable, so a new-session
+        // remount or a start-up failure cannot make the sent text disappear.
+        let session = crate::session::read_session(&backend.path).unwrap();
+        assert!(
+            session.entries.iter().any(|entry| {
+                entry.pointer("/message/role").and_then(Value::as_str) == Some("user")
+            }),
+            "the user prompt is persisted before the prompt command answers"
+        );
 
         let mut seen = Vec::new();
+        let mut user_events = 0;
         loop {
             let event = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv())
                 .await
@@ -2715,11 +2778,17 @@ mod tests {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string();
+            if matches!(kind.as_str(), "message_start" | "message_end")
+                && event.pointer("/message/role").and_then(Value::as_str) == Some("user")
+            {
+                user_events += 1;
+            }
             seen.push(kind.clone());
             if kind == "prompt_done" {
                 break;
             }
         }
+        assert_eq!(user_events, 2, "the prompt emits user message start and end");
         for expected in [
             "agent_start",
             "message_start",

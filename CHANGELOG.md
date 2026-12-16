@@ -41,6 +41,10 @@
 
 ### Fixed
 
+- **An accepted QuickPI prompt is saved before the command answers** — the user
+  message is persisted and announced on the stream, so a failed start returns a
+  refusal that restores the composer text, and a new-session remount no longer
+  loses a message that was just sent.
 - **Completed tool cards leave no stale copy** — a canonical tool result replaces its live running
   copy, a replayed result for the same call updates the existing card instead of adding a duplicate,
   and replacing or paging the transcript clears early copies already present in the snapshot.
@@ -80,6 +84,8 @@
 
 **修复**
 
+- **QuickPI 接受的消息先落盘再应答**：用户消息会先写入会话并通过事件流广播，
+  启动失败时返回拒绝并恢复输入框文本，新会话切换视图时也不会再丢失刚发送的消息。
 - **已完成的工具卡片不再残留旧副本**：正式工具结果会替换运行中的临时副本，同一次调用的
   重放结果只更新原卡片而不新增重复卡片，替换或分页加载记录时也会清理快照中已有的临时副本。
 - **已完成的 subagent 仍能查看对话**：subagent 的状态与结果条目不再脱离消息分支，完成后

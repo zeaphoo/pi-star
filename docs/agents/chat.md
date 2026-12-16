@@ -79,6 +79,11 @@ is checked by `lib/stream-outlets.test.mjs`; the
   that follow append to it. Without it the mount began empty, every delta it
   could not attach to a message was dropped, and the answer landed whole when the
   run finished.
+- A QuickPI prompt command answers only after its user message is persisted, and
+  the harness announces the persisted prompt on the stream like any other user
+  message. A start-up failure therefore returns `prompt_rejected` so the composer
+  restores the text, and a new-session remount cannot lose a prompt while the run
+  is still starting.
 - A turn's process fold is remembered the same way (`lib/process-fold.ts`), keyed
   by the turn's message key and its phase: a fold the reader closed stays closed
   after the switch, and a turn that gains its answer still takes that phase's
