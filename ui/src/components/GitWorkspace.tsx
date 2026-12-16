@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useI18n } from "@/hooks/useI18n";
 import { FileStatusIcon } from "./FileStatusIcon";
 import { apiFetch } from "@/lib/api-fetch";
@@ -1080,6 +1081,7 @@ function HistoryRail({
   commits,
   selectedCommitShas,
   loading,
+  pushTarget,
   onSelectCommit,
   t,
 }: {
@@ -1087,6 +1089,8 @@ function HistoryRail({
   /** Newest first; more than one is a Shift-clicked range. */
   selectedCommitShas: string[];
   loading: boolean;
+  /** The remote-tracking ref a push would update, e.g. `origin/main`. */
+  pushTarget: string | null;
   /** `extend` is true for a Shift-click, which grows the run from the anchor. */
   onSelectCommit: (sha: string, extend: boolean) => void;
   t: ReturnType<typeof useI18n>["t"];
@@ -1131,7 +1135,36 @@ function HistoryRail({
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{commit.author}</span>
               <span>·</span>
               <span style={{ flexShrink: 0 }}>{formatDate(commit.date)}</span>
-              {commit.refs.length > 0 && <span style={{ marginLeft: "auto", color: "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{commit.refs.join(", ")}</span>}
+              {(commit.refs.length > 0 || commit.unpushed) && (
+                <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  {commit.refs.length > 0 && <span style={{ color: "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{commit.refs.join(", ")}</span>}
+                  {commit.unpushed && (
+                    <span
+                      role="img"
+                      title={t("git.notPushed", { target: pushTarget ?? "origin" })}
+                      aria-label={t("git.notPushed", { target: pushTarget ?? "origin" })}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 4,
+                        height: 20,
+                        padding: "0 8px",
+                        borderRadius: 999,
+                        background: "var(--accent)",
+                        color: "var(--accent-contrast)",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        lineHeight: 1,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <ArrowUp size={13} strokeWidth={2.5} aria-hidden="true" />
+                      {t("git.unpushed")}
+                    </span>
+                  )}
+                </span>
+              )}
             </div>
           </button>
         );
@@ -1915,9 +1948,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     return () => controller.abort();
   }, [active, projectRoot, refreshToken, t, update]);
 
-  // Refresh the selected repository's status for the Changes tab.
+  // Refresh the selected repository's status. Both tabs read its branch and
+  // push state, so History does not wait for a visit to Changes to load it.
   useEffect(() => {
-    if (!active || !state.selectedRepoPath || state.tab !== "changes") return;
+    if (!active || !state.selectedRepoPath) return;
     const controller = new AbortController();
     setStatusLoading(true);
     apiFetch(`/api/git/status?cwd=${encodeURIComponent(state.selectedRepoPath)}`, { signal: controller.signal })
@@ -2237,6 +2271,8 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   // A path that is staged and then edited again is one changed file, not two.
   const changedFilesCount = selectedStatus?.files.length ?? 0;
   const changedFilesLabel = `${changedFilesCount}${selectedStatus?.filesTruncated ? "+" : ""}`;
+  // History names the remote ref a push would update on every unpushed row.
+  const pushTarget = selectedStatus?.pushTarget ?? null;
 
   if (!projectRoot) {
     return <EmptyState title={t("git.selectProject")} hint={t("git.selectProjectHint")} />;
@@ -2472,8 +2508,12 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
             </svg>
             {selectedStatus.branch ?? t("git.detached")}
           </span>
-          {(selectedStatus.ahead ?? 0) > 0 && <span style={{ color: "var(--success)" }}>↑{selectedStatus.ahead}</span>}
-          {(selectedStatus.behind ?? 0) > 0 && <span style={{ color: "var(--danger)" }}>↓{selectedStatus.behind}</span>}
+          {(selectedStatus.behind ?? 0) > 0 && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 2, color: "var(--danger)" }}>
+              <ArrowDown size={12} strokeWidth={2.5} aria-hidden="true" />
+              {selectedStatus.behind}
+            </span>
+          )}
           {changedFilesCount > 0 && <span style={{ color: "var(--text)" }}>● {changedFilesLabel}</span>}
         </div>
       )}
@@ -2552,6 +2592,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
                 commits={commits}
                 selectedCommitShas={state.selectedCommitShas}
                 loading={historyLoading}
+                pushTarget={selectedStatus?.pushTarget ?? null}
                 t={t}
                 onSelectCommit={(sha, extend) => {
                   if (!extend) commitAnchorRef.current = sha;

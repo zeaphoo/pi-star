@@ -35,6 +35,14 @@ export interface GitStatusResponse {
   upstream?: string | null;
   ahead?: number;
   behind?: number;
+  /** The remote-tracking ref a push would update, e.g. `origin/main`. */
+  pushTarget?: string | null;
+  /** The remote-tracking ref exists; false means the branch has not been pushed. */
+  pushPublished?: boolean;
+  /** Local commits the remote-tracking ref does not contain. */
+  pushAhead?: number;
+  /** Remote commits HEAD does not contain. */
+  pushBehind?: number;
   stagedCount?: number;
   unstagedCount?: number;
   untrackedCount?: number;
@@ -64,6 +72,8 @@ export interface GitHistoryCommit {
   date: string;
   subject: string;
   refs: string[];
+  /** This commit is on HEAD but not yet on the branch's remote origin ref. */
+  unpushed?: boolean;
 }
 
 export interface GitCommitFile {

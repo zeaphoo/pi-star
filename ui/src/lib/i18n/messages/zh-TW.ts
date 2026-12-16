@@ -2394,6 +2394,8 @@ export const zhTWLocale = {
     "git.loadCommitFailed": "載入提交失敗",
     "git.loadCommitRangeFailed": "載入所選提交失敗",
     "git.commitsSelected": "{count} 個提交",
+    "git.notPushed": "尚未推送到 {target}",
+    "git.unpushed": "未推送",
     "code.files": "檔案",
     "code.showTree": "顯示檔案樹",
     "code.hideTree": "隱藏檔案樹",

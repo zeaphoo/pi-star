@@ -2394,6 +2394,8 @@ export const enLocale = {
     "git.loadCommitFailed": "Failed to load commit",
     "git.loadCommitRangeFailed": "Failed to load the selected commits",
     "git.commitsSelected": "{count} commits",
+    "git.notPushed": "Not pushed to {target}",
+    "git.unpushed": "Unpushed",
     "code.files": "Files",
     "code.showTree": "Show file tree",
     "code.hideTree": "Hide file tree",

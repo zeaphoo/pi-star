@@ -41,6 +41,15 @@ pub struct GitStatusResponse {
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
+    /// The remote-tracking ref a push would update, e.g. `origin/main`.
+    pub push_target: Option<String>,
+    /// Whether the remote-tracking ref exists; false means the branch has not
+    /// been pushed to its remote yet.
+    pub push_published: bool,
+    /// Local commits the remote-tracking ref does not contain.
+    pub push_ahead: u32,
+    /// Remote commits HEAD does not contain.
+    pub push_behind: u32,
     pub staged_count: u32,
     pub unstaged_count: u32,
     pub untracked_count: u32,
@@ -147,6 +156,10 @@ pub fn status_with_stats(cwd: &Path, include_stats: bool) -> GitStatusResponse {
             upstream: None,
             ahead: 0,
             behind: 0,
+            push_target: None,
+            push_published: false,
+            push_ahead: 0,
+            push_behind: 0,
             staged_count: 0,
             unstaged_count: 0,
             untracked_count: 0,
@@ -212,6 +225,7 @@ pub fn status_with_stats(cwd: &Path, include_stats: bool) -> GitStatusResponse {
     } else {
         (0, 0)
     };
+    let push = push_state(&root, branch.as_deref(), upstream.as_deref());
     GitStatusResponse {
         is_git_repository: true,
         repository_root: Some(root.to_string_lossy().into_owned()),
@@ -219,6 +233,10 @@ pub fn status_with_stats(cwd: &Path, include_stats: bool) -> GitStatusResponse {
         upstream,
         ahead,
         behind,
+        push_target: push.target,
+        push_published: push.published,
+        push_ahead: push.ahead,
+        push_behind: push.behind,
         staged_count: staged,
         unstaged_count: unstaged,
         untracked_count,
@@ -866,6 +884,176 @@ pub fn remove_worktree(cwd: &Path, path: &Path, force: bool) -> Result<()> {
     Ok(())
 }
 
+/// How far HEAD is from the remote-tracking branch a push would update.
+/// `origin` is preferred, matching GitHub Desktop; when a repository has no
+/// remote named `origin`, the configured upstream's remote stands in.
+#[derive(Debug, Clone, Default)]
+struct PushState {
+    /// The remote-tracking ref without its `refs/remotes/` prefix, e.g.
+    /// `origin/main`.
+    target: Option<String>,
+    /// The remote-tracking ref exists. A branch not yet pushed has no ref, and
+    /// every commit on it is waiting for that first push.
+    published: bool,
+    ahead: u32,
+    behind: u32,
+}
+
+fn parse_git_count(text: &str) -> u32 {
+    text.trim().parse().unwrap_or(0)
+}
+
+fn remote_exists(root: &Path, remote: &str) -> bool {
+    git_text(
+        root,
+        &[
+            "remote".to_string(),
+            "get-url".to_string(),
+            remote.to_string(),
+        ],
+    )
+    .is_ok()
+}
+
+fn push_state(root: &Path, branch: Option<&str>, upstream: Option<&str>) -> PushState {
+    let Some(branch) = branch
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "(detached)" && *value != "HEAD")
+    else {
+        return PushState::default();
+    };
+    let upstream = upstream.map(str::trim).filter(|value| !value.is_empty());
+    let upstream_remote = upstream.and_then(|value| value.split_once('/'));
+    let remote = if remote_exists(root, "origin") {
+        "origin"
+    } else if let Some((remote, _)) =
+        upstream_remote.filter(|(remote, _)| remote_exists(root, remote))
+    {
+        remote
+    } else {
+        return PushState::default();
+    };
+    let target_branch = upstream_remote
+        .filter(|(upstream_remote, _)| *upstream_remote == remote)
+        .map(|(_, branch)| branch)
+        .unwrap_or(branch);
+    let target = format!("{remote}/{target_branch}");
+    let tracking = format!("refs/remotes/{target}");
+    let published = git_text(
+        root,
+        &[
+            "rev-parse".to_string(),
+            "--verify".to_string(),
+            "--quiet".to_string(),
+            tracking.clone(),
+        ],
+    )
+    .is_ok();
+    if published {
+        let ahead = git_text(
+            root,
+            &[
+                "rev-list".to_string(),
+                "--count".to_string(),
+                format!("{tracking}..HEAD"),
+            ],
+        )
+        .map(|text| parse_git_count(&text))
+        .unwrap_or(0);
+        let behind = git_text(
+            root,
+            &[
+                "rev-list".to_string(),
+                "--count".to_string(),
+                format!("HEAD..{tracking}"),
+            ],
+        )
+        .map(|text| parse_git_count(&text))
+        .unwrap_or(0);
+        PushState {
+            target: Some(target),
+            published: true,
+            ahead,
+            behind,
+        }
+    } else {
+        let ahead = git_text(
+            root,
+            &[
+                "rev-list".to_string(),
+                "--count".to_string(),
+                "HEAD".to_string(),
+            ],
+        )
+        .map(|text| parse_git_count(&text))
+        .unwrap_or(0);
+        PushState {
+            target: Some(target),
+            published: false,
+            ahead,
+            behind: 0,
+        }
+    }
+}
+
+/// The commits on HEAD the push target does not contain. One `rev-list` answers
+/// every row of the History page instead of asking Git once per commit.
+struct UnpushedCommits {
+    all: bool,
+    shas: HashSet<String>,
+}
+
+impl UnpushedCommits {
+    fn contains(&self, sha: &str) -> bool {
+        self.all || self.shas.contains(sha)
+    }
+}
+
+/// Keep a little more than the history list can show at once, so a long
+/// unpushed branch still marks the commits on screen.
+const MAX_UNPUSHED_BYTES: usize = 2 * 1024 * 1024;
+
+fn unpushed_commits(root: &Path, branch: Option<&str>, upstream: Option<&str>) -> UnpushedCommits {
+    let state = push_state(root, branch, upstream);
+    let Some(target) = state.target else {
+        return UnpushedCommits {
+            all: false,
+            shas: HashSet::new(),
+        };
+    };
+    if !state.published {
+        return UnpushedCommits {
+            all: state.ahead > 0,
+            shas: HashSet::new(),
+        };
+    }
+    if state.ahead == 0 {
+        return UnpushedCommits {
+            all: false,
+            shas: HashSet::new(),
+        };
+    }
+    let args = vec![
+        "rev-list".to_string(),
+        format!("refs/remotes/{target}..HEAD"),
+    ];
+    let Some((text, _)) = capped_text(root, &args, MAX_UNPUSHED_BYTES) else {
+        return UnpushedCommits {
+            all: false,
+            shas: HashSet::new(),
+        };
+    };
+    UnpushedCommits {
+        all: false,
+        shas: text
+            .lines()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRepo {
@@ -886,6 +1074,8 @@ pub struct GitHistoryCommit {
     pub date: String,
     pub subject: String,
     pub refs: Vec<String>,
+    /// This commit is on HEAD but not yet on the branch's remote origin ref.
+    pub unpushed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1216,6 +1406,27 @@ pub fn history(cwd: &Path, limit: usize, skip: usize) -> Vec<GitHistoryCommit> {
     let Some(root) = repository_root(cwd) else {
         return Vec::new();
     };
+    let branch = git_text(
+        &root,
+        &[
+            "symbolic-ref".to_string(),
+            "--quiet".to_string(),
+            "--short".to_string(),
+            "HEAD".to_string(),
+        ],
+    )
+    .ok();
+    let upstream = git_text(
+        &root,
+        &[
+            "rev-parse".to_string(),
+            "--abbrev-ref".to_string(),
+            "--symbolic-full-name".to_string(),
+            "@{upstream}".to_string(),
+        ],
+    )
+    .ok();
+    let unpushed = unpushed_commits(&root, branch.as_deref(), upstream.as_deref());
     let limit = limit.clamp(1, 200).to_string();
     let skip = skip.to_string();
     let Ok(text) = git_text(
@@ -1243,8 +1454,10 @@ pub fn history(cwd: &Path, limit: usize, skip: usize) -> Vec<GitHistoryCommit> {
             if fields.len() < 8 {
                 return None;
             }
+            let sha = fields[0].to_string();
+            let unpushed = unpushed.contains(&sha);
             Some(GitHistoryCommit {
-                sha: fields[0].to_string(),
+                sha,
                 short_sha: fields[1].to_string(),
                 parents: fields[2].split_whitespace().map(str::to_string).collect(),
                 author: fields[3].to_string(),
@@ -1257,6 +1470,7 @@ pub fn history(cwd: &Path, limit: usize, skip: usize) -> Vec<GitHistoryCommit> {
                     .filter(|value| !value.is_empty())
                     .map(str::to_string)
                     .collect(),
+                unpushed,
             })
         })
         .collect()
@@ -1488,6 +1702,7 @@ pub fn commit_detail(cwd: &Path, sha: &str) -> Option<GitCommitDetail> {
                 .filter(|value| !value.is_empty())
                 .map(str::to_string)
                 .collect(),
+            unpushed: false,
         },
         body: fields[8].trim_end().to_string(),
         additions,
@@ -2025,5 +2240,53 @@ mod tests {
             result.files_truncated,
             "the client must know the list is partial"
         );
+    }
+
+    #[test]
+    fn status_and_history_mark_commits_waiting_for_origin() {
+        let local = tempfile::tempdir().unwrap();
+        let remote = tempfile::tempdir().unwrap();
+        let repo = local.path();
+        init_repo(repo);
+        git(repo, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(repo, &["add", "a.txt"]);
+        git(repo, &["commit", "-qm", "first"]);
+
+        // Without a remote there is nowhere to push.
+        let no_remote = status(repo);
+        assert_eq!(no_remote.push_target, None);
+        assert_eq!(no_remote.push_ahead, 0);
+
+        let remote_path = remote.path().to_string_lossy().into_owned();
+        git(repo, &["init", "--bare", "-q", &remote_path]);
+        git(repo, &["remote", "add", "origin", &remote_path]);
+
+        // The branch has not been published yet: its commits are waiting.
+        let unpublished = status(repo);
+        assert_eq!(unpublished.push_target.as_deref(), Some("origin/main"));
+        assert!(!unpublished.push_published);
+        assert_eq!(unpublished.push_ahead, 1);
+        let commits = history(repo, 10, 0);
+        assert_eq!(commits.len(), 1);
+        assert!(commits[0].unpushed);
+
+        git(repo, &["push", "-q", "-u", "origin", "main"]);
+        let synced = status(repo);
+        assert_eq!(synced.push_target.as_deref(), Some("origin/main"));
+        assert!(synced.push_published);
+        assert_eq!((synced.push_ahead, synced.push_behind), (0, 0));
+        assert!(history(repo, 10, 0).iter().all(|commit| !commit.unpushed));
+
+        // A local commit ahead of origin is marked in status and in history,
+        // while the pushed commit before it is not.
+        std::fs::write(repo.join("a.txt"), "one\ntwo\n").unwrap();
+        git(repo, &["commit", "-qam", "second"]);
+        let ahead = status(repo);
+        assert_eq!((ahead.push_ahead, ahead.push_behind), (1, 0));
+        let commits = history(repo, 10, 0);
+        assert_eq!(commits.len(), 2);
+        assert!(commits[0].unpushed);
+        assert!(!commits[1].unpushed);
     }
 }

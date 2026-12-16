@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Unpushed commits at a glance** — History marks every commit that has not reached the remote
+  origin yet with an accented “↑ Unpushed” pill, including a branch that has never been pushed.
+
+### 中文
+
+**新增**
+
+- **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“↑ 未推送”
+  标记，包括从未推送过的新分支。
+
 ## [0.9.0] - 2026-12-16
 
 ### Changed

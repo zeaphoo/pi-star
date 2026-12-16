@@ -2394,6 +2394,8 @@ export const ruLocale = {
     "git.loadCommitFailed": "Не удалось загрузить коммит",
     "git.loadCommitRangeFailed": "Не удалось загрузить выбранные коммиты",
     "git.commitsSelected": "коммитов: {count}",
+    "git.notPushed": "Не отправлено в {target}",
+    "git.unpushed": "Не отправлено",
     "code.files": "Файлы",
     "code.showTree": "Показать дерево файлов",
     "code.hideTree": "Скрыть дерево файлов",

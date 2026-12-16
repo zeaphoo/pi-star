@@ -41,6 +41,7 @@
     "ansi_up": "^6.0.6",
     "js-yaml": "^5.5.0",
     "katex": "^0.16.47",
+    "lucide-react": "^1.93.0",
     "mermaid": "^12.2.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

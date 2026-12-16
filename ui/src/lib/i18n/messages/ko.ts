@@ -2394,6 +2394,8 @@ export const koLocale = {
     "git.loadCommitFailed": "커밋을 불러오지 못했습니다",
     "git.loadCommitRangeFailed": "선택한 커밋을 불러오지 못했습니다",
     "git.commitsSelected": "커밋 {count}개",
+    "git.notPushed": "{target}(으)로 아직 푸시되지 않음",
+    "git.unpushed": "푸시 안 됨",
     "code.files": "파일",
     "code.showTree": "파일 트리 표시",
     "code.hideTree": "파일 트리 숨기기",

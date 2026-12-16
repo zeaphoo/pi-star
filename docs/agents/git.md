@@ -33,6 +33,13 @@ per-file tabs that hold what was opened.
   the file-list header repeats the commit's or selected range's `+n -n` totals on
   its right, matching the header above. Selecting a file in a commit opens its
   diff in the same pane, with its own tab.
+- Push state follows the remote-tracking ref a push would update
+  (`origin/<branch>` when present, else the upstream remote's branch), not only
+  the configured upstream. History marks each commit not yet on that ref with
+  GitHub Desktop's up-arrow pill on the commit row itself — never in the pane
+  header. A branch with an `origin` remote but no remote-tracking ref yet marks
+  its commits as waiting for the first push; a repository without a remote marks
+  none.
 - A Shift-click in History selects the run between the anchor and the click. The
   pane reads that run as one net change, from the oldest selected commit's first
   parent (the empty tree when it is a root) to the newest selected commit, so

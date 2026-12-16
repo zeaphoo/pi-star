@@ -2394,6 +2394,8 @@ export const zhCNLocale = {
     "git.loadCommitFailed": "加载提交失败",
     "git.loadCommitRangeFailed": "加载所选提交失败",
     "git.commitsSelected": "{count} 个提交",
+    "git.notPushed": "尚未推送到 {target}",
+    "git.unpushed": "未推送",
     "code.files": "文件",
     "code.showTree": "显示文件树",
     "code.hideTree": "隐藏文件树",
