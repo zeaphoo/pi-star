@@ -1347,6 +1347,7 @@ function HistoryPane({
       </div>
       <div ref={filesRowRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
         <div
+          ref={fileListResizer.panelRef}
           style={{
             "--git-commit-file-width": `${fileListResizer.width}px`,
             width: isMobile ? "100%" : "var(--git-commit-file-width)",
