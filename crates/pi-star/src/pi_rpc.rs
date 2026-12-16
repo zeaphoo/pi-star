@@ -42,8 +42,20 @@ struct PiIdentity {
 
 struct PiState {
     running: bool,
+    compacting: bool,
     state: Value,
     pending_ui: HashSet<String>,
+}
+
+/// A prompt submitted while pi is compacting. pi refuses prompts then
+/// ("Cannot submit a prompt while compaction is in progress"), so the wrapper
+/// holds the submission and flushes it FIFO when `compaction_end` arrives.
+#[derive(Clone)]
+struct ParkedPrompt {
+    command: Value,
+    text: String,
+    streaming_behavior: Option<String>,
+    images: Vec<Value>,
 }
 
 struct Pending {
@@ -152,6 +164,104 @@ fn is_blocking_extension_ui_request(event: &Value) -> bool {
     }
 }
 
+fn is_compaction_in_progress_error(error: &str) -> bool {
+    error.to_ascii_lowercase().contains("compaction is in progress")
+}
+
+fn prompt_message_text(command: &Value) -> String {
+    match command.get("message") {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(blocks)) => blocks
+            .iter()
+            .filter_map(|block| {
+                (block.get("type").and_then(Value::as_str) == Some("text"))
+                    .then(|| block.get("text").and_then(Value::as_str))
+                    .flatten()
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+fn prompt_recall_images(command: &Value) -> Vec<Value> {
+    let mut images = Vec::new();
+    if let Some(items) = command.get("images").and_then(Value::as_array) {
+        for item in items {
+            if let (Some(data), Some(mime)) = (
+                item.get("data").and_then(Value::as_str),
+                item.get("mimeType").and_then(Value::as_str),
+            ) {
+                images.push(json!({"data": data, "mimeType": mime}));
+            }
+        }
+    }
+    if let Some(blocks) = command.get("message").and_then(Value::as_array) {
+        for block in blocks {
+            if block.get("type").and_then(Value::as_str) != Some("image") {
+                continue;
+            }
+            let source = block.get("source").cloned().unwrap_or(Value::Null);
+            if let (Some(data), Some(mime)) = (
+                source.get("data").and_then(Value::as_str),
+                source.get("media_type").and_then(Value::as_str),
+            ) {
+                images.push(json!({"data": data, "mimeType": mime}));
+            }
+        }
+    }
+    images
+}
+
+fn string_array(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parked_queue_messages(parked: &[ParkedPrompt]) -> (Vec<String>, Vec<String>) {
+    let mut steering = Vec::new();
+    let mut follow_up = Vec::new();
+    for entry in parked {
+        if entry.streaming_behavior.as_deref() == Some("followUp") {
+            follow_up.push(entry.text.clone());
+        } else {
+            steering.push(entry.text.clone());
+        }
+    }
+    (steering, follow_up)
+}
+
+fn merged_queue(base: Option<&Value>, parked: &[ParkedPrompt]) -> Value {
+    let mut steering = string_array(base.and_then(|value| value.get("steering")));
+    let mut follow_up = string_array(base.and_then(|value| value.get("followUp")));
+    let (parked_steering, parked_follow_up) = parked_queue_messages(parked);
+    steering.extend(parked_steering);
+    follow_up.extend(parked_follow_up);
+    json!({"steering": steering, "followUp": follow_up})
+}
+
+impl ParkedPrompt {
+    fn new(command: &Value) -> Self {
+        Self {
+            command: command.clone(),
+            text: prompt_message_text(command),
+            streaming_behavior: command
+                .get("streamingBehavior")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            images: prompt_recall_images(command),
+        }
+    }
+}
+
 pub struct PiRpcSession {
     identity: Mutex<PiIdentity>,
     pub cwd: PathBuf,
@@ -168,6 +278,8 @@ pub struct PiRpcSession {
     last_activity: Mutex<Instant>,
     control: Arc<PiControl>,
     extension_available: bool,
+    parked_prompts: Mutex<Vec<ParkedPrompt>>,
+    flush_parked_lock: tokio::sync::Mutex<()>,
     /// Whether a tool selection keeps the session's own tools (code mode, the
     /// built-in subagent). A subagent's profile decides its tools, so its child
     /// session does not.
@@ -203,6 +315,7 @@ impl PiRpcSession {
             events,
             state: Mutex::new(PiState {
                 running: false,
+                compacting: false,
                 state: json!({}),
                 pending_ui: HashSet::new(),
             }),
@@ -210,6 +323,8 @@ impl PiRpcSession {
             last_activity: Mutex::new(Instant::now()),
             control,
             extension_available,
+            parked_prompts: Mutex::new(Vec::new()),
+            flush_parked_lock: tokio::sync::Mutex::new(()),
             carries_session_tools: AtomicBool::new(true),
             completion: Mutex::new(None),
             rekey: Mutex::new(None),
@@ -232,7 +347,7 @@ impl PiRpcSession {
         }
     }
 
-    async fn read_loop(&self, stdout: tokio::process::ChildStdout) {
+    async fn read_loop(self: &Arc<Self>, stdout: tokio::process::ChildStdout) {
         let mut lines = BufReader::new(stdout).lines();
         let mut bytes = 0usize;
         while let Ok(Some(line)) = lines.next_line().await {
@@ -304,7 +419,8 @@ impl PiRpcSession {
         }
     }
 
-    fn handle_event(&self, event: Value) {
+    fn handle_event(self: &Arc<Self>, mut event: Value) {
+        let mut flush_after_event = false;
         match event.get("type").and_then(Value::as_str) {
             Some("agent_start") | Some("turn_start") => {
                 let mut state = self.state.lock();
@@ -313,6 +429,23 @@ impl PiRpcSession {
                     object.insert("isStreaming".into(), Value::Bool(true));
                     object.insert("isPromptRunning".into(), Value::Bool(true));
                 }
+            }
+            Some("compaction_start") | Some("auto_compaction_start") => {
+                let mut state = self.state.lock();
+                state.compacting = true;
+                if let Some(object) = state.state.as_object_mut() {
+                    object.insert("isCompacting".into(), Value::Bool(true));
+                }
+            }
+            Some("compaction_end") | Some("auto_compaction_end") => {
+                {
+                    let mut state = self.state.lock();
+                    state.compacting = false;
+                    if let Some(object) = state.state.as_object_mut() {
+                        object.insert("isCompacting".into(), Value::Bool(false));
+                    }
+                }
+                flush_after_event = true;
             }
             Some("agent_settled") => {
                 let aborted = event
@@ -351,15 +484,21 @@ impl PiRpcSession {
                 }));
             }
             Some("queue_update") => {
-                let mut state = self.state.lock();
-                if let Some(object) = state.state.as_object_mut() {
-                    object.insert(
-                        "queuedMessages".into(),
-                        json!({
-                            "steering": event.get("steering").cloned().unwrap_or_else(|| json!([])),
-                            "followUp": event.get("followUp").cloned().unwrap_or_else(|| json!([])),
-                        }),
-                    );
+                let base = json!({
+                    "steering": event.get("steering").cloned().unwrap_or_else(|| json!([])),
+                    "followUp": event.get("followUp").cloned().unwrap_or_else(|| json!([])),
+                });
+                let parked = self.parked_prompts.lock().clone();
+                {
+                    let mut state = self.state.lock();
+                    if let Some(object) = state.state.as_object_mut() {
+                        object.insert("queuedMessages".into(), base.clone());
+                    }
+                }
+                let queued = merged_queue(Some(&base), &parked);
+                if let Some(object) = event.as_object_mut() {
+                    object.insert("steering".into(), queued["steering"].clone());
+                    object.insert("followUp".into(), queued["followUp"].clone());
                 }
             }
             Some("session_info_changed") => {
@@ -378,6 +517,10 @@ impl PiRpcSession {
             _ => {}
         }
         let _ = self.events.send(event);
+        if flush_after_event {
+            let session = self.clone();
+            tokio::spawn(async move { session.flush_parked_prompts().await });
+        }
     }
 
     fn fail_all(&self, message: &str) {
@@ -412,25 +555,35 @@ impl PiRpcSession {
             }
         }
         let mut state = self.state.lock();
+        let previous_queue = state.state.get("queuedMessages").cloned();
         let mut mapped = data.clone();
         let streaming = data
             .get("isStreaming")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let compacting = data
+            .get("isCompacting")
+            .and_then(Value::as_bool)
+            .unwrap_or(state.compacting);
         state.running = streaming;
+        state.compacting = compacting;
         if let Some(object) = mapped.as_object_mut() {
             object.insert("running".into(), Value::Bool(true));
             object.insert("isPromptRunning".into(), Value::Bool(streaming));
             object.insert("isBashRunning".into(), Value::Bool(false));
+            object.insert("isCompacting".into(), Value::Bool(compacting));
             object
                 .entry("extensionStatuses")
                 .or_insert_with(|| json!([]));
             object
                 .entry("extensionWidgets")
                 .or_insert_with(|| json!([]));
-            object
-                .entry("queuedMessages")
-                .or_insert_with(|| json!({"steering":[],"followUp":[]}));
+            if !object.contains_key("queuedMessages") {
+                object.insert(
+                    "queuedMessages".into(),
+                    previous_queue.unwrap_or_else(|| json!({"steering":[],"followUp":[]})),
+                );
+            }
             object
                 .entry("contextUsage")
                 .or_insert_with(|| json!({"percent":null,"contextWindow":0,"tokens":null}));
@@ -547,12 +700,121 @@ impl PiRpcSession {
     }
 
     pub fn is_running(&self) -> bool {
-        self.state.lock().running
+        let parked = !self.parked_prompts.lock().is_empty();
+        let state = self.state.lock();
+        state.running || state.compacting || parked
     }
 
     pub fn state_json(&self) -> Value {
+        let parked = self.parked_prompts.lock().clone();
         let state = self.state.lock();
-        state.state.clone()
+        let mut value = state.state.clone();
+        if let Some(object) = value.as_object_mut() {
+            let base = object.get("queuedMessages").cloned();
+            object.insert(
+                "queuedMessages".into(),
+                merged_queue(base.as_ref(), &parked),
+            );
+            object.insert("isCompacting".into(), Value::Bool(state.compacting));
+        }
+        value
+    }
+
+    fn emit_queue_update(&self) {
+        let parked = self.parked_prompts.lock().clone();
+        let base = self
+            .state
+            .lock()
+            .state
+            .get("queuedMessages")
+            .cloned();
+        let queued = merged_queue(base.as_ref(), &parked);
+        let _ = self.events.send(json!({
+            "type": "queue_update",
+            "steering": queued["steering"].clone(),
+            "followUp": queued["followUp"].clone(),
+        }));
+    }
+
+    fn park_prompt(self: &Arc<Self>, command: &Value) {
+        let entry = ParkedPrompt::new(command);
+        self.parked_prompts.lock().push(entry);
+        self.emit_queue_update();
+        let compacting = self.state.lock().compacting;
+        if !compacting {
+            let session = self.clone();
+            tokio::spawn(async move { session.flush_parked_prompts().await });
+        }
+    }
+
+    /// Deliver prompts parked behind a compaction, FIFO, one at a time. A plain
+    /// parked prompt is sent as `steer` (as pi's TUI parks Enter); a delivery
+    /// refused by another compaction goes back to the front of the queue.
+    async fn flush_parked_prompts(self: &Arc<Self>) {
+        let _guard = self.flush_parked_lock.lock().await;
+        loop {
+            if self.state.lock().compacting {
+                return;
+            }
+            let entry = {
+                let mut parked = self.parked_prompts.lock();
+                if parked.is_empty() {
+                    return;
+                }
+                parked.remove(0)
+            };
+            self.emit_queue_update();
+            let mut command = entry.command.clone();
+            if command
+                .get("streamingBehavior")
+                .and_then(Value::as_str)
+                .is_none()
+                && let Some(object) = command.as_object_mut()
+            {
+                object.insert(
+                    "streamingBehavior".into(),
+                    Value::String("steer".into()),
+                );
+            }
+            match self.request(command, REQUEST_TIMEOUT).await {
+                Ok(_) => {}
+                Err(error) if is_compaction_in_progress_error(&error) => {
+                    self.parked_prompts.lock().insert(0, entry);
+                    self.emit_queue_update();
+                    return;
+                }
+                Err(error) => {
+                    self.parked_prompts.lock().insert(0, entry);
+                    self.emit_queue_update();
+                    let _ = self.events.send(json!({
+                        "type": "prompt_error",
+                        "errorMessage": error,
+                    }));
+                    return;
+                }
+            }
+        }
+    }
+
+    fn take_parked_recalled(&self) -> (Option<Value>, bool) {
+        let parked = std::mem::take(&mut *self.parked_prompts.lock());
+        if parked.is_empty() {
+            return (None, false);
+        }
+        if let Some(object) = self.state.lock().state.as_object_mut() {
+            object.insert("queuedMessages".into(), json!({"steering": [], "followUp": []}));
+        }
+        self.emit_queue_update();
+        let (steering, follow_up) = parked_queue_messages(&parked);
+        let images: Vec<Value> = parked
+            .iter()
+            .flat_map(|entry| entry.images.iter().cloned())
+            .collect();
+        let mut value = json!({"steering": steering, "followUp": follow_up});
+        if !images.is_empty() {
+            value["images"] = Value::Array(images);
+        }
+        (Some(value), parked.iter().any(|entry| entry.streaming_behavior.is_none()))
     }
 
     pub fn touch(&self) {
@@ -628,7 +890,7 @@ impl PiRpcSession {
         }
     }
 
-    pub async fn send(&self, command: &Value) -> Result<Value, String> {
+    pub async fn send(self: &Arc<Self>, command: &Value) -> Result<Value, String> {
         let kind = command.get("type").and_then(Value::as_str).unwrap_or("");
         if kind == "prompt" {
             self.aborted.store(false, Ordering::SeqCst);
@@ -636,6 +898,53 @@ impl PiRpcSession {
             self.aborted.store(true, Ordering::SeqCst);
         }
         let result = match kind {
+            "prompt" => match self.request(command.clone(), REQUEST_TIMEOUT).await {
+                Ok(data) => Ok(data),
+                Err(error) if is_compaction_in_progress_error(&error) => {
+                    self.park_prompt(command);
+                    Ok(json!({ "queued": true }))
+                }
+                Err(error) => Err(error),
+            },
+            "clear_queue" => {
+                let cleared = self
+                    .request(command.clone(), REQUEST_TIMEOUT)
+                    .await
+                    .unwrap_or(Value::Null);
+                let parked = std::mem::take(&mut *self.parked_prompts.lock());
+                if parked.is_empty() {
+                    Ok(cleared)
+                } else {
+                    let mut steering = string_array(cleared.get("steering"));
+                    let mut follow_up = string_array(cleared.get("followUp"));
+                    let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
+                    steering.extend(parked_steering);
+                    follow_up.extend(parked_follow_up);
+                    let images: Vec<Value> = parked
+                        .iter()
+                        .flat_map(|entry| entry.images.iter().cloned())
+                        .collect();
+                    if let Some(object) = self.state.lock().state.as_object_mut() {
+                        object.insert(
+                            "queuedMessages".into(),
+                            json!({"steering": [], "followUp": []}),
+                        );
+                    }
+                    self.emit_queue_update();
+                    let mut value = json!({"steering": steering, "followUp": follow_up});
+                    if !images.is_empty() {
+                        value["images"] = Value::Array(images);
+                    }
+                    Ok(value)
+                }
+            }
+            "abort" => {
+                let (recalled, _) = self.take_parked_recalled();
+                match self.request(command.clone(), REQUEST_TIMEOUT).await {
+                    Ok(_) => Ok(recalled.unwrap_or(Value::Null)),
+                    Err(error) => Err(error),
+                }
+            }
             "extension_ui_response" => self.send_extension_ui_response(command.clone()).await,
             "get_state" => {
                 self.refresh_state().await;

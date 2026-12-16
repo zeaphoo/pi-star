@@ -121,7 +121,7 @@ pub async fn new_session(
             } else {
                 match session.send(&command).await {
                     Ok(data) => data,
-                    Err(error) => return internal(error),
+                    Err(error) => return command_failure(&command, error),
                 }
             };
             let state_json = session.state_json();
@@ -168,7 +168,7 @@ pub async fn new_session(
             } else {
                 match runtime.send(&command).await {
                     Ok(data) => data,
-                    Err(error) => return internal(error),
+                    Err(error) => return command_failure(&command, error.to_string()),
                 }
             };
             let runtime_for_state = runtime.clone();
@@ -261,6 +261,19 @@ pub async fn command(
 
 /// The command dispatcher shared by `POST /api/agent/{id}` and the stream
 /// bus's `cmd` frame. Returns the same JSON shape either way.
+fn command_failure(command: &Value, error: impl Into<String>) -> Response {
+    let mut payload = json!({"error": error.into()});
+    if command.get("type").and_then(Value::as_str) == Some("prompt") {
+        payload["code"] = json!("prompt_rejected");
+        payload["accepted"] = json!(false);
+    }
+    (
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        axum::Json(payload),
+    )
+        .into_response()
+}
+
 pub(crate) async fn run_command(state: Arc<AppState>, id: String, body: Value) -> Response {
     if body.get("type").and_then(Value::as_str) == Some("prompt")
         && let Some(path) = state.session_path(&id)
@@ -301,11 +314,7 @@ pub(crate) async fn run_command(state: Arc<AppState>, id: String, body: Value) -
                     "success": true,
                     "data": backend_command_data(data, &body, backend),
                 })),
-                Err(error) => (
-                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    axum::Json(json!({ "error": error })),
-                )
-                    .into_response(),
+                Err(error) => command_failure(&body, error),
             }
         }
         BackendKind::Quick => {
@@ -335,11 +344,7 @@ pub(crate) async fn run_command(state: Arc<AppState>, id: String, body: Value) -
                     "success": true,
                     "data": backend_command_data(data, &body, backend),
                 })),
-                Err(error) => (
-                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    axum::Json(json!({ "error": error.to_string() })),
-                )
-                    .into_response(),
+                Err(error) => command_failure(&body, error.to_string()),
             }
         }
     }

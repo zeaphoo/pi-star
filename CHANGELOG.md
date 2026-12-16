@@ -43,6 +43,10 @@
   entries no longer detach from its message branch, so opening its transcript after completion shows
   the conversation instead of an empty view while the trace has content. Older affected sessions are
   read back from their message branch, and resuming one repairs its entry chain first.
+- **Messages sent during compaction wait in the queue** — a message sent while compaction is running
+  now appears in the composer's queued rows instead of the transcript, and is sent in order once
+  compaction ends. Compaction failures and completion are reported on both engines, and Recall or
+  Stop returns parked messages (including images) to the composer instead of losing or bouncing them.
 
 ### 中文
 
@@ -73,6 +77,9 @@
 - **已完成的 subagent 仍能查看对话**：subagent 的状态与结果条目不再脱离消息分支，完成后
   打开对话会显示完整记录，而不是轨迹有内容但对话为空。受影响的旧会话也会从消息分支读回，
   继续运行前会先修复条目链。
+- **压缩期间发送的消息会排队等待**：压缩进行时发送的消息现在会显示在输入框上方的排队列表，
+  不会再先出现在对话里再被退回；压缩结束后会按顺序发送。两个引擎都会正确报告压缩状态与
+  失败结果，召回或停止时也会把排队消息连同图片退回输入框。
 
 ## [0.8.0] - 2026-12-15
 

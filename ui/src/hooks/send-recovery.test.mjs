@@ -35,6 +35,7 @@ const outcomes = {
   proxy503: () => new Response("Service Unavailable", { status: 503 }),
   rejected: () => json({ error: "Rejected by the server", code: "prompt_rejected", accepted: false }, 500),
   accepted: () => json({ success: true, data: null }),
+  queued: () => json({ success: true, data: { queued: true } }),
 };
 
 // Notices show their translation keys.
@@ -250,6 +251,21 @@ test("normal send: past the settle wait, coming back online reconciles and gives
     env.hook.flush();
     assert.equal(getDraft("A").value, "first submission\n\nsecond draft");
     assert.deepEqual(env.notices(), [["error", "chat.sendNotReceived"]]);
+  });
+});
+
+test("normal send: a queued ack drops the bubble and leaves no optimistic run active", async () => {
+  await withSetup({}, async (env) => {
+    const { sending } = await sendNormal(env);
+    await env.answer("queued");
+    await sending;
+    await settle();
+    env.hook.flush();
+    assert.ok(!env.bubble(), "the parked prompt is not shown as sent yet");
+    assert.equal(env.hook.result.agentRunning, false);
+    assert.equal(env.hook.result.agentPhase, null);
+    assert.equal(getDraft("A").value, "second draft");
+    assert.deepEqual(env.notices(), []);
   });
 });
 

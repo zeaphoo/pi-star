@@ -4205,6 +4205,169 @@ for line in sys.stdin:
     registry.shutdown();
 }
 
+#[tokio::test]
+async fn pi_rpc_parks_prompts_during_compaction_and_flushes_them_in_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let agent_dir = temp.path().join("agent");
+    let cwd = temp.path().join("project");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let flush_log = temp.path().join("flushed.jsonl");
+    let script = temp.path().join("fake-pi-rpc.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import sys, json, os
+flush_log = os.environ.get("FAKE_PI_FLUSH_LOG")
+compacting = False
+compact_id = None
+for line in sys.stdin:
+    try:
+        command = json.loads(line)
+    except Exception:
+        continue
+    kind = command.get("type")
+    request_id = command.get("id")
+    if kind == "compact":
+        compacting = True
+        compact_id = request_id
+        print(json.dumps({"type": "compaction_start", "reason": "manual"}), flush=True)
+        continue
+    if kind == "prompt":
+        if compacting:
+            print(json.dumps({
+                "id": request_id, "type": "response", "command": "prompt",
+                "success": False,
+                "error": "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.",
+            }), flush=True)
+            compacting = False
+            print(json.dumps({
+                "type": "compaction_end", "reason": "manual",
+                "result": {"tokensBefore": 100, "estimatedTokensAfter": 10},
+            }), flush=True)
+            if compact_id:
+                print(json.dumps({
+                    "id": compact_id, "type": "response", "command": "compact",
+                    "success": True,
+                    "data": {"tokensBefore": 100, "estimatedTokensAfter": 10},
+                }), flush=True)
+                compact_id = None
+            continue
+        if flush_log:
+            with open(flush_log, "a") as log:
+                log.write(json.dumps(command) + "\n")
+        print(json.dumps({"type": "agent_start"}), flush=True)
+        print(json.dumps({"type": "agent_settled", "aborted": False}), flush=True)
+        print(json.dumps({
+            "id": request_id, "type": "response", "command": "prompt",
+            "success": True, "data": {"disposition": "started"},
+        }), flush=True)
+        continue
+    if kind == "get_state":
+        print(json.dumps({
+            "id": request_id, "type": "response", "command": "get_state",
+            "success": True,
+            "data": {
+                "isStreaming": False, "isCompacting": compacting,
+                "autoCompactionEnabled": True, "pendingMessageCount": 0,
+            },
+        }), flush=True)
+        continue
+    print(json.dumps({
+        "id": request_id, "type": "response", "command": kind,
+        "success": True, "data": {},
+    }), flush=True)
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let config = pi_star_core::Config::new(Some(agent_dir), None).unwrap();
+    let registry = crate::pi_rpc::PiRpcRegistry::new_with_options(
+        config,
+        script.to_string_lossy(),
+        None,
+        vec![("FAKE_PI_FLUSH_LOG".into(), flush_log.to_string_lossy().into())],
+        8,
+    );
+    let session = registry
+        .create(&cwd, crate::pi_rpc::PiSpawnOptions::default())
+        .await
+        .unwrap();
+    let mut events = session.subscribe();
+    let compact_session = session.clone();
+    let compact = tokio::spawn(async move {
+        compact_session
+            .send(&json!({"type": "compact", "customInstructions": "keep it short"}))
+            .await
+    });
+    let event = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event["type"], "compaction_start");
+    assert!(session.state_json()["isCompacting"].as_bool().unwrap());
+
+    let queued = session
+        .send(&json!({
+            "type": "prompt",
+            "message": "queued while compacting",
+            "images": [{"type": "image", "data": "AQID", "mimeType": "image/png"}],
+        }))
+        .await
+        .unwrap();
+    assert_eq!(queued["queued"], true, "a prompt during compaction is parked");
+
+    let compact_result = tokio::time::timeout(std::time::Duration::from_secs(2), compact)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(compact_result["tokensBefore"], 100);
+
+    let mut saw_queued = false;
+    for _ in 0..20 {
+        let event = match tokio::time::timeout(std::time::Duration::from_millis(50), events.recv()).await {
+            Ok(Ok(event)) => event,
+            _ => break,
+        };
+        if event["type"] == "queue_update"
+            && event["steering"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item == "queued while compacting"))
+        {
+            saw_queued = true;
+        }
+    }
+    assert!(saw_queued, "the parked prompt is shown as a queue row");
+
+    let flushed = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&flush_log) {
+                if let Some(line) = text.lines().last() {
+                    if let Ok(value) = serde_json::from_str::<Value>(line) {
+                        return value;
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(flushed["message"], "queued while compacting");
+    assert_eq!(flushed["streamingBehavior"], "steer");
+    assert_eq!(flushed["images"][0]["data"], "AQID");
+    assert!(session.state_json()["queuedMessages"]["steering"]
+        .as_array()
+        .is_some_and(Vec::is_empty));
+    assert_eq!(session.state_json()["isCompacting"], false);
+    registry.shutdown();
+}
+
 /// A tool preset reaches the live session through the host extension, not as
 /// `--tools`: that flag filters the registry, so it would drop the tools pi
 /// activates on registration (code mode, the built-in subagent tools).

@@ -29,9 +29,11 @@ use pi_star_ai::providers::faux::{FauxProvider, FauxScript};
 use pi_star_ai::providers::openai_completions::OpenAiCompletionsProvider;
 use pi_star_ai::providers::openai_responses::OpenAiResponsesProvider;
 use pi_star_ai::types::{ImageContent, Schema, TextContent, ThinkingLevel, Tool, ToolCall};
-use pi_star_harness::agent_harness::{AgentHarness, AgentLane};
+use pi_star_harness::agent_harness::{AgentHarness, AgentLane, CompactionOutcome};
+use pi_star_harness::events::HarnessEvent;
 use pi_star_harness::session::Session;
-use pi_star_harness::session::types::SessionMetadata;
+use pi_star_harness::session::types::{Entry, SessionMetadata};
+use pi_star_harness::watcher::HarnessWatcher;
 use pi_star_harness::types::{
     AgentHarnessOptions, AgentHarnessResources, AgentHarnessStreamOptions, CompactionSettings,
     DrivingMode, HarnessTool, HarnessToolExecution, RetryPolicy,
@@ -71,6 +73,56 @@ impl HarnessResources {
     }
 }
 
+/// A prompt submitted while QuickPI is compacting. Manual compaction holds the
+/// lane's active operation; prompts wait here and flush FIFO when it ends.
+#[derive(Clone)]
+struct ParkedPrompt {
+    command: Value,
+    text: String,
+    streaming_behavior: Option<String>,
+    images: Vec<Value>,
+}
+
+fn prompt_recall_images(command: &Value) -> Vec<Value> {
+    let mut images = Vec::new();
+    if let Some(items) = command.get("images").and_then(Value::as_array) {
+        for item in items {
+            if let (Some(data), Some(mime)) = (
+                item.get("data").and_then(Value::as_str),
+                item.get("mimeType").and_then(Value::as_str),
+            ) {
+                images.push(json!({"data": data, "mimeType": mime}));
+            }
+        }
+    }
+    images
+}
+
+fn parked_prompt(command: &Value) -> ParkedPrompt {
+    ParkedPrompt {
+        command: command.clone(),
+        text: super::prompt_text(command),
+        streaming_behavior: command
+            .get("streamingBehavior")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        images: prompt_recall_images(command),
+    }
+}
+
+fn parked_queue_messages(parked: &[ParkedPrompt]) -> (Vec<String>, Vec<String>) {
+    let mut steering = Vec::new();
+    let mut follow_up = Vec::new();
+    for entry in parked {
+        if entry.streaming_behavior.as_deref() == Some("followUp") {
+            follow_up.push(entry.text.clone());
+        } else {
+            steering.push(entry.text.clone());
+        }
+    }
+    (steering, follow_up)
+}
+
 pub struct HarnessBackend {
     pub id: String,
     pub path: PathBuf,
@@ -94,6 +146,10 @@ pub struct HarnessBackend {
     /// session does not.
     carries_session_tools: bool,
     queue: parking_lot::RwLock<(Vec<String>, Vec<String>)>,
+    parking: parking_lot::Mutex<Vec<ParkedPrompt>>,
+    flushing_parked: tokio::sync::Mutex<()>,
+    compacting: Arc<AtomicBool>,
+    _compaction_watcher: HarnessWatcher,
     auto_compaction: AtomicBool,
     /// The registry that owns this runtime, for the subagent controller (Stop
     /// propagation) without taking it through every command.
@@ -301,6 +357,7 @@ impl HarnessBackend {
         let emitter = Arc::new(WireEmitter {
             events: events.clone(),
         });
+        let compacting = Arc::new(AtomicBool::new(false));
 
         // pi's `steeringMode` / `followUpMode`, from the same settings file the
         // Node engine reads: a project's `.pi/settings.json` wins over global.
@@ -349,6 +406,22 @@ impl HarnessBackend {
         let harness = AgentHarness::create(options)
             .await
             .map_err(|error| anyhow!(error.to_string()))?;
+        let watcher_events = events.clone();
+        let watcher_compacting = compacting.clone();
+        let compaction_watcher = harness.watch_session(move |event| {
+            let HarnessEvent::CompactionProgress(progress) = event else {
+                return;
+            };
+            // Manual compaction's command reports its own start/end and result.
+            if progress.manual {
+                return;
+            }
+            watcher_compacting.store(progress.active, Ordering::SeqCst);
+            let _ = watcher_events.send(json!({
+                "type": if progress.active { "compaction_start" } else { "compaction_end" },
+                "reason": "auto",
+            }));
+        });
         let lane = harness.lane("main");
         let session = harness.session().clone();
         Ok(Arc::new(Self {
@@ -371,6 +444,10 @@ impl HarnessBackend {
             },
             carries_session_tools: !is_subagent_child(&path),
             queue: parking_lot::RwLock::new((Vec::new(), Vec::new())),
+            parking: parking_lot::Mutex::new(Vec::new()),
+            flushing_parked: tokio::sync::Mutex::new(()),
+            compacting,
+            _compaction_watcher: compaction_watcher,
             auto_compaction: AtomicBool::new(true),
             registry,
             resources,
@@ -456,6 +533,8 @@ impl HarnessBackend {
 
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::SeqCst)
+            || self.compacting.load(Ordering::SeqCst)
+            || !self.parking.lock().is_empty()
     }
 
     fn emit(&self, event: Value) {
@@ -514,7 +593,13 @@ impl HarnessBackend {
     pub fn state_json(&self, include_prompt: bool) -> Value {
         let model = self.model.read().clone();
         let thinking = self.thinking.read().clone();
+        let prompt_running = self.running.load(Ordering::SeqCst);
         let running = self.is_running();
+        let (mut steering, mut follow_up) = self.queue.read().clone();
+        let parked = self.parking.lock().clone();
+        let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
+        steering.extend(parked_steering);
+        follow_up.extend(parked_follow_up);
         let mut value = json!({
             "running": running,
             "sessionId": self.id,
@@ -525,16 +610,16 @@ impl HarnessBackend {
                 "id": model.id,
             })),
             "thinkingLevel": thinking,
-            "isStreaming": running,
-            "isPromptRunning": running,
+            "isStreaming": prompt_running,
+            "isPromptRunning": prompt_running,
             "isBashRunning": false,
-            "isCompacting": false,
+            "isCompacting": self.compacting.load(Ordering::SeqCst),
             "autoCompactionEnabled": self.auto_compaction.load(Ordering::SeqCst),
             "extensionStatuses": [],
             "extensionWidgets": [],
             "queuedMessages": {
-                "steering": self.queue.read().0.clone(),
-                "followUp": self.queue.read().1.clone(),
+                "steering": steering,
+                "followUp": follow_up,
             },
             "contextUsage": self.context_usage(),
             "totalActiveMs": 0,
@@ -591,14 +676,120 @@ impl HarnessBackend {
             .and_then(|session| session.name())
     }
 
+    fn emit_queue_update(&self) {
+        let (mut steering, mut follow_up) = self.queue.read().clone();
+        let parked = self.parking.lock().clone();
+        let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
+        steering.extend(parked_steering);
+        follow_up.extend(parked_follow_up);
+        self.emit(json!({
+            "type": "queue_update",
+            "steering": steering,
+            "followUp": follow_up,
+        }));
+    }
+
     async fn emit_queue(&self) {
         if let Ok(queued) = self.lane.queued_messages().await {
-            *self.queue.write() = (queued.steering.clone(), queued.follow_up.clone());
-            self.emit(json!({
-                "type": "queue_update",
-                "steering": queued.steering,
-                "followUp": queued.follow_up,
-            }));
+            *self.queue.write() = (queued.steering, queued.follow_up);
+        }
+        self.emit_queue_update();
+    }
+
+    fn start_prompt_run(self: &Arc<Self>, command: &Value) {
+        let text = super::prompt_text(command);
+        let images = super::prompt_images(command)
+            .into_iter()
+            .map(|(mime, data)| ImageContent {
+                kind: Default::default(),
+                data,
+                mime_type: mime,
+            })
+            .collect::<Vec<_>>();
+        let this = self.clone();
+        this.running.store(true, Ordering::SeqCst);
+        tokio::spawn(async move {
+            let result = this.lane.prompt_text(&text, images).await;
+            this.running.store(false, Ordering::SeqCst);
+            let aborted = result
+                .as_ref()
+                .err()
+                .map(|error| error.to_string().contains("abort"))
+                .unwrap_or(false);
+            if let Err(error) = result {
+                this.emit(json!({
+                    "type": "prompt_error",
+                    "errorMessage": error.to_string(),
+                }));
+            }
+            this.emit(json!({ "type": "agent_settled", "aborted": aborted }));
+            this.emit(json!({ "type": "prompt_done", "aborted": aborted }));
+            if let Some(registry) = this.registry.upgrade() {
+                // Aborted runs still changed files; the checkpoint
+                // manager must commit them too.
+                registry.notify_completion(&this.id, None);
+            }
+        });
+    }
+
+    fn prompt_agent_message(command: &Value) -> AgentMessage {
+        let text = super::prompt_text(command);
+        let images = super::prompt_images(command)
+            .into_iter()
+            .map(|(mime, data)| ImageContent {
+                kind: Default::default(),
+                data,
+                mime_type: mime,
+            })
+            .collect::<Vec<_>>();
+        let content = if images.is_empty() {
+            pi_star_ai::types::UserContent::Text(text)
+        } else {
+            let mut blocks: Vec<pi_star_ai::types::Content> = vec![pi_star_ai::types::Content::text(text)];
+            for image in images {
+                blocks.push(pi_star_ai::types::Content::Image(image));
+            }
+            pi_star_ai::types::UserContent::Blocks(blocks)
+        };
+        AgentMessage::User(pi_star_ai::types::UserMessage::new(content, now_ms()))
+    }
+
+    async fn flush_parked_prompts(self: &Arc<Self>) {
+        let _guard = self.flushing_parked.lock().await;
+        loop {
+            if self.compacting.load(Ordering::SeqCst) {
+                return;
+            }
+            let entry = {
+                let mut parked = self.parking.lock();
+                if parked.is_empty() {
+                    return;
+                }
+                parked.remove(0)
+            };
+            self.emit_queue_update();
+            if self.running.load(Ordering::SeqCst) {
+                let message = Self::prompt_agent_message(&entry.command);
+                let queued = if entry.streaming_behavior.as_deref() == Some("followUp") {
+                    self.lane.follow_up(message).await
+                } else {
+                    self.lane.steer(message).await
+                };
+                match queued {
+                    Ok(_) => self.emit_queue().await,
+                    Err(error) => {
+                        self.parking.lock().insert(0, entry);
+                        self.emit_queue_update();
+                        self.emit(json!({
+                            "type": "prompt_error",
+                            "errorMessage": error.to_string(),
+                        }));
+                        return;
+                    }
+                }
+            } else {
+                self.start_prompt_run(&entry.command);
+            }
         }
     }
 
@@ -772,56 +963,30 @@ impl HarnessBackend {
                 ))
             }
             "prompt" => {
-                let text = super::prompt_text(command);
-                let images = super::prompt_images(command)
-                    .into_iter()
-                    .map(|(mime, data)| ImageContent {
-                        kind: Default::default(),
-                        data,
-                        mime_type: mime,
-                    })
-                    .collect::<Vec<_>>();
                 let behavior = command
                     .get("streamingBehavior")
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                if self.is_running() {
-                    let message =
-                        AgentMessage::User(pi_star_ai::types::UserMessage::new(text, now_ms()));
+                // A live run's queue accepts prompts even while auto-compaction
+                // holds its turn; only a standalone manual compaction parks them.
+                if self.running.load(Ordering::SeqCst) {
+                    let message = Self::prompt_agent_message(command);
                     let queued = if behavior == "steer" {
                         self.lane.steer(message).await
                     } else {
                         self.lane.follow_up(message).await
                     };
-                    queued.map_err(|error| anyhow!(error.to_string()))?;
+                    queued.map_err(|error| anyhow::anyhow!(error.to_string()))?;
                     self.emit_queue().await;
                     return Ok(json!({ "queued": true }));
                 }
-                let this = self.clone();
-                tokio::spawn(async move {
-                    this.running.store(true, Ordering::SeqCst);
-                    let result = this.lane.prompt_text(&text, images).await;
-                    this.running.store(false, Ordering::SeqCst);
-                    let aborted = result
-                        .as_ref()
-                        .err()
-                        .map(|error| error.to_string().contains("abort"))
-                        .unwrap_or(false);
-                    if let Err(error) = result {
-                        this.emit(json!({
-                            "type": "prompt_error",
-                            "errorMessage": error.to_string(),
-                        }));
-                    }
-                    this.emit(json!({ "type": "agent_settled", "aborted": aborted }));
-                    this.emit(json!({ "type": "prompt_done", "aborted": aborted }));
-                    if let Some(registry) = this.registry.upgrade() {
-                        // Aborted runs still changed files; the checkpoint
-                        // manager must commit them too.
-                        registry.notify_completion(&this.id, None);
-                    }
-                });
+                if self.compacting.load(Ordering::SeqCst) {
+                    self.parking.lock().push(parked_prompt(command));
+                    self.emit_queue_update();
+                    return Ok(json!({ "queued": true }));
+                }
+                self.start_prompt_run(command);
                 Ok(json!({ "queued": false }))
             }
             "abort" => {
@@ -834,16 +999,30 @@ impl HarnessBackend {
                 {
                     controller.abort_children_now(&self.id);
                 }
+                let parked = std::mem::take(&mut *self.parking.lock());
+                let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
                 let result = self
                     .lane
                     .abort()
                     .await
                     .map_err(|error| anyhow!(error.to_string()))?;
                 self.emit_queue().await;
-                Ok(json!({
-                    "steering": result.steer.iter().map(queued_text).collect::<Vec<_>>(),
-                    "followUp": result.follow_up.iter().map(queued_text).collect::<Vec<_>>(),
-                }))
+                let mut steering = result.steer.iter().map(queued_text).collect::<Vec<_>>();
+                let mut follow_up = result.follow_up.iter().map(queued_text).collect::<Vec<_>>();
+                steering.extend(parked_steering);
+                follow_up.extend(parked_follow_up);
+                let images: Vec<Value> = parked
+                    .iter()
+                    .flat_map(|entry| entry.images.iter().cloned())
+                    .collect();
+                let mut value = json!({
+                    "steering": steering,
+                    "followUp": follow_up,
+                });
+                if !images.is_empty() {
+                    value["images"] = Value::Array(images);
+                }
+                Ok(value)
             }
             "clear_queue" => {
                 let queued = self
@@ -851,11 +1030,32 @@ impl HarnessBackend {
                     .clear_queue()
                     .await
                     .map_err(|error| anyhow!(error.to_string()))?;
-                self.emit_queue().await;
-                Ok(json!({
-                    "steering": queued.steering,
-                    "followUp": queued.follow_up,
-                }))
+                let parked = std::mem::take(&mut *self.parking.lock());
+                let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
+                let mut steering = queued.steering;
+                let mut follow_up = queued.follow_up;
+                steering.extend(parked_steering);
+                follow_up.extend(parked_follow_up);
+                *self.queue.write() = (Vec::new(), Vec::new());
+                self.emit_queue_update();
+                let mut images: Vec<Value> = queued
+                    .images
+                    .into_iter()
+                    .map(|image| json!({"data": image.data, "mimeType": image.mime_type}))
+                    .collect();
+                images.extend(
+                    parked
+                        .iter()
+                        .flat_map(|entry| entry.images.iter().cloned()),
+                );
+                let mut value = json!({
+                    "steering": steering,
+                    "followUp": follow_up,
+                });
+                if !images.is_empty() {
+                    value["images"] = Value::Array(images);
+                }
+                Ok(value)
             }
             "set_model" => {
                 let provider = command
@@ -959,11 +1159,76 @@ impl HarnessBackend {
                 Ok(json!({ "name": name }))
             }
             "compact" => {
-                self.lane
-                    .compact(None)
-                    .await
-                    .map_err(|error| anyhow!(error.to_string()))?;
-                Ok(json!({ "ok": true }))
+                let instructions = command
+                    .get("customInstructions")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                self.compacting.store(true, Ordering::SeqCst);
+                self.emit(json!({"type": "compaction_start", "reason": "manual"}));
+                let result = self.lane.compact(instructions.as_deref()).await;
+                self.compacting.store(false, Ordering::SeqCst);
+                let response = match result {
+                    Ok(compaction) => match compaction.outcome {
+                        CompactionOutcome::Completed { entry, .. } => {
+                            let tokens_before = match &entry {
+                                Entry::Compaction(compaction) => compaction.tokens_before,
+                                _ => 0,
+                            };
+                            let after = self
+                                .context_usage()
+                                .get("tokens")
+                                .and_then(Value::as_i64)
+                                .unwrap_or(0);
+                            self.emit(json!({
+                                "type": "compaction_end",
+                                "reason": "manual",
+                                "result": {
+                                    "tokensBefore": tokens_before,
+                                    "estimatedTokensAfter": after,
+                                },
+                            }));
+                            Ok(json!({
+                                "ok": true,
+                                "tokensBefore": tokens_before,
+                                "estimatedTokensAfter": after,
+                            }))
+                        }
+                        CompactionOutcome::Declined { .. } => {
+                            self.emit(json!({
+                                "type": "compaction_end",
+                                "reason": "manual",
+                            }));
+                            Ok(json!({ "ok": true }))
+                        }
+                        CompactionOutcome::Aborted { .. } => {
+                            self.emit(json!({
+                                "type": "compaction_end",
+                                "reason": "manual",
+                                "aborted": true,
+                            }));
+                            Ok(json!({ "ok": true }))
+                        }
+                        CompactionOutcome::Failed { error, .. } => {
+                            self.emit(json!({
+                                "type": "compaction_end",
+                                "reason": "manual",
+                                "errorMessage": error.message,
+                            }));
+                            Err(anyhow!(error.message))
+                        }
+                    },
+                    Err(error) => {
+                        let message = error.to_string();
+                        self.emit(json!({
+                            "type": "compaction_end",
+                            "reason": "manual",
+                            "errorMessage": message,
+                        }));
+                        Err(anyhow!(message))
+                    }
+                };
+                self.flush_parked_prompts().await;
+                response
             }
             "navigate_tree" => {
                 let target = command
@@ -985,7 +1250,10 @@ impl HarnessBackend {
                 Ok(json!({ "enabled": enabled }))
             }
             "get_commands" => Ok(json!({ "commands": [] })),
-            "abort_compaction" => Ok(json!({ "cancelled": true })),
+            "abort_compaction" => {
+                let _ = self.lane.abort().await;
+                Ok(json!({ "cancelled": true }))
+            }
             "reload" => {
                 let backend = self.clone();
                 tokio::task::spawn_blocking(move || backend.state_json(true))
@@ -2829,5 +3097,87 @@ mod tests {
                     && tool["name"].as_str().is_some_and(|name| name == "subagent")),
             "a child keeps its profile's tools: {tools}"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prompts_parked_while_compacting_flush_when_it_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(Some(dir.path().join("agent")), None).unwrap();
+        let cwd = dir.path().join("proj");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let repo = V3SessionRepo::new(config.clone(), &cwd);
+        let storage = repo.create(&SessionCreateOptions::default()).await.unwrap();
+        let id = storage.metadata().id.clone();
+        drop(storage);
+        let path = crate::config::session_file_for_id(&config.sessions_dir, &id).unwrap();
+        let script = FauxScript::new();
+        script.append_responses(vec![FauxStep::text("after compaction")]);
+        let provider = FauxProvider::new(script);
+        let model = provider.default_model().clone();
+        let backend = HarnessBackend::build(
+            &config,
+            Arc::new(AllowedRoots::new()),
+            &path,
+            cwd,
+            id,
+            ModelDef {
+                id: model.id.clone(),
+                name: model.name.clone(),
+                provider: model.provider.clone(),
+                api: "faux".into(),
+                base_url: model.base_url.clone(),
+                api_key: None,
+                reasoning: false,
+                input: vec!["text".into()],
+                context_window: Some(model.context_window),
+                max_tokens: Some(model.max_tokens),
+                cost: json!({}),
+                thinking_level_map: BTreeMap::new(),
+                compat: Value::Null,
+            },
+            vec![provider as Arc<dyn Provider>],
+            Some("test prompt".into()),
+            Weak::new(),
+            HarnessResources::default(),
+        )
+        .await
+        .unwrap();
+        let mut events = backend.subscribe();
+        backend.compacting.store(true, Ordering::SeqCst);
+        let response = backend
+            .send(&json!({"type": "prompt", "message": "wait for compaction"}))
+            .await
+            .unwrap();
+        assert_eq!(response["queued"], true);
+        let state = backend.state_json(false);
+        assert_eq!(state["isCompacting"], true);
+        assert_eq!(
+            state["queuedMessages"]["steering"],
+            json!(["wait for compaction"])
+        );
+
+        backend.compacting.store(false, Ordering::SeqCst);
+        backend.flush_parked_prompts().await;
+        let mut saw_queue_update = false;
+        loop {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv())
+                .await
+                .expect("event timeout")
+                .expect("event channel closed");
+            match event.get("type").and_then(Value::as_str) {
+                Some("queue_update") => {
+                    let steering = event["steering"].as_array().cloned().unwrap_or_default();
+                    if steering.is_empty() {
+                        saw_queue_update = true;
+                    }
+                }
+                Some("prompt_done") => break,
+                _ => {}
+            }
+        }
+        assert!(saw_queue_update, "the flushed prompt leaves the queue");
+        let state = backend.state_json(false);
+        assert_eq!(state["isCompacting"], false);
+        assert_eq!(state["queuedMessages"]["steering"], json!([]));
     }
 }

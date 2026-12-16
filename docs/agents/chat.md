@@ -95,6 +95,13 @@ is checked by `lib/stream-outlets.test.mjs`; the
 - Manual compaction is a blocking POST; `isCompacting` follows its own completion,
   not a stream timeout. A reply cut at the output limit carries its own Compact
   context button.
+- A prompt sent while compaction runs is parked server-side instead of being
+  shown as a sent message and then bounced back when pi refuses it. It appears
+  in the composer's queue rows, and is flushed FIFO at `compaction_end` (a plain
+  prompt as a steer so it starts or joins a run); a refusal from another
+  compaction puts it back in the queue. Recall and Stop take parked prompts back
+  with their images, and compaction status/result come from both backends'
+  events rather than only the requesting page.
 - Auto-compaction is a setting; when on, the composer shows the threshold and the
   context gauge warns past 90%.
 

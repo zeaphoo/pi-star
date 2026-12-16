@@ -2342,10 +2342,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
     // A queued prompt (parked behind compaction, or queued into a run) is not a
     // sent message yet: the queue rows show it, and the transcript shows it when
-    // the flush delivers it. Drop the optimistic bubble for it.
-    const dropOptimisticUserMessage = () => {
+    // the flush delivers it. Drop the optimistic bubble and the optimistic run
+    // state: a parked prompt starts no run until the compaction flushes it.
+    const settleQueuedPrompt = () => {
       dispatchSession({ type: "messages/remove", message: userMsg });
       optimisticUserMessageKeyRef.current = null;
+      pendingScrollToUserRef.current = false;
+      rpcPromptPendingRef.current = false;
+      if (promptRunIdRef.current === promptRunId) {
+        agentRunningRef.current = false;
+        dispatchSession({ type: "run/idle" });
+        dispatch({ type: "end" });
+      }
     };
     const piImages = images?.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }));
     let sentSessionId: string | null = null;
@@ -2379,7 +2387,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           message: expandedMessage,
           ...(piImages?.length ? { images: piImages } : {}),
         });
-        if (queuedAck?.queued) dropOptimisticUserMessage();
+        if (queuedAck?.queued) settleQueuedPrompt();
         promoteNewSession(1, message);
       } else if (session) {
         sentSessionId = session.id;
@@ -2390,7 +2398,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           message: expandedMessage,
           ...(piImages?.length ? { images: piImages } : {}),
         });
-        if (queuedAck?.queued) dropOptimisticUserMessage();
+        if (queuedAck?.queued) settleQueuedPrompt();
       } else {
         throw new Error("No active session for the prompt");
       }
