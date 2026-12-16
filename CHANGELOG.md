@@ -33,6 +33,11 @@
   collapse all at once when the answer arrives, so the transcript no longer changes height and jumps
   under the reader. Completed turns opened later still start folded, and manually toggling process
   details keeps the visible answer or header anchored instead of moving the page.
+- **The agent engine stays fixed while the session runs** — QuickPI or standard PI can only be
+  switched when the session is completely idle: steer/follow-up messages, queued prompts, a bash
+  command and compaction all keep the current engine, and the selector is locked while they run.
+  An idle pick switches immediately for the next message, a fresh composer creates its session with
+  the chosen engine, and stale state reads no longer undo a newer switch.
 
 ### Fixed
 
@@ -69,6 +74,9 @@
 - **回合结束后过程内容留在原位**：实时运行时看到的过程步骤不会在答案到达时一次性全部折叠，
   页面高度不再突然变化、把阅读位置顶走。之后打开的已完成回合仍默认收起；手动展开或收起
   处理详情时，会以可见的回答或标题行为锚点，避免整页跳动。
+- **会话运行时引擎保持不变**：QuickPI 或标准 PI 只能在会话完全空闲时切换；steer / follow-up、
+  排队消息、bash 命令和压缩运行期间都继续使用当前引擎，选择器同时锁定。空闲时选择会立即切换并
+  用于下一条消息，新建输入框会按所选引擎创建会话，旧的会话状态读取也不会再把新选择改回去。
 
 **修复**
 

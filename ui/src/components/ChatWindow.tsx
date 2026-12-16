@@ -434,6 +434,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     savedDefaultThinkingLevel,
     backend,
     backendOptions,
+    backendLocked,
     agentPhase,
     isNew,
     editEntryId,
@@ -1052,6 +1053,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onSetDefaultModel={handleSetDefaultModel}
       backend={backend}
       backendOptions={backendOptions}
+      backendLocked={backendLocked}
       onBackendChange={handleBackendChange}
       onCompact={session || isNew ? handleCompact : undefined}
       onAbortCompaction={handleAbortCompaction}

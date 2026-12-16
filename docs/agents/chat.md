@@ -116,8 +116,13 @@ is checked by `lib/stream-outlets.test.mjs`; the
   list changes under it.
 - Tool presets (read-only / chat only / default / full / custom) and the reasoning
   level are session settings; changing them applies at the next request. The
-  engine (native PI over Node, or QuickPI in Rust) is per session, switchable
-  while idle, and locked while it runs.
+  engine (native PI over Node, or QuickPI in Rust) belongs to the session and
+  is fixed for its live run: steer/follow-up messages, queued prompts, a bash
+  command and compaction all keep the current engine, and the selector is
+  locked until the session is completely idle. An idle pick switches at once
+  (dropping the idle wrapper) and applies to the next message; a fresh composer
+  picks locally and creates its session with that engine. Old state reads do
+  not overwrite a newer switch.
 - The reasoning menu's "auto" means "no pin: use pi's default when the session
   starts", so it is offered only in a fresh composer (`offeredThinkingLevels`).
   A started session's file records a concrete level and its menu lists exactly

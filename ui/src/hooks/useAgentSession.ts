@@ -543,14 +543,30 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // The backend belongs to the session, not to this page: the server persists
   // the pick in the session file and every state read says which one it is.
   const [backendOptions, setBackendOptions] = useState<AgentBackendOption[]>(DEFAULT_BACKEND_OPTIONS);
-  const [backend, setBackend] = useState<string>(initialChoices?.backend ?? "rpc");
+  // An existing session's backend comes from its state read: start unknown so
+  // the selector never briefly offers the rpc default as if it were current.
+  const initialBackend = initialChoices?.backend ?? (isNew ? "rpc" : "");
+  const [backend, setBackend] = useState<string>(initialBackend);
   const backendRef = useRef(backend);
   backendRef.current = backend;
+  // The backend can only change while the session is idle: every state read
+  // and every set_backend reply carries the one engine that owns the session.
+  // Generation guards keep an older state read from undoing a newer switch.
+  const backendGenerationRef = useRef(0);
+  const backendSwitchingRef = useRef(false);
+  const backendSwitchPromiseRef = useRef<Promise<boolean> | null>(null);
+  const [backendSwitching, setBackendSwitching] = useState(false);
   const selectBackend = useCallback((value?: string | null) => {
     if (!value) return;
     backendRef.current = value;
     setBackend((current) => current === value ? current : value);
   }, []);
+  const syncBackendFromServer = useCallback((value?: string | null, generation?: number) => {
+    if (!value) return;
+    if (generation !== undefined && generation !== backendGenerationRef.current) return;
+    if (backendSwitchingRef.current) return;
+    selectBackend(value);
+  }, [selectBackend]);
   const [savedDefaultThinkingLevel, setSavedDefaultThinkingLevel] = useState<ConcreteThinkingLevel | null>(null);
   const [currentThinkingOverride, setCurrentThinkingOverride] = useState<ConcreteThinkingLevel | null>(null);
   const [liveThinkingLevel, setLiveThinkingLevel] = useState<ConcreteThinkingLevel | null>(null);
@@ -581,6 +597,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
+  const backendIdle = !agentRunning && !bashRunning && !isCompacting
+    && queuedMessages.steering.length === 0 && queuedMessages.followUp.length === 0;
+  const backendCanApplyRef = useRef(true);
+  backendCanApplyRef.current = backendIdle;
 
   const eventConnectionRef = useRef<AgentEventConnection | null>(null);
   const readAfterStreamDropRef = useRef<((sid: string) => void) | null>(null);
@@ -1085,6 +1105,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       try {
         const runId = promptRunIdRef.current;
         const usageRequestId = ++contextUsageRequestIdRef.current;
+        const backendGenerationAtRead = backendGenerationRef.current;
         const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
         if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
         const agentState = await stateRes.json() as { running: boolean; backend?: string; state?: AgentStateResponse };
@@ -1094,7 +1115,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           return await loadSessionRef.current?.(sid, false, includeState);
         }
 
-        selectBackend(agentState.backend ?? agentState.state?.backend);
+        syncBackendFromServer(
+          agentState.backend ?? agentState.state?.backend,
+          backendGenerationAtRead,
+        );
         const liveState = agentState.state;
         syncLiveModel(liveState);
         if (liveState) {
@@ -1124,7 +1148,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
     return await flight;
-  }, [applyLiveUsage, setToolPresetState, syncLiveModel]);
+  }, [applyLiveUsage, setToolPresetState, syncBackendFromServer, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
   // A run's end makes every read already out stale: the end's own read, and any
@@ -1262,7 +1286,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       };
       const realId = result.sessionId;
       sessionIdRef.current = realId;
-      selectBackend(result.backend);
+      const createdBackend = result.backend ?? backendRef.current;
+      backendGenerationRef.current += 1;
+      selectBackend(createdBackend);
       const reportedModel = readSelectedModel(result.model);
       if (reportedModel && newSessionModelOverrideRef.current === selectedModel) {
         setPendingModel(reportedModel);
@@ -2248,31 +2274,64 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [addNotice, applyLiveUsage, cancelEventStreamGrace, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
-  const handleBackendChange = useCallback(async (next: string) => {
-    if (next === backendRef.current) return;
+  const handleBackendChange = useCallback((next: string) => {
+    if (!next || next === backendRef.current) return;
     const sid = sessionIdRef.current ?? session?.id ?? null;
-    // A fresh composer keeps the pick locally until its session file exists.
+    // A fresh composer keeps the pick locally until its session file exists;
+    // ensureNewSession creates it with this backend.
     if (!sid) {
+      backendGenerationRef.current += 1;
       selectBackend(next);
       return;
     }
-    if (agentRunningRef.current || bashRunningRef.current) return;
-    try {
-      await sendAgentCommand<{ backend?: string }>(sid, { type: "set_backend", backend: next });
-      selectBackend(next);
-      // The open SSE stream points at the wrapper that has just been dropped;
-      // reconnect it so the next turn's events come from the new backend.
-      const hadStream = eventConnectionRef.current?.snapshot().state !== "idle";
-      closeEvents("backend");
-      if (hadStream) maintainEventsConnected(sid);
-    } catch (error) {
-      addNotice({
-        type: "error",
-        message: translate("chat.notice.backendSwitchFailed", {
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      });
-    }
+    // A run, queued prompt, bash command or compaction owns the session's
+    // engine until it settles. The selector is locked then; refuse racing
+    // callers too rather than recording a pick for a later turn.
+    if (
+      backendSwitchingRef.current
+      || agentRunningRef.current
+      || bashRunningRef.current
+      || isCompactingRef.current
+      || !backendCanApplyRef.current
+    ) return;
+    backendSwitchingRef.current = true;
+    setBackendSwitching(true);
+    backendGenerationRef.current += 1;
+    const pending = Promise.resolve().then(async (): Promise<boolean> => {
+      try {
+        const result = await sendAgentCommand<{ backend?: string }>(sid, {
+          type: "set_backend",
+          backend: next,
+        });
+        if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return false;
+        const applied = result?.backend ?? next;
+        backendGenerationRef.current += 1;
+        selectBackend(applied);
+        // The old stream pointed at the wrapper that has just been dropped;
+        // reconnect it so the next turn's events come from the new backend.
+        const hadStream = eventConnectionRef.current?.snapshot().state !== "idle";
+        closeEvents("backend");
+        if (hadStream) maintainEventsConnected(sid);
+        return true;
+      } catch (error) {
+        if (sessionHookMountedRef.current && sessionIdRef.current === sid) {
+          backendGenerationRef.current += 1;
+          addNotice({
+            type: "error",
+            message: translate("chat.notice.backendSwitchFailed", {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          });
+        }
+        return false;
+      } finally {
+        backendSwitchPromiseRef.current = null;
+        backendSwitchingRef.current = false;
+        if (sessionHookMountedRef.current) setBackendSwitching(false);
+      }
+    });
+    backendSwitchPromiseRef.current = pending;
+    void pending;
   }, [addNotice, closeEvents, maintainEventsConnected, selectBackend, session?.id, translate]);
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -2308,6 +2367,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return;
       }
       await executeBashRef.current?.(bashCmd, isExcluded);
+      return;
+    }
+
+    // An idle switch still in flight must finish (and succeed) before this
+    // prompt picks an engine, or the prompt would race the wrapper swap.
+    const pendingBackendSwitch = backendSwitchPromiseRef.current;
+    if (pendingBackendSwitch && !(await pendingBackendSwitch)) {
+      restoreSubmission(message, images, composerDraftKey);
       return;
     }
 
@@ -3279,7 +3346,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // mount and a hidden page's return show it the same way.
   const applyLoadedAgentState = useCallback((sid: string, loadedAgentState: unknown) => {
     const agentState = loadedAgentState as { running: boolean; backend?: string; state?: AgentStateResponse } | null;
-    selectBackend(agentState?.backend ?? agentState?.state?.backend);
     if (agentState?.running) {
       loadTools(sid);
       if (agentState.state?.isStreaming || agentState.state?.isPromptRunning) {
@@ -3306,7 +3372,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (agentState.state.extensionWidgets !== undefined) setExtensionWidgets(agentState.state.extensionWidgets ?? []);
       if (agentState.state.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(agentState.state.queuedMessages));
     }
-  }, [dispatch, loadTools, selectBackend, waitForBashSettlement, waitForPromptSettlement]);
+  }, [dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);
 
   // A run that settled while the stream was down sent its end to nobody:
   // confirm with a fresh status read, then settle it as a missed end would.
@@ -3696,6 +3762,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     savedDefaultThinkingLevel,
     backend,
     backendOptions,
+    backendLocked: !backendIdle || backendSwitching,
     agentPhase,
     isNew,
     editEntryId,

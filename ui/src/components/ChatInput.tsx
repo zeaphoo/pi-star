@@ -113,6 +113,8 @@ interface Props {
   /** The session's agent backend (`rpc` or `quick`) and the selectable list. */
   backend?: string | null;
   backendOptions?: AgentBackendOption[];
+  /** A run, queued prompt, bash command or compaction owns the engine. */
+  backendLocked?: boolean;
   onBackendChange?: (backend: string) => void;
   /** Saves a model as the default for new sessions and selects it here. */
   onSetDefaultModel?: (provider: string, modelId: string) => void;
@@ -806,7 +808,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
-  backend, backendOptions, onBackendChange,
+  backend, backendOptions, backendLocked = false, onBackendChange,
   thinkingLevel, isAutoThinkingSelection = false, autoThinkingAvailable = true, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
@@ -2849,7 +2851,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 options={backendOptions ?? []}
                 value={backend}
                 onChange={onBackendChange}
-                disabled={isStreaming}
+                disabled={backendLocked}
               />
             )}
           </div>
