@@ -1700,7 +1700,8 @@ mod tests {
         let empty_path = temp.path().join("empty.jsonl");
         let empty_lines = vec![
             header.to_string(),
-            json!({"type":"message","id":"e1","message":{"role":"system","content":""}}).to_string(),
+            json!({"type":"message","id":"e1","message":{"role":"system","content":""}})
+                .to_string(),
         ];
         std::fs::write(&empty_path, empty_lines.join("\n") + "\n").unwrap();
         let streamed = read_session_info(&empty_path).expect("streamed info");
@@ -1719,7 +1720,10 @@ mod tests {
         let streamed = read_session_info(&image_path).expect("streamed info");
         assert_eq!(streamed.first_message, "(no messages)");
         assert_eq!(streamed.details_pending, None);
-        assert_eq!(read_session(&image_path).unwrap().info().details_pending, None);
+        assert_eq!(
+            read_session(&image_path).unwrap().info().details_pending,
+            None
+        );
     }
 
     #[test]

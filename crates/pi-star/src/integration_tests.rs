@@ -4290,7 +4290,10 @@ for line in sys.stdin:
         config,
         script.to_string_lossy(),
         None,
-        vec![("FAKE_PI_FLUSH_LOG".into(), flush_log.to_string_lossy().into())],
+        vec![(
+            "FAKE_PI_FLUSH_LOG".into(),
+            flush_log.to_string_lossy().into(),
+        )],
         8,
     );
     let session = registry
@@ -4319,7 +4322,10 @@ for line in sys.stdin:
         }))
         .await
         .unwrap();
-    assert_eq!(queued["queued"], true, "a prompt during compaction is parked");
+    assert_eq!(
+        queued["queued"], true,
+        "a prompt during compaction is parked"
+    );
 
     let compact_result = tokio::time::timeout(std::time::Duration::from_secs(2), compact)
         .await
@@ -4330,10 +4336,11 @@ for line in sys.stdin:
 
     let mut saw_queued = false;
     for _ in 0..20 {
-        let event = match tokio::time::timeout(std::time::Duration::from_millis(50), events.recv()).await {
-            Ok(Ok(event)) => event,
-            _ => break,
-        };
+        let event =
+            match tokio::time::timeout(std::time::Duration::from_millis(50), events.recv()).await {
+                Ok(Ok(event)) => event,
+                _ => break,
+            };
         if event["type"] == "queue_update"
             && event["steering"]
                 .as_array()
@@ -4361,9 +4368,11 @@ for line in sys.stdin:
     assert_eq!(flushed["message"], "queued while compacting");
     assert_eq!(flushed["streamingBehavior"], "steer");
     assert_eq!(flushed["images"][0]["data"], "AQID");
-    assert!(session.state_json()["queuedMessages"]["steering"]
-        .as_array()
-        .is_some_and(Vec::is_empty));
+    assert!(
+        session.state_json()["queuedMessages"]["steering"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    );
     assert_eq!(session.state_json()["isCompacting"], false);
     registry.shutdown();
 }

@@ -165,7 +165,9 @@ fn is_blocking_extension_ui_request(event: &Value) -> bool {
 }
 
 fn is_compaction_in_progress_error(error: &str) -> bool {
-    error.to_ascii_lowercase().contains("compaction is in progress")
+    error
+        .to_ascii_lowercase()
+        .contains("compaction is in progress")
 }
 
 fn prompt_message_text(command: &Value) -> String {
@@ -722,12 +724,7 @@ impl PiRpcSession {
 
     fn emit_queue_update(&self) {
         let parked = self.parked_prompts.lock().clone();
-        let base = self
-            .state
-            .lock()
-            .state
-            .get("queuedMessages")
-            .cloned();
+        let base = self.state.lock().state.get("queuedMessages").cloned();
         let queued = merged_queue(base.as_ref(), &parked);
         let _ = self.events.send(json!({
             "type": "queue_update",
@@ -771,10 +768,7 @@ impl PiRpcSession {
                 .is_none()
                 && let Some(object) = command.as_object_mut()
             {
-                object.insert(
-                    "streamingBehavior".into(),
-                    Value::String("steer".into()),
-                );
+                object.insert("streamingBehavior".into(), Value::String("steer".into()));
             }
             match self.request(command, REQUEST_TIMEOUT).await {
                 Ok(_) => {}
@@ -802,7 +796,10 @@ impl PiRpcSession {
             return (None, false);
         }
         if let Some(object) = self.state.lock().state.as_object_mut() {
-            object.insert("queuedMessages".into(), json!({"steering": [], "followUp": []}));
+            object.insert(
+                "queuedMessages".into(),
+                json!({"steering": [], "followUp": []}),
+            );
         }
         self.emit_queue_update();
         let (steering, follow_up) = parked_queue_messages(&parked);
@@ -814,7 +811,12 @@ impl PiRpcSession {
         if !images.is_empty() {
             value["images"] = Value::Array(images);
         }
-        (Some(value), parked.iter().any(|entry| entry.streaming_behavior.is_none()))
+        (
+            Some(value),
+            parked
+                .iter()
+                .any(|entry| entry.streaming_behavior.is_none()),
+        )
     }
 
     pub fn touch(&self) {

@@ -33,11 +33,11 @@ use pi_star_harness::agent_harness::{AgentHarness, AgentLane, CompactionOutcome}
 use pi_star_harness::events::HarnessEvent;
 use pi_star_harness::session::Session;
 use pi_star_harness::session::types::{Entry, SessionMetadata};
-use pi_star_harness::watcher::HarnessWatcher;
 use pi_star_harness::types::{
     AgentHarnessOptions, AgentHarnessResources, AgentHarnessStreamOptions, CompactionSettings,
     DrivingMode, HarnessTool, HarnessToolExecution, RetryPolicy,
 };
+use pi_star_harness::watcher::HarnessWatcher;
 use pi_star_tools::env::{Shell, ShellExecOptions};
 use pi_star_tools::os_env::OsExecutionEnv;
 use pi_star_tools::tools::ExecutionToolContext;
@@ -780,7 +780,8 @@ impl HarnessBackend {
         let content = if images.is_empty() {
             pi_star_ai::types::UserContent::Text(text)
         } else {
-            let mut blocks: Vec<pi_star_ai::types::Content> = vec![pi_star_ai::types::Content::text(text)];
+            let mut blocks: Vec<pi_star_ai::types::Content> =
+                vec![pi_star_ai::types::Content::text(text)];
             for image in images {
                 blocks.push(pi_star_ai::types::Content::Image(image));
             }
@@ -1082,11 +1083,7 @@ impl HarnessBackend {
                     .into_iter()
                     .map(|image| json!({"data": image.data, "mimeType": image.mime_type}))
                     .collect();
-                images.extend(
-                    parked
-                        .iter()
-                        .flat_map(|entry| entry.images.iter().cloned()),
-                );
+                images.extend(parked.iter().flat_map(|entry| entry.images.iter().cloned()));
                 let mut value = json!({
                     "steering": steering,
                     "followUp": follow_up,
@@ -1558,10 +1555,7 @@ fn build_named_providers(config: &Config) -> Result<Vec<Arc<NamedProvider>>> {
         let mut by_api: BTreeMap<String, Vec<ModelDef>> = BTreeMap::new();
         for def in &provider_defs {
             models.push(model_from_def(def));
-            by_api
-                .entry(def.api.clone())
-                .or_default()
-                .push(def.clone());
+            by_api.entry(def.api.clone()).or_default().push(def.clone());
         }
         let mut inners: BTreeMap<String, Arc<dyn Provider>> = BTreeMap::new();
         for (api, api_defs) in by_api {
@@ -2788,7 +2782,10 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(user_events, 2, "the prompt emits user message start and end");
+        assert_eq!(
+            user_events, 2,
+            "the prompt emits user message start and end"
+        );
         for expected in [
             "agent_start",
             "message_start",
