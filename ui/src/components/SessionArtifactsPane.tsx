@@ -205,70 +205,74 @@ export const SessionArtifactsPane = forwardRef<HTMLDivElement, Props>(function S
       </div>
 
       <div className="artifacts-body">
-        {showList ? (
-          <div className="artifacts-list" role="list" aria-label={t("artifacts.listLabel")}>
-            {scanning && (
-              <div className="artifacts-scanning" role="status">{t("artifacts.scanning")}</div>
-            )}
-            {artifacts.length === 0 ? (
-              <div className="artifacts-empty">
-                <span className="artifacts-empty-icon"><ArtifactsIcon size={28} /></span>
-                <div className="artifacts-empty-title">{t("artifacts.empty")}</div>
-                <div className="artifacts-empty-hint">{t("artifacts.emptyHint")}</div>
-                <button type="button" className="artifacts-empty-action" onClick={onOpenCodeView}>
-                  {t("artifacts.openCodeView")}
-                </button>
-              </div>
-            ) : artifacts.map((artifact) => {
-              const deleted = missingPaths?.has(artifact.filePath) ?? false;
-              return (
-              <div key={artifact.filePath} className={`artifacts-row${deleted ? " is-deleted" : ""}`} role="listitem">
-                <button
-                  type="button"
-                  className="artifacts-row-main"
-                  onClick={() => { if (!deleted) onOpenFile(artifact.filePath); }}
-                  disabled={deleted}
-                  aria-disabled={deleted || undefined}
-                  title={deleted ? t("artifacts.deletedHint") : artifact.filePath}
-                >
-                  <span className="artifacts-row-icon"><FileIcon name={getFileName(artifact.filePath)} size={15} /></span>
-                  <span className="artifacts-row-text">
-                    <span className="artifacts-row-name">{getFileName(artifact.filePath)}</span>
-                    <span className="artifacts-row-path">{artifact.relativePath}</span>
+        <div
+          className="artifacts-list"
+          role="list"
+          aria-label={t("artifacts.listLabel")}
+          style={showList ? undefined : { display: "none" }}
+        >
+          {scanning && (
+            <div className="artifacts-scanning" role="status">{t("artifacts.scanning")}</div>
+          )}
+          {artifacts.length === 0 ? (
+            <div className="artifacts-empty">
+              <span className="artifacts-empty-icon"><ArtifactsIcon size={28} /></span>
+              <div className="artifacts-empty-title">{t("artifacts.empty")}</div>
+              <div className="artifacts-empty-hint">{t("artifacts.emptyHint")}</div>
+              <button type="button" className="artifacts-empty-action" onClick={onOpenCodeView}>
+                {t("artifacts.openCodeView")}
+              </button>
+            </div>
+          ) : artifacts.map((artifact) => {
+            const deleted = missingPaths?.has(artifact.filePath) ?? false;
+            return (
+            <div key={artifact.filePath} className={`artifacts-row${deleted ? " is-deleted" : ""}`} role="listitem">
+              <button
+                type="button"
+                className="artifacts-row-main"
+                onClick={() => { if (!deleted) onOpenFile(artifact.filePath); }}
+                disabled={deleted}
+                aria-disabled={deleted || undefined}
+                title={deleted ? t("artifacts.deletedHint") : artifact.filePath}
+              >
+                <span className="artifacts-row-icon"><FileIcon name={getFileName(artifact.filePath)} size={15} /></span>
+                <span className="artifacts-row-text">
+                  <span className="artifacts-row-name">{getFileName(artifact.filePath)}</span>
+                  <span className="artifacts-row-path">{artifact.relativePath}</span>
+                </span>
+                {deleted ? (
+                  <span className="artifacts-row-deleted">{t("artifacts.deleted")}</span>
+                ) : artifact.lastWriteAt !== undefined && (
+                  <span className="artifacts-row-time">
+                    {formatShortRelativeTime(new Date(artifact.lastWriteAt), locale, now)}
                   </span>
-                  {deleted ? (
-                    <span className="artifacts-row-deleted">{t("artifacts.deleted")}</span>
-                  ) : artifact.lastWriteAt !== undefined && (
-                    <span className="artifacts-row-time">
-                      {formatShortRelativeTime(new Date(artifact.lastWriteAt), locale, now)}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="artifacts-row-action"
-                  onClick={() => onOpenInCode(artifact.filePath)}
-                  disabled={deleted}
-                  title={deleted ? t("artifacts.deletedHint") : t("artifacts.openInCode")}
-                  aria-label={`${t("artifacts.openInCode")}: ${artifact.relativePath}`}
-                >
-                  <CodeViewIcon />
-                </button>
-                <button
-                  type="button"
-                  className="artifacts-row-action"
-                  onClick={() => copyPath(artifact.filePath)}
-                  title={t(copiedPath === artifact.filePath ? "artifacts.copied" : "artifacts.copyPath")}
-                  aria-label={t(copiedPath === artifact.filePath ? "artifacts.copied" : "artifacts.copyPath")}
-                >
-                  {copiedPath === artifact.filePath ? <CheckIcon /> : <CopyIcon />}
-                </button>
-              </div>
-              );
-            })}
-          </div>
-        ) : mountedFileTabs.map((tab) => {
-          const visible = tab.id === pane.activeTabId;
+                )}
+              </button>
+              <button
+                type="button"
+                className="artifacts-row-action"
+                onClick={() => onOpenInCode(artifact.filePath)}
+                disabled={deleted}
+                title={deleted ? t("artifacts.deletedHint") : t("artifacts.openInCode")}
+                aria-label={`${t("artifacts.openInCode")}: ${artifact.relativePath}`}
+              >
+                <CodeViewIcon />
+              </button>
+              <button
+                type="button"
+                className="artifacts-row-action"
+                onClick={() => copyPath(artifact.filePath)}
+                title={t(copiedPath === artifact.filePath ? "artifacts.copied" : "artifacts.copyPath")}
+                aria-label={t(copiedPath === artifact.filePath ? "artifacts.copied" : "artifacts.copyPath")}
+              >
+                {copiedPath === artifact.filePath ? <CheckIcon /> : <CopyIcon />}
+              </button>
+            </div>
+            );
+          })}
+        </div>
+        {mountedFileTabs.map((tab) => {
+          const visible = !showList && tab.id === pane.activeTabId;
           return (
             <div
               key={`${sessionId ?? ""}:${tab.id}:${tab.viewerRevision ?? 0}`}

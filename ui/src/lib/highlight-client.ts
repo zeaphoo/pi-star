@@ -129,6 +129,22 @@ async function requestMainThread(
   return core.highlightSegments(segments, language);
 }
 
+/** Start the highlight worker while the page is idle so the first file opens faster. */
+export function warmHighlightWorker(): void {
+  if (typeof window === "undefined") return;
+  const start = () => {
+    ensureWorker();
+  };
+  const idleWindow = window as Window & {
+    requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
+  };
+  if (idleWindow.requestIdleCallback) {
+    idleWindow.requestIdleCallback(start, { timeout: 2000 });
+  } else {
+    setTimeout(start, 1000);
+  }
+}
+
 /** Cached result for a synchronous first paint, or null while it is computed. */
 export function cachedHighlight(
   segments: readonly string[],

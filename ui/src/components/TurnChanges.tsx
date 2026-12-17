@@ -7,6 +7,7 @@ import { fileStatusMessageKey } from "@/lib/file-status";
 import type { CheckpointDiffSource, GitFileStatus } from "@/lib/git-types";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import { FileIcon } from "./FileIcons";
+import { prefetchCheckpointDiff } from "./FileViewer";
 import { FileStatusIcon } from "./FileStatusIcon";
 import { TurnFilesBlock } from "./TurnFiles";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
@@ -92,6 +93,8 @@ export function TurnChanges({
               ? `${file.originalPath} → ${file.filePath}`
               : file.filePath}
             onClick={() => onOpenTurnFile?.(file.filePath, { sessionId, oid })}
+            onMouseEnter={() => prefetchCheckpointDiff(sessionId, oid, file.filePath)}
+            onFocus={() => prefetchCheckpointDiff(sessionId, oid, file.filePath)}
             style={{
               display: "inline-flex",
               alignItems: "center",

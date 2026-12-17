@@ -8,10 +8,10 @@ const AGENT_TAB_PREFIX = "agent:";
 
 /**
  * How many file viewers stay mounted while their tab is not the one on screen.
- * One per recent tab is enough to make going back instant, and leaving the
- * rest unmounted keeps a project of large files cheap.
+ * Keeping the recently shown tabs warm makes going back instant, while a long
+ * session of opened files still stays bounded.
  */
-export const MAX_KEPT_FILE_TABS = 3;
+export const MAX_KEPT_FILE_TABS = 8;
 
 /**
  * A file tab's id: one spelling per file, whatever separator the caller had.

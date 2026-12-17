@@ -13,6 +13,6 @@ pub mod turns;
 pub use diff::CheckpointDiff;
 pub use fodelta::{Fodelta, FodeltaOutput};
 pub use manager::{CheckpointAvailability, CheckpointManager};
-pub use status::{CheckpointStatus, read as read_status};
+pub use status::{CheckpointFileChange, CheckpointStatus, read as read_status};
 pub use store::{CheckpointStore, OpenStore, StoreMarker, TurnCommit};
 pub use turns::{CheckpointKind, CheckpointRecord};

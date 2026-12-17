@@ -724,6 +724,101 @@ pub struct ContextQuery {
     defer_media: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub struct ArtifactsQuery {
+    #[serde(rename = "leafId")]
+    leaf_id: Option<String>,
+}
+
+/// The session's files: explicit write/edit/apply_patch calls merged with the
+/// files each checkpoint turn changed (which includes bash and script edits).
+pub async fn artifacts(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<ArtifactsQuery>,
+) -> Response {
+    let Some(path) = session_path(state.config.clone(), id.clone()).await else {
+        return not_found("Session not found");
+    };
+    let requested_leaf = query.leaf_id.filter(|leaf| !leaf.is_empty());
+    let read_path = path.clone();
+    let cache_key = format!("{}:{}", id, requested_leaf.as_deref().unwrap_or(""));
+    let result = blocking(move || -> Result<Value, String> {
+        let metadata = std::fs::metadata(&read_path).ok();
+        let modified = metadata
+            .as_ref()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or(0);
+        let len = metadata.as_ref().map(|meta| meta.len()).unwrap_or(0);
+        let quick_revision = format!(
+            "{}:{}:{}",
+            modified,
+            len,
+            requested_leaf.as_deref().unwrap_or("")
+        );
+        let cached = state
+            .artifacts_cache
+            .lock()
+            .get(&cache_key)
+            .filter(|(revision, _)| revision == &quick_revision)
+            .map(|(_, value)| value.clone());
+        if let Some(mut value) = cached {
+            // The transcript revision does not change when a previously
+            // recorded file is deleted on disk; refresh presence cheaply.
+            if let Some(artifacts) = value.get_mut("artifacts").and_then(Value::as_array_mut) {
+                for artifact in artifacts {
+                    let Some(object) = artifact.as_object_mut() else {
+                        continue;
+                    };
+                    let Some(file_path) = object.get("filePath").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    object.insert(
+                        "missing".to_string(),
+                        Value::Bool(!std::path::Path::new(file_path).exists()),
+                    );
+                }
+            }
+            return Ok(value);
+        }
+        let session = read_session(&read_path).map_err(|error| error.to_string())?;
+        let cwd = PathBuf::from(&session.header.cwd);
+        let leaf = requested_leaf.or_else(|| session.leaf_id());
+        let computed = pi_star_core::artifacts::collect_session_artifacts(
+            &read_path,
+            &cwd,
+            leaf.as_deref(),
+        )
+        .map_err(|error| error.to_string())?;
+        let revision = format!(
+            "{}:{}:{}",
+            modified,
+            session.entries.len(),
+            leaf.unwrap_or_default()
+        );
+        let value = json!({
+            "artifacts": computed.artifacts,
+            "checkpointAvailable": computed.checkpoint_available,
+            "incomplete": computed.incomplete,
+            "revision": revision,
+        });
+        let mut cache = state.artifacts_cache.lock();
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(cache_key, (quick_revision, value.clone()));
+        Ok(value)
+    })
+    .await;
+    match result {
+        Ok(Ok(value)) => no_store(value),
+        Ok(Err(error)) => internal(error),
+        Err(response) => response,
+    }
+}
+
 pub async fn context(
     State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,

@@ -119,6 +119,101 @@ interface FileData {
   previewBase?: string;
 }
 
+interface CachedFileData {
+  data: FileData;
+  chars: number;
+}
+
+const FILE_DATA_CACHE_LIMIT = 24;
+const FILE_DATA_CACHE_CHARS = 16_000_000;
+const fileDataCache = new Map<string, CachedFileData>();
+let fileDataCacheChars = 0;
+
+function fileDataCacheKey(filePath: string, sourceSessionId?: string | null): string {
+  return `${sourceSessionId ?? ""}\u0000${filePath}`;
+}
+
+function readFileDataCache(filePath: string, sourceSessionId?: string | null): FileData | null {
+  const key = fileDataCacheKey(filePath, sourceSessionId);
+  const entry = fileDataCache.get(key);
+  if (!entry) return null;
+  fileDataCache.delete(key);
+  fileDataCache.set(key, entry);
+  return entry.data;
+}
+
+function writeFileDataCache(filePath: string, sourceSessionId: string | null | undefined, data: FileData): void {
+  const key = fileDataCacheKey(filePath, sourceSessionId);
+  const previous = fileDataCache.get(key);
+  if (previous) {
+    fileDataCacheChars -= previous.chars;
+    fileDataCache.delete(key);
+  }
+  const chars = data.content.length;
+  fileDataCache.set(key, { data, chars });
+  fileDataCacheChars += chars;
+  while (fileDataCache.size > FILE_DATA_CACHE_LIMIT || fileDataCacheChars > FILE_DATA_CACHE_CHARS) {
+    const oldest = fileDataCache.keys().next().value;
+    if (oldest === undefined) break;
+    const entry = fileDataCache.get(oldest);
+    fileDataCache.delete(oldest);
+    if (entry) fileDataCacheChars -= entry.chars;
+  }
+}
+
+interface CachedGitDiff {
+  value: GitFileDiffResponse | null;
+  storedAt: number;
+}
+
+const GIT_DIFF_CACHE_LIMIT = 48;
+const GIT_DIFF_CACHE_TTL_MS = 60_000;
+const gitDiffCache = new Map<string, CachedGitDiff>();
+
+function readGitDiffCache(
+  url: string,
+  immutable: boolean,
+): { hit: boolean; value: GitFileDiffResponse | null } {
+  const entry = gitDiffCache.get(url);
+  if (!entry) return { hit: false, value: null };
+  if (!immutable && Date.now() - entry.storedAt > GIT_DIFF_CACHE_TTL_MS) {
+    gitDiffCache.delete(url);
+    return { hit: false, value: null };
+  }
+  // Refresh insertion order so the least recently used entry is evicted first.
+  gitDiffCache.delete(url);
+  gitDiffCache.set(url, entry);
+  return { hit: true, value: entry.value };
+}
+
+function writeGitDiffCache(url: string, value: GitFileDiffResponse | null): void {
+  const previous = gitDiffCache.get(url);
+  if (previous) gitDiffCache.delete(url);
+  gitDiffCache.set(url, { value, storedAt: Date.now() });
+  while (gitDiffCache.size > GIT_DIFF_CACHE_LIMIT) {
+    const oldest = gitDiffCache.keys().next().value;
+    if (oldest === undefined) break;
+    gitDiffCache.delete(oldest);
+  }
+}
+
+function buildGitDiffUrl(
+  path: string,
+  context: number,
+  cwd: string | undefined,
+  diffSource: CheckpointDiffSource | undefined,
+  hideWhitespace: boolean,
+): string {
+  if (diffSource) {
+    const params = new URLSearchParams({ rev: diffSource.oid, path, context: String(context) });
+    if (hideWhitespace) params.set("whitespace", "ignore");
+    return `/api/sessions/${encodeURIComponent(diffSource.sessionId)}/checkpoints/diff?${params.toString()}`;
+  }
+  const params = new URLSearchParams({ cwd: cwd ?? "", path, context: String(context) });
+  if (hideWhitespace) params.set("whitespace", "ignore");
+  return `/api/git/diff?${params.toString()}`;
+}
+
 const SOURCE_HIGHLIGHT_MAX_LINES = 10_000;
 // The sticky gutter is repositioned by the browser on every scroll event. Keep
 // it for short views; a 10,000-row file scrolls with a plain gutter instead.
@@ -1163,6 +1258,21 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, refreshKey, initialPag
   );
 }
 
+/** Warm a checkpoint diff before the reader opens it (chip hover). */
+export function prefetchCheckpointDiff(sessionId: string, oid: string, path: string): void {
+  const url = buildGitDiffUrl(path, DIFF_CONTEXT_START, undefined, { sessionId, oid }, false);
+  if (readGitDiffCache(url, true).hit) return;
+  void fetch(url)
+    .then(async (response) => {
+      if (!response.ok) return;
+      const next = await response.json() as GitFileDiffResponse & { error?: string };
+      writeGitDiffCache(url, next);
+    })
+    .catch(() => {
+      // A failed prefetch leaves the real open request to report the error.
+    });
+}
+
 export function FileViewer({
   filePath,
   cwd,
@@ -1240,17 +1350,29 @@ function TextFileViewer({
   watchEnabled = true,
 }: Props) {
   const { t } = useI18n();
-  const [data, setData] = useState<FileData | null>(null);
-  const [gitDiff, setGitDiff] = useState<GitFileDiffResponse | null>(null);
+  const diffOptions = useDiffOptions();
+  const [initialCache] = useState(() => {
+    const data = readFileDataCache(filePath, sourceSessionId);
+    const canDiff = Boolean(cwd || diffSource);
+    const diffUrl = canDiff
+      ? buildGitDiffUrl(filePath, DIFF_CONTEXT_START, cwd ?? undefined, diffSource, diffOptions.hideWhitespace)
+      : "";
+    const diff = canDiff
+      ? readGitDiffCache(diffUrl, Boolean(diffSource))
+      : { hit: false, value: null };
+    return { data, diffUrl, diff };
+  });
+  const [data, setData] = useState<FileData | null>(initialCache.data);
+  const [gitDiff, setGitDiff] = useState<GitFileDiffResponse | null>(initialCache.diff.value);
   const [gitDiffLoading, setGitDiffLoading] = useState(false);
-  const [gitDiffResolved, setGitDiffResolved] = useState(false);
+  const [gitDiffResolved, setGitDiffResolved] = useState(initialCache.diff.hit);
   // What the reader opened in the diff: the runs of unchanged lines, whether the
   // whole file is open, and the widest patch those runs fill from — the file
   // viewer's copy of what the Git panel keeps per tab.
   const [diffOpened, setDiffOpened] = useState<ReadonlyMap<string, GapReveal>>(NO_GAPS_OPEN);
   const [diffAllOpen, setDiffAllOpen] = useState(false);
   const [diffWidePatch, setDiffWidePatch] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialCache.data === null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestedInitialDisplayMode = resolveInitialFileDisplayMode(initialState, initialDisplayMode);
@@ -1259,7 +1381,6 @@ function TextFileViewer({
   const initialScrollLeft = initialState?.scrollLeft ?? 0;
   const [displayMode, setDisplayMode] = useState<DisplayMode>(requestedInitialDisplayMode);
   const [wrapLines, setWrapLines] = useState(initialWrapLines);
-  const diffOptions = useDiffOptions();
   const draft = useFileDraft(filePath);
   const editing = draft !== undefined;
   const agentRunning = useAgentRunning(editing);
@@ -1276,6 +1397,7 @@ function TextFileViewer({
   // keeps what is loaded (Load more chunks, scroll, highlighting).
   const shownVersionRef = useRef<string | null>(null);
   const gitDiffRequestRef = useRef(0);
+  const gitDiffKeyRef = useRef(initialCache.diffUrl);
   const diffWideRequestRef = useRef(0);
   // A press on a run's arrow is anchored: the lines it opens go in beside the
   // arrow, so the arrow itself must not move under the pointer.
@@ -1354,9 +1476,16 @@ function TextFileViewer({
         }
         shownVersionRef.current = fileVersion(d);
         setError(null);
-        setData((current) => offset && current
-          ? { ...d, content: current.content + d.content }
-          : d);
+        if (offset) {
+          setData((current) => {
+            const next = current ? { ...d, content: current.content + d.content } : d;
+            writeFileDataCache(filePath, sourceSessionId, next);
+            return next;
+          });
+        } else {
+          setData(d);
+          writeFileDataCache(filePath, sourceSessionId, d);
+        }
         return d;
       })
       .catch((e) => {
@@ -1368,34 +1497,57 @@ function TextFileViewer({
 
   // The same file's diff at any context the backend will cut: three lines for the
   // view itself, the widest one for the runs a reader opens.
-  const gitDiffUrl = useCallback((targetPath: string, context: number) => {
-    if (diffSource) {
-      const params = new URLSearchParams({ rev: diffSource.oid, path: targetPath, context: String(context) });
-      if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
-      return `/api/sessions/${encodeURIComponent(diffSource.sessionId)}/checkpoints/diff?${params.toString()}`;
-    }
-    const params = new URLSearchParams({ cwd: cwd ?? "", path: targetPath, context: String(context) });
-    if (diffOptions.hideWhitespace) params.set("whitespace", "ignore");
-    return `/api/git/diff?${params.toString()}`;
-  }, [cwd, diffSource, diffOptions.hideWhitespace]);
+  const gitDiffUrl = useCallback((targetPath: string, context: number) => (
+    buildGitDiffUrl(
+      targetPath,
+      context,
+      cwd ?? undefined,
+      diffSource,
+      diffOptions.hideWhitespace,
+    )
+  ), [cwd, diffSource, diffOptions.hideWhitespace]);
 
-  const fetchGitDiff = useCallback(async (targetPath: string) => {
+  const fetchGitDiff = useCallback(async (
+    targetPath: string,
+    options: { force?: boolean } = {},
+  ) => {
+    const url = gitDiffUrl(targetPath, DIFF_CONTEXT_START);
     const requestId = ++gitDiffRequestRef.current;
-    setGitDiffLoading(true);
     if (!cwd && !diffSource) {
+      gitDiffKeyRef.current = url;
       setGitDiff(null);
       setGitDiffLoading(false);
       setGitDiffResolved(true);
       return;
     }
+    const cached = options.force
+      ? { hit: false, value: null }
+      : readGitDiffCache(url, Boolean(diffSource));
+    if (cached.hit) {
+      gitDiffKeyRef.current = url;
+      setGitDiff(cached.value);
+      setDiffWidePatch(null);
+      setGitDiffLoading(false);
+      setGitDiffResolved(true);
+      return;
+    }
+    if (gitDiffKeyRef.current !== url) {
+      gitDiffKeyRef.current = url;
+      setGitDiff(null);
+      setDiffWidePatch(null);
+      setGitDiffResolved(false);
+    }
+    setGitDiffLoading(true);
 
     try {
-      const response = await fetch(gitDiffUrl(targetPath, DIFF_CONTEXT_START));
+      const response = await fetch(url);
       const next = await response.json() as GitFileDiffResponse & { error?: string };
       if (requestId !== gitDiffRequestRef.current) return;
       // Keep an unsupported answer too: its `kind` tells a whitespace-only
       // change (no_changes) from a file that is not in a repository.
-      setGitDiff(response.ok ? next : null);
+      const value = response.ok ? next : null;
+      setGitDiff(value);
+      if (response.ok) writeGitDiffCache(url, value);
       // A re-read may have moved the lines a wide patch was fetched for.
       setDiffWidePatch(null);
     } catch {
@@ -1486,7 +1638,7 @@ function TextFileViewer({
       // Stay in the editor: the draft's base moves to the bytes just written.
       markFileDraftSaved(filePath, text, data.sha256);
       void fetchContent(filePath);
-      void fetchGitDiff(filePath);
+      void fetchGitDiff(filePath, { force: true });
     } catch (cause) {
       setSaveError(t("files.saveFailed", { error: cause instanceof Error ? cause.message : String(cause) }));
     } finally {
@@ -1548,11 +1700,10 @@ function TextFileViewer({
   // managed separately so pausing it never clears the displayed content.
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const cached = readFileDataCache(filePath, sourceSessionId);
+    setData(cached);
+    setLoading(cached === null);
     setError(null);
-    setData(null);
-    setGitDiff(null);
-    setGitDiffResolved(false);
     setWatching(false);
     shownVersionRef.current = null;
 
@@ -1586,7 +1737,7 @@ function TextFileViewer({
     };
     const synchronize = () => {
       void fetchContent(filePath);
-      void fetchGitDiff(filePath);
+      void fetchGitDiff(filePath, { force: true });
       checkDraftConflict();
     };
 
@@ -1609,7 +1760,6 @@ function TextFileViewer({
           .then((meta: { size?: number; mtime?: string }) => {
             if (!active) return;
             if (fileVersionChanged(shownVersionRef.current, fileVersion(meta))) synchronize();
-            else void fetchGitDiff(filePath);
           })
           .catch(() => {
             if (active) synchronize();
@@ -1628,8 +1778,11 @@ function TextFileViewer({
     };
   }, [filePath, fetchContent, fetchGitDiff, sourceSessionId, watchEnabled]);
 
+  const lastGitRefreshKeyRef = useRef(gitRefreshKey);
   useEffect(() => {
-    void fetchGitDiff(filePath);
+    const force = gitRefreshKey !== lastGitRefreshKeyRef.current;
+    lastGitRefreshKeyRef.current = gitRefreshKey;
+    void fetchGitDiff(filePath, { force });
   }, [fetchGitDiff, filePath, gitRefreshKey]);
 
   const isBinary = data?.binary === true;

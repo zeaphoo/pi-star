@@ -21,16 +21,19 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
 - `rewriteFileTabPaths()` compares and writes normalized paths; `moveFileDraft()`
   follows the same event, so an edited draft moves with its tab.
 
-## The last three file tabs stay mounted
+## The recent file tabs stay mounted
 
-- The three most recently shown file tabs keep their viewer mounted and hidden
+- The eight most recently shown file tabs keep their viewer mounted and hidden
   (`display: none`) in the artifacts pane and in the code view, in the tab bar's
   order (so toggling never reorders the DOM). Going back is instant: no read, no
   highlight, no iframe reload.
+- Switching to the artifacts list keeps the open file viewers mounted too, so
+  moving between the list and a tab does not reload it.
 - Audio and video are never kept — a hidden player would keep playing with no
-  control in sight. An evicted tab remounts from the viewer state it saved.
+  control in sight. An evicted tab remounts from the saved viewer state and the
+  in-memory content/diff caches.
 - A hidden viewer passes `watchEnabled={false}`, so its file subscription stops;
-  showing it again re-subscribes and re-reads if the file changed.
+  showing it again re-subscribes and only reloads when the file version changed.
 - Which tabs are kept lives in `updateKeptFileTabIds()`; it returns the same array
   identity when nothing moved, so the caller's effect does not loop.
 
@@ -48,6 +51,12 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   viewer parses the patch and hands each file to `DiffFileBody` (`GitDiffView.tsx`),
   which owns the rows, the unified/split choice and the fold. `Diff Options` and
   the runs a reader opens therefore behave the same in both panes.
+- Diff responses are cached in memory (checkpoint diffs by immutable revision;
+  worktree diffs briefly and invalidated on save/watch changes), and the server
+  caches immutable checkpoint status/diff answers. Reopening a tab or switching
+  back to it renders from cache instead of showing a loading placeholder again.
+- Source/content reads are cached per file and session in an LRU so a remounted
+  viewer paints its last text immediately and refreshes in the background.
 - `DIFF_CONTEXT_START` (3) cuts the patch on screen; opening a run asks the same
   file for `DIFF_CONTEXT_MAX` (500) and fills the run from that wider patch, so the
   rows on screen do not move — only the ones the arrow opened appear. A refresh

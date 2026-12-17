@@ -70,6 +70,10 @@ pub struct AppState {
     pub ui_state: Arc<UiStateStore>,
     pub session_index: Arc<SessionIndex>,
     pub checkpoints: Arc<CheckpointManager>,
+    /// Last artifact response per `sessionId:leafId`, keyed by file revision.
+    pub artifacts_cache: Mutex<HashMap<String, (String, serde_json::Value)>>,
+    /// Immutable checkpoint status/diff responses, keyed by store revisions.
+    pub checkpoint_cache: Mutex<HashMap<String, serde_json::Value>>,
     pub models_cache: Mutex<Option<(Instant, ModelsData, ModelsData)>>,
     pub catalog_cache: Mutex<Option<(Instant, Vec<CatalogEntry>)>>,
     pub update_cache: Mutex<Option<(Instant, serde_json::Value)>>,
@@ -179,6 +183,8 @@ impl AppState {
             ui_state,
             session_index,
             checkpoints: Arc::new(CheckpointManager::new()),
+            artifacts_cache: Mutex::new(HashMap::new()),
+            checkpoint_cache: Mutex::new(HashMap::new()),
             models_cache: Mutex::new(None),
             catalog_cache: Mutex::new(None),
             update_cache: Mutex::new(None),

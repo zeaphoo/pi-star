@@ -6,6 +6,7 @@ import { createJiti } from "jiti";
 // strip-types cannot.
 const jiti = createJiti(import.meta.url);
 const {
+  MAX_KEPT_FILE_TABS,
   agentTabSessionId,
   fileTabId,
   openFileTab,
@@ -219,17 +220,20 @@ test("a move written in the tree's spelling carries tabs opened in the server's"
   assert.equal(moved[0].id, "file:C:/other/a.ts");
 });
 
-test("the last three shown file tabs stay mounted, and the rest do not", () => {
-  const tabs = ["a", "b", "c", "d"].map((name) => ({ id: `file:/repo/${name}.ts`, label: name, filePath: `/repo/${name}.ts` }));
-  // Opening a, b, c, then d: the three most recently shown survive, the fourth
-  // (a) is evicted and remounts from its saved state when it is shown again.
-  let kept = updateKeptFileTabIds([], tabs, "file:/repo/a.ts");
-  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/b.ts");
-  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/c.ts");
-  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/d.ts");
-  assert.deepEqual(kept, ["file:/repo/d.ts", "file:/repo/c.ts", "file:/repo/b.ts"]);
-  kept = updateKeptFileTabIds(kept, tabs, "file:/repo/a.ts");
-  assert.deepEqual(kept, ["file:/repo/a.ts", "file:/repo/d.ts", "file:/repo/c.ts"]);
+test("the recent file tabs stay mounted, and the rest do not", () => {
+  const names = Array.from({ length: MAX_KEPT_FILE_TABS + 1 }, (_, index) => String.fromCharCode(97 + index));
+  const tabs = names.map((name) => ({ id: `file:/repo/${name}.ts`, label: name, filePath: `/repo/${name}.ts` }));
+  let kept = [];
+  for (const name of names) {
+    kept = updateKeptFileTabIds(kept, tabs, `file:/repo/${name}.ts`);
+  }
+  const newest = names.slice(1).reverse().map((name) => `file:/repo/${name}.ts`);
+  assert.deepEqual(kept, newest);
+  // Showing the evicted tab again evicts the least recent one instead.
+  kept = updateKeptFileTabIds(kept, tabs, `file:/repo/${names[0]}.ts`);
+  assert.equal(kept[0], `file:/repo/${names[0]}.ts`);
+  assert.equal(kept.length, MAX_KEPT_FILE_TABS);
+  assert.ok(!kept.includes(`file:/repo/${names[1]}.ts`));
   // A closed tab leaves the list; the active tab is kept even when it is the
   // only one left; nothing is kept with no tab open.
   assert.deepEqual(updateKeptFileTabIds(["file:/repo/a.ts", "file:/repo/b.ts"], tabs.slice(2), null), []);

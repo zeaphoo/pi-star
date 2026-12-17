@@ -125,7 +125,14 @@ impl CheckpointManager {
             let Some(commit) = store.commit_turn(&message)? else {
                 return Ok(None);
             };
-            let record = CheckpointRecord::turn(
+            let files = match store.changed_files(&commit.parent, Some(&commit.oid)) {
+                Ok(files) => Some(files),
+                Err(error) => {
+                    tracing::warn!(%error, "could not record a turn's changed files");
+                    None
+                }
+            };
+            let mut record = CheckpointRecord::turn(
                 cwd,
                 turn,
                 commit.parent,
@@ -133,6 +140,7 @@ impl CheckpointManager {
                 after_entry_id,
                 message,
             );
+            record.files = files;
             turns::append(session_path, &record)?;
             Ok(Some(record))
         })

@@ -151,6 +151,7 @@ pub async fn status(
         Err(response) => return response,
     };
     let rev = query.rev.unwrap_or_else(|| "worktree".to_string());
+    let cache_state = state.clone();
     let result = blocking(move || -> Result<Value, String> {
         let records = turns::list(&target.path).map_err(|error| error.to_string())?;
         let baseline = turns::baseline(&records)
@@ -158,6 +159,16 @@ pub async fn status(
             .ok_or_else(|| "the session has no checkpoint baseline".to_string())?;
         let latest = turns::latest(&records).map(|record| record.oid.clone());
         let (base, target_oid) = range(&records, &baseline, &rev)?;
+        let cache_key = format!(
+            "status:{}:{}:{}:{}",
+            target.cwd.to_string_lossy(),
+            base,
+            target_oid.as_deref().unwrap_or("worktree"),
+            rev
+        );
+        if let Some(value) = cache_state.checkpoint_cache.lock().get(&cache_key) {
+            return Ok(value.clone());
+        }
         let store = ready_store(&target.cwd)?;
         let status =
             read_status(&store, &base, target_oid.as_deref()).map_err(|error| error.to_string())?;
@@ -165,7 +176,7 @@ pub async fn status(
         let modified = count(&status.files, "modified");
         let deleted = count(&status.files, "deleted");
         let renamed = count(&status.files, "renamed");
-        Ok(json!({
+        let value = json!({
             "source": "checkpoint",
             "rev": rev,
             "isGitRepository": false,
@@ -191,7 +202,13 @@ pub async fn status(
             "latest": latest,
             "additions": 0,
             "deletions": 0,
-        }))
+        });
+        let mut cache = cache_state.checkpoint_cache.lock();
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(cache_key, value.clone());
+        Ok(value)
     })
     .await;
     match result {
@@ -220,6 +237,7 @@ pub async fn diff(
     if !path.is_absolute() {
         return bad_request("path must be an absolute path");
     }
+    let cache_state = state.clone();
     let result = blocking(move || -> Result<Value, String> {
         let relative = relative_to(&target.cwd, &path)?;
         if path.is_dir() {
@@ -234,6 +252,19 @@ pub async fn diff(
             .map(|record| record.oid.clone())
             .ok_or_else(|| "the session has no checkpoint baseline".to_string())?;
         let (base, target_oid) = range(&records, &baseline, &rev)?;
+        let cache_key = format!(
+            "diff:{}:{}:{}:{}:{}:{}:{}",
+            target.cwd.to_string_lossy(),
+            base,
+            target_oid.as_deref().unwrap_or("worktree"),
+            relative.to_string_lossy(),
+            context,
+            whitespace.as_deref().unwrap_or(""),
+            rev
+        );
+        if let Some(value) = cache_state.checkpoint_cache.lock().get(&cache_key) {
+            return Ok(value.clone());
+        }
         let store = ready_store(&target.cwd)?;
         let diff = pi_star_core::checkpoints::diff::read(
             &store,
@@ -244,7 +275,7 @@ pub async fn diff(
             whitespace.as_deref(),
         )
         .map_err(|error| error.to_string())?;
-        Ok(json!({
+        let value = json!({
             "supported": diff.kind == "text",
             "kind": diff.kind,
             "source": "checkpoint",
@@ -257,7 +288,13 @@ pub async fn diff(
             "additions": diff.additions,
             "deletions": diff.deletions,
             "truncated": diff.truncated,
-        }))
+        });
+        let mut cache = cache_state.checkpoint_cache.lock();
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(cache_key, value.clone());
+        Ok(value)
     })
     .await;
     match result {
@@ -432,6 +469,7 @@ mod tests {
             after_entry_id: Some("e1".to_string()),
             message: "pi-star: test turn 1".to_string(),
             created_at: "2026-12-11T00:00:00.000Z".to_string(),
+            files: None,
         }
     }
 

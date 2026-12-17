@@ -3,9 +3,10 @@ import { extractWrittenFileEvents } from "./turn-written-files";
 import type { AgentMessage, ToolResultMessage } from "./types";
 
 /**
- * A file this session actually wrote. Derived from successful `write`, `edit`
- * and `apply_patch` calls (see turn-written-files.ts), never from prose or a
- * merely-read file; deletes are not artifacts.
+ * A file this session created or modified. The server's unified list merges
+ * explicit `write` / `edit` / `apply_patch` calls with every turn checkpoint's
+ * changed files (which also covers bash and script edits); the live transcript
+ * only contributes the explicit tool calls already loaded in the chat.
  */
 export interface SessionArtifact {
   /** Absolute path, as the tool call resolved it. */
@@ -16,11 +17,15 @@ export interface SessionArtifact {
   lastWriteAt?: number;
   /** How many successful writes touched this path in the scanned transcript. */
   writes: number;
+  /** Latest change status from checkpoint metadata (added/modified/renamed). */
+  status?: string;
+  /** A rename's previous path, when the latest checkpoint event was a rename. */
+  originalPath?: string;
+  /** Which sources recorded this file: `tool` and/or `checkpoint`. */
+  sources?: string[];
+  /** The server saw the file missing on disk at scan time. */
+  missing?: boolean;
 }
-
-const ARTIFACT_PAGE_TAIL = 1000;
-/** Bound one scan of a very long session: 20 × 1000 entries is far past normal. */
-const ARTIFACT_SCAN_PAGES = 20;
 
 /**
  * Fold write events into one row per file: first-seen order for equal times,
@@ -87,8 +92,20 @@ export function mergeSessionArtifacts(
         continue;
       }
       existing.writes = Math.max(existing.writes, artifact.writes);
+      if (artifact.sources?.length) {
+        const sources = new Set([...(existing.sources ?? []), ...artifact.sources]);
+        existing.sources = [...sources].sort();
+      }
       if (artifact.lastWriteAt !== undefined) {
+        const newer = artifact.lastWriteAt > (existing.lastWriteAt ?? -Infinity);
         existing.lastWriteAt = Math.max(existing.lastWriteAt ?? 0, artifact.lastWriteAt);
+        if (newer && artifact.status !== undefined) {
+          existing.status = artifact.status;
+          existing.originalPath = artifact.originalPath;
+        }
+      } else if (existing.status === undefined && artifact.status !== undefined) {
+        existing.status = artifact.status;
+        existing.originalPath = artifact.originalPath;
       }
     }
   }
@@ -145,57 +162,28 @@ export async function findMissingArtifacts(
   return missing;
 }
 
-interface ArtifactContextPage {
-  messages: AgentMessage[];
-  oldestEntryId: string | null;
-  hasMore: boolean;
-}
-
 /**
- * Scan the whole session transcript for artifacts, page by page, through the
- * context endpoint the chat itself pages with. Client-side on purpose: the
- * write/edit/apply_patch rules stay in one place (turn-written-files.ts) and
- * this path never loads the transcript into the chat's state.
+ * Ask the server for the session's artifacts: explicit write/edit/apply_patch
+ * calls plus every turn checkpoint's changed files (which covers bash and
+ * script edits). The merge and disk check happen server-side in one pass.
  */
 export async function loadSessionArtifacts({
   sessionId,
   leafId,
-  cwd,
   signal,
-  maxPages = ARTIFACT_SCAN_PAGES,
 }: {
   sessionId: string;
   leafId?: string | null;
-  cwd?: string;
   signal?: AbortSignal;
-  maxPages?: number;
 }): Promise<SessionArtifact[]> {
-  const pages: ArtifactContextPage[] = [];
-  let before: string | null = null;
-  for (let page = 0; page < maxPages; page += 1) {
-    const params = new URLSearchParams({
-      deferThinking: "1",
-      deferMedia: "1",
-      tail: String(ARTIFACT_PAGE_TAIL),
-    });
-    if (leafId) params.set("leafId", leafId);
-    if (before) params.set("before", before);
-    const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/context?${params}`, { signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json() as { context?: ArtifactContextPage };
-    const context = data.context;
-    if (!context) break;
-    pages.push(context);
-    const oldest = context.oldestEntryId;
-    if (!context.hasMore || !oldest || oldest === before) break;
-    before = oldest;
-  }
-  const messages = pages.reverse().flatMap((page) => page.messages);
-  const toolResults = new Map<string, ToolResultMessage>();
-  for (const message of messages) {
-    if (message.role !== "toolResult") continue;
-    const result = message as ToolResultMessage;
-    toolResults.set(result.toolCallId, result);
-  }
-  return collectSessionArtifacts(messages, toolResults, cwd);
+  const params = new URLSearchParams();
+  if (leafId) params.set("leafId", leafId);
+  const query = params.toString();
+  const response = await fetch(
+    `/api/sessions/${encodeURIComponent(sessionId)}/artifacts${query ? `?${query}` : ""}`,
+    { signal },
+  );
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json() as { artifacts?: SessionArtifact[] };
+  return Array.isArray(data.artifacts) ? data.artifacts : [];
 }

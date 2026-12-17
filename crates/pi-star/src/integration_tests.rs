@@ -6025,3 +6025,107 @@ async fn sqlite_browsing_is_read_only_and_project_scoped() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["removed"], true);
 }
+
+#[tokio::test]
+async fn session_artifacts_merge_explicit_writes_with_checkpoint_turns() {
+    let fixture = write_fixture();
+    let session_dir = std::fs::read_dir(fixture.agent_dir.join("sessions"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let session_file = std::fs::read_dir(&session_dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::write(fixture.cwd.join("generated.ts"), "export const x = 1\n").unwrap();
+    let cwd = fixture.cwd.to_string_lossy().into_owned();
+    let generated = fixture.cwd.join("generated.ts").to_string_lossy().into_owned();
+    let hello = fixture.cwd.join("hello.txt").to_string_lossy().into_owned();
+    let deleted = fixture.cwd.join("deleted.ts").to_string_lossy().into_owned();
+    let extra = [
+        json!({
+            "type": "message",
+            "id": "a2",
+            "parentId": "s1",
+            "timestamp": "2026-01-01T00:00:01.000Z",
+            "message": {
+                "role": "assistant",
+                "content": [{
+                    "type": "toolCall",
+                    "id": "call-w",
+                    "name": "write",
+                    "arguments": {"path": generated}
+                }]
+            }
+        }),
+        json!({
+            "type": "message",
+            "id": "tr2",
+            "parentId": "a2",
+            "timestamp": "2026-01-01T00:00:02.000Z",
+            "message": {
+                "role": "toolResult",
+                "toolCallId": "call-w",
+                "toolName": "write",
+                "content": [{"type": "text", "text": "ok"}],
+                "isError": false,
+                "timestamp": 5000
+            }
+        }),
+        json!({
+            "type": "custom",
+            "customType": "pi-star:checkpoints",
+            "id": "cp1",
+            "parentId": "tr2",
+            "timestamp": "2026-01-01T00:00:06.000Z",
+            "data": {
+                "format": 1,
+                "cwd": cwd,
+                "kind": "turn",
+                "turn": 1,
+                "oid": "turn1",
+                "parent": "base",
+                "afterEntryId": "a2",
+                "message": "pi-star: test turn 1",
+                "createdAt": "2026-01-01T00:00:06.000Z",
+                "files": [
+                    {"filePath": hello, "status": "modified"},
+                    {"filePath": deleted, "status": "deleted"}
+                ]
+            }
+        }),
+    ];
+    let mut text = std::fs::read_to_string(&session_file).unwrap();
+    for entry in &extra {
+        text.push_str(&entry.to_string());
+        text.push('\n');
+    }
+    std::fs::write(&session_file, text).unwrap();
+
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri(format!("/api/sessions/{}/artifacts", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["checkpointAvailable"], true);
+    assert_eq!(body["incomplete"], false);
+    let artifacts = body["artifacts"].as_array().unwrap();
+    assert_eq!(artifacts.len(), 2, "{body}");
+    assert_eq!(artifacts[0]["filePath"], hello);
+    assert_eq!(artifacts[0]["status"], "modified");
+    assert_eq!(artifacts[0]["sources"], json!(["checkpoint"]));
+    assert_eq!(artifacts[0]["writes"], 0);
+    assert_eq!(artifacts[0]["missing"], false);
+    assert_eq!(artifacts[1]["filePath"], generated);
+    assert_eq!(artifacts[1]["sources"], json!(["tool"]));
+    assert_eq!(artifacts[1]["writes"], 1);
+}

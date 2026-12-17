@@ -3,6 +3,7 @@
 //! it can also be embedded in the Tauri shell.
 
 pub mod agent;
+pub mod artifacts;
 pub mod checkpoints;
 pub mod config;
 pub mod file_access;

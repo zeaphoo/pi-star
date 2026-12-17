@@ -68,6 +68,10 @@ test("the open file tab replaces the list and can go back to it", () => {
   assert.doesNotMatch(html, /class="artifacts-home is-active"/);
   assert.match(html, /role="tab"/);
   assert.match(html, />a\.ts</);
+  // The list and the file viewers both stay mounted; switching only toggles
+  // display, so going back never reloads a viewer.
+  assert.match(source, /style=\{showList \? undefined : \{ display: "none" \}\}/);
+  assert.match(source, /const visible = !showList && tab\.id === pane\.activeTabId;/);
 });
 
 test("crowded artifact tabs scroll, and Open in Code lives in the viewer toolbar", () => {

@@ -72,4 +72,24 @@ cwd; pi-star only commits and reads it.
 - Deleted files keep their deletion patch; a turn's image opens the checkpoint
   blob route's before/after view, including added/deleted sides.
 
-Files: `crates/pi-star-core/src/checkpoints/fodelta.rs`, `crates/pi-star-core/src/checkpoints/store.rs`, `crates/pi-star-core/src/checkpoints/manager.rs`, `crates/pi-star-core/src/checkpoints/turns.rs`, `crates/pi-star/src/routes/checkpoints.rs`, `ui/src/components/TurnChanges.tsx`, `ui/src/components/TurnFiles.tsx`, `ui/src/components/TurnWrittenFiles.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/ChatWindow.tsx`
+## Artifacts: tool writes plus checkpoint turns
+
+- The session's artifact list is computed server-side at
+  `GET /api/sessions/{id}/artifacts?leafId=...` by merging two sources per
+  normalized absolute path: successful `write` / `edit` / `apply_patch` tool
+  calls, and every turn checkpoint's changed files (which also covers bash and
+  script edits). The active leaf filters out turns from other branches.
+- Deletes never create a row. A file recorded earlier that is gone from disk
+  stays listed and is marked `missing`; renames update the target path and keep
+  the old path as `originalPath`.
+- New checkpoint records embed the turn's changed-file list (`files`) so
+  listing artifacts does not spawn one fodelta diff per turn. Older records
+  derive each turn's files from the checkpoint store together in parallel.
+  The server caches the response per session leaf against the session file
+  revision.
+- The pane requests this list when open, including newly promoted sessions,
+  and merges the chat's currently loaded explicit tool writes on top. On-disk
+  presence comes from the server response instead of one metadata request per
+  artifact row.
+
+Files: `crates/pi-star-core/src/checkpoints/fodelta.rs`, `crates/pi-star-core/src/checkpoints/store.rs`, `crates/pi-star-core/src/checkpoints/manager.rs`, `crates/pi-star-core/src/checkpoints/status.rs`, `crates/pi-star-core/src/checkpoints/turns.rs`, `crates/pi-star-core/src/artifacts.rs`, `crates/pi-star/src/routes/checkpoints.rs`, `crates/pi-star/src/routes/sessions.rs`, `ui/src/components/TurnChanges.tsx`, `ui/src/components/TurnFiles.tsx`, `ui/src/components/TurnWrittenFiles.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/ChatWindow.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/lib/session-artifacts.ts`

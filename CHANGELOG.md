@@ -18,9 +18,19 @@
 - **Selected session row stands out** — the selected session row carries a soft accent wash and a
   full-height left accent edge that follows its rounded corners, replacing the short detached
   mark that was easy to miss.
+- **File tabs switch instantly** — the artifacts list and open file viewers stay mounted together
+  (up to eight recent viewers), source text and diff answers are cached, and hidden tabs no
+  longer refetch an unchanged file. Checkpoint diff/status answers are cached server-side and
+  hovered turn chips warm their diff, while the syntax highlighter starts idle so the first file
+  opens faster.
 
 ### Fixed
 
+- **Artifacts include script edits and newly created sessions** — the session's file list
+  now merges successful write/edit/apply_patch calls with every turn checkpoint's changed
+  files, so edits made through bash or scripts appear too. Newly promoted sessions are
+  scanned, deletes stay in history as missing files, and one server request replaces paging
+  the transcript and per-row metadata requests.
 - **A slow prompt no longer looks lost** — the composer waits for the server to accept a prompt
   instead of giving up after 15 seconds while the session starts or its turn checkpoints
   initialize, so a message that will be saved no longer sits with no answer and returns to the
@@ -37,9 +47,16 @@
 
 - **选中的会话行更醒目**：选中的会话行带有柔和的强调色底色和沿圆角左边缘贯穿整行的强调边，
   替代了此前容易忽略的短小标记。
+- **文件标签切换即时完成**：产出物列表和已打开的文件查看器同时保持挂载（保留最近八个查看
+  器），缓存文件内容和 diff 结果，隐藏标签不再重新请求未变化的文件；检查点 diff/status
+  由服务端缓存，鼠标悬停轮次变更文件时预取 diff，语法高亮 worker 在空闲时预热，首次打开
+  文件更快。
 
 **修复**
 
+- **产出物包含脚本修改与新会话**：会话文件列表现在合并成功的 write/edit/apply_patch
+  调用与每轮检查点的变更文件，因此通过 bash 或脚本做的修改也会出现；新建并提升的会话会
+  正常扫描，删除过的文件保留为缺失状态，并且一次服务端请求替代了逐页读取会话和逐行元数据请求。
 - **慢速发送不再看起来丢失**：输入框会等待服务器接受消息，而不是在会话启动或回合检查点初始化
   超过 15 秒时提前超时，因此即将保存的消息不会再停留在没有回复的状态，刷新后又回到输入框。
 

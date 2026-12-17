@@ -76,6 +76,7 @@ import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
 import { copyText } from "@/lib/clipboard";
+import { warmHighlightWorker } from "@/lib/highlight-client";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { getFileName } from "@/lib/file-paths";
 import { projectContextOf } from "@/lib/project-context";
@@ -138,7 +139,7 @@ import { PRESET_READ_ONLY, type ToolEntry } from "@/lib/tool-presets";
 import { getAgentsBadge, getSessionFamily, isHiddenRelation } from "@/lib/session-family";
 import { settingsSectionRequiresProject, type SettingsSection } from "@/lib/settings-navigation";
 import { focusIfLost } from "@/lib/stacked-dialog";
-import { findMissingArtifacts, loadSessionArtifacts, mergeSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
+import { loadSessionArtifacts, mergeSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
 import type { MessageKey } from "@/lib/i18n/types";
 
 // Lazy-load default-closed heavy panels so the first paint avoids parsing and
@@ -227,6 +228,9 @@ function saveStoredArtifactPanes(panes: Record<string, ArtifactPaneState>): void
 export function AppShell() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  useEffect(() => {
+    warmHighlightWorker();
+  }, []);
   const [mainView, setMainView] = useState<MainView>(() => loadMainView());
   const [codeMounted, setCodeMounted] = useState(() => loadMainView() === "code");
   const [gitMounted, setGitMounted] = useState(() => loadMainView() === "git");
@@ -448,7 +452,6 @@ export function AppShell() {
   }, [selectedSession?.id]);
   const [liveArtifacts, setLiveArtifacts] = useState<SessionArtifact[]>([]);
   const [historyArtifacts, setHistoryArtifacts] = useState<SessionArtifact[]>([]);
-  const [missingArtifactPaths, setMissingArtifactPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [artifactsScanning, setArtifactsScanning] = useState(false);
   const artifactScanCacheRef = useRef(new Map<string, SessionArtifact[]>());
   const [mobileToolbarMoreOpen, setMobileToolbarMoreOpen] = useState(false);
@@ -1596,25 +1599,12 @@ export function AppShell() {
   );
   const artifactsCwd = selectedSession?.cwd ?? effectiveNewSessionCwd ?? null;
 
-  // Writes are history: a file written and later deleted still gets a row and a
-  // written-file pill in the chat. Check once for the session and share the
-  // answer with both, so neither offers a tab that can only say Not found.
-  useEffect(() => {
-    if (!selectedSession || mainView !== "chat" || sessionArtifacts.length === 0) {
-      setMissingArtifactPaths((current) => current.size === 0 ? current : new Set());
-      return;
-    }
-    const controller = new AbortController();
-    void findMissingArtifacts(sessionArtifacts, {
-      sessionId: selectedSession.id,
-      signal: controller.signal,
-    }).then((missing) => {
-      if (!controller.signal.aborted) setMissingArtifactPaths(missing);
-    }).catch(() => {
-      // Aborted because the session or view changed.
-    });
-    return () => controller.abort();
-  }, [mainView, selectedSession?.id, sessionArtifacts]);
+  // The server reports on-disk presence with the artifact list; a live write
+  // that has not been scanned yet stays openable and reports its own error.
+  const missingArtifactPaths = useMemo<ReadonlySet<string>>(
+    () => new Set(sessionArtifacts.filter((artifact) => artifact.missing).map((artifact) => artifact.filePath)),
+    [sessionArtifacts],
+  );
 
   const updateArtifactPane = useCallback((change: (current: ArtifactPaneState) => ArtifactPaneState) => {
     const key = artifactPaneKey;
@@ -1823,11 +1813,12 @@ export function AppShell() {
     setHistoryArtifacts(cacheKey ? (artifactScanCacheRef.current.get(cacheKey) ?? []) : []);
   }, [branchActiveLeafId, selectedSession?.id]);
 
-  // Opening the pane scans the session's whole transcript (paged, outside the
-  // chat's own message window); closing it aborts the scan.
+  // Opening the pane fetches the session's artifacts from the server (explicit
+  // tool writes plus every checkpoint turn, including bash/script edits);
+  // closing it aborts the request.
   useEffect(() => {
     const session = selectedSession;
-    if (!artifactsOpen || mainView !== "chat" || !session || session.transient) return;
+    if (!artifactsOpen || mainView !== "chat" || !session) return;
     const cacheKey = `${session.id}:${branchActiveLeafId ?? ""}`;
     const cached = artifactScanCacheRef.current.get(cacheKey);
     if (cached) setHistoryArtifacts(cached);
@@ -1836,7 +1827,6 @@ export function AppShell() {
     void loadSessionArtifacts({
       sessionId: session.id,
       leafId: branchActiveLeafId,
-      cwd: session.cwd,
       signal: controller.signal,
     }).then((files) => {
       if (controller.signal.aborted) return;
@@ -3194,7 +3184,7 @@ export function AppShell() {
                   holdAudio={holdAudio}
                 />
               </div>
-              {artifactsOpen && mainView === "chat" && (
+              {artifactsOpen && (
                 <>
                   {!artifactsOverlay && (
                     <div

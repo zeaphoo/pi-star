@@ -4,16 +4,43 @@
 use std::path::Path;
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 
 use crate::git::GitFileStatus;
 
 use super::fodelta::FodeltaOutput;
 use super::store::CheckpointStore;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckpointFileChange {
+    pub file_path: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_path: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CheckpointStatus {
     pub files: Vec<GitFileStatus>,
     pub truncated: bool,
+}
+
+pub fn changes(
+    store: &CheckpointStore,
+    base: &str,
+    target: Option<&str>,
+) -> Result<Vec<CheckpointFileChange>> {
+    let status = read(store, base, target)?;
+    Ok(status
+        .files
+        .into_iter()
+        .map(|file| CheckpointFileChange {
+            file_path: file.file_path,
+            status: file.status,
+            original_path: file.original_path,
+        })
+        .collect())
 }
 
 pub fn read(store: &CheckpointStore, base: &str, target: Option<&str>) -> Result<CheckpointStatus> {

@@ -109,11 +109,17 @@ test("the file viewer's diff is the Git panel's diff, with the runs its rows ope
   // The diff on screen is asked for with the context the fold expects, and the
   // runs a press opens are filled from the widest patch the backend will cut.
   assert.match(source, /<DiffView\s+patch=\{gitDiff\?\.patch \?\? ""\}/);
-  assert.match(source, /fetch\(gitDiffUrl\(targetPath, DIFF_CONTEXT_START\)\)/);
+  assert.match(source, /const url = gitDiffUrl\(targetPath, DIFF_CONTEXT_START\)/);
+  assert.match(source, /await fetch\(url\)/);
   assert.match(source, /fetch\(gitDiffUrl\(filePath, DIFF_CONTEXT_MAX\)\)/);
   assert.match(source, /opened: diffOpened, all: diffAllOpen/);
   // Hide whitespace is a request parameter, so the cached diff cannot outlive it.
-  assert.match(source, /if \(diffOptions\.hideWhitespace\) params\.set\("whitespace", "ignore"\)/);
+  assert.match(source, /if \(hideWhitespace\) params\.set\("whitespace", "ignore"\)/);
+  // Cached diffs render immediately, and a reconnect does not refetch an
+  // unchanged file's diff.
+  assert.match(source, /readGitDiffCache\(url, Boolean\(diffSource\)\)/);
+  assert.match(source, /writeGitDiffCache\(url, value\)/);
+  assert.doesNotMatch(source, /else void fetchGitDiff\(filePath\);/);
 
   // The wrap control is offered for the source and the unified diff, never for
   // a split diff (it always wraps) or a rendered preview.

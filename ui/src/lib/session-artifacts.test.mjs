@@ -93,64 +93,62 @@ test("summary keeps first-seen order for equal times and ignores unknown timesta
   ]);
 });
 
-test("the history scan pages the whole transcript and runs the same write rules", async () => {
+test("the history scan asks the server for the unified artifact list", async () => {
   const realFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url) => {
     calls.push(String(url));
-    const older = !String(url).includes("before=");
-    const page = older
-      ? {
-          context: {
-            messages: [
-              assistant([call("old-write", "write", { file_path: "docs/old.md" })], 100),
-              result("old-write", "write", { timestamp: 200 }),
-            ],
-            oldestEntryId: "entry-1",
-            hasMore: true,
+    return {
+      ok: true,
+      json: async () => ({
+        artifacts: [
+          {
+            filePath: "/work/app/src/SystemSettings.jsx",
+            relativePath: "src/SystemSettings.jsx",
+            lastWriteAt: 400,
+            writes: 0,
+            status: "modified",
+            sources: ["checkpoint"],
+            missing: false,
           },
-        }
-      : {
-          context: {
-            messages: [
-              assistant([call("new-write", "write", { file_path: "src/new.ts" })], 300),
-              result("new-write", "write", { timestamp: 400 }),
-            ],
-            oldestEntryId: null,
-            hasMore: false,
-          },
-        };
-    return { ok: true, json: async () => page };
+        ],
+        checkpointAvailable: true,
+        incomplete: false,
+      }),
+    };
   };
   try {
-    const artifacts = await loadSessionArtifacts({ sessionId: "session-1", cwd: CWD });
-    assert.deepEqual(artifacts.map((artifact) => artifact.relativePath), ["src/new.ts", "docs/old.md"]);
-    assert.equal(calls.length, 2);
-    assert.match(calls[0], /tail=1000/);
-    assert.match(calls[1], /before=entry-1/);
+    const artifacts = await loadSessionArtifacts({ sessionId: "session 1", leafId: "leaf-1" });
+    assert.deepEqual(artifacts.map((artifact) => artifact.relativePath), ["src/SystemSettings.jsx"]);
+    assert.equal(artifacts[0].status, "modified");
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/api\/sessions\/session%201\/artifacts\?leafId=leaf-1$/);
   } finally {
     globalThis.fetch = realFetch;
   }
 });
 
-test("the scan stops at the page cap without throwing away what it read", async () => {
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({
-    ok: true,
-    json: async () => ({
-      context: {
-        messages: [assistant([call("w", "write", { file_path: "a.ts" })]), result("w", "write")],
-        oldestEntryId: "same",
-        hasMore: true,
-      },
-    }),
-  });
-  try {
-    const artifacts = await loadSessionArtifacts({ sessionId: "s", cwd: CWD, maxPages: 2 });
-    assert.deepEqual(artifacts.map((artifact) => artifact.relativePath), ["a.ts"]);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+test("merging preserves checkpoint fields and lets a newer live write update the row", () => {
+  const server = [{
+    filePath: "/work/app/a.ts",
+    relativePath: "a.ts",
+    lastWriteAt: 100,
+    writes: 0,
+    status: "modified",
+    sources: ["checkpoint"],
+    missing: true,
+  }];
+  const live = [{
+    filePath: "/work/app/a.ts",
+    relativePath: "a.ts",
+    lastWriteAt: 200,
+    writes: 1,
+  }];
+  const merged = mergeSessionArtifacts(server, live);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].writes, 1);
+  assert.equal(merged[0].lastWriteAt, 200);
+  assert.deepEqual(merged[0].sources, ["checkpoint"]);
 });
 
 test("missing artifacts are detected by metadata; transient failures are not deletions", async () => {

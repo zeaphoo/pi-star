@@ -27,11 +27,14 @@ test("the artifacts pane is its own panel: remembered open state, own width and 
   assert.match(source, /className="artifacts-button-count"/);
 });
 
-test("the pane scans the whole transcript through the chat's paging endpoint", () => {
+test("the pane fetches the session's unified artifacts from the server", () => {
   assert.match(source, /loadSessionArtifacts\(\{/);
   assert.match(source, /artifactScanCacheRef/);
   assert.match(source, /setArtifactsScanning\(true\)/);
   assert.match(source, /controller\.abort\(\)/);
+  // A promoted new session is no longer skipped: the server computes from
+  // both tool calls and checkpoints even while the client row is transient.
+  assert.doesNotMatch(source, /session\.transient\) return/);
 });
 
 test("the right dock is project-scoped, independent of the main view", () => {

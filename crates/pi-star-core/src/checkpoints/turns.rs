@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::session;
 
+use super::status::CheckpointFileChange;
+
 pub const CUSTOM_TYPE: &str = "pi-star:checkpoints";
 const FORMAT: u32 = 1;
 
@@ -36,6 +38,10 @@ pub struct CheckpointRecord {
     pub after_entry_id: Option<String>,
     pub message: String,
     pub created_at: String,
+    /// The files this turn changed, recorded when the turn commit lands. Older
+    /// records omit it and are derived from the fodelta repository on demand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<CheckpointFileChange>>,
 }
 
 impl CheckpointRecord {
@@ -50,6 +56,7 @@ impl CheckpointRecord {
             after_entry_id,
             message: "pi-star: session start".to_string(),
             created_at: now(),
+            files: None,
         }
     }
 
@@ -71,6 +78,7 @@ impl CheckpointRecord {
             after_entry_id,
             message,
             created_at: now(),
+            files: None,
         }
     }
 }
@@ -168,6 +176,7 @@ mod tests {
             after_entry_id: Some(entry.to_string()),
             message: "pi-star: test turn".to_string(),
             created_at: "2026-12-11T00:00:00.000Z".to_string(),
+            files: None,
         }
     }
 

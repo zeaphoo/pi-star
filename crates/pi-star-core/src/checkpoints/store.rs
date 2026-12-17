@@ -165,6 +165,14 @@ impl CheckpointStore {
         self.fodelta.diff_name_status(base, target)
     }
 
+    pub fn changed_files(
+        &self,
+        base: &str,
+        target: Option<&str>,
+    ) -> Result<Vec<super::status::CheckpointFileChange>> {
+        super::status::changes(self, base, target)
+    }
+
     pub fn diff_patch(
         &self,
         base: &str,
