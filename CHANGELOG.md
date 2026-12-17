@@ -36,6 +36,10 @@
   Hovering file drags are recognized even when WebKit exposes no item entries, WebKitGTK file-URI
   drops resolve local paths through loopback-only routes, and the desktop shell lets HTML5 drops
   reach the page instead of consuming them natively.
+- **Compaction no longer brings back the message just sent** — a long compaction no longer blocks
+  the prompt/stop commands or event delivery on the stream connection, and its completion refreshes
+  the history without unmounting the composer, so draft text is not restored into the input box
+  while the queued message starts running.
 - **Dock view chooser fits narrow sidebars** — the empty right-dock picker now lays its view
   buttons out in a centered two-column grid instead of clipping the last option when the dock is
   narrow.
@@ -74,6 +78,9 @@
   时会显示拖放遮罩，图片作为附件加入、其他文件正常上传。WebKit 在文件悬停阶段不提供条目时
   也能识别文件拖拽，WebKitGTK 仅提供本地 file:// URI 的拖拽会通过仅限本机的路径接口还原为
   文件，桌面壳也不再由原生拖放拦截页面拖放。
+- **压缩后不再把刚发送的文字放回输入框**：长时间的压缩不再阻塞流连接上的发送、停止命令和事件
+  推送，压缩完成刷新历史时也不会用加载页卸载输入框，避免排队消息开始执行后输入框又出现刚才
+  发送的文字。
 - **侧栏视图选择器适配窄宽度**：右侧停靠栏为空时，视图按钮改为居中的两列网格，不再在侧栏较窄时
   裁掉最后一个选项。
 - **产出物包含脚本修改与新会话**：会话文件列表现在合并成功的 write/edit/apply_patch

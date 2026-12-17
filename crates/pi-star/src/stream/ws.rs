@@ -214,7 +214,24 @@ async fn handle_text(
             }
         }
         "cmd" => {
-            handle_cmd(state, conn, &value).await;
+            // Agent commands such as a manual compaction can take as long as a
+            // model call. Run them off the read loop so this connection keeps
+            // delivering events and accepting prompts/stop requests meanwhile;
+            // terminal input stays inline to preserve its order.
+            let agent_channel = value
+                .get("channel")
+                .and_then(Value::as_str)
+                .is_some_and(|channel| channel.starts_with("agent:"));
+            if agent_channel {
+                let state = state.clone();
+                let conn = conn.clone();
+                let value = value.clone();
+                tokio::spawn(async move {
+                    handle_cmd(&state, &conn, &value).await;
+                });
+            } else {
+                handle_cmd(state, conn, &value).await;
+            }
         }
         "ack" => {
             // Reserved for per-channel credit. Frames are bounded server-side

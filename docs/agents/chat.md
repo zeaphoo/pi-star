@@ -28,6 +28,8 @@ history pages above it, the notices under a turn, and the composer that sends.
   checkpoints before it acknowledges the prompt, and timing out that wait left an
   optimistic bubble with no reply and restored its text in the composer on reload.
   A dropped bus connection rejects any requests still waiting without a deadline.
+  Agent commands run off the WebSocket read loop, so a long manual compaction
+  does not block event delivery, a prompt to park, or Stop compaction.
 - A hidden page releases its terminal and file channels after a 30-second grace
   (the agent channel stays, so a run is never cut by a backgrounded tab); the same
   watchdog surfaces a full connection pool to the Debug panel.
@@ -117,8 +119,10 @@ is checked by `lib/stream-outlets.test.mjs`; the
   warming, compaction costs, dropped reasoning. The warning colour is the theme's
   `--warning`, not a literal amber.
 - Manual compaction is a blocking POST; `isCompacting` follows its own completion,
-  not a stream timeout. A reply cut at the output limit carries its own Compact
-  context button.
+  not a stream timeout. Its history refresh omits the loading screen so the
+  composer stays mounted, with its draft and focus intact, rather than remounting
+  and restoring what was just sent. A reply cut at the output limit carries its
+  own Compact context button.
 - A prompt sent while compaction runs is parked server-side instead of being
   shown as a sent message and then bounced back when pi refuses it. It appears
   in the composer's queue rows, and is flushed FIFO at `compaction_end` (a plain
