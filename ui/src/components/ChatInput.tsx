@@ -2011,9 +2011,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         border: 0,
         background: "transparent",
         padding: compact ? 0 : "0 16px 8px",
-        // The transcript's right side: its 16px padding, the ChatMinimap's 36px
-        // on a desktop, and its scrollbar's gutter, measured by ChatWindow (#1991).
-        paddingRight: compact ? 0 : `calc(${isMobile ? 16 : 52}px + var(--chat-scrollbar, 0px))`,
+        // Match the transcript's box: its 16px padding on both sides plus the
+        // scrollbar's gutter on the right, measured by ChatWindow (#1991). The
+        // history rail is now a sibling column, so it needs no extra inset here.
+        paddingRight: compact ? 0 : "calc(16px + var(--chat-scrollbar, 0px))",
         opacity: builtinCommandPending ? 0.5 : 1,
         transition: "opacity 0.15s",
       }}

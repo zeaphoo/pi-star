@@ -31,6 +31,9 @@
 
 ### Fixed
 
+- **Composer aligns with the transcript again** — the input box and the new-session hero no longer
+  reserve extra right-side space for the old floating history rail, so both sides of the chat
+  column line up.
 - **Files and images drop into the composer on macOS and WebKit** — dragging files or folders from
   Finder or a WebKit window now shows the drop overlay, attaches images and uploads other files.
   Hovering file drags are recognized even when WebKit exposes no item entries, WebKitGTK file-URI
@@ -74,6 +77,8 @@
 
 **修复**
 
+- **输入框重新与聊天内容对齐**：输入框和新建会话首屏不再为旧的历史轨浮层预留右侧额外空隙，
+  聊天栏左右两侧恢复对称对齐。
 - **macOS 与 WebKit 下文件、图片可以拖入输入框**：从 Finder 或 WebKit 窗口拖入文件或文件夹
   时会显示拖放遮罩，图片作为附件加入、其他文件正常上传。WebKit 在文件悬停阶段不提供条目时
   也能识别文件拖拽，WebKitGTK 仅提供本地 file:// URI 的拖拽会通过仅限本机的路径接口还原为
