@@ -31,6 +31,11 @@
 
 ### Fixed
 
+- **Files and images drop into the composer on macOS and WebKit** — dragging files or folders from
+  Finder or a WebKit window now shows the drop overlay, attaches images and uploads other files.
+  Hovering file drags are recognized even when WebKit exposes no item entries, WebKitGTK file-URI
+  drops resolve local paths through loopback-only routes, and the desktop shell lets HTML5 drops
+  reach the page instead of consuming them natively.
 - **Dock view chooser fits narrow sidebars** — the empty right-dock picker now lays its view
   buttons out in a centered two-column grid instead of clipping the last option when the dock is
   narrow.
@@ -65,6 +70,10 @@
 
 **修复**
 
+- **macOS 与 WebKit 下文件、图片可以拖入输入框**：从 Finder 或 WebKit 窗口拖入文件或文件夹
+  时会显示拖放遮罩，图片作为附件加入、其他文件正常上传。WebKit 在文件悬停阶段不提供条目时
+  也能识别文件拖拽，WebKitGTK 仅提供本地 file:// URI 的拖拽会通过仅限本机的路径接口还原为
+  文件，桌面壳也不再由原生拖放拦截页面拖放。
 - **侧栏视图选择器适配窄宽度**：右侧停靠栏为空时，视图按钮改为居中的两列网格，不再在侧栏较窄时
   裁掉最后一个选项。
 - **产出物包含脚本修改与新会话**：会话文件列表现在合并成功的 write/edit/apply_patch

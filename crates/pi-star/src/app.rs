@@ -85,6 +85,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/file-index", get(routes::files::file_index))
         .route("/file-index/browse", get(routes::files::file_index_browse))
+        // WebKitGTK can hand a dropped file/folder to the page as a local
+        // `file://` URI instead of a `File`; these routes resolve that path
+        // for loopback clients only.
+        .route("/local-files/stat", post(routes::local_files::stat))
+        .route("/local-files/content", get(routes::local_files::content))
         .route("/sessions/{id}/checkpoints", get(routes::checkpoints::list))
         .route(
             "/sessions/{id}/checkpoints/status",

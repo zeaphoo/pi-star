@@ -78,12 +78,15 @@ pub fn open_main(app: &AppHandle, supervisor: &Arc<Supervisor>, target: &str) {
     let sup = Arc::clone(supervisor);
     let popup_app = app.clone();
     let popup_origin = url.clone();
+    // The page handles file drops itself through HTML5 `DataTransfer`; Tauri's
+    // native drag-drop handler would consume them before they reach the page.
     let built = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
         .title("Pi Star")
         .inner_size(MAIN_SIZE.0, MAIN_SIZE.1)
         .min_inner_size(MIN_MAIN_SIZE.0, MIN_MAIN_SIZE.1)
         .visible(false)
         .initialization_script(marker_script(MAIN))
+        .disable_drag_drop_handler()
         .on_new_window(move |url, features| {
             handle_new_window(&popup_app, &popup_origin, url, features)
         })
@@ -155,6 +158,7 @@ fn handle_new_window(
             .inner_size(1200.0, 800.0)
             .window_features(features)
             .initialization_script(marker_script(&label))
+            .disable_drag_drop_handler()
             .on_document_title_changed(|window, title| {
                 let _ = window.set_title(&title);
             })

@@ -3,6 +3,7 @@
 import { Suspense, lazy, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { hasDraggedFiles } from "@/hooks/useDragDrop";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
 import { sessionRowTitle } from "./SessionTree";
 import { ChatWindow } from "./ChatWindow";
@@ -230,6 +231,21 @@ export function AppShell() {
   const searchParams = useSearchParams();
   useEffect(() => {
     warmHighlightWorker();
+  }, []);
+  // The desktop shell leaves HTML5 drops to the page; a file dropped outside
+  // the composer or file tree must not navigate the webview to that file.
+  useEffect(() => {
+    const guard = (event: DragEvent) => {
+      if (hasDraggedFiles(event.dataTransfer)) event.preventDefault();
+    };
+    window.addEventListener("dragenter", guard);
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragenter", guard);
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
   }, []);
   const [mainView, setMainView] = useState<MainView>(() => loadMainView());
   const [codeMounted, setCodeMounted] = useState(() => loadMainView() === "code");

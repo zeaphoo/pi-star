@@ -386,7 +386,7 @@ fn parse_byte_range(range: Option<&str>, size: u64) -> Result<Option<(u64, u64)>
     Ok(Some((start, end)))
 }
 
-async fn file_response(path: &Path, mime: &str, headers: &HeaderMap, attachment: bool) -> Response {
+pub(super) async fn file_response(path: &Path, mime: &str, headers: &HeaderMap, attachment: bool) -> Response {
     let meta_path = path.to_path_buf();
     let metadata = match blocking(move || std::fs::metadata(&meta_path)).await {
         Ok(Ok(metadata)) => metadata,

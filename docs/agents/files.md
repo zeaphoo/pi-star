@@ -88,6 +88,9 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   outside the project is offered, never followed silently.
 - Uploads report per-file conflicts rather than overwriting; the dialog offers
   overwrite or skip, never a silent replace.
+- WebKitGTK file drops that arrive as `file://` URIs are resolved through
+  loopback-only local-file routes into the same `File`/folder objects, so the
+  tree's conflict flow sees them like a regular browser drop.
 
 ## HTML previews
 
@@ -131,4 +134,4 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   resolved by `pi_star_core::resources::install_path`.
 - The directory picker treats `~\` (Windows) as a home path like `~/`.
 
-Files: `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`, `crates/pi-star/src/routes/git.rs`
+Files: `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/local-file-drop.ts`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`, `crates/pi-star/src/routes/git.rs`

@@ -180,9 +180,12 @@ async fn main() -> Result<()> {
         let token = shutdown_token.clone();
         async move { token.cancelled().await }
     };
-    let serve = axum::serve(listener, app)
-        .with_graceful_shutdown(graceful)
-        .into_future();
+    let serve = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(graceful)
+    .into_future();
     tokio::pin!(serve);
     let result = tokio::select! {
         result = &mut serve => result,

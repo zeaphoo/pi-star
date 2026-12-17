@@ -885,7 +885,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     onDrop(files.map((file) => ({ kind: "file", file })));
   }, [onDrop]);
 
-  const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
+  const onDropError = useCallback((error: unknown) => {
+    addNotice({
+      type: "error",
+      message: t("chat.dropFailed", { message: error instanceof Error ? error.message : String(error) }),
+    });
+  }, [addNotice, t]);
+
+  const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop, onDropError);
 
   const visibleMessages = messages.filter((m) => isMessageGroupAnchor(m) || m.role === "assistant");
   // Stable Map identity: `messages` doesn't change during streaming updates

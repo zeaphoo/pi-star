@@ -35,7 +35,7 @@ import { buildSearchTree, type SearchTreeNode } from "@/lib/search-tree";
 import type { FileTreeHiddenReason } from "@/lib/file-tree-visibility";
 import { createExpandedPathsMemory } from "@/lib/file-tree-expansion";
 import { loadChangesViewMode, saveChangesViewMode, type ChangesViewMode } from "@/lib/sidebar-prefs";
-import { droppedItems } from "@/hooks/useDragDrop";
+import { hasDraggedFiles, resolveDroppedItems } from "@/hooks/useDragDrop";
 import { useI18n } from "@/hooks/useI18n";
 import { useContextMenu } from "@/hooks/useContextMenu.js";
 import { copyText } from "@/lib/clipboard";
@@ -205,6 +205,7 @@ export function TreeNode({
   parentHidden,
   dropTargetPath,
   onDropFiles,
+  onDropError,
   onDropTargetChange,
   onTreeChanged,
   onEntryDropped,
@@ -228,6 +229,7 @@ export function TreeNode({
   parentHidden?: HiddenReason;
   dropTargetPath?: string | null;
   onDropFiles?: (directory: string, items: DroppedItem[]) => void;
+  onDropError?: (message: string) => void;
   onDropTargetChange?: (path: string | null) => void;
   /** A rename/delete changed this listing: reload loaded directories. */
   onTreeChanged?: () => void;
@@ -516,7 +518,7 @@ export function TreeNode({
         } : undefined}
         onDragOver={node.isDir ? (event) => {
           const dragged = event.dataTransfer.types.includes(ENTRY_DRAG_TYPE);
-          const files = event.dataTransfer.types.includes("Files");
+          const files = hasDraggedFiles(event.dataTransfer);
           if (!files && !dragged) return;
           event.preventDefault();
           event.stopPropagation();
@@ -527,7 +529,7 @@ export function TreeNode({
         onDragLeave={node.isDir ? () => setEntryDragOver(false) : undefined}
         onDrop={node.isDir ? (event) => {
           const source = draggingEntry(event.dataTransfer);
-          const files = event.dataTransfer.types.includes("Files");
+          const files = hasDraggedFiles(event.dataTransfer);
           if (!files && !source) return;
           event.preventDefault();
           event.stopPropagation();
@@ -537,7 +539,10 @@ export function TreeNode({
             onEntryDropped?.(source, node.fullPath);
             return;
           }
-          onDropFiles?.(node.fullPath, droppedItems(event.dataTransfer));
+          const pending = resolveDroppedItems(event.dataTransfer);
+          void pending.then((items) => {
+            if (items.length > 0) onDropFiles?.(node.fullPath, items);
+          }, (error) => onDropError?.(error instanceof Error ? error.message : String(error)));
         } : undefined}
         style={{
           position: "relative",
@@ -766,6 +771,7 @@ export function TreeNode({
               parentHidden={hidden}
               dropTargetPath={dropTargetPath}
               onDropFiles={onDropFiles}
+              onDropError={onDropError}
               onDropTargetChange={onDropTargetChange}
               onTreeChanged={onTreeChanged}
               onEntryDropped={onEntryDropped}
@@ -1439,14 +1445,14 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }, []);
 
   const handleExplorerDragEnter = useCallback((event: React.DragEvent) => {
-    if (!event.dataTransfer.types.includes("Files")) return;
+    if (!hasDraggedFiles(event.dataTransfer)) return;
     event.preventDefault();
     fileDragDepthRef.current += 1;
     setFileDragActive(true);
   }, []);
 
   const handleExplorerDragOver = useCallback((event: React.DragEvent) => {
-    if (!event.dataTransfer.types.includes("Files")) return;
+    if (!hasDraggedFiles(event.dataTransfer)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     // Directory rows stop dragover propagation, so this handler only runs
@@ -1481,11 +1487,19 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }, [prepareUpload, resetFileDrag, t]);
 
   const handleExplorerDrop = useCallback((event: React.DragEvent) => {
-    if (!event.dataTransfer.types.includes("Files")) return;
+    if (!hasDraggedFiles(event.dataTransfer)) return;
     event.preventDefault();
     event.stopPropagation();
-    handleDropFiles(dropTargetPath ?? cwd, droppedItems(event.dataTransfer));
+    const directory = dropTargetPath ?? cwd;
+    const pending = resolveDroppedItems(event.dataTransfer);
+    void pending.then((items) => {
+      if (items.length > 0) handleDropFiles(directory, items);
+    }, (error) => setUploadError(error instanceof Error ? error.message : String(error)));
   }, [cwd, dropTargetPath, handleDropFiles]);
+
+  const handleDropError = useCallback((message: string) => {
+    setUploadError(message);
+  }, []);
 
   const handleDropTargetChange = useCallback((path: string | null) => {
     setDropTargetPath((prev) => (prev === path ? prev : path));
@@ -1851,6 +1865,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                     changedDirectoryPaths={changedDirectoryPaths}
                     dropTargetPath={dropTargetPath}
                     onDropFiles={handleDropFiles}
+                    onDropError={handleDropError}
                     onDropTargetChange={handleDropTargetChange}
                     onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
                     onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}
@@ -1959,6 +1974,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                 showHidden={showHidden}
                 dropTargetPath={dropTargetPath}
                 onDropFiles={handleDropFiles}
+                onDropError={handleDropError}
                 onDropTargetChange={handleDropTargetChange}
                 onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
                 onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}

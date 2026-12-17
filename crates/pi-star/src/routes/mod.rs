@@ -4,6 +4,7 @@ pub mod checkpoints;
 pub mod desktop;
 pub mod files;
 pub mod git;
+pub mod local_files;
 pub mod mcp_oauth;
 pub mod misc;
 pub mod oauth_bridge;
