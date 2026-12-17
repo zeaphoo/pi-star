@@ -11,14 +11,25 @@
 ### Added
 
 - **Unpushed commits at a glance** — History marks every commit that has not reached the remote
-  origin yet with an accented “↑ Unpushed” pill, including a branch that has never been pushed.
+  origin yet with an accented “Unpushed” pill, including a branch that has never been pushed.
+
+### Changed
+
+- **Selected session row stands out** — the selected session row carries a soft accent wash and a
+  full-height left accent edge that follows its rounded corners, replacing the short detached
+  mark that was easy to miss.
 
 ### 中文
 
 **新增**
 
-- **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“↑ 未推送”
+- **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“未推送”
   标记，包括从未推送过的新分支。
+
+**变更**
+
+- **选中的会话行更醒目**：选中的会话行带有柔和的强调色底色和沿圆角左边缘贯穿整行的强调边，
+  替代了此前容易忽略的短小标记。
 
 ## [0.9.0] - 2026-12-16
 

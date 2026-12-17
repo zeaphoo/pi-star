@@ -222,26 +222,14 @@
   background: var(--bg-selected);
 }
 
-/* The selected row's mark, the tree's one use of the accent: a bar on the
-   box's left edge, before the chevron column, so it is found at a glance
-   even where --bg-selected is faint. The row (absolutely positioned) is its
-   containing block; inset from the top and bottom (a 14px bar on a 28px
-   row, 20px on a phone's 44px), the row's rounded corners never clip it.
-   A delete confirmation's red frame stands alone. */
-.session-tree-session.is-selected:not(.is-confirming)::before {
-  content: "";
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: var(--accent);
-}
-
-.session-tree.is-mobile .session-tree-session.is-selected:not(.is-confirming)::before {
-  top: 12px;
-  bottom: 12px;
+/* The selected row's mark, the tree's one use of the accent: a soft accent
+   wash and a 3px inset edge that follows the row's own rounded left corners
+   from top to bottom. It is part of the row rather than a floating pill, so
+   the whole row reads as selected without a heavy stick beside the title. A
+   delete confirmation's red frame stands alone. */
+.session-tree-session.is-selected:not(.is-confirming) {
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-selected));
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .session-tree-session.is-confirming {
