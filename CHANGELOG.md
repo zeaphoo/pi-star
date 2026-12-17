@@ -31,6 +31,9 @@
 
 ### Fixed
 
+- **Dock view chooser fits narrow sidebars** — the empty right-dock picker now lays its view
+  buttons out in a centered two-column grid instead of clipping the last option when the dock is
+  narrow.
 - **Artifacts include script edits and newly created sessions** — the session's file list
   now merges successful write/edit/apply_patch calls with every turn checkpoint's changed
   files, so edits made through bash or scripts appear too. Newly promoted sessions are
@@ -62,6 +65,8 @@
 
 **修复**
 
+- **侧栏视图选择器适配窄宽度**：右侧停靠栏为空时，视图按钮改为居中的两列网格，不再在侧栏较窄时
+  裁掉最后一个选项。
 - **产出物包含脚本修改与新会话**：会话文件列表现在合并成功的 write/edit/apply_patch
   调用与每轮检查点的变更文件，因此通过 bash 或脚本做的修改也会出现；新建并提升的会话会
   正常扫描，删除过的文件保留为缺失状态，并且一次服务端请求替代了逐页读取会话和逐行元数据请求。

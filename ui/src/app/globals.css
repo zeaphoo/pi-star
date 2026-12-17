@@ -4662,8 +4662,12 @@ span.token.table {
   line-height: 1.5;
 }
 .dock-empty-choices {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 136px));
+  justify-content: center;
   gap: 8px;
+  width: 100%;
+  max-width: 100%;
   margin-top: 14px;
 }
 .dock-empty-choice {
@@ -4671,7 +4675,8 @@ span.token.table {
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  width: 96px;
+  width: 100%;
+  min-width: 0;
   padding: 14px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -4699,11 +4704,9 @@ span.token.table {
   overflow: auto;
 }
 .dock-pane-picker .dock-empty-choices {
-  flex-wrap: wrap;
-  justify-content: center;
+  grid-template-columns: repeat(2, minmax(0, 88px));
 }
 .dock-pane-picker .dock-empty-choice {
-  width: 88px;
   padding: 10px 8px;
 }
 .dock-empty-choice-icon {
