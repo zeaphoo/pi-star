@@ -19,6 +19,13 @@
   full-height left accent edge that follows its rounded corners, replacing the short detached
   mark that was easy to miss.
 
+### Fixed
+
+- **A slow prompt no longer looks lost** — the composer waits for the server to accept a prompt
+  instead of giving up after 15 seconds while the session starts or its turn checkpoints
+  initialize, so a message that will be saved no longer sits with no answer and returns to the
+  input box after a reload.
+
 ### 中文
 
 **新增**
@@ -30,6 +37,11 @@
 
 - **选中的会话行更醒目**：选中的会话行带有柔和的强调色底色和沿圆角左边缘贯穿整行的强调边，
   替代了此前容易忽略的短小标记。
+
+**修复**
+
+- **慢速发送不再看起来丢失**：输入框会等待服务器接受消息，而不是在会话启动或回合检查点初始化
+  超过 15 秒时提前超时，因此即将保存的消息不会再停留在没有回复的状态，刷新后又回到输入框。
 
 ## [0.9.0] - 2026-12-16
 

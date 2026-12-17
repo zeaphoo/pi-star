@@ -14,6 +14,11 @@ history pages above it, the notices under a turn, and the composer that sends.
   re-subscription resumes rather than repeats. Commands go back over the same
   connection (`sendCommand`), which is why an agent command and its answer cannot
   be split by a lost stream.
+- Agent commands generally have a 15 s client deadline, but a `prompt` has none:
+  the server may create the session, start its backend or initialize turn
+  checkpoints before it acknowledges the prompt, and timing out that wait left an
+  optimistic bubble with no reply and restored its text in the composer on reload.
+  A dropped bus connection rejects any requests still waiting without a deadline.
 - A hidden page releases its terminal and file channels after a 30-second grace
   (the agent channel stays, so a run is never cut by a backgrounded tab); the same
   watchdog surfaces a full connection pool to the Debug panel.

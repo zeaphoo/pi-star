@@ -54,6 +54,14 @@ let requestId = 0;
 let gaps = 0;
 let dropped = 0;
 
+function rejectPendingRequests(message: string): void {
+  for (const [id, waiter] of pending) {
+    pending.delete(id);
+    if (waiter.timer !== null) clearTimeout(waiter.timer);
+    waiter.reject(new Error(message));
+  }
+}
+
 export class BusUnavailable extends Error {
   constructor() {
     super("The stream bus is not available in this environment");
@@ -223,8 +231,10 @@ function onLinkMessage(message: unknown): void {
   if (!data || typeof data !== "object") return;
   if (data.type === "status") {
     const next = String(data.state ?? "closed") as RelayStatus;
+    const wasOpen = status === "open";
     status = next;
     if (next === "open") resubscribeAll();
+    else if (wasOpen) rejectPendingRequests("The stream bus connection closed");
     return;
   }
   if (data.type !== "frame") return;

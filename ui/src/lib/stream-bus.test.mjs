@@ -93,3 +93,11 @@ test("a positive timeout still rejects a request the server never answers", asyn
   await assert.rejects(request("agent:s1", { type: "compact" }, 5), /did not answer in time/);
   assert.equal(sent.at(-1).frame.payload.type, "compact");
 });
+
+test("a lost socket rejects requests that were waiting without a deadline", async () => {
+  const { sent } = connectedBus();
+  const pending = request("agent:s1", { type: "prompt", message: "hi" }, 0);
+  assert.equal(sent.at(-1).frame.payload.type, "prompt");
+  __injectBusMessageForTests({ type: "status", state: "closed" });
+  await assert.rejects(pending, /connection closed/);
+});
