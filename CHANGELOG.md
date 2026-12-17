@@ -18,6 +18,11 @@
 - **Selected session row stands out** — the selected session row carries a soft accent wash and a
   full-height left accent edge that follows its rounded corners, replacing the short detached
   mark that was easy to miss.
+- **Turn outline opens on demand** — the chat history rail no longer pops a wide panel when the
+  pointer crosses it. A compact outline toggles from the rail's top button, replaces the rail
+  inline as a real side column so the chat shrinks rather than being covered, stays open until
+  closed with Esc or its close button, highlights the current turn, and shows each turn's prompt,
+  tool count and answer outline.
 - **File tabs switch instantly** — the artifacts list and open file viewers stay mounted together
   (up to eight recent viewers), source text and diff answers are cached, and hidden tabs no
   longer refetch an unchanged file. Checkpoint diff/status answers are cached server-side and
@@ -47,6 +52,9 @@
 
 - **选中的会话行更醒目**：选中的会话行带有柔和的强调色底色和沿圆角左边缘贯穿整行的强调边，
   替代了此前容易忽略的短小标记。
+- **轮次目录改为按需展开**：聊天历史轨不再在鼠标掠过时弹出宽面板。目录改由轨道顶部的按钮
+  开关，展开时以内联栏替换历史轨并让聊天区相应收窄，而不是浮在聊天上方；面板保持打开直到
+  按 Esc 或关闭按钮，同时标出当前轮次、显示每轮提问、工具次数和回答大纲。
 - **文件标签切换即时完成**：产出物列表和已打开的文件查看器同时保持挂载（保留最近八个查看
   器），缓存文件内容和 diff 结果，隐藏标签不再重新请求未变化的文件；检查点 diff/status
   由服务端缓存，鼠标悬停轮次变更文件时预取 diff，语法高亮 worker 在空闲时预热，首次打开

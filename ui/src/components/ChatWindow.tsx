@@ -132,7 +132,6 @@ interface Props {
   /** Keeps the completion sound's audio running until the returned release is called. */
   holdAudio?: () => () => void;
 }
-const CHAT_MINIMAP_WIDTH = 36;
 const CHAT_COLUMN_PADDING = 16;
 
 // One update check per page. Every fresh composer mounts the header again
@@ -1111,7 +1110,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   return (
     <div
       ref={chatRootRef}
-      className="chat-content relative flex h-full min-w-0 flex-col overflow-hidden"
+      className="chat-content relative flex h-full min-w-0 overflow-hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -1150,6 +1149,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         </div>
       )}
 
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {/* Inside the transcript's box, not the whole column: the shelf ends
             above the composer and scrolls there instead of covering it (#1780). */}
@@ -1159,7 +1159,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             top: 12,
             bottom: 12,
             left: 0,
-            right: isMobile ? 0 : CHAT_MINIMAP_WIDTH,
+            right: 0,
             zIndex: 40,
             display: "flex",
             // Toasts live in the top-right corner
@@ -1487,11 +1487,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         </div>
-        {/* The minimap is placed over the whole chat column, below, so its rail
-            reaches the page bottom; this spacer keeps the message column's width. */}
-        {isMobile || pendingScrollRestore ? null : (
-          <div aria-hidden="true" style={{ width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }} />
-        )}
         </>}
       </div>
 
@@ -1512,8 +1507,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               position: "absolute",
               bottom: "100%",
               left: 0,
-              // Centred over the transcript's column: the minimap and the scrollbar's gutter stay out.
-              right: `calc(${isMobile ? 0 : CHAT_MINIMAP_WIDTH}px + var(--chat-scrollbar, 0px))`,
+              // Centred over the transcript's column: the scrollbar's gutter stays out.
+              right: "var(--chat-scrollbar, 0px)",
               display: "flex",
               justifyContent: "center",
               paddingBottom: 10,
@@ -1564,25 +1559,22 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           widgets={extensionWidgets}
           onCommand={handleSend}
           commandsDisabled={sessionBusy}
-          rightInset={isMobile || pendingScrollRestore || isEmptyNew ? 0 : CHAT_MINIMAP_WIDTH}
         />
       </div>
-      {/* The chat's history rail, over the whole column so it reaches the page
-          bottom instead of ending where the composer starts. The composer
-          reserves the same 36px on its right. */}
-      {!isMobile && !pendingScrollRestore && !isEmptyNew && (
-        <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, zIndex: 30, display: "flex" }}>
-          <ChatMinimap
-            messages={messages}
-            getStreamingMessage={getStreamingMessage}
-            scrollContainer={scrollContainerRef}
-            messageRefs={messageRefs}
-            onRevealHistory={revealHistoryForMinimap}
-            turnsBefore={earlierTurnCount}
-          />
-        </div>
-      )}
       {isEmptyNew && <div className="min-h-0 flex-1" />}
+      </div>
+      {/* The chat's history rail and inline outline: real layout columns on the
+          right, so opening the outline shrinks the chat instead of covering it. */}
+      {!isMobile && !pendingScrollRestore && !isEmptyNew && (
+        <ChatMinimap
+          messages={messages}
+          getStreamingMessage={getStreamingMessage}
+          scrollContainer={scrollContainerRef}
+          messageRefs={messageRefs}
+          onRevealHistory={revealHistoryForMinimap}
+          turnsBefore={earlierTurnCount}
+        />
+      )}
       {forkPickerOpen && (
         <DirectoryPicker
           busy={forkPickerBusy}

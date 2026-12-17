@@ -8,7 +8,8 @@ import {
   normalizeDisplayMath,
 } from "@/lib/markdown";
 import { isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
-import { loadMinimapPreviewLocked, saveMinimapPreviewLocked } from "@/lib/minimap-preview-lock";
+import { loadMinimapOutlineOpen, saveMinimapOutlineOpen } from "@/lib/minimap-outline";
+import { listenForPanelEscape } from "@/lib/stacked-dialog";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { subagentNotificationLabel } from "@/lib/subagent-report";
 import { useI18n } from "@/hooks/useI18n";
@@ -27,13 +28,10 @@ interface Props {
 
 const MINIMAP_WIDTH = 36;
 const MAX_NODE_GAP = 50;
-const MINIMAP_PADDING = 12;
-// The lock button sits at the bottom of the rail (6px inset + 30px): nodes stop
-// above it so the last turn stays visible and clickable.
-const MINIMAP_BOTTOM_PADDING = 36 + MINIMAP_PADDING;
-const PREVIEW_HIDE_DELAY = 250;
-/** How far from a node's dot (its 8px square included) still counts as hovering it. */
-export const MINIMAP_NODE_HIT_RADIUS = 10;
+// The outline toggle sits at the top of the rail (6px inset + 30px): nodes start
+// below it so the first turn stays visible and clickable.
+const MINIMAP_RAIL_TOP = 36 + 12;
+const MINIMAP_RAIL_BOTTOM = 12;
 const NAVIGATION_ACTIVE_LOCK_MS = 1600;
 
 interface AssistantPreview {
@@ -234,10 +232,10 @@ function layoutNodes(allNodes: NodeInfo[], minimapHeight: number): NodeLayout {
   }
 
   const height = Math.max(1, minimapHeight);
-  const usableHeight = Math.max(0, height - MINIMAP_PADDING - MINIMAP_BOTTOM_PADDING);
+  const usableHeight = Math.max(0, height - MINIMAP_RAIL_TOP - MINIMAP_RAIL_BOTTOM);
   if (allNodes.length === 1) {
     return {
-      nodes: [{ ...allNodes[0], topRatio: MINIMAP_PADDING / height }],
+      nodes: [{ ...allNodes[0], topRatio: MINIMAP_RAIL_TOP / height }],
       gap: MAX_NODE_GAP,
       fillsHeight: false,
     };
@@ -248,31 +246,11 @@ function layoutNodes(allNodes: NodeInfo[], minimapHeight: number): NodeLayout {
   return {
     nodes: allNodes.map((node, index) => ({
       ...node,
-      topRatio: (MINIMAP_PADDING + index * gap) / height,
+      topRatio: (MINIMAP_RAIL_TOP + index * gap) / height,
     })),
     gap,
     fillsHeight: naturalGap <= MAX_NODE_GAP,
   };
-}
-
-/**
- * Whether a pointer is close enough to one of the rail's dots to count as
- * hovering it. The dots are 8px squares centred in the rail, so both axes get
- * a small margin; the space between dots stays inert, which keeps the preview
- * from opening while the pointer merely crosses the rail.
- */
-export function pointerOverMinimapNode(
-  pointerX: number,
-  pointerY: number,
-  width: number,
-  height: number,
-  nodes: readonly { topRatio: number }[],
-): boolean {
-  if (nodes.length === 0 || height <= 0) return false;
-  if (Math.abs(pointerX - width / 2) > MINIMAP_NODE_HIT_RADIUS) return false;
-  return nodes.some(({ topRatio }) => (
-    Math.abs(pointerY - topRatio * height) <= MINIMAP_NODE_HIT_RADIUS
-  ));
 }
 
 export const ChatMinimap = memo(function ChatMinimap({
@@ -288,9 +266,8 @@ export const ChatMinimap = memo(function ChatMinimap({
   const [allNodes, setAllNodes] = useState<NodeInfo[]>([]);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [minimapHeight, setMinimapHeight] = useState(600);
-  const [minimapHovered, setMinimapHovered] = useState(false);
-  const [locked, setLocked] = useState(loadMinimapPreviewLocked);
-  const [mouseYRatio, setMouseYRatio] = useState<number | null>(null);
+  const [outlineOpen, setOutlineOpen] = useState(loadMinimapOutlineOpen);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const draggingRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const allNodesRef = useRef<NodeInfo[]>([]);
@@ -299,9 +276,8 @@ export const ChatMinimap = memo(function ChatMinimap({
     gap: MAX_NODE_GAP,
     fillsHeight: false,
   });
-  const previewBoxRef = useRef<HTMLDivElement>(null);
-  const previewItemRefs = useRef(new Map<number, HTMLDivElement>());
-  const previewHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const outlineListRef = useRef<HTMLDivElement>(null);
+  const outlineItemRefs = useRef(new Map<number, HTMLDivElement>());
   const activeNodeLockRef = useRef<{ index: number; until: number } | null>(null);
   const pendingNavigationRef = useRef<{
     nodeIndex: number;
@@ -489,10 +465,6 @@ export const ChatMinimap = memo(function ChatMinimap({
     return () => clearTimeout(timeout);
   }, [messages.length, measureNodes, updateScroll]);
 
-  const pointerNearNode = useCallback((clientX: number, clientY: number, rect: DOMRect) => (
-    pointerOverMinimapNode(clientX - rect.left, clientY - rect.top, rect.width, rect.height, nodeLayoutRef.current.nodes)
-  ), []);
-
   const scrollToNode = useCallback((node: NodeInfo, behavior: ScrollBehavior) => {
     const scrollEl = scrollContainer.current;
     if (!scrollEl) return;
@@ -585,48 +557,29 @@ export const ChatMinimap = memo(function ChatMinimap({
     scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
   }, [lockActiveNode, onRevealHistory, scrollContainer]);
 
-  const cancelPreviewHide = useCallback(() => {
-    if (!previewHideTimerRef.current) return;
-    clearTimeout(previewHideTimerRef.current);
-    previewHideTimerRef.current = null;
+  const setOutline = useCallback((open: boolean) => {
+    saveMinimapOutlineOpen(open);
+    setOutlineOpen(open);
   }, []);
 
-  const showPreview = useCallback(() => {
-    if (locked) return;
-    cancelPreviewHide();
-    setMinimapHovered(true);
-  }, [cancelPreviewHide, locked]);
+  const toggleOutline = useCallback(() => {
+    setOutlineOpen((current) => {
+      const next = !current;
+      saveMinimapOutlineOpen(next);
+      return next;
+    });
+  }, []);
 
-  const toggleLock = useCallback(() => {
-    const next = !locked;
-    setLocked(next);
-    saveMinimapPreviewLocked(next);
-    if (next) {
-      cancelPreviewHide();
-      setMinimapHovered(false);
-      setMouseYRatio(null);
-    }
-  }, [cancelPreviewHide, locked]);
-
-  const schedulePreviewHide = useCallback(() => {
-    cancelPreviewHide();
-    previewHideTimerRef.current = setTimeout(() => {
-      previewHideTimerRef.current = null;
-      setMinimapHovered(false);
-      setMouseYRatio(null);
-    }, PREVIEW_HIDE_DELAY);
-  }, [cancelPreviewHide]);
-
-  useEffect(() => () => cancelPreviewHide(), [cancelPreviewHide]);
+  useEffect(() => {
+    if (!outlineOpen) return;
+    return listenForPanelEscape(document, () => setOutline(false));
+  }, [outlineOpen, setOutline]);
 
   const handleMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (!visible) return;
 
     draggingRef.current = true;
-    showPreview();
     const rect = event.currentTarget.getBoundingClientRect();
-    const pointerRatio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    setMouseYRatio(pointerRatio);
     const jumpToPointer = (clientY: number, behavior: ScrollBehavior) => {
       const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
       const node = findNearestNode(ratio);
@@ -647,205 +600,92 @@ export const ChatMinimap = memo(function ChatMinimap({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [findNearestNode, scrollToNode, showPreview, visible]);
-
-  const nearestNode = mouseYRatio === null ? null : findNearestNode(mouseYRatio);
-  const nearestNodeIndex = nearestNode?.index ?? null;
+  }, [findNearestNode, scrollToNode, visible]);
 
   useEffect(() => {
-    if (!minimapHovered || nearestNodeIndex === null) return;
-    const previewBox = previewBoxRef.current;
-    const previewItem = previewItemRefs.current.get(nearestNodeIndex);
-    if (!previewBox || !previewItem) return;
-    const targetTop = previewItem.offsetTop
-      - (previewBox.clientHeight - previewItem.offsetHeight) / 2;
-    previewBox.scrollTop = Math.max(0, targetTop);
-  }, [allNodes, minimapHovered, nearestNodeIndex]);
+    if (!outlineOpen || activeIndex === null) return;
+    const list = outlineListRef.current;
+    const item = outlineItemRefs.current.get(activeIndex);
+    if (!list || !item) return;
+    const itemTop = item.offsetTop;
+    const itemBottom = itemTop + item.offsetHeight;
+    if (itemTop < list.scrollTop) {
+      list.scrollTop = itemTop;
+    } else if (itemBottom > list.scrollTop + list.clientHeight) {
+      list.scrollTop = itemBottom - list.clientHeight;
+    }
+  }, [outlineOpen, activeIndex, allNodes]);
 
-  if (!visible) return null;
+  if (!visible) {
+    return <div className={styles.minimap} style={{ width: MINIMAP_WIDTH }} aria-hidden="true" />;
+  }
 
   const lastNodeTop = positionedNodes.length > 0
     ? positionedNodes[positionedNodes.length - 1].topRatio * minimapHeight
-    : MINIMAP_PADDING;
-  const railHeight = Math.max(1, lastNodeTop - MINIMAP_PADDING);
+    : MINIMAP_RAIL_TOP;
+  const railHeight = Math.max(1, lastNodeTop - MINIMAP_RAIL_TOP);
+  const showOutline = outlineOpen && allNodes.length > 0;
 
   return (
-    <div
-      ref={containerRef}
-      onMouseDown={handleMouseDown}
-      onMouseEnter={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        if (pointerNearNode(event.clientX, event.clientY, rect)) showPreview();
-      }}
-      onMouseLeave={schedulePreviewHide}
-      onMouseMove={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        setMouseYRatio((event.clientY - rect.top) / rect.height);
-        if (draggingRef.current) return;
-        // Merely crossing the rail must not expand the preview; only a node's
-        // dot (or a click, handled by mousedown) does.
-        if (pointerNearNode(event.clientX, event.clientY, rect)) showPreview();
-        else schedulePreviewHide();
-      }}
-      style={{
-        width: MINIMAP_WIDTH,
-        flexShrink: 0,
-        position: "relative",
-        cursor: "pointer",
-        userSelect: "none",
-        // Part of the chat's right edge, not a column of its own: the chat's
-        // background shows through and the pane's border is the only divider.
-        background: "transparent",
-        overflow: "visible",
-      }}
-    >
-      {turnsBefore > 0 && (
-        <div
-          data-minimap-earlier=""
-          style={{
-            position: "absolute",
-            left: "50%",
-            top: 0,
-            height: MINIMAP_PADDING,
-            width: 1,
-            background: "repeating-linear-gradient(to bottom, var(--text-dim) 0 2px, transparent 2px 4px)",
-            transform: "translateX(-50%)",
-            zIndex: 0,
-          }}
-        />
-      )}
-      <div
-        style={{
-          position: "absolute",
-          left: "50%",
-          top: MINIMAP_PADDING,
-          height: railHeight,
-          width: 1,
-          background: "var(--border)",
-          transform: "translateX(-50%)",
-          zIndex: 0,
-        }}
-      />
-
-      {positionedNodes.map((node) => {
-        const isNearest = minimapHovered && nearestNode?.index === node.index;
-        const isActive = activeIndex === node.index;
-
-        return (
-          <div
-            key={node.index}
-            data-minimap-node-index={node.index}
-            data-minimap-node-active={isActive ? "" : undefined}
-            style={{
-              position: "absolute",
-              top: `${node.topRatio * 100}%`,
-              transform: "translateY(-50%)",
-              left: 0,
-              right: 0,
-              height: Math.max(1, nodeGap),
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              pointerEvents: "none",
-              zIndex: 2,
-            }}
-          >
-            <div
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: 2,
-                background: isActive ? "rgba(128,128,128,0.42)" : "rgba(128,128,128,0.16)",
-                border: `1.5px solid ${isActive ? "rgba(128,128,128,0.95)" : "rgba(128,128,128,0.58)"}`,
-                boxShadow: isActive ? "0 0 0 2px var(--bg-panel)" : "none",
-                transition: "transform 0.1s, background 0.1s",
-                transform: isNearest ? "scale(1.25)" : "scale(1)",
-              }}
-            />
-          </div>
-        );
-      })}
-
-      <button
-        type="button"
-        className={styles.lock}
-        data-minimap-lock={locked ? "on" : "off"}
-        aria-pressed={locked}
-        title={t(locked ? "chatMinimap.unlockPreview" : "chatMinimap.lockPreview")}
-        aria-label={t("chatMinimap.lockPreview")}
-        onMouseDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleLock();
-        }}
-      >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+    <div ref={containerRef} className={styles.minimap} data-minimap-root="">
+      {showOutline ? (
+        <aside
+          id="chat-minimap-outline"
+          className={styles.panel}
+          data-minimap-outline-panel=""
+          aria-label={t("chatMinimap.outline")}
         >
-          <rect x="4" y="11" width="16" height="10" rx="2" />
-          {locked ? (
-            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-          ) : (
-            <path d="M8 11V7a4 4 0 0 1 7.9-.9" />
-          )}
-        </svg>
-      </button>
-
-      {minimapHovered && allNodes.length > 0 && (
-        <div
-          ref={previewBoxRef}
-          className={styles.preview}
-          data-minimap-preview-box=""
-          onMouseEnter={showPreview}
-          onMouseDown={(event) => event.stopPropagation()}
-          onMouseMove={(event) => event.stopPropagation()}
-        >
-          {turnsBefore > 0 && (
+          <div className={styles.panelHeader}>
+            <span className={styles.panelTitle}>{t("chatMinimap.outline")}</span>
+            <span className={styles.panelCount}>
+              {t("chatMinimap.turnCount", { count: turnsBefore + allNodes.length })}
+            </span>
             <button
               type="button"
-              className={styles.earlier}
-              data-minimap-preview-earlier=""
-              // The chat's top sentinel pages the older history in.
-              onClick={() => scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" })}
+              className={styles.panelClose}
+              onClick={() => setOutline(false)}
+              title={t("chatMinimap.closeOutline")}
+              aria-label={t("chatMinimap.closeOutline")}
             >
-              {t("chatMinimap.earlierTurns", { count: turnsBefore })}
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
             </button>
-          )}
-          {allNodes.map((node) => {
-            const isLocated = nearestNodeIndex === node.index;
-            return (
+          </div>
+          <div ref={outlineListRef} className={styles.panelList}>
+            {turnsBefore > 0 && (
+              <button
+                type="button"
+                className={styles.earlier}
+                data-minimap-preview-earlier=""
+                // The chat's top sentinel pages the older history in.
+                onClick={() => scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" })}
+              >
+                {t("chatMinimap.earlierTurns", { count: turnsBefore })}
+              </button>
+            )}
+            {allNodes.map((node) => (
               <div
                 key={node.index}
                 ref={(element) => {
-                  if (element) previewItemRefs.current.set(node.index, element);
-                  else previewItemRefs.current.delete(node.index);
+                  if (element) outlineItemRefs.current.set(node.index, element);
+                  else outlineItemRefs.current.delete(node.index);
                 }}
                 className={styles.turn}
                 data-minimap-preview-index={node.index}
-                data-located={isLocated ? "true" : undefined}
+                data-current={activeIndex === node.index ? "true" : undefined}
               >
-                <span className={styles.number}>
-                  <span aria-hidden="true">
-                    {String(turnsBefore + node.index + 1).padStart(2, "0")}
-                  </span>
-                  {node.targetTurn.toolCount > 0 && (
-                    <span
-                      className={styles.toolBadge}
-                      role="img"
-                      title={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
-                      aria-label={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
-                    >
-                      {node.targetTurn.toolCount > 99 ? "99+" : node.targetTurn.toolCount}
-                    </span>
-                  )}
+                <span className={styles.number} aria-hidden="true">
+                  {String(turnsBefore + node.index + 1).padStart(2, "0")}
                 </span>
                 <div className={styles.content}>
                   <button
@@ -860,6 +700,15 @@ export const ChatMinimap = memo(function ChatMinimap({
                       {getUserPreview(node.targetTurn.userMessage)}
                     </span>
                   </button>
+
+                  {node.targetTurn.toolCount > 0 && (
+                    <div
+                      className={styles.toolMeta}
+                      title={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
+                    >
+                      {t("chatMinimap.toolCount", { count: node.targetTurn.toolCount })}
+                    </div>
+                  )}
 
                   {node.targetTurn.assistantPreviews.map((assistant, assistantIndex) => (
                     <div
@@ -876,19 +725,135 @@ export const ChatMinimap = memo(function ChatMinimap({
                       >
                         A
                       </button>
-                      <AssistantOutline
-                        markdown={assistant.markdown}
-                        onAnswerClick={() => scrollToAssistant(node, assistantIndex)}
-                        onHeadingClick={(headingIndex) => (
-                          scrollToHeading(node, assistantIndex, headingIndex)
-                        )}
-                      />
+                      <div className={styles.assistantBody}>
+                        <AssistantOutline
+                          markdown={assistant.markdown}
+                          onAnswerClick={() => scrollToAssistant(node, assistantIndex)}
+                          onHeadingClick={(headingIndex) => (
+                            scrollToHeading(node, assistantIndex, headingIndex)
+                          )}
+                        />
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
-            );
-          })}
+            ))}
+          </div>
+        </aside>
+      ) : (
+        <div
+          className={styles.rail}
+          onMouseDown={handleMouseDown}
+          onMouseLeave={() => setHoveredIndex(null)}
+          onMouseMove={(event) => {
+            if (draggingRef.current) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+            const node = findNearestNode(ratio);
+            const nextHovered = node?.index ?? null;
+            setHoveredIndex((current) => (current === nextHovered ? current : nextHovered));
+          }}
+          style={{ width: MINIMAP_WIDTH }}
+        >
+        {turnsBefore > 0 && (
+          <div
+            data-minimap-earlier=""
+            style={{
+              position: "absolute",
+              left: "50%",
+              top: MINIMAP_RAIL_TOP - 10,
+              height: 8,
+              width: 1,
+              background: "repeating-linear-gradient(to bottom, var(--text-dim) 0 2px, transparent 2px 4px)",
+              transform: "translateX(-50%)",
+              zIndex: 0,
+            }}
+          />
+        )}
+        <div
+          style={{
+            position: "absolute",
+            left: "50%",
+            top: MINIMAP_RAIL_TOP,
+            height: railHeight,
+            width: 1,
+            background: "var(--border)",
+            transform: "translateX(-50%)",
+            zIndex: 0,
+          }}
+        />
+
+        {positionedNodes.map((node) => {
+          const isHovered = hoveredIndex === node.index;
+          const isActive = activeIndex === node.index;
+
+          return (
+            <div
+              key={node.index}
+              data-minimap-node-index={node.index}
+              data-minimap-node-active={isActive ? "" : undefined}
+              style={{
+                position: "absolute",
+                top: `${node.topRatio * 100}%`,
+                transform: "translateY(-50%)",
+                left: 0,
+                right: 0,
+                height: Math.max(1, nodeGap),
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                pointerEvents: "none",
+                zIndex: 2,
+              }}
+            >
+              <div
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  background: isActive ? "var(--text-muted)" : "var(--bg)",
+                  border: `1.5px solid ${isActive ? "var(--text-muted)" : "var(--text-dim)"}`,
+                  boxShadow: isActive ? "0 0 0 2px var(--bg)" : "none",
+                  transition: "transform 0.1s, background 0.1s, border-color 0.1s",
+                  transform: isHovered ? "scale(1.3)" : isActive ? "scale(1.15)" : "scale(1)",
+                }}
+              />
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          className={styles.outlineToggle}
+          data-minimap-outline-toggle={outlineOpen ? "on" : "off"}
+          aria-expanded={outlineOpen}
+          aria-controls="chat-minimap-outline"
+          title={t("chatMinimap.openOutline")}
+          aria-label={t("chatMinimap.openOutline")}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleOutline();
+          }}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 6h11M9 12h11M9 18h11" />
+            <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none" />
+            <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none" />
+            <circle cx="4" cy="18" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
         </div>
       )}
     </div>

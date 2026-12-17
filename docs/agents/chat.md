@@ -57,6 +57,11 @@ history pages above it, the notices under a turn, and the composer that sends.
   layout effects, before paint.
 - The minimap numbers turns from the branch's first, not the loaded page's; a
   loaded turn keeps its number as older pages land.
+- The history rail navigates by click and drag and never floats a panel on
+  hover. Its turn outline opens from the rail's top toggle, replaces the rail
+  inline as a real flex column (so opening it shrinks the chat instead of
+  covering it), is remembered per browser (`lib/minimap-outline.ts`), and stays
+  open until its close button or Esc; it keeps the active turn in view.
 - The scroll position is saved per session and restored when it is opened again
   (`lib/chat-scroll-position.ts`). Loading history does not move the reader.
 - A tool call with no result while the message streams is drawn as running: a

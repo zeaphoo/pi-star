@@ -1,11 +1,11 @@
 /**
- * Per-browser choice of the minimap's lock toggle: while locked, hovering the
- * minimap does not open the turn preview. ChatWindow remounts per session, so
- * the choice lives here rather than in component state. Best-effort
- * localStorage: privacy mode or quota errors fall back to unlocked.
+ * Per-browser choice for the history rail's outline panel. Unlike the old
+ * hover preview, the panel is opened explicitly from the rail's toggle and
+ * stays open until closed; the choice survives chat remounts in localStorage.
+ * Best-effort: privacy mode or quota errors fall back to closed.
  */
 
-const STORAGE_KEY = "pi-star:minimap-preview-locked";
+const STORAGE_KEY = "pi-star:minimap-outline-open";
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -21,7 +21,7 @@ function getBrowserStorage(): StorageLike | null {
   }
 }
 
-export function loadMinimapPreviewLocked(storage: StorageLike | null = getBrowserStorage()): boolean {
+export function loadMinimapOutlineOpen(storage: StorageLike | null = getBrowserStorage()): boolean {
   if (!storage) return false;
   try {
     return storage.getItem(STORAGE_KEY) === "true";
@@ -30,13 +30,13 @@ export function loadMinimapPreviewLocked(storage: StorageLike | null = getBrowse
   }
 }
 
-export function saveMinimapPreviewLocked(
-  locked: boolean,
+export function saveMinimapOutlineOpen(
+  open: boolean,
   storage: StorageLike | null = getBrowserStorage(),
 ): void {
   if (!storage) return;
   try {
-    storage.setItem(STORAGE_KEY, String(locked));
+    storage.setItem(STORAGE_KEY, String(open));
   } catch {
     // Persistence is best-effort.
   }
