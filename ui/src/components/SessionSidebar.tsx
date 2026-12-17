@@ -74,6 +74,7 @@ import {
 import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { noteRunningPoll } from "@/lib/page-debug";
+import { subscribe as subscribeBus } from "@/lib/stream-bus";
 import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile, useTouchRows } from "@/hooks/useIsMobile";
@@ -226,12 +227,37 @@ type ArchiveDeleteScope = "all" | "old";
 const UNREAD_SESSIONS_STORAGE_KEY = "pi-star:unread-session-ids";
 const LAST_CUSTOM_CWD_STORAGE_KEY = "pi-star:last-custom-cwd";
 const RUNNING_SESSIONS_POLL_MS = 2500;
+const SESSION_LIST_RELOAD_THROTTLE_MS = 2500;
 const SESSION_DETAILS_HYDRATION_DELAY_MS = 750;
 /** "Archive sessions older than 7 days" in a project's menu. */
 const ARCHIVE_OLDER_THAN_MS = 7 * 24 * 60 * 60 * 1000;
 /** The archive bar's "Delete archived over 30 days ago", by archive time. */
 const ARCHIVED_DELETE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const TOAST_TITLE_MAX = 28;
+
+interface SessionsStatusSnapshot {
+  sessionListVersion: number;
+  runningSessionIds: string[];
+  awaitingInputSessionIds: string[];
+  completionNotificationSuppressedSessionIds?: string[];
+  subagentsActiveSessionIds?: string[];
+  sessionUiStateRevision?: number | null;
+  /** Rows changed since the previous scan, merged without a full list fetch. */
+  updatedSessions?: SessionInfo[];
+  removedSessionIds?: string[];
+  /** The list version the delta applies to; a resync snapshot has none. */
+  sessionListDeltaFrom?: number | null;
+  /** A full/resync snapshot: its list version is authoritative. */
+  sessionListSnapshot?: boolean;
+}
+
+function isSessionsStatusSnapshot(data: unknown): data is SessionsStatusSnapshot {
+  if (!data || typeof data !== "object") return false;
+  const snapshot = data as Partial<SessionsStatusSnapshot>;
+  return typeof snapshot.sessionListVersion === "number"
+    && Array.isArray(snapshot.runningSessionIds)
+    && Array.isArray(snapshot.awaitingInputSessionIds);
+}
 
 const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
   pin: "sidebar.pin",
@@ -321,6 +347,40 @@ export function sameIdsOr(previous: Set<string>, ids: readonly string[]): Set<st
   return previous;
 }
 
+/** Merge pushed row deltas into the loaded catalog without refetching it. */
+export function mergeSessionDelta(
+  previous: readonly SessionInfo[],
+  updatedSessions: readonly SessionInfo[],
+  removedSessionIds: readonly string[],
+): SessionInfo[] {
+  if (updatedSessions.length === 0 && removedSessionIds.length === 0) return previous as SessionInfo[];
+  const removed = new Set(removedSessionIds);
+  const updates = new Map(updatedSessions.map((session) => [session.id, session]));
+  let changed = false;
+  const next: SessionInfo[] = [];
+  for (const session of previous) {
+    if (removed.has(session.id)) {
+      changed = true;
+      continue;
+    }
+    const update = updates.get(session.id);
+    if (update) {
+      changed = true;
+      updates.delete(session.id);
+      next.push(update);
+    } else {
+      next.push(session);
+    }
+  }
+  for (const session of updates.values()) {
+    changed = true;
+    next.push(session);
+  }
+  if (!changed) return previous as SessionInfo[];
+  next.sort((a, b) => (a.modified === b.modified ? 0 : a.modified < b.modified ? 1 : -1));
+  return next;
+}
+
 /** Temporary id for a session that does not exist yet: pi is spawned lazily
  *  when the user sends the first message, so no backend call is needed. */
 function createTempSessionId(): string {
@@ -406,6 +466,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   // decide whether the list needs reloading, and no render reads it.
   const sessionListVersionRef = useRef<number | null>(null);
   const sessionLoadIdRef = useRef(0);
+  const sessionLoadCountRef = useRef(0);
+  const sessionReloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionReloadAtRef = useRef(0);
+  const requestSessionListReloadRef = useRef<() => void>(() => {});
+  const sessionsDeltaPendingRef = useRef(false);
   const [loading, setLoading] = useState(true);
   // The first paint lists summary rows (their time is the file's mtime); the
   // project order is first saved from the full details.
@@ -426,14 +491,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set());
   // Sessions whose subagents can still report back with a run there: not done yet (#1434).
   const [subagentsActiveSessionIds, setSubagentsActiveSessionIds] = useState<Set<string>>(() => new Set());
+  const [sessionsPushLive, setSessionsPushLive] = useState(false);
   const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(() => loadUnreadSessionIds());
   const previousRunningSessionIdsRef = useRef<Set<string>>(new Set());
   const previousActiveSessionIdsRef = useRef<Set<string>>(new Set());
   const currentSuppressedCompletionSessionIdsRef = useRef<Set<string>>(new Set());
   const previousSuppressedCompletionSessionIdsRef = useRef<Set<string>>(new Set());
-  // Once polling has delivered a snapshot it is the source of truth for
-  // running state; late /api/sessions responses must not overwrite it.
-  const runningPollAuthoritativeRef = useRef(false);
+  // Once a pushed or fallback-polled snapshot arrived it is the source of truth
+  // for running state; late /api/sessions responses must not overwrite it.
+  const runningStatusAuthoritativeRef = useRef(false);
   const detailsHydrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionsPanelRef = useRef<HTMLDivElement>(null);
   // Project groups: explicit expand/collapse choices (saved), the groups kept
@@ -546,6 +612,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
 
   const loadSessions = useCallback(async (showLoading = false, summary = false) => {
     const loadId = ++sessionLoadIdRef.current;
+    sessionLoadCountRef.current += 1;
     try {
       if (showLoading) setLoading(true);
       const res = await fetch(sessionListUrl(summary), {
@@ -558,19 +625,25 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         runningSessionIds?: string[];
         awaitingInputSessionIds?: string[];
         completionNotificationSuppressedSessionIds?: string[];
+        subagentsActiveSessionIds?: string[];
       };
       if (loadId !== sessionLoadIdRef.current) return;
       sessionListVersionRef.current = data.sessionListVersion;
       setAllSessions(data.sessions);
+      if (sessionsDeltaPendingRef.current) {
+        sessionsDeltaPendingRef.current = false;
+        requestSessionListReloadRef.current();
+      }
       if (!summary) setSessionDetailsLoaded(true);
       // Treat the fetched running set as an initial fallback only. Once the
       // lightweight poll is live, a slow session-list fetch cannot overwrite it.
-      if (!runningPollAuthoritativeRef.current) {
+      if (!runningStatusAuthoritativeRef.current) {
         currentSuppressedCompletionSessionIdsRef.current = new Set(
           data.completionNotificationSuppressedSessionIds ?? [],
         );
         setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
         setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
+        setSubagentsActiveSessionIds((previous) => sameIdsOr(previous, data.subagentsActiveSessionIds ?? []));
       }
       // Drop markers for deleted sessions and for hidden family members
       // (subagents, side chats), whose completion is intentionally silent
@@ -589,9 +662,98 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     } catch (e) {
       if (loadId === sessionLoadIdRef.current) setError(String(e));
     } finally {
+      sessionLoadCountRef.current -= 1;
       if (loadId === sessionLoadIdRef.current) setLoading(false);
     }
   }, []);
+
+  // A list-version change can arrive from both the running poll and the push
+  // channel, and an active transcript grows on every turn. Coalesce those into
+  // one background reload, never overlapping an in-flight list read: starting
+  // a new load cancels the previous one by id, so a fast series of changes
+  // would leave the sidebar on "Loading..." forever.
+  const requestSessionListReload = useCallback(() => {
+    if (sessionListVersionRef.current === null || sessionReloadTimerRef.current !== null) return;
+    const attempt = () => {
+      sessionReloadTimerRef.current = null;
+      if (sessionLoadCountRef.current > 0) {
+        sessionReloadTimerRef.current = setTimeout(attempt, 250);
+        return;
+      }
+      sessionReloadAtRef.current = Date.now();
+      void loadSessions();
+    };
+    const wait = Math.max(0, SESSION_LIST_RELOAD_THROTTLE_MS - (Date.now() - sessionReloadAtRef.current));
+    sessionReloadTimerRef.current = setTimeout(attempt, wait);
+  }, [loadSessions]);
+  requestSessionListReloadRef.current = requestSessionListReload;
+
+  useEffect(() => () => {
+    if (sessionReloadTimerRef.current !== null) {
+      clearTimeout(sessionReloadTimerRef.current);
+      sessionReloadTimerRef.current = null;
+    }
+  }, []);
+
+  // One snapshot shape feeds both the push channel and the HTTP fallback.
+  const applySessionsStatus = useCallback((
+    snapshot: SessionsStatusSnapshot,
+    options: { polled?: boolean } = {},
+  ) => {
+    runningStatusAuthoritativeRef.current = true;
+    currentSuppressedCompletionSessionIdsRef.current = new Set(
+      snapshot.completionNotificationSuppressedSessionIds ?? [],
+    );
+    setRunningSessionIds((previous) => sameIdsOr(previous, snapshot.runningSessionIds));
+    setAwaitingInputSessionIds((previous) => sameIdsOr(previous, snapshot.awaitingInputSessionIds));
+    setSubagentsActiveSessionIds((previous) => sameIdsOr(previous, snapshot.subagentsActiveSessionIds ?? []));
+    // Pins and archive changed in another window: reload them.
+    noteUiRevision(snapshot.sessionUiStateRevision);
+
+    const updatedSessions = snapshot.updatedSessions ?? [];
+    const removedSessionIds = snapshot.removedSessionIds ?? [];
+    const hasDelta = updatedSessions.length > 0 || removedSessionIds.length > 0;
+    if (hasDelta) {
+      if (sessionListVersionRef.current === null) {
+        // The catalog is still loading; refetch once it settles so the delta
+        // is not merged into a partial/empty list.
+        sessionsDeltaPendingRef.current = true;
+        return;
+      }
+      // A running transcript changes one row at a time: merge the pushed rows
+      // instead of polling /api/sessions?details=1 to fetch the whole catalog.
+      if (sessionReloadTimerRef.current !== null) {
+        clearTimeout(sessionReloadTimerRef.current);
+        sessionReloadTimerRef.current = null;
+      }
+      sessionListVersionRef.current = snapshot.sessionListVersion;
+      setAllSessions((previous) => mergeSessionDelta(previous, updatedSessions, removedSessionIds));
+      if (removedSessionIds.length > 0) {
+        const removed = new Set(removedSessionIds);
+        setUnreadSessionIds((previous) => {
+          if (previous.size === 0) return previous;
+          let changed = false;
+          const next = new Set<string>();
+          for (const id of previous) {
+            if (removed.has(id)) changed = true;
+            else next.add(id);
+          }
+          return changed ? next : previous;
+        });
+      }
+      return;
+    }
+    // Version-only status pushes deliberately carry the last advertised list
+    // version; only a polled response or an explicit full/resync snapshot can
+    // ask for a catalog reload.
+    if (
+      (options.polled || snapshot.sessionListSnapshot)
+      && snapshot.sessionListVersion !== sessionListVersionRef.current
+    ) {
+      // Reuse the invalidated cache; forcing a scan would change the version again.
+      requestSessionListReload();
+    }
+  }, [noteUiRevision, requestSessionListReload]);
 
   const initialLoadDone = useRef(false);
   useEffect(() => {
@@ -648,7 +810,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  // HTTP fallback only: while the push subscription is live, every tab relies
+  // on `sessions:status`. The endpoint remains for legacy/offline transports and
+  // while the socket is reconnecting.
   useEffect(() => {
+    if (sessionsPushLive) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let controller: AbortController | null = null;
@@ -693,19 +859,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         };
         answeredAt = Date.now();
         if (stopped || controller !== current) return;
-        runningPollAuthoritativeRef.current = true;
-        currentSuppressedCompletionSessionIdsRef.current = new Set(
-          data.completionNotificationSuppressedSessionIds ?? [],
-        );
-        setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
-        setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
-        setSubagentsActiveSessionIds((previous) => sameIdsOr(previous, data.subagentsActiveSessionIds ?? []));
-        // Pins and archive changed in another window: reload them.
-        noteUiRevision(data.sessionUiStateRevision);
-        if (data.sessionListVersion !== sessionListVersionRef.current) {
-          // Reuse the invalidated cache; forcing a scan would change the version again.
-          await loadSessions();
-        }
+        applySessionsStatus(data as SessionsStatusSnapshot, { polled: true });
       } catch {
         // Keep the last known state; the next visible-tab poll retries.
         outcome = current.signal.aborted ? "aborted" : "error";
@@ -727,7 +881,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       controller = null;
     };
 
-    void poll();
+    // The initial /api/sessions load covers state while push is connecting;
+    // only poll at once when we already had a live status that just dropped.
+    if (runningStatusAuthoritativeRef.current) void poll();
+    else schedule();
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       stopped = true;
@@ -735,7 +892,25 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [loadSessions, noteUiRevision]);
+  }, [sessionsPushLive, applySessionsStatus]);
+
+  // The server pushes the cross-session snapshot on `sessions:status`. Keep
+  // the HTTP effect above as a fallback for legacy transports and dropped
+  // connections; a push that repeats the same ids never rebuilds a row.
+  useEffect(() => {
+    const unsubscribe = subscribeBus("sessions:status", (data) => {
+      if (!isSessionsStatusSnapshot(data)) return;
+      applySessionsStatus(data);
+    }, {
+      onOpen: () => setSessionsPushLive(true),
+      onClose: () => setSessionsPushLive(false),
+      onError: () => {
+        // Without a bus (legacy fallback), the HTTP poll remains the source.
+        setSessionsPushLive(false);
+      },
+    });
+    return unsubscribe;
+  }, [applySessionsStatus]);
 
   useEffect(() => {
     onRunningSessionIdsChange?.(runningSessionIds);

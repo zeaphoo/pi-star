@@ -253,6 +253,41 @@ impl AppState {
         }
     }
 
+    /// The cross-session state the sidebar needs: what is running or waiting
+    /// for input, which subagent families still have live children, and the
+    /// list/UI revisions. Shared by `GET /api/agent/running` and the
+    /// `sessions:status` stream channel so its push snapshot has one shape.
+    pub fn running_snapshot(&self) -> serde_json::Value {
+        use serde_json::json;
+        let mut running = self.agents.running_ids();
+        let mut awaiting = self.agents.awaiting_input_ids();
+        running.extend(self.pi_rpc.running_ids());
+        awaiting.extend(self.pi_rpc.awaiting_input_ids());
+        let mut subagents_active: Vec<String> = Vec::new();
+        let mut running_set: std::collections::HashSet<String> = running.iter().cloned().collect();
+        if let Some(controller) = self.agents.subagent_controller() {
+            for id in controller.live_ids() {
+                if running_set.insert(id.clone()) {
+                    running.push(id.clone());
+                }
+                if let Some(info) = controller.get(&id)
+                    && !info.parent_session_id.is_empty()
+                    && !subagents_active.contains(&info.parent_session_id)
+                {
+                    subagents_active.push(info.parent_session_id);
+                }
+            }
+        }
+        json!({
+            "sessionListVersion": self.session_index.version(),
+            "runningSessionIds": running,
+            "awaitingInputSessionIds": awaiting,
+            "completionNotificationSuppressedSessionIds": [],
+            "subagentsActiveSessionIds": subagents_active,
+            "sessionUiStateRevision": self.ui_state.revision(),
+        })
+    }
+
     /// Whether either registry has work under way for this session.
     pub fn session_running(&self, id: &str) -> bool {
         self.agents

@@ -164,6 +164,7 @@ impl HubConfig {
             ChannelKind::Agent => (512 * 1024, self.agent_max),
             ChannelKind::File => (64 * 1024, self.file_max),
             ChannelKind::Auth => (64 * 1024, self.auth_max),
+            ChannelKind::Sessions => (16 * 1024, 64 * 1024),
         }
     }
 }
@@ -320,6 +321,7 @@ impl Channel {
             ChannelKind::Agent => Resume::Seq,
             ChannelKind::File => Resume::Version,
             ChannelKind::Auth => Resume::All,
+            ChannelKind::Sessions => Resume::Seq,
         };
         Arc::new(Self {
             key,
@@ -408,7 +410,7 @@ impl Channel {
         }
         if sub.tx.try_send((seq, frame.to_string())).is_err() {
             match self.kind {
-                ChannelKind::Terminal | ChannelKind::File => {
+                ChannelKind::Terminal | ChannelKind::File | ChannelKind::Sessions => {
                     sub.pending_gap = Some((seq, seq));
                 }
                 ChannelKind::Agent | ChannelKind::Auth => {
@@ -730,6 +732,9 @@ impl Hub {
                 ChannelKind::Terminal => counts.terminal += subscribers,
                 ChannelKind::File => counts.file += subscribers,
                 ChannelKind::Auth => counts.auth += subscribers,
+                // The sessions status channel is a page-wide subscription, not
+                // one of the Debug panel's per-session stream kinds.
+                ChannelKind::Sessions => {}
             }
         }
         counts
@@ -923,7 +928,7 @@ impl Hub {
                 }
                 if conn_tx.try_send(Outbound::Text(frame)).is_err() {
                     match kind {
-                        ChannelKind::Terminal | ChannelKind::File => {
+                        ChannelKind::Terminal | ChannelKind::File | ChannelKind::Sessions => {
                             pending_gap = Some(match pending_gap {
                                 Some((from, _)) => (from, seq),
                                 None => (seq, seq),

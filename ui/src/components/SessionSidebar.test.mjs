@@ -9,7 +9,7 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { SessionSidebar, sameIdsOr } = await jiti.import("./SessionSidebar.tsx");
+const { SessionSidebar, mergeSessionDelta, sameIdsOr } = await jiti.import("./SessionSidebar.tsx");
 const { buildSessionTree, getRowOffsets, getVisibleRowIndices } = await jiti.import("@/lib/session-tree.ts");
 const { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH } = await jiti.import("@/lib/panel-layout.ts");
 
@@ -139,6 +139,40 @@ test("only Shift skips the session deletion confirmation", () => {
     callbackBody("requestDelete"),
     /if \(shiftKey\) \{\s*void performDelete\(family\);\s*\} else \{[\s\S]*?setConfirmDeleteRootId\(family\.root\.id\);/,
   );
+});
+
+test("the sidebar follows pushed session status and polls only as a fallback", () => {
+  assert.match(source, /const \[sessionsPushLive, setSessionsPushLive\] = useState\(false\)/);
+  assert.match(source, /if \(sessionsPushLive\) return;/);
+  assert.match(source, /subscribeBus\("sessions:status"/);
+  assert.match(source, /onOpen: \(\) => setSessionsPushLive\(true\)/);
+  assert.match(source, /onClose: \(\) => setSessionsPushLive\(false\)/);
+  assert.match(source, /onError: \(\) => \{[\s\S]*?setSessionsPushLive\(false\);/);
+  assert.match(source, /isSessionsStatusSnapshot\(data\)/);
+  // Both push and fallback apply one shared snapshot handler.
+  assert.match(source, /const applySessionsStatus = useCallback/);
+  assert.match(source, /applySessionsStatus\(data as SessionsStatusSnapshot, \{ polled: true \}\)/);
+  assert.match(source, /applySessionsStatus\(data\)/);
+  // Changed session rows arrive as a delta and merge without a full reload;
+  // only a polled response or an explicit full/resync snapshot checks the version.
+  assert.match(source, /if \(hasDelta\)/);
+  assert.match(source, /mergeSessionDelta\(previous, updatedSessions, removedSessionIds\)/);
+  assert.match(source, /options\.polled \|\| snapshot\.sessionListSnapshot/);
+  assert.match(source, /sessionListVersionRef\.current = snapshot\.sessionListVersion/);
+});
+
+test("pushed session row deltas merge into the loaded catalog without a refetch", () => {
+  const a = session("a", { modified: BASE });
+  const b = session("b", { modified: BASE - 1_000 });
+  const nextA = { ...a, messageCount: 12, modified: new Date(BASE + 1_000).toISOString() };
+  const merged = mergeSessionDelta([a, b], [nextA], []);
+  assert.deepEqual(merged.map((row) => row.id), ["a", "b"]);
+  assert.equal(merged[0].messageCount, 12);
+
+  const added = session("c", { modified: new Date(BASE + 2_000).toISOString() });
+  const withNew = mergeSessionDelta(merged, [added], ["b"]);
+  assert.deepEqual(withNew.map((row) => row.id), ["c", "a"]);
+  assert.equal(mergeSessionDelta(withNew, [], []), withNew);
 });
 
 test("the running poll keeps the same Set while the running ids stay the same", () => {

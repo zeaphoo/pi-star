@@ -101,3 +101,22 @@ test("a lost socket rejects requests that were waiting without a deadline", asyn
   __injectBusMessageForTests({ type: "status", state: "closed" });
   await assert.rejects(pending, /connection closed/);
 });
+
+test("sessions status subscriptions hear connection close and resume by sequence", () => {
+  const { sent, frame } = connectedBus();
+  const seen = [];
+  const off = subscribe("sessions:status", (data) => seen.push(data.type), {
+    onOpen: () => seen.push("open"),
+    onClose: () => seen.push("close"),
+  });
+  frame({ op: "ev", channel: "sessions:status", seq: 4, data: { type: "resync", reason: "gap" } });
+  frame({ op: "ack", channel: "sessions:status" });
+  __injectBusMessageForTests({ type: "status", state: "closed" });
+  __injectBusMessageForTests({ type: "status", state: "open" });
+  frame({ op: "ack", channel: "sessions:status" });
+  assert.deepEqual(seen, ["resync", "open", "close", "open"]);
+
+  off();
+  subscribe("sessions:status", () => {});
+  assert.equal(sent.filter((message) => message.type === "sub").at(-1).cursor, 4);
+});

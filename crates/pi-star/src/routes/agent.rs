@@ -578,35 +578,7 @@ fn subagents_active_for(state: &AppState, parent_id: &str) -> bool {
 }
 
 pub async fn running(State(state): State<Arc<AppState>>) -> Response {
-    let mut running = state.agents.running_ids();
-    let mut awaiting = state.agents.awaiting_input_ids();
-    running.extend(state.pi_rpc.running_ids());
-    awaiting.extend(state.pi_rpc.awaiting_input_ids());
-    // QuickPI subagents run as ordinary sessions, but their parent's row shows a
-    // family "working" spinner only while one of them is live.
-    let mut subagents_active: Vec<String> = Vec::new();
-    let mut running_set: std::collections::HashSet<String> = running.iter().cloned().collect();
-    if let Some(controller) = state.agents.subagent_controller() {
-        for id in controller.live_ids() {
-            if running_set.insert(id.clone()) {
-                running.push(id.clone());
-            }
-            if let Some(info) = controller.get(&id)
-                && !info.parent_session_id.is_empty()
-                && !subagents_active.contains(&info.parent_session_id)
-            {
-                subagents_active.push(info.parent_session_id);
-            }
-        }
-    }
-    no_store(json!({
-        "sessionListVersion": state.session_index.version(),
-        "runningSessionIds": running,
-        "awaitingInputSessionIds": awaiting,
-        "completionNotificationSuppressedSessionIds": [],
-        "subagentsActiveSessionIds": subagents_active,
-        "sessionUiStateRevision": state.ui_state.revision(),
-    }))
+    no_store(state.running_snapshot())
 }
 
 pub async fn lease(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<String>) -> Response {

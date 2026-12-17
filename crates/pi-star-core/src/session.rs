@@ -30,7 +30,7 @@ pub struct SessionHeader {
     pub parent_session: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
     pub path: String,
@@ -124,7 +124,7 @@ pub fn is_tool_selection_type(custom_type: Option<&str>) -> bool {
     )
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 // `rename_all` renames the variants; `rename_all_fields` is what makes the
 // variants' fields camelCase on the wire, which is the shape the UI reads
 // (`relation.parentSessionId`). Without it a subagent relation reaches the

@@ -26,12 +26,15 @@ export interface SubscriptionOptions {
   cursor?: BusCursor;
   /** The server accepted the subscription (it is now live). */
   onOpen?: () => void;
+  /** The shared connection dropped after it had been open. */
+  onClose?: () => void;
   onError?: (error: { code: string; message: string }) => void;
 }
 
 interface Entry {
   handler: BusHandler;
   onOpen?: () => void;
+  onClose?: () => void;
   onError?: (error: { code: string; message: string }) => void;
 }
 
@@ -233,8 +236,20 @@ function onLinkMessage(message: unknown): void {
     const next = String(data.state ?? "closed") as RelayStatus;
     const wasOpen = status === "open";
     status = next;
-    if (next === "open") resubscribeAll();
-    else if (wasOpen) rejectPendingRequests("The stream bus connection closed");
+    if (next === "open") {
+      resubscribeAll();
+    } else if (wasOpen) {
+      rejectPendingRequests("The stream bus connection closed");
+      for (const entries of channels.values()) {
+        for (const entry of entries) {
+          try {
+            entry.onClose?.();
+          } catch (error) {
+            console.error("stream bus close handler failed", error);
+          }
+        }
+      }
+    }
     return;
   }
   if (data.type !== "frame") return;
@@ -296,7 +311,7 @@ function handleFrame(frame: Record<string, unknown>): void {
 }
 
 function nextCursor(channel: string, data: unknown, seq: number): BusCursor {
-  if (channel.startsWith("agent:")) return seq;
+  if (channel.startsWith("agent:") || channel.startsWith("sessions:")) return seq;
   const payload = data as Record<string, unknown> | null;
   if (channel.startsWith("terminal:")) {
     return typeof payload?.offset === "number" ? payload.offset : cursors.get(channel) ?? null;
@@ -323,7 +338,12 @@ export function subscribe(channel: string, handler: BusHandler, options: Subscri
     entries = new Set();
     channels.set(channel, entries);
   }
-  const entry: Entry = { handler, onOpen: options.onOpen, onError: options.onError };
+  const entry: Entry = {
+    handler,
+    onOpen: options.onOpen,
+    onClose: options.onClose,
+    onError: options.onError,
+  };
   entries.add(entry);
   if (entries.size === 1) {
     if (options.cursor !== undefined && options.cursor !== null) cursors.set(channel, options.cursor);

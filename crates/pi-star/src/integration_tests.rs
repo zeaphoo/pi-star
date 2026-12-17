@@ -5306,6 +5306,130 @@ async fn stream_bus_carries_file_watch_events_over_one_websocket() {
     assert_eq!(debug["hub"]["subscribers"], 1);
 }
 
+#[tokio::test]
+async fn sessions_status_pushes_sessions_created_outside_the_server() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let fixture = write_fixture();
+    let state = crate::state::AppState::new_with_password(
+        Some(fixture.agent_dir.clone()),
+        Some(fixture.ui_dir.clone()),
+        "127.0.0.1",
+        None,
+    )
+    .await
+    .unwrap();
+    // Warm the detailed index so the only version bump left is the external
+    // session created below.
+    state.session_index.scan(&state.config, false);
+    let baseline = state.session_index.version();
+    let app = axum::Router::new()
+        .route(
+            "/api/stream",
+            axum::routing::get(crate::stream::ws::handler),
+        )
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let (mut socket, _) =
+        tokio_tungstenite::connect_async(format!("ws://{addr}/api/stream?holder=sessions-page"))
+            .await
+            .unwrap();
+
+    async fn next_json<S>(socket: &mut S) -> Value
+    where
+        S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
+            + Unpin,
+    {
+        loop {
+            let message = tokio::time::timeout(std::time::Duration::from_secs(8), socket.next())
+                .await
+                .expect("a frame before the timeout")
+                .expect("a frame")
+                .expect("no websocket error");
+            match message {
+                Message::Text(text) => return serde_json::from_str(&text).unwrap(),
+                Message::Ping(_) | Message::Pong(_) => continue,
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        }
+    }
+
+    let ready = next_json(&mut socket).await;
+    assert_eq!(ready["op"], "ready");
+
+    socket
+        .send(Message::Text(
+            json!({"op": "sub", "id": 1, "channel": "sessions:status"})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+
+    let mut saw_initial = false;
+    for _ in 0..8 {
+        let frame = next_json(&mut socket).await;
+        if frame["op"] == "ev" && frame["channel"] == "sessions:status" {
+            assert_eq!(frame["data"]["sessionListVersion"], baseline);
+            saw_initial = true;
+            break;
+        }
+    }
+    assert!(
+        saw_initial,
+        "the initial sessions snapshot reached the socket"
+    );
+    // Let the source take its baseline scan before a new file appears, so the
+    // next scan can publish a delta rather than the initial snapshot change.
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+
+    // Another pi process writes a new session file; no browser asks for it.
+    let sessions_dir = fixture
+        .agent_dir
+        .join("sessions")
+        .join(pi_star_core::config::encode_cwd(&fixture.cwd));
+    let header = json!({
+        "type": "session",
+        "version": 3,
+        "id": "external-session",
+        "timestamp": "2026-01-02T00:00:00.000Z",
+        "cwd": fixture.cwd.to_string_lossy(),
+    });
+    std::fs::write(
+        sessions_dir.join("2026-01-02T00-00-00.000Z_external-session.jsonl"),
+        format!("{header}\n"),
+    )
+    .unwrap();
+
+    let mut discovered = None;
+    for _ in 0..12 {
+        let frame = next_json(&mut socket).await;
+        if frame["op"] == "ev" && frame["channel"] == "sessions:status" {
+            let version = frame["data"]["sessionListVersion"].as_u64().unwrap();
+            if version > baseline {
+                discovered = Some(frame);
+                break;
+            }
+        }
+    }
+    let frame = discovered
+        .expect("the backend scan discovered the external session and pushed the new version");
+    assert_eq!(frame["data"]["sessionListDeltaFrom"], baseline);
+    let updated = frame["data"]["updatedSessions"].as_array().unwrap();
+    assert!(
+        updated
+            .iter()
+            .any(|session| session["id"] == "external-session"),
+        "the pushed delta carries the new row so the sidebar need not refetch"
+    );
+}
+
 /// The QuickPI subagent path end to end: the model calls `subagent`, a real
 /// child session runs on the fake provider, its status and result are written,
 /// and the background report reaches the parent.

@@ -8,8 +8,17 @@ history pages above it, the notices under a turn, and the composer that sends.
 - One WebSocket per browser profile (a SharedWorker; a leader tab with Web Locks
   plus BroadcastChannel where a worker is unavailable; the old per-feature SSE
   endpoints only as a last resort). Components subscribe to a channel:
-  `agent:<sid>`, `terminal:<id>`, `file:<path>`, `auth:<provider>` — and never see
-  a socket (`lib/stream-bus.ts`).
+  `agent:<sid>`, `terminal:<id>`, `file:<path>`, `auth:<provider>`,
+  `sessions:status` — and never see a socket (`lib/stream-bus.ts`). The
+  `sessions:status` channel pushes the sidebar's cross-session snapshot when it
+  changes. The server polls the session index in the background (sessions can
+  be created by other pi tools) and checks its in-memory run state, publishing
+  only changes; changed session rows ride as a delta (`updatedSessions` /
+  `removedSessionIds`) so a running transcript does not make every tab refetch
+  `/api/sessions?details=1`. Browsers use push as the normal path, fall back
+  to `GET /api/agent/running` only while the stream bus is unavailable or
+  reconnecting, and reload the catalog only for a version jump without a
+  matching delta.
 - The agent channel carries a `seq`; the bus remembers the last one so a
   re-subscription resumes rather than repeats. Commands go back over the same
   connection (`sendCommand`), which is why an agent command and its answer cannot

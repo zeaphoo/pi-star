@@ -202,7 +202,7 @@ export function createRelay(transport: RelayTransport, options: RelayOptions) {
       if (typeof data.offset === "number") entry.cursor = data.offset;
     } else if (channel.startsWith("file:")) {
       if (typeof data.size === "number") entry.cursor = `${data.size}:${String(data.mtime ?? "")}`;
-    } else if (channel.startsWith("agent:")) {
+    } else if (channel.startsWith("agent:") || channel.startsWith("sessions:")) {
       entry.cursor = seq;
     }
   }

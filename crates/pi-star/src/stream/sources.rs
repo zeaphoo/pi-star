@@ -1,10 +1,12 @@
 //! Channel sources: what a channel name subscribes to, and how its events are
 //! produced. A source also builds the snapshot a fresh subscriber starts from.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -12,6 +14,7 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
 use pi_star_core::agent::backend::BackendKind;
+use pi_star_core::session::SessionInfo;
 use pi_star_core::terminal::{TerminalEvent, TerminalManager, TerminalSubscription};
 
 use crate::routes::{agent, auth, blocking};
@@ -25,6 +28,7 @@ pub enum ChannelKind {
     Terminal,
     File,
     Auth,
+    Sessions,
 }
 
 impl ChannelKind {
@@ -34,6 +38,7 @@ impl ChannelKind {
             Self::Terminal => "terminal",
             Self::File => "file",
             Self::Auth => "auth",
+            Self::Sessions => "sessions",
         }
     }
 }
@@ -66,7 +71,158 @@ pub async fn open(state: &Arc<AppState>, key: &str) -> Result<Arc<dyn Source>, S
         "terminal" => terminal_source(state, rest),
         "file" => file_source(state, rest),
         "auth" => auth_source(state, rest).await,
+        "sessions" => sessions_status_source(state, rest),
         _ => Err(SubError::UnknownChannel),
+    }
+}
+
+// ── Sessions status ──
+
+/// How often the shared server-side snapshot is compared for a change. Only
+/// changes are published, and the next change is what a subscriber receives.
+const SESSIONS_STATUS_CHECK: Duration = Duration::from_millis(500);
+/// Sessions can be created by pi tools outside this server. Scan the index on
+/// the blocking pool so those entries are discovered without any browser
+/// polling; in-memory run state is picked up by the faster snapshot check.
+const SESSIONS_DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The sidebar's cross-session state, pushed through the bus instead of
+/// asking every visible page to poll `GET /api/agent/running`. The server
+/// compares its cheap in-memory snapshot and publishes only when it differs.
+struct SessionsStatusSource {
+    latest: Mutex<Arc<str>>,
+    /// The list version clients have been told about. Route scans also bump
+    /// the index version; publishing those bumps without their row delta
+    /// would make every tab refetch the whole catalog in a loop.
+    advertised_version: AtomicU64,
+    state: std::sync::Weak<AppState>,
+}
+
+impl SessionsStatusSource {
+    fn current_snapshot(&self) -> Arc<str> {
+        let Some(state) = self.state.upgrade() else {
+            return self.latest.lock().clone();
+        };
+        let mut snapshot = state.running_snapshot();
+        let version = snapshot
+            .get("sessionListVersion")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        self.advertised_version.store(version, Ordering::Relaxed);
+        snapshot["sessionListSnapshot"] = json!(true);
+        let payload: Arc<str> = snapshot.to_string().into();
+        *self.latest.lock() = payload.clone();
+        payload
+    }
+}
+
+fn sessions_status_source(state: &Arc<AppState>, rest: &str) -> Result<Arc<dyn Source>, SubError> {
+    if rest != "status" {
+        return Err(SubError::UnknownChannel);
+    }
+    let snapshot = state.running_snapshot();
+    let version = snapshot
+        .get("sessionListVersion")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Ok(Arc::new(SessionsStatusSource {
+        latest: Mutex::new(snapshot.to_string().into()),
+        advertised_version: AtomicU64::new(version),
+        state: Arc::downgrade(state),
+    }))
+}
+
+impl Source for SessionsStatusSource {
+    fn kind(&self) -> ChannelKind {
+        ChannelKind::Sessions
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        vec![(self.current_snapshot(), Cursor::Num(0))]
+    }
+
+    fn start(self: Arc<Self>, hub: Arc<Hub>, key: String) -> SourceFuture {
+        Box::pin(async move {
+            let Some(initial_state) = self.state.upgrade() else {
+                return;
+            };
+            let mut advertised_version = self.advertised_version.load(Ordering::Relaxed);
+            let mut last_base = initial_state.running_snapshot();
+            if let Some(object) = last_base.as_object_mut() {
+                object.insert("sessionListVersion".into(), json!(advertised_version));
+            }
+            let mut known_sessions: Option<HashMap<String, SessionInfo>> = None;
+            let mut ticker = tokio::time::interval(SESSIONS_STATUS_CHECK);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            ticker.tick().await;
+            let mut next_discovery = tokio::time::Instant::now();
+            loop {
+                ticker.tick().await;
+                let Some(state) = self.state.upgrade() else {
+                    break;
+                };
+                let mut updated_sessions: Vec<SessionInfo> = Vec::new();
+                let mut removed_session_ids: Vec<String> = Vec::new();
+                let mut delta_from: Option<u64> = None;
+                let mut list_snapshot = false;
+                if tokio::time::Instant::now() >= next_discovery {
+                    next_discovery = tokio::time::Instant::now() + SESSIONS_DISCOVERY_INTERVAL;
+                    let config = state.config.clone();
+                    let index = state.session_index.clone();
+                    if let Ok(sessions) =
+                        tokio::task::spawn_blocking(move || index.scan(&config, false)).await
+                    {
+                        let current: HashMap<String, SessionInfo> = sessions
+                            .into_iter()
+                            .map(|session| (session.id.clone(), session))
+                            .collect();
+                        let current_version = state.session_index.version();
+                        if let Some(known) = known_sessions.as_ref() {
+                            for (id, session) in &current {
+                                if known.get(id) != Some(session) {
+                                    updated_sessions.push(session.clone());
+                                }
+                            }
+                            for id in known.keys() {
+                                if !current.contains_key(id) {
+                                    removed_session_ids.push(id.clone());
+                                }
+                            }
+                            if !updated_sessions.is_empty() || !removed_session_ids.is_empty() {
+                                delta_from = Some(advertised_version);
+                                advertised_version = current_version;
+                            }
+                        } else if current_version != advertised_version {
+                            // First scan of a channel: the index changed outside
+                            // the push path (e.g. the initial details load), so
+                            // ask clients to resync the catalog once.
+                            advertised_version = current_version;
+                            list_snapshot = true;
+                        }
+                        known_sessions = Some(current);
+                    }
+                }
+                let mut base = state.running_snapshot();
+                if let Some(object) = base.as_object_mut() {
+                    object.insert("sessionListVersion".into(), json!(advertised_version));
+                }
+                let has_delta = !updated_sessions.is_empty() || !removed_session_ids.is_empty();
+                if base != last_base || has_delta || list_snapshot {
+                    let mut event = base.clone();
+                    if list_snapshot {
+                        event["sessionListSnapshot"] = json!(true);
+                    }
+                    if has_delta {
+                        event["updatedSessions"] = json!(updated_sessions);
+                        event["removedSessionIds"] = json!(removed_session_ids);
+                        event["sessionListDeltaFrom"] = json!(delta_from);
+                    }
+                    *self.latest.lock() = base.to_string().into();
+                    hub.publish(&key, event.to_string().into(), Cursor::Num(0));
+                    last_base = base;
+                }
+            }
+        })
     }
 }
 
@@ -635,6 +791,7 @@ mod tests {
         assert_eq!(ChannelKind::Terminal.as_str(), "terminal");
         assert_eq!(ChannelKind::File.as_str(), "file");
         assert_eq!(ChannelKind::Auth.as_str(), "auth");
+        assert_eq!(ChannelKind::Sessions.as_str(), "sessions");
     }
 
     #[test]
