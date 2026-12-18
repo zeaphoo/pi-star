@@ -113,6 +113,8 @@ fn fixture_args(agent: &std::path::Path, ui: &std::path::Path, port: &str) -> Ve
         port.to_string(),
         "--agent-dir".to_string(),
         agent.display().to_string(),
+        "--data-dir".to_string(),
+        agent.with_file_name("pi-star-data").display().to_string(),
         "--ui-dir".to_string(),
         ui.display().to_string(),
         "--exit-on-stdin-eof".to_string(),

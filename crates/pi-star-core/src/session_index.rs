@@ -37,7 +37,10 @@ pub struct SessionIndex {
 
 impl SessionIndex {
     pub fn new(config: &Config) -> Self {
-        let path = config.agent_dir.join("pi-star-session-index.json");
+        // The old index beside pi's files is a derived cache: drop it and
+        // rebuild under pi-star's own data directory.
+        let _ = std::fs::remove_file(config.legacy_session_index_path());
+        let path = config.session_index_path();
         let entries = load_index(&path);
         Self {
             path,
@@ -300,7 +303,9 @@ mod tests {
         // Once the user message lands, a summary listing must not keep serving it.
         let temp = tempfile::tempdir().unwrap();
         let agent = temp.path().join("agent");
-        let config = Config::new(Some(agent.clone()), None).unwrap();
+        let config =
+            Config::with_data_dir(Some(agent.clone()), Some(temp.path().join("data")), None)
+                .unwrap();
         let cwd = temp.path().join("project");
         std::fs::create_dir_all(&cwd).unwrap();
         let dir = config.sessions_dir.join(crate::config::encode_cwd(&cwd));
@@ -334,7 +339,9 @@ mod tests {
     fn rescans_only_changed_sessions() {
         let temp = tempfile::tempdir().unwrap();
         let agent = temp.path().join("agent");
-        let config = Config::new(Some(agent.clone()), None).unwrap();
+        let config =
+            Config::with_data_dir(Some(agent.clone()), Some(temp.path().join("data")), None)
+                .unwrap();
         let cwd = temp.path().join("project");
         std::fs::create_dir_all(&cwd).unwrap();
         let dir = config.sessions_dir.join(crate::config::encode_cwd(&cwd));
@@ -365,6 +372,6 @@ mod tests {
             index.version() > first_version,
             "a changed file bumps the version"
         );
-        assert!(config.agent_dir.join("pi-star-session-index.json").exists());
+        assert!(config.session_index_path().exists());
     }
 }

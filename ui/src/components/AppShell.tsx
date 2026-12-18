@@ -19,24 +19,18 @@ import { GitWorkspace } from "./GitWorkspace";
 import { TerminalWorkspace } from "./TerminalWorkspace";
 import {
   emptyGitWorkspace,
-  loadGitWorkspaces,
-  saveGitWorkspace,
   type GitWorkspaceState,
 } from "@/lib/git-workspace";
 import {
   emptyTerminalWorkspace,
-  loadTerminalWorkspaces,
-  saveTerminalWorkspace,
   type TerminalWorkspaceState,
 } from "@/lib/terminal-workspace";
 import {
   emptyCodeWorkspace,
-  loadCodeWorkspaces,
   loadMainView,
   makeCodeWorkspaceKey,
   openCodeFileTab,
   rewriteCodeWorkspacePaths,
-  saveCodeWorkspace,
   saveMainView,
   type CodeWorkspaceState,
   type MainView,
@@ -50,9 +44,7 @@ import { SettingsSectionIcon } from "./SettingsSectionIcon";
 import { PreviewWorkspace } from "./PreviewWorkspace";
 import {
   emptyPreviewWorkspace,
-  loadPreviewWorkspaces,
   makePreviewWorkspaceKey,
-  savePreviewWorkspace,
   type PreviewWorkspaceState,
 } from "@/lib/preview-workspace";
 import type { ProjectTrustFailure } from "./ProjectTrustDialog";
@@ -68,6 +60,7 @@ import { SubagentDialog } from "./SubagentDialog";
 import { RightDock } from "./RightDock";
 import { DockPanelIcon } from "./dock-icons";
 import { useTheme } from "@/hooks/useTheme";
+import { useProjectWorkspaces } from "@/hooks/useProjectWorkspaces";
 import { useCodeThemePreference } from "@/hooks/useCodeTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useFileIconStyle } from "@/hooks/useFileIconStyle";
@@ -122,8 +115,6 @@ import {
   DOCK_MIN_WIDTH,
   emptyDockState,
   ensureDockLeafState,
-  loadDockStates,
-  saveDockStates,
   type DockContext,
   type DockState,
   type DockStateUpdater,
@@ -427,7 +418,6 @@ export function AppShell() {
   // are parked per project (see lib/dock-state.ts).
   const [dockOpen, setDockOpen] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(false);
-  const [dockStates, setDockStates] = useState<Record<string, DockState>>(() => loadDockStates());
   const dockPrefsRestoredRef = useRef(false);
   const viewportWidth = useViewportWidth();
   // Whether there is room for the dock at all: it needs its own minimum and
@@ -870,12 +860,6 @@ export function AppShell() {
     setMobileToolbarMoreOpen(false);
   }, [isMobile, isNarrowMobile, selectedSession?.id, newSessionDraftId]);
 
-  // Project workspaces: the main view's Code/Git/Terminal state. The right dock
-  // keeps its own copies of these, per leaf (lib/dock-state.ts).
-  const [codeWorkspaces, setCodeWorkspaces] = useState<Record<string, CodeWorkspaceState>>(() => loadCodeWorkspaces());
-  const [gitWorkspaces, setGitWorkspaces] = useState<Record<string, GitWorkspaceState>>(() => loadGitWorkspaces());
-  const [terminalWorkspaces, setTerminalWorkspaces] = useState<Record<string, TerminalWorkspaceState>>(() => loadTerminalWorkspaces());
-  const [previewWorkspaces, setPreviewWorkspaces] = useState<Record<string, PreviewWorkspaceState>>(() => loadPreviewWorkspaces());
 
   // Same @mention format as the chat input's @ autocomplete, so the agent's
   // read tool resolves it the same way (it strips the @ prefix).
@@ -895,6 +879,29 @@ export function AppShell() {
   const [activeCwd, setActiveCwd] = useState<string | null>(null);
   const [activeProjectKey, setActiveProjectKey] = useState<string | null>(null);
   const activeProjectKeyRef = useRef<string | null>(null);
+  // Per-project workspace state: the main view's Code/Git/Terminal/Preview
+  // state and the right dock, served by /api/workspace-state with localStorage
+  // as the first-paint cache.
+  const codeRoot = activeCwd ?? selectedSession?.cwd ?? newSessionCwd ?? null;
+  const codeProjectIdentity = activeProjectKey ?? selectedSession?.projectKey ?? codeRoot;
+  const codeWorkspaceKey = codeRoot
+    ? makeCodeWorkspaceKey(codeProjectIdentity, codeRoot)
+    : null;
+  const gitProjectRoot = activeProjectKey ?? selectedSession?.projectRoot ?? codeRoot;
+  const {
+    terminalWorkspaces,
+    codeWorkspaces,
+    gitWorkspaces,
+    previewWorkspaces,
+    dockStates,
+    recentTasks,
+    setTerminalWorkspace,
+    setCodeWorkspace,
+    setGitWorkspace,
+    setPreviewWorkspace,
+    updateDockState: updateProjectDockState,
+    rememberTask,
+  } = useProjectWorkspaces(gitProjectRoot);
   // True once the initial ?session= URL param has been resolved (or confirmed absent)
   const [initialSessionRestored, setInitialSessionRestored] = useState<boolean>(() => !initialSessionId);
   // sessionStorage is empty during SSR. Applying the tab's remembered session
@@ -1451,11 +1458,6 @@ export function AppShell() {
   }, [handleSessionForked, translate]);
 
   // The sidebar calls this when the initial session is not in its list.
-  const codeRoot = activeCwd ?? selectedSession?.cwd ?? newSessionCwd ?? null;
-  const codeProjectIdentity = activeProjectKey ?? selectedSession?.projectKey ?? codeRoot;
-  const codeWorkspaceKey = codeRoot
-    ? makeCodeWorkspaceKey(codeProjectIdentity, codeRoot)
-    : null;
   const codeWorkspace = useMemo(() => {
     if (!codeRoot || !codeWorkspaceKey) return null;
     return codeWorkspaces[codeWorkspaceKey]
@@ -1463,10 +1465,9 @@ export function AppShell() {
   }, [codeProjectIdentity, codeRoot, codeWorkspaceKey, codeWorkspaces]);
 
   const updateCodeWorkspace = useCallback((next: CodeWorkspaceState) => {
-    if (!codeWorkspaceKey) return;
-    setCodeWorkspaces((prev) => ({ ...prev, [codeWorkspaceKey]: next }));
-    saveCodeWorkspace(codeWorkspaceKey, next);
-  }, [codeWorkspaceKey]);
+    if (!codeWorkspaceKey || !gitProjectRoot) return;
+    setCodeWorkspace(codeWorkspaceKey, gitProjectRoot, next);
+  }, [codeWorkspaceKey, gitProjectRoot, setCodeWorkspace]);
 
   const openCodeFile = useCallback((
     filePath: string,
@@ -1482,7 +1483,6 @@ export function AppShell() {
     saveMainView("code");
   }, [codeRoot, codeWorkspace, updateCodeWorkspace]);
 
-  const gitProjectRoot = activeProjectKey ?? selectedSession?.projectRoot ?? codeRoot;
   const gitWorkspace = useMemo(() => {
     if (!gitProjectRoot) return emptyGitWorkspace("");
     return gitWorkspaces[gitProjectRoot] ?? emptyGitWorkspace(gitProjectRoot);
@@ -1490,9 +1490,8 @@ export function AppShell() {
 
   const updateGitWorkspace = useCallback((next: GitWorkspaceState) => {
     if (!gitProjectRoot) return;
-    setGitWorkspaces((prev) => ({ ...prev, [gitProjectRoot]: next }));
-    saveGitWorkspace(gitProjectRoot, next);
-  }, [gitProjectRoot]);
+    setGitWorkspace(gitProjectRoot, next);
+  }, [gitProjectRoot, setGitWorkspace]);
 
   // Terminals belong to the project, not to the cwd of whichever session is
   // open. A pane keeps its own live cwd after this initial default.
@@ -1504,9 +1503,8 @@ export function AppShell() {
 
   const updateTerminalWorkspace = useCallback((next: TerminalWorkspaceState) => {
     if (!gitProjectRoot) return;
-    setTerminalWorkspaces((prev) => ({ ...prev, [gitProjectRoot]: next }));
-    saveTerminalWorkspace(gitProjectRoot, next);
-  }, [gitProjectRoot]);
+    setTerminalWorkspace(gitProjectRoot, next);
+  }, [gitProjectRoot, setTerminalWorkspace]);
 
   // ── Preview ────────────────────────────────────────────────────────────
   // A project's own preview: which target it opened last and at what size.
@@ -1521,10 +1519,9 @@ export function AppShell() {
       ?? emptyPreviewWorkspace(activeProjectKey ?? codeProjectIdentity ?? gitProjectRoot, gitProjectRoot);
   }, [activeProjectKey, codeProjectIdentity, gitProjectRoot, previewWorkspaceKey, previewWorkspaces]);
   const updatePreviewWorkspace = useCallback((next: PreviewWorkspaceState) => {
-    if (!previewWorkspaceKey) return;
-    setPreviewWorkspaces((prev) => ({ ...prev, [previewWorkspaceKey]: next }));
-    savePreviewWorkspace(previewWorkspaceKey, next);
-  }, [previewWorkspaceKey]);
+    if (!previewWorkspaceKey || !gitProjectRoot) return;
+    setPreviewWorkspace(previewWorkspaceKey, gitProjectRoot, next);
+  }, [gitProjectRoot, previewWorkspaceKey, setPreviewWorkspace]);
 
   // ── Right dock ─────────────────────────────────────────────────────────
   // A project's own workbench. Every leaf is an independent instance of Code,
@@ -1542,22 +1539,14 @@ export function AppShell() {
   const dockFullWidth = dockVisible && dockExpanded;
   const updateDockState = useCallback((next: DockStateUpdater) => {
     if (!dockProjectKey) return;
-    setDockStates((prev) => {
-      const current = prev[dockProjectKey] ?? emptyDockState();
-      const value = typeof next === "function" ? next(current) : next;
-      if (value === current) return prev;
-      return { ...prev, [dockProjectKey]: value };
-    });
-  }, [dockProjectKey]);
+    updateProjectDockState(dockProjectKey, next);
+  }, [dockProjectKey, updateProjectDockState]);
   // A restored layout can name a leaf whose state was dropped: give it one.
   useEffect(() => {
     if (!dockProjectKey || !dockContext || !dockState?.layout.root) return;
     const ensured = ensureDockLeafState(dockState, dockContext);
     if (ensured !== dockState) updateDockState(ensured);
   }, [dockContext, dockProjectKey, dockState, updateDockState]);
-  useEffect(() => {
-    saveDockStates(dockStates);
-  }, [dockStates]);
   // The artifacts pane overlays the chat once the chat column gets narrow, so
   // the dock and the sidebar never squeeze it into a sliver.
   const artifactsAvailableWidth = viewportWidth
@@ -3340,6 +3329,8 @@ export function AppShell() {
                 active={mainView === "terminal"}
                 isMobile={isMobile}
                 onChange={updateTerminalWorkspace}
+                recentTasks={gitProjectRoot ? recentTasks[gitProjectRoot] : undefined}
+                onRememberTask={gitProjectRoot ? (task) => rememberTask(gitProjectRoot, task) : undefined}
               />
             </div>
           )}

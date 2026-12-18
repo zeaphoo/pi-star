@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
+const workspaceHook = await readFile(new URL("../hooks/useProjectWorkspaces.ts", import.meta.url), "utf8");
 
 test("a session's file opens in its artifacts pane; a sub-agent's transcript does not", () => {
   // ChatWindow's own file links and written-file chips go to the pane...
@@ -38,8 +39,9 @@ test("the pane fetches the session's unified artifacts from the server", () => {
 });
 
 test("the right dock is project-scoped, independent of the main view", () => {
-  assert.match(source, /loadDockStates\(\)/);
-  assert.match(source, /saveDockStates\(dockStates\)/);
+  assert.match(source, /useProjectWorkspaces\(gitProjectRoot\)/);
+  assert.match(workspaceHook, /loadDockStates\(\)/);
+  assert.match(workspaceHook, /saveDockStates\(next\)/);
   assert.match(source, /const dockProjectKey = gitProjectRoot;/);
   assert.match(source, /storageKey: "pi-star:dock-width"/);
   // The toggle only shows where a split makes sense: a wide enough window that

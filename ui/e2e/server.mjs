@@ -48,6 +48,7 @@ export async function startServer({ root, uiRoot, agentDir, port, artifacts, env
     "--port", String(port),
     "--ui-dir", join(uiRoot, "dist"),
     "--agent-dir", agentDir,
+    "--data-dir", join(artifacts, "pi-star-data"),
     "--no-open",
   ], {
     cwd: root,

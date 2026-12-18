@@ -6,8 +6,12 @@ xterm surface, its appearance and the PTY behind it.
 ## One workspace per project
 
 - A terminal workspace is stored per project (`lib/terminal-workspace.ts`): tabs,
-  the split tree, and the active pane. Switching projects switches the whole
-  workbench; there is no global terminal that follows the window.
+  the split tree, and the active pane. The server persists it with the other
+  workspace sections under `<data_dir>/state/workspaces/<sha256(projectKey)[:16]>.json`
+  (`GET/PUT /api/workspace-state`, section `terminal`, with per-section revision);
+  `localStorage` (`pi-star:terminal-workspaces:v1`) is only the first-paint
+  cache. Switching projects switches the whole workbench; there is no global
+  terminal that follows the window.
 - The workspace is mounted while it is the active main view and kept in the
   background otherwise, so a split's shells keep streaming when the view changes.
   A pane's content (a view) is part of the dock's leaf state too; the dock and the
@@ -22,7 +26,10 @@ xterm surface, its appearance and the PTY behind it.
 - Closing a tab or a pane asks before it kills more than one shell; a pane with a
   single shell closes without a question, a tab always asks.
 - A terminal tab survives a page reload by ID; a restored pane is re-bound to the
-  shell the server still has rather than silently starting a second one.
+  shell the server still has rather than silently starting a second one. After a
+  server restart the layout and each pane's saved `cwd` stay; the stale
+  `terminalId` is replaced by a fresh shell in that directory while the other
+  panes keep their layout.
 
 ## The PTY behind it
 
@@ -65,7 +72,8 @@ xterm surface, its appearance and the PTY behind it.
   that holds several repositories opens on "All projects" until one is picked.
   The pick is a scan filter, not a client-side one, so one repository's tasks
   cannot fill the cap before another's are read. Recently run tasks (per
-  project, this browser) come first and follow the pick.
+  project, server-backed `recentTasks` section with a localStorage cache) come
+  first and follow the pick.
 - A justfile recipe runs as `just <recipe>` in the manifest's directory, and the
   installers ship `just` in `pi-runtime/bin`, so a machine without one runs the
   project's recipes and the menu's reading of the file and the runner's `just`

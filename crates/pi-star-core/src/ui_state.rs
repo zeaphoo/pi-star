@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use parking_lot::Mutex;
@@ -83,6 +83,8 @@ impl SessionUiState {
 
 pub struct UiStateStore {
     path: PathBuf,
+    /// A pre-migration location to read from when `path` does not exist yet.
+    legacy_path: Option<PathBuf>,
     lock: Mutex<()>,
 }
 
@@ -90,6 +92,17 @@ impl UiStateStore {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
+            legacy_path: None,
+            lock: Mutex::new(()),
+        }
+    }
+
+    /// Read the old location when the new file is not there yet (migration
+    /// failed or has not run); writes always target `path`.
+    pub fn with_legacy_fallback(path: PathBuf, legacy_path: Option<PathBuf>) -> Self {
+        Self {
+            path,
+            legacy_path,
             lock: Mutex::new(()),
         }
     }
@@ -120,7 +133,15 @@ impl UiStateStore {
     }
 
     fn load(&self) -> Result<SessionUiState> {
-        match fs::metadata(&self.path) {
+        let path = match fs::metadata(&self.path) {
+            Ok(_) => self.path.clone(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => match &self.legacy_path {
+                Some(legacy) if legacy.exists() => legacy.clone(),
+                _ => return Ok(SessionUiState::default()),
+            },
+            Err(error) => return Err(error.into()),
+        };
+        match fs::metadata(&path) {
             Ok(metadata) if metadata.len() > MAX_BYTES => {
                 return Err(anyhow!("session UI state is too large"));
             }
@@ -130,7 +151,7 @@ impl UiStateStore {
             }
             Err(error) => return Err(error.into()),
         }
-        let text = fs::read_to_string(&self.path)?;
+        let text = fs::read_to_string(&path)?;
         let value: Value = serde_json::from_str(&text).context("parse session UI state")?;
         let state: SessionUiState =
             serde_json::from_value(value).context("read session UI state")?;
@@ -354,10 +375,76 @@ fn apply_request(state: &mut SessionUiState, request: &Value) -> Result<bool> {
     }
 }
 
+/// Move the pre-independent-data UI state file into pi-star's own data
+/// directory. Returns true when the file was migrated; a new file already in
+/// place wins and leaves the old one untouched for the caller to ignore.
+pub fn migrate_legacy_state(new_path: &Path, legacy_path: &Path) -> Result<bool> {
+    if new_path.exists() || !legacy_path.exists() {
+        return Ok(false);
+    }
+    let text = fs::read_to_string(legacy_path)
+        .with_context(|| format!("read legacy UI state {}", legacy_path.display()))?;
+    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .with_context(|| format!("parse legacy UI state {}", legacy_path.display()))?;
+    if !value.is_object() {
+        return Err(anyhow!("legacy session UI state is not an object"));
+    }
+    crate::settings::write_json_atomic(new_path, &value, 0o600)?;
+    let _ = fs::remove_file(legacy_path);
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn legacy_state_moves_once_and_never_overwrites_new() {
+        let temp = tempfile::tempdir().unwrap();
+        let new_path = temp.path().join("data/state/session-state.json");
+        let legacy = temp.path().join("agent/pi-star-session-state.json");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(
+            &legacy,
+            json!({"version": 1, "revision": 3, "projects": {}, "projectOrder": ["/repo"]})
+                .to_string(),
+        )
+        .unwrap();
+        assert!(migrate_legacy_state(&new_path, &legacy).unwrap());
+        assert!(new_path.exists());
+        assert!(!legacy.exists());
+        let store = UiStateStore::new(new_path.clone());
+        assert_eq!(store.read().revision, 3);
+
+        // A new file already in place wins; the old file is left alone.
+        std::fs::write(
+            &legacy,
+            json!({"version": 1, "revision": 1, "projects": {}}).to_string(),
+        )
+        .unwrap();
+        assert!(!migrate_legacy_state(&new_path, &legacy).unwrap());
+        assert_eq!(store.read().revision, 3);
+        assert!(legacy.exists());
+    }
+
+    #[test]
+    fn legacy_state_is_a_read_fallback_until_migrated() {
+        let temp = tempfile::tempdir().unwrap();
+        let legacy = temp.path().join("agent/pi-star-session-state.json");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(
+            &legacy,
+            json!({"version": 1, "revision": 5, "projects": {}, "projectOrder": ["/repo"]})
+                .to_string(),
+        )
+        .unwrap();
+        let store = UiStateStore::with_legacy_fallback(
+            temp.path().join("data/state/session-state.json"),
+            Some(legacy),
+        );
+        assert_eq!(store.read().revision, 5);
+    }
 
     #[test]
     fn pins_and_revision() {

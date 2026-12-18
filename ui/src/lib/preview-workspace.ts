@@ -446,6 +446,17 @@ function trimWorkspaces(
   return out;
 }
 
+/** Write the whole browser cache; the server state is the source of truth. */
+export function savePreviewWorkspacesCache(states: Record<string, PreviewWorkspaceState>): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.setItem(WORKSPACES_KEY, JSON.stringify(trimWorkspaces(states)));
+  } catch {
+    // A full or unavailable storage must not break the pane.
+  }
+}
+
 export function savePreviewWorkspace(key: string, state: PreviewWorkspaceState): void {
   const store = storage();
   if (!store) return;

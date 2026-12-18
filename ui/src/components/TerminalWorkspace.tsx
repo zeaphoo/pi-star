@@ -41,6 +41,8 @@ interface Props {
   active: boolean;
   isMobile: boolean;
   onChange: (state: TerminalWorkspaceState) => void;
+  recentTasks?: ProjectTask[];
+  onRememberTask?: (task: ProjectTask) => void;
 }
 
 const SASH_SIZE = 5;
@@ -446,7 +448,16 @@ function TerminalNodeView({
 }
 
 /** Project-scoped terminal workspace with multiple tabs and recursive splits. */
-export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMobile, onChange }: Props) {
+export function TerminalWorkspace({
+  projectRoot,
+  defaultCwd,
+  state,
+  active,
+  isMobile,
+  onChange,
+  recentTasks,
+  onRememberTask,
+}: Props) {
   const { t } = useI18n();
   const terminalTheme = useTerminalTheme();
   const autoCreatedForRef = useRef<Set<string>>(new Set());
@@ -553,7 +564,10 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
     const current = workspaceRef.current;
     const tab = current.tabs.find((item) => item.id === current.activeTabId) ?? null;
     const key = projectRoot ?? defaultCwd ?? "";
-    if (key) rememberRecentTask(key, task);
+    if (key) {
+      if (onRememberTask) onRememberTask(task);
+      else rememberRecentTask(key, task);
+    }
     setTaskNotice(null);
     const start = {
       label: task.label,
@@ -582,7 +596,7 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
       // nesting another half inside the pane the user is looking at.
       mergeSameDirection: true,
     }));
-  }, [commit, defaultCwd, projectRoot, t, updateTab]);
+  }, [commit, defaultCwd, onRememberTask, projectRoot, t, updateTab]);
 
   /** The task's command reached the shell; a reload must not type it again. */
   const consumePaneCommand = useCallback((paneId: string) => {
@@ -790,6 +804,7 @@ export function TerminalWorkspace({ projectRoot, defaultCwd, state, active, isMo
             canSplit={activeTab ? countTerminalPanes(activeTab.root) < maxTerminalPanes() : true}
             onRun={runTask}
             onRejected={() => setTaskNotice(t("terminal.tasks.full"))}
+            recentTasks={recentTasks}
           />
           <IconButton label={t("terminal.splitRight")} onClick={() => splitPane("row")} disabled={!canSplit}>
             <SplitIcon direction="row" />

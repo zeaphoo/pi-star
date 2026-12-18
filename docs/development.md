@@ -101,8 +101,22 @@ Files remain the single source of truth:
 
 - Sessions: `~/.pi/agent/sessions/<encoded-cwd>/*.jsonl`
 - Settings: `~/.pi/agent/settings.json`, `models.json`, `auth.json`
-- Sidebar state: `~/.pi/agent/pi-web-session-state.json`
+- Shared trust: `~/.pi/agent/trust.json` (same format and lock as pi CLI)
 - Project resources: `<cwd>/.pi/mcp.json`, `.pi/skills`, and `~/.pi/agent/skills`
+
+pi-star's own data lives in an independent directory — `--data-dir`, then `PI_STAR_DATA_DIR`, then
+the platform default (`$XDG_DATA_HOME/pi-star` / `~/Library/Application Support/pi-star` /
+`%LOCALAPPDATA%\pi-star`). It is not derived from `PI_CODING_AGENT_DIR`:
+
+- `state/session-state.json` — sidebar pins, project order and aliases
+- `state/workspaces/<sha256(projectKey)[:16]>.json` — per-project terminal/code/git/preview/dock state
+- `cache/session-index.json` — derived session list cache, safe to delete
+- `locks/` — cross-process locks for pi-star's own files
+
+The desktop shell's Tauri data directory (`net.quadhub.pi-star`) holds only `desktop.toml` and the
+shell log; the `pi-star` process it starts uses the same independent data directory as a standalone
+run. On upgrade the old `~/.pi/agent/pi-star-session-state.json` moves to
+`state/session-state.json`; the old session index is dropped and rebuilt.
 
 pi-star, the pi CLI, and pi-web read the same sessions; after stopping pi-star you can continue with
 any of them.
@@ -157,7 +171,7 @@ Common flags:
 ```bash
 pi-star --port 8080 --hostname 0.0.0.0
 pi-star --open
-pi-star --ui-dir ui/dist --agent-dir ~/.pi/agent
+pi-star --ui-dir ui/dist --agent-dir ~/.pi/agent --data-dir ~/.local/share/pi-star
 pi-star --port 0 --exit-on-stdin-eof   # ephemeral port + exit when the parent disappears
 ```
 
@@ -166,7 +180,7 @@ always read from disk and `index.html` is validated at startup; when unset, rele
 embedded assets and debug builds use `ui/dist`.
 
 Related environment variables: `PORT`, `PI_WEB_HOSTNAME`, `PI_STAR_OPEN_BROWSER`, `PI_STAR_UI_DIR`,
-`PI_WEB_PASSWORD`, `PI_WEB_ALLOWED_HOSTS`, `PI_CODING_AGENT_DIR`. Desktop installers additionally set
+`PI_WEB_PASSWORD`, `PI_WEB_ALLOWED_HOSTS`, `PI_CODING_AGENT_DIR`, `PI_STAR_DATA_DIR`. Desktop installers additionally set
 `PI_STAR_PI_RUNTIME` (bundled Node + pi), `PI_STAR_AGENT_EXTENSION`, and `PI_PACKAGE_DIR`;
 `PI_STAR_PI_CLI` switches to the user's own pi, and `PI_STAR_BASH` overrides the Windows bash path.
 

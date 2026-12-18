@@ -16,6 +16,7 @@ pub mod skills_install;
 pub mod sqlite;
 pub mod tasks;
 pub mod terminal;
+pub mod workspace_state;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};

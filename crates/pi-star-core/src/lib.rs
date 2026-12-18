@@ -29,6 +29,7 @@ pub mod tasks;
 pub mod terminal;
 pub mod transcript_notices;
 pub mod ui_state;
+pub mod workspace_state;
 
 pub use config::Config;
 pub use pi_star_tools::utils::process;

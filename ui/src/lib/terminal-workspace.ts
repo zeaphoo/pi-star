@@ -443,6 +443,18 @@ export function loadTerminalWorkspaces(): Record<string, TerminalWorkspaceState>
   }
 }
 
+/** Write the whole browser cache; the server state is the source of truth. */
+export function saveTerminalWorkspacesCache(states: Record<string, TerminalWorkspaceState>): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    const entries = Object.entries(states).filter(([, state]) => state.tabs.length > 0 || state.activeTabId !== null);
+    store.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries.slice(-MAX_WORKSPACES))));
+  } catch {
+    // Terminal browsing must keep working when storage is unavailable.
+  }
+}
+
 export function saveTerminalWorkspace(key: string, state: TerminalWorkspaceState): void {
   const store = storage();
   if (!store) return;

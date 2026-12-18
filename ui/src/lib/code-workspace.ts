@@ -169,6 +169,17 @@ export function saveCodeWorkspace(key: string, state: CodeWorkspaceState): void 
   }
 }
 
+/** Write the whole browser cache; the server state is the source of truth. */
+export function saveCodeWorkspacesCache(states: Record<string, CodeWorkspaceState>): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.setItem(WORKSPACES_KEY, JSON.stringify(trimWorkspaces(states)));
+  } catch {
+    // A full or unavailable storage must not break browsing.
+  }
+}
+
 /** Open a file in the code workspace, reusing an existing tab when present. */
 export function openCodeFileTab(
   state: CodeWorkspaceState,

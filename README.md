@@ -117,11 +117,14 @@ needs no extra steps.
   installs automatically. To upgrade, install the new package over the old one.
 - Desktop preferences and logs live in `~/.local/share/net.quadhub.pi-star/` on Linux,
   `~/Library/Application Support/net.quadhub.pi-star/` on macOS, and
-  `%APPDATA%\net.quadhub.pi-star` on Windows. Sessions and credentials stay in `~/.pi/agent`
-  (override with `PI_CODING_AGENT_DIR`).
+  `%APPDATA%\net.quadhub.pi-star` on Windows. pi-star's own sidebar and workspace state live in
+  its independent data directory (`~/.local/share/pi-star/`,
+  `~/Library/Application Support/pi-star/`, or `%LOCALAPPDATA%\pi-star`;
+  override with `--data-dir` or `PI_STAR_DATA_DIR`). Sessions, settings and credentials stay in
+  `~/.pi/agent` (override with `PI_CODING_AGENT_DIR`).
 
-Uninstalling the app does not remove `~/.pi/agent` or the desktop preferences; delete those
-directories manually for a full cleanup.
+Uninstalling the app does not remove `~/.pi/agent`, the pi-star data directory or the desktop
+preferences; delete those directories manually for a full cleanup.
 
 ## More documentation
 

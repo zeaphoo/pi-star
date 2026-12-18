@@ -17,6 +17,7 @@ use pi_star_core::models::{ModelsData, load_models};
 use pi_star_core::session_index::SessionIndex;
 use pi_star_core::terminal::TerminalManager;
 use pi_star_core::ui_state::UiStateStore;
+use pi_star_core::workspace_state::WorkspaceStore;
 
 use crate::debug_streams::DebugStreams;
 use crate::pi_rpc::PiRpcRegistry;
@@ -68,6 +69,7 @@ pub struct AppState {
     pub pi_rpc: Arc<PiRpcRegistry>,
     pub terminals: Arc<TerminalManager>,
     pub ui_state: Arc<UiStateStore>,
+    pub workspaces: Arc<WorkspaceStore>,
     pub session_index: Arc<SessionIndex>,
     pub checkpoints: Arc<CheckpointManager>,
     /// Last artifact response per `sessionId:leafId`, keyed by file revision.
@@ -101,23 +103,25 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub async fn new(
+    pub async fn new_with_paths(
         agent_dir: Option<PathBuf>,
-        ui_dir: Option<PathBuf>,
-        hostname: &str,
-    ) -> Result<Arc<Self>> {
-        Self::new_with_password(agent_dir, ui_dir, hostname, None).await
-    }
-
-    pub(crate) async fn new_with_password(
-        agent_dir: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
         ui_dir: Option<PathBuf>,
         hostname: &str,
         password: Option<String>,
     ) -> Result<Arc<Self>> {
         let web_assets = WebAssets::resolve(ui_dir.as_deref()).map_err(anyhow::Error::msg)?;
-        let config = Config::new(agent_dir, ui_dir)?;
+        let config = Config::with_data_dir(agent_dir, data_dir, ui_dir)?;
         std::fs::create_dir_all(&config.agent_dir).ok();
+        if let Err(error) = config.ensure_data_dirs() {
+            tracing::warn!(%error, "could not create pi-star data directories");
+        }
+        if let Err(error) = pi_star_core::ui_state::migrate_legacy_state(
+            &config.ui_state_path(),
+            &config.legacy_ui_state_path(),
+        ) {
+            tracing::warn!(%error, "could not migrate legacy session UI state; using the old path as fallback");
+        }
         let roots = Arc::new(AllowedRoots::new());
         let session_index = Arc::new(SessionIndex::new(&config));
         for session in session_index.scan(&config, true) {
@@ -141,7 +145,11 @@ impl AppState {
             subagent_settings.max_concurrent as usize,
         );
         agents.set_subagent_controller(subagent_controller);
-        let ui_state = Arc::new(UiStateStore::new(config.ui_state_path()));
+        let ui_state = Arc::new(UiStateStore::with_legacy_fallback(
+            config.ui_state_path(),
+            Some(config.legacy_ui_state_path()),
+        ));
+        let workspaces = Arc::new(WorkspaceStore::new(&config));
         let terminals = Arc::new(TerminalManager::new());
         let password = password
             .or_else(|| std::env::var("PI_WEB_PASSWORD").ok())
@@ -181,6 +189,7 @@ impl AppState {
             pi_rpc,
             terminals,
             ui_state,
+            workspaces,
             session_index,
             checkpoints: Arc::new(CheckpointManager::new()),
             artifacts_cache: Mutex::new(HashMap::new()),
@@ -439,8 +448,14 @@ fn emit_turn_checkpoint(
         return;
     };
     if let Some(object) = event.as_object_mut() {
-        object.insert("type".into(), serde_json::Value::String("turn_checkpoint".into()));
-        object.insert("sessionId".into(), serde_json::Value::String(id.to_string()));
+        object.insert(
+            "type".into(),
+            serde_json::Value::String("turn_checkpoint".into()),
+        );
+        object.insert(
+            "sessionId".into(),
+            serde_json::Value::String(id.to_string()),
+        );
     }
     if let Some(session) = state.pi_rpc.get(id) {
         session.emit_event(event.clone());

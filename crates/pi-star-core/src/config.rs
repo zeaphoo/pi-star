@@ -9,6 +9,8 @@ pub struct Config {
     pub agent_dir: PathBuf,
     /// pi's session files live here.
     pub sessions_dir: PathBuf,
+    /// pi-star's own data directory, independent of pi's agent directory.
+    pub data_dir: PathBuf,
     /// Directory containing the built UI (`index.html` + assets).
     ///
     /// `None` means "use the build default": embedded assets in release, the
@@ -18,6 +20,16 @@ pub struct Config {
 
 impl Config {
     pub fn new(agent_dir: Option<PathBuf>, ui_dir: Option<PathBuf>) -> Result<Self> {
+        Self::with_data_dir(agent_dir, None, ui_dir)
+    }
+
+    /// Build a config with an explicit data directory. `None` resolves the
+    /// platform default (or `PI_STAR_DATA_DIR`).
+    pub fn with_data_dir(
+        agent_dir: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
+        ui_dir: Option<PathBuf>,
+    ) -> Result<Self> {
         // The extended-length spelling names the same folder with a `?` in it,
         // and every path built from the agent directory inherits it.
         let agent_dir = match agent_dir {
@@ -25,16 +37,68 @@ impl Config {
             None => default_agent_dir()?,
         };
         let sessions_dir = agent_dir.join("sessions");
+        let data_dir = resolve_data_dir(data_dir)?;
         Ok(Self {
             agent_dir,
             sessions_dir,
+            data_dir,
             ui_dir,
         })
     }
 
-    /// `pi-star-session-state.json` beside pi's own files.
+    /// pi-star's own state directory.
+    pub fn state_dir(&self) -> PathBuf {
+        self.data_dir.join("state")
+    }
+
+    /// `session-state.json` in pi-star's own data directory.
     pub fn ui_state_path(&self) -> PathBuf {
+        self.state_dir().join("session-state.json")
+    }
+
+    /// The pre-independent-data location of the UI state file. Read once for
+    /// migration, never written.
+    pub fn legacy_ui_state_path(&self) -> PathBuf {
         self.agent_dir.join("pi-star-session-state.json")
+    }
+
+    /// Per-project workspace files.
+    pub fn workspaces_dir(&self) -> PathBuf {
+        self.state_dir().join("workspaces")
+    }
+
+    /// Derived caches (safe to delete).
+    pub fn cache_dir(&self) -> PathBuf {
+        self.data_dir.join("cache")
+    }
+
+    /// Session index cache.
+    pub fn session_index_path(&self) -> PathBuf {
+        self.cache_dir().join("session-index.json")
+    }
+
+    /// The pre-independent-data location of the session index cache.
+    pub fn legacy_session_index_path(&self) -> PathBuf {
+        self.agent_dir.join("pi-star-session-index.json")
+    }
+
+    /// Cross-process locks for pi-star's own state files.
+    pub fn locks_dir(&self) -> PathBuf {
+        self.data_dir.join("locks")
+    }
+
+    /// Create pi-star's private data directories with owner-only permissions.
+    pub fn ensure_data_dirs(&self) -> Result<()> {
+        for dir in [
+            &self.data_dir,
+            &self.state_dir(),
+            &self.workspaces_dir(),
+            &self.cache_dir(),
+            &self.locks_dir(),
+        ] {
+            ensure_private_dir(dir)?;
+        }
+        Ok(())
     }
 
     pub fn settings_path(&self) -> PathBuf {
@@ -56,6 +120,66 @@ pub fn default_agent_dir() -> Result<PathBuf> {
     }
     let home = home_dir().context("cannot determine the home directory")?;
     Ok(home.join(".pi").join("agent"))
+}
+
+/// Resolve pi-star's own data directory. Unlike `default_agent_dir`, this never
+/// follows `PI_CODING_AGENT_DIR`: pi's config can be shared or read-only, while
+/// pi-star's state belongs to the app.
+pub fn resolve_data_dir(explicit: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(dir) = explicit.filter(|dir| !dir.as_os_str().is_empty()) {
+        return Ok(simplify_path(&expand_data_dir(&dir)));
+    }
+    if let Some(dir) = std::env::var_os("PI_STAR_DATA_DIR").filter(|dir| !dir.is_empty()) {
+        let expanded = expand_tilde(&dir.to_string_lossy());
+        return Ok(simplify_path(&PathBuf::from(windows_shell_path(
+            &expanded.to_string_lossy(),
+        ))));
+    }
+    platform_data_dir().context("cannot determine the pi-star data directory")
+}
+
+fn expand_data_dir(dir: &Path) -> PathBuf {
+    let text = dir.to_string_lossy();
+    let expanded = expand_tilde(&text);
+    PathBuf::from(windows_shell_path(&expanded.to_string_lossy()))
+}
+
+fn platform_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+            return Some(PathBuf::from(xdg).join("pi-star"));
+        }
+        return home_dir().map(|home| home.join(".local").join("share").join("pi-star"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return home_dir().map(|home| {
+            home.join("Library")
+                .join("Application Support")
+                .join("pi-star")
+        });
+    }
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|value| !value.is_empty()) {
+            return Some(PathBuf::from(local).join("pi-star"));
+        }
+        return home_dir().map(|home| home.join("AppData").join("Local").join("pi-star"));
+    }
+    #[allow(unreachable_code)]
+    home_dir().map(|home| home.join(".local").join("share").join("pi-star"))
+}
+
+/// Create a directory and keep it owner-only on Unix.
+pub fn ensure_private_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("create directory {}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
 }
 
 /// pi's home: `HOME` on Unix; on Windows `USERPROFILE`, exactly as Node's
@@ -212,6 +336,64 @@ pub fn session_file_for_id(sessions_dir: &Path, id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_data_dir_is_independent_of_agent_dir() {
+        let temp = tempfile::tempdir().unwrap();
+        let agent = temp.path().join("agent");
+        let data = temp.path().join("pi-star-data");
+        let config = Config::with_data_dir(Some(agent.clone()), Some(data.clone()), None).unwrap();
+        assert_eq!(config.agent_dir, agent);
+        assert_eq!(config.data_dir, data);
+        assert_eq!(
+            config.ui_state_path(),
+            data.join("state/session-state.json")
+        );
+        assert_eq!(
+            config.legacy_ui_state_path(),
+            agent.join("pi-star-session-state.json")
+        );
+        assert_eq!(config.workspaces_dir(), data.join("state/workspaces"));
+        assert_eq!(
+            config.session_index_path(),
+            data.join("cache/session-index.json")
+        );
+        assert_eq!(config.locks_dir(), data.join("locks"));
+        assert_eq!(
+            resolve_data_dir(Some(data.clone())).unwrap(),
+            data,
+            "an explicit data dir wins over the platform default"
+        );
+    }
+
+    #[test]
+    fn ensure_data_dirs_creates_private_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let config =
+            Config::with_data_dir(Some(temp.path().join("agent")), Some(data.clone()), None)
+                .unwrap();
+        config.ensure_data_dirs().unwrap();
+        for dir in [
+            data.clone(),
+            data.join("state"),
+            data.join("state/workspaces"),
+            data.join("cache"),
+            data.join("locks"),
+        ] {
+            assert!(dir.is_dir(), "{} exists", dir.display());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(data.join("state"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+    }
 
     #[test]
     fn strips_windows_verbatim_prefix() {

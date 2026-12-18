@@ -12,6 +12,16 @@
 
 - **Unpushed commits at a glance** — History marks every commit that has not reached the remote
   origin yet with an accented “Unpushed” pill, including a branch that has never been pushed.
+- **Independent pi-star data directory** — pi-star's own sidebars, workspace layouts and session
+  index cache now live under its own data directory (`--data-dir`, `PI_STAR_DATA_DIR`, or the
+  platform data directory) instead of pi's `~/.pi/agent`, while shared protocol files such as
+  `trust.json` stay beside pi's. Existing session UI state migrates on first start; the desktop
+  shell keeps its own `net.quadhub.pi-star` directory for `desktop.toml` and logs.
+- **Workspace layouts follow the project across browsers** — terminal tabs, splits and their live
+  directories, Code/Git/Preview tabs, the right dock and recently run tasks are now saved per project
+  on the server (`state/workspaces/<hash>.json`), with per-section revisions so unrelated edits do
+  not conflict. `localStorage` remains the first-paint cache and migrates old data once; clearing a
+  browser or opening the same server in another browser restores the same workbench.
 
 ### Changed
 
@@ -77,6 +87,14 @@
 
 - **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“未推送”
   标记，包括从未推送过的新分支。
+- **pi-star 独立数据目录**：pi-star 自己的侧边栏状态、工作区布局和会话索引缓存改放到独立
+  数据目录（`--data-dir`、`PI_STAR_DATA_DIR` 或平台数据目录），不再写入 pi 的 `~/.pi/agent`；
+  `trust.json` 等与 pi 共享的协议文件继续留在 pi 目录。升级后首次启动会迁移已有会话 UI 状态；
+  桌面壳仍用 `net.quadhub.pi-star` 保存 `desktop.toml` 与日志。
+- **工作台布局跨浏览器跟随项目**：终端标签、分屏及其目录、代码/Git/预览标签、右侧 dock 与
+  最近运行任务改为按项目保存在服务端（`state/workspaces/<hash>.json`，按 section 维护独立
+  revision，互不冲突）。`localStorage` 只作首屏缓存并在首次启动时迁移旧数据；清空浏览器或换
+  一个浏览器访问同一服务都能恢复同一份工作台。
 
 **变更**
 

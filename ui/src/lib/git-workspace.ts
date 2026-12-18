@@ -114,6 +114,21 @@ export function loadGitWorkspaces(): Record<string, GitWorkspaceState> {
   }
 }
 
+/** Write the whole browser cache; the server state is the source of truth. */
+export function saveGitWorkspacesCache(states: Record<string, GitWorkspaceState>): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    const keys = Object.keys(states);
+    const kept = keys.length <= MAX_WORKSPACES ? keys : keys.slice(-MAX_WORKSPACES);
+    const out: Record<string, GitWorkspaceState> = {};
+    for (const key of kept) out[key] = states[key];
+    store.setItem(STORAGE_KEY, JSON.stringify(out));
+  } catch {
+    // Git browsing must keep working when storage is unavailable.
+  }
+}
+
 export function saveGitWorkspace(key: string, state: GitWorkspaceState): void {
   const store = storage();
   if (!store) return;

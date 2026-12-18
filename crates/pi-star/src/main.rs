@@ -59,6 +59,9 @@ struct Cli {
     /// pi agent directory (default $PI_CODING_AGENT_DIR or ~/.pi/agent).
     #[arg(long = "agent-dir")]
     agent_dir: Option<PathBuf>,
+    /// pi-star's own data directory (default $PI_STAR_DATA_DIR or the platform data directory).
+    #[arg(long = "data-dir", env = "PI_STAR_DATA_DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -70,6 +73,7 @@ async fn main() -> Result<()> {
         ui_dir,
         exit_on_stdin_eof,
         agent_dir,
+        data_dir,
         ..
     } = Cli::parse();
     tracing_subscriber::fmt()
@@ -88,7 +92,8 @@ async fn main() -> Result<()> {
         .parse::<std::net::IpAddr>()
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
     let addr = SocketAddr::new(host, port);
-    let state = state::AppState::new(agent_dir, ui_dir, &hostname).await?;
+    let state =
+        state::AppState::new_with_paths(agent_dir, data_dir, ui_dir, &hostname, None).await?;
     let assets = state.web_assets.describe();
     protocol::emit(&protocol::assets_event(&assets));
     if assets.files == 0 {

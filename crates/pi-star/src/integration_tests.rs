@@ -11,6 +11,7 @@ use crate::state::AppState;
 struct Fixture {
     _temp: tempfile::TempDir,
     agent_dir: PathBuf,
+    data_dir: PathBuf,
     ui_dir: PathBuf,
     session_id: String,
     cwd: PathBuf,
@@ -19,6 +20,7 @@ struct Fixture {
 fn write_fixture() -> Fixture {
     let temp = tempfile::tempdir().unwrap();
     let agent_dir = temp.path().join("agent");
+    let data_dir = temp.path().join("data");
     let ui_dir = temp.path().join("ui");
     let cwd = temp.path().join("project");
     std::fs::create_dir_all(&ui_dir).unwrap();
@@ -60,6 +62,7 @@ fn write_fixture() -> Fixture {
     Fixture {
         _temp: temp,
         agent_dir,
+        data_dir,
         ui_dir,
         session_id: session_id.to_string(),
         cwd,
@@ -71,8 +74,9 @@ async fn router(fixture: &Fixture) -> axum::Router {
 }
 
 async fn router_with_password(fixture: &Fixture, password: Option<&str>) -> axum::Router {
-    let state = AppState::new_with_password(
+    let state = AppState::new_with_paths(
         Some(fixture.agent_dir.clone()),
+        Some(fixture.data_dir.clone()),
         Some(fixture.ui_dir.clone()),
         "127.0.0.1",
         password.map(str::to_owned),
@@ -289,11 +293,12 @@ async fn transcript_notices_follow_the_switch_and_the_project_file() {
     )
     .unwrap();
     let fixture = Fixture {
-        _temp: temp,
+        data_dir: temp.path().join("data"),
         agent_dir: agent_dir.clone(),
         ui_dir,
         session_id: id.to_string(),
         cwd: cwd.clone(),
+        _temp: temp,
     };
     let app = router(&fixture).await;
 
@@ -741,6 +746,123 @@ async fn session_ui_state_round_trip() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["state"]["revision"], 1);
+}
+
+#[tokio::test]
+async fn data_directory_is_independent_and_migrates_legacy_ui_state() {
+    let fixture = write_fixture();
+    let legacy = fixture.agent_dir.join("pi-star-session-state.json");
+    std::fs::write(
+        &legacy,
+        json!({
+            "version": 1,
+            "revision": 4,
+            "sessions": {},
+            "projects": {},
+            "projectOrder": ["/repo"],
+            "projectNames": {"/repo": "Repo"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let legacy_index = fixture.agent_dir.join("pi-star-session-index.json");
+    std::fs::write(&legacy_index, "{}").unwrap();
+
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri("/api/sessions/ui-state")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"]["revision"], 4);
+    assert_eq!(body["state"]["projectNames"]["/repo"], "Repo");
+
+    let migrated = fixture.data_dir.join("state/session-state.json");
+    assert!(migrated.exists(), "migrated UI state lives in data_dir");
+    assert!(
+        !legacy.exists(),
+        "legacy file is removed from pi's directory"
+    );
+    assert!(!legacy_index.exists(), "legacy session index is dropped");
+    assert!(
+        fixture.data_dir.join("cache/session-index.json").exists(),
+        "session index lives under data_dir/cache"
+    );
+    assert!(
+        !fixture
+            .agent_dir
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("pi-star-")),
+        "pi's directory has no pi-star-owned files"
+    );
+}
+
+#[tokio::test]
+async fn workspace_state_round_trip_and_conflict() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let project = fixture.cwd.to_string_lossy().to_string();
+    let terminal_state = json!({
+        &project: {
+            "projectKey": project,
+            "tabs": [{
+                "id": "tab",
+                "cwd": project,
+                "activePaneId": "pane",
+                "root": {"kind":"pane","id":"pane","terminalId":"term-1","cwd":project}
+            }],
+            "activeTabId": "tab"
+        }
+    });
+    let put = |base_revision: u64, state: Value| {
+        Request::builder()
+            .method("PUT")
+            .uri("/api/workspace-state")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "projectKey": project,
+                    "section": "terminal",
+                    "baseRevision": base_revision,
+                    "state": state,
+                })
+                .to_string(),
+            ))
+            .unwrap()
+    };
+    let (status, body) = call(app.clone(), put(0, terminal_state.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["revision"], 1);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/workspace-state?projectKey={project}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["document"]["sections"]["terminal"]["revision"], 1);
+    assert_eq!(
+        body["document"]["sections"]["terminal"]["state"][&project]["tabs"][0]["cwd"],
+        project
+    );
+    let file = fixture.data_dir.join("state/workspaces").join(
+        pi_star_core::workspace_state::WorkspaceStore::file_name(&project),
+    );
+    assert!(file.exists());
+
+    // A stale revision conflicts and returns the current section.
+    let (status, body) = call(app, put(0, terminal_state)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["current"]["revision"], 1);
 }
 
 #[tokio::test]
@@ -1897,11 +2019,12 @@ async fn real_pi_session_fixture_reads_and_forks() {
     )
     .unwrap();
     let fixture = Fixture {
-        _temp: temp,
+        data_dir: temp.path().join("data"),
         agent_dir: agent_dir.clone(),
         ui_dir: ui_dir.clone(),
         session_id: id.to_string(),
         cwd: cwd.clone(),
+        _temp: temp,
     };
     let app = router(&fixture).await;
 
@@ -1958,11 +2081,12 @@ async fn fork_into_another_folder_copies_a_session_whose_cwd_is_gone() {
     let source_path = dir.join(format!("2026-01-01T00-00-00.000Z_{id}.jsonl"));
     std::fs::write(&source_path, &source_text).unwrap();
     let fixture = Fixture {
-        _temp: temp,
+        data_dir: temp.path().join("data"),
         agent_dir,
         ui_dir,
         session_id: id.to_string(),
         cwd: cwd.clone(),
+        _temp: temp,
     };
     let app = router(&fixture).await;
     std::fs::remove_dir_all(&cwd).unwrap();
@@ -4255,10 +4379,7 @@ for line in sys.stdin:
         config,
         script.to_string_lossy(),
         None,
-        vec![(
-            "FAKE_PI_LOG".into(),
-            log.to_string_lossy().into_owned(),
-        )],
+        vec![("FAKE_PI_LOG".into(), log.to_string_lossy().into_owned())],
         8,
     );
     let session = registry
@@ -5268,8 +5389,9 @@ async fn stream_bus_carries_file_watch_events_over_one_websocket() {
     use tokio_tungstenite::tungstenite::Message;
 
     let fixture = write_fixture();
-    let state = crate::state::AppState::new_with_password(
+    let state = crate::state::AppState::new_with_paths(
         Some(fixture.agent_dir.clone()),
+        Some(fixture.data_dir.clone()),
         Some(fixture.ui_dir.clone()),
         "127.0.0.1",
         None,
@@ -5395,8 +5517,9 @@ async fn sessions_status_pushes_sessions_created_outside_the_server() {
     use tokio_tungstenite::tungstenite::Message;
 
     let fixture = write_fixture();
-    let state = crate::state::AppState::new_with_password(
+    let state = crate::state::AppState::new_with_paths(
         Some(fixture.agent_dir.clone()),
+        Some(fixture.data_dir.clone()),
         Some(fixture.ui_dir.clone()),
         "127.0.0.1",
         None,
@@ -5609,11 +5732,12 @@ async fn quickpi_subagent_runs_end_to_end_with_fake_model() {
     .unwrap();
 
     let fixture = Fixture {
-        _temp: temp,
+        data_dir: temp.path().join("data"),
         agent_dir: agent_dir.clone(),
         ui_dir,
         session_id: "unused".to_string(),
         cwd: cwd.clone(),
+        _temp: temp,
     };
     let app = router(&fixture).await;
     let (status, body) = call(
@@ -6126,9 +6250,17 @@ async fn session_artifacts_merge_explicit_writes_with_checkpoint_turns() {
         .path();
     std::fs::write(fixture.cwd.join("generated.ts"), "export const x = 1\n").unwrap();
     let cwd = fixture.cwd.to_string_lossy().into_owned();
-    let generated = fixture.cwd.join("generated.ts").to_string_lossy().into_owned();
+    let generated = fixture
+        .cwd
+        .join("generated.ts")
+        .to_string_lossy()
+        .into_owned();
     let hello = fixture.cwd.join("hello.txt").to_string_lossy().into_owned();
-    let deleted = fixture.cwd.join("deleted.ts").to_string_lossy().into_owned();
+    let deleted = fixture
+        .cwd
+        .join("deleted.ts")
+        .to_string_lossy()
+        .into_owned();
     let extra = [
         json!({
             "type": "message",

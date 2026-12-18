@@ -104,10 +104,12 @@ chmod +x pi-star-app_<版本>_linux_amd64.AppImage
   升级时直接覆盖安装新版本即可。
 - Linux 桌面数据（偏好、日志）在 `~/.local/share/net.quadhub.pi-star/`，macOS 在
   `~/Library/Application Support/net.quadhub.pi-star/`，Windows 在
-  `%APPDATA%\net.quadhub.pi-star`；会话与凭据仍在 `~/.pi/agent`（`PI_CODING_AGENT_DIR`
-  可覆盖）。
+  `%APPDATA%\net.quadhub.pi-star`；pi-star 自己的侧边栏与工作区状态在独立数据目录
+  （`~/.local/share/pi-star/`、`~/Library/Application Support/pi-star/` 或
+  `%LOCALAPPDATA%\pi-star`，可用 `--data-dir` 或 `PI_STAR_DATA_DIR` 覆盖）；会话、设置与凭据
+  仍在 `~/.pi/agent`（`PI_CODING_AGENT_DIR` 可覆盖）。
 
-卸载应用不会删除 `~/.pi/agent` 和桌面偏好；需要彻底清理时手动删除上述目录。
+卸载应用不会删除 `~/.pi/agent`、pi-star 数据目录和桌面偏好；需要彻底清理时手动删除上述目录。
 
 ## 更多文档
 

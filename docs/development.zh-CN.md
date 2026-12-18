@@ -88,8 +88,22 @@ Plugins 使用与 pi 相同的资源发现规则：settings 路径、包内资�
 
 - 会话：`~/.pi/agent/sessions/<encoded-cwd>/*.jsonl`
 - 设置：`~/.pi/agent/settings.json`、`models.json`、`auth.json`
-- 侧边栏状态：`~/.pi/agent/pi-web-session-state.json`
+- 共享信任：`~/.pi/agent/trust.json`（与 pi CLI 同格式、同锁）
 - 项目资源：`<cwd>/.pi/mcp.json`、`.pi/skills`，以及 `~/.pi/agent/skills`
+
+pi-star 自有数据放在独立数据目录：优先 `--data-dir`，其次 `PI_STAR_DATA_DIR`，最后平台默认
+（`$XDG_DATA_HOME/pi-star`、`~/Library/Application Support/pi-star`、
+`%LOCALAPPDATA%\pi-star`），不从 `PI_CODING_AGENT_DIR` 派生：
+
+- `state/session-state.json`：侧边栏 pin、项目排序与别名
+- `state/workspaces/<sha256(projectKey)[:16]>.json`：按项目的终端/代码/Git/预览/dock 状态
+- `cache/session-index.json`：派生的会话列表缓存，可随时删除
+- `locks/`：pi-star 自有文件的跨进程锁
+
+桌面壳的 Tauri 数据目录（`net.quadhub.pi-star`）只放 `desktop.toml` 和壳日志；桌面启动的
+`pi-star` 进程与命令行独立启动使用同一个 pi-star 数据目录。升级时旧的
+`~/.pi/agent/pi-star-session-state.json` 会迁到 `state/session-state.json`，旧会话索引直接
+丢弃并重建。
 
 pi-star 与 pi CLI / pi-web 可以读取同一批会话；停止 pi-star 后可以直接用它们继续。
 
@@ -137,7 +151,7 @@ debug 构建默认从仓库 `ui/dist` 读资源，改完前端只需重新 `npm 
 ```bash
 pi-star --port 8080 --hostname 0.0.0.0
 pi-star --open
-pi-star --ui-dir ui/dist --agent-dir ~/.pi/agent
+pi-star --ui-dir ui/dist --agent-dir ~/.pi/agent --data-dir ~/.local/share/pi-star
 pi-star --port 0 --exit-on-stdin-eof   # 临时端口 + 父进程消失即退出
 ```
 
@@ -145,7 +159,7 @@ pi-star --port 0 --exit-on-stdin-eof   # 临时端口 + 父进程消失即退出
 `index.html`；不给出时 release 用内置资源、debug 用 `ui/dist`。
 
 对应环境变量：`PORT`、`PI_WEB_HOSTNAME`、`PI_STAR_OPEN_BROWSER`、`PI_STAR_UI_DIR`、
-`PI_WEB_PASSWORD`、`PI_WEB_ALLOWED_HOSTS`、`PI_CODING_AGENT_DIR`。桌面安装包还会设置
+`PI_WEB_PASSWORD`、`PI_WEB_ALLOWED_HOSTS`、`PI_CODING_AGENT_DIR`、`PI_STAR_DATA_DIR`。桌面安装包还会设置
 `PI_STAR_PI_RUNTIME`（内置 Node + pi）、`PI_STAR_AGENT_EXTENSION` 和 `PI_PACKAGE_DIR`；
 `PI_STAR_PI_CLI` 可显式改用用户自己的 pi，Windows 的 bash 路径可用 `PI_STAR_BASH` 覆盖。
 

@@ -29,6 +29,8 @@ interface Props {
   /** The tab already holds the maximum number of panes. */
   onRejected?: () => void;
   canSplit?: boolean;
+  /** Server-backed recent tasks when the parent owns the project workspace state. */
+  recentTasks?: ProjectTask[];
 }
 
 const SOURCE_LABELS: Record<ProjectTaskSource, MessageKey> = {
@@ -51,7 +53,7 @@ const SOURCE_LABELS: Record<ProjectTaskSource, MessageKey> = {
  * Recently run tasks come on top, which is the half a project file cannot
  * know.
  */
-export function TaskMenu({ projectRoot, chrome, onRun, onRejected, canSplit = true }: Props) {
+export function TaskMenu({ projectRoot, chrome, onRun, onRejected, canSplit = true, recentTasks }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -107,6 +109,12 @@ export function TaskMenu({ projectRoot, chrome, onRun, onRejected, canSplit = tr
     repoRef.current = null;
     setRepo(null);
   }, [projectKey]);
+
+  // Keep an open menu's recent list in step with the server-backed state.
+  useEffect(() => {
+    if (!open) return;
+    setRecent(recentTasks ?? loadRecentTasks(projectKey));
+  }, [open, projectKey, recentTasks]);
 
   const pickRepo = (next: string | null) => {
     pickedRef.current = true;
@@ -185,7 +193,7 @@ export function TaskMenu({ projectRoot, chrome, onRun, onRejected, canSplit = tr
       setPosition({ top, left });
     }
     setQuery("");
-    setRecent(loadRecentTasks(projectKey));
+    setRecent(recentTasks ?? loadRecentTasks(projectKey));
     setOpen(true);
     window.setTimeout(() => inputRef.current?.focus(), 0);
     // The project may have gained a script since the last scan; a stale list is

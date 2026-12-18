@@ -74,7 +74,7 @@ export const EMPTY_SCAN: TaskScan = {
   truncated: false,
 };
 
-function isProjectTask(value: unknown): value is ProjectTask {
+export function isProjectTask(value: unknown): value is ProjectTask {
   return isRecord(value)
     && typeof value.id === "string"
     && typeof value.label === "string"
@@ -317,5 +317,21 @@ export function rememberRecentTask(projectKey: string, task: ProjectTask): void 
     store.setItem(RECENT_KEY, JSON.stringify({ ...current, [projectKey]: next }));
   } catch {
     // A full or disabled storage must not stop a command from running.
+  }
+}
+
+/** Replace one project's cached recent tasks (used when server state hydrates). */
+export function saveRecentTasks(projectKey: string, tasks: readonly ProjectTask[]): void {
+  const store = recentsStore();
+  if (!store || !projectKey) return;
+  try {
+    const parsed: unknown = JSON.parse(store.getItem(RECENT_KEY) ?? "{}");
+    const current = isRecord(parsed) ? parsed : {};
+    const next = tasks.filter(isProjectTask).slice(0, RECENT_LIMIT);
+    if (next.length === 0) delete current[projectKey];
+    else current[projectKey] = next;
+    store.setItem(RECENT_KEY, JSON.stringify(current));
+  } catch {
+    // Storage is a cache; the server state remains the source of truth.
   }
 }

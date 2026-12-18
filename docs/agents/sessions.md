@@ -62,10 +62,10 @@ that open one session from another.
   `pi-web-subagent` details kind are read the same way.
 - A child's settled status also comes from a terminal `subagent-result` status:
   pi-web wrote only the in-flight statuses, so the last status entry alone says
-  `running` forever. The session index (`pi-star-session-index.json`) caches the
-  row of an unchanged file, so a change to what `SessionInfo` derives — the
-  relation, the status — must bump its `version` (now 5), or old sessions keep
-  the old row.
+  `running` forever. The session index (`<data_dir>/cache/session-index.json`,
+  never pi's directory) caches the row of an unchanged file, so a change to what
+  `SessionInfo` derives — the relation, the status — must bump its `version`
+  (now 5), or old sessions keep the old row.
 - Opening a long session keeps the tail read cheap: `read_session` parses large
   transcripts (2 MB+) on up to four workers in order, the branch tree stores
   navigation-only entries and bounded previews instead of copying message
