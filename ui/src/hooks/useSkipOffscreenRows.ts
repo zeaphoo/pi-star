@@ -182,7 +182,8 @@ export function skipOffscreenRows(rows: HTMLElement): (() => void) | null {
   let widthTimer: ReturnType<typeof setTimeout> | null = null;
   const resize = new ResizeObserver(() => {
     const next = rows.getBoundingClientRect().width;
-    if (next === width) return;
+    // A hidden page can report no box; keep the last real width.
+    if (!next || document.visibilityState === "hidden" || next === width) return;
     width = next;
     if (widthTimer) clearTimeout(widthTimer);
     widthTimer = setTimeout(() => {

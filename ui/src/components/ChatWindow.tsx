@@ -665,7 +665,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const selector = `[data-entry-id="${CSS.escape(pendingSearchScroll.entryId)}"]`;
     const element = scrollContainerRef.current?.querySelector<HTMLElement>(searchMessage?.role === "user" ? selector : `${selector} [data-search-target]`);
     if (element) {
-      scrollToMessage(element);
+      scrollToMessage(element, 16, { detachFollow: true });
       element.animate([
         { backgroundColor: "var(--bg-selected)" },
         { backgroundColor: "transparent" },

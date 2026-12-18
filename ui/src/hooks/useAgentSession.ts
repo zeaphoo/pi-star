@@ -63,7 +63,7 @@ import {
 import {
   CHAT_SCROLL_REATTACH_TOLERANCE,
   CHAT_SCROLL_TAIL_TOLERANCE,
-  getLiveFollowAttached,
+  isScrollAtTail,
   shouldShowScrollToLatest,
 } from "@/lib/chat-lazy-load";
 import {
@@ -348,6 +348,8 @@ const BASH_STATE_RECONCILE_MS = 1_000;
 const EVENT_STREAM_READY_TIMEOUT_MS = 60_000;
 const EVENT_STREAM_RECONNECT_DELAY_MS = 1_000;
 const SESSION_LEASE_RENEW_INTERVAL_MS = 30_000;
+// How soon after a user scroll input a scroll event may reattach live follow.
+const USER_SCROLL_INTENT_MS = 500;
 // A ready stream silent for two and a half heartbeats is dead (AgentEventConnection reconnects).
 type SessionLeaseOutcome = SessionLeaseReply | "unanswered" | null;
 // This page's id, the `?holder=` of its event streams: lib/page-debug.ts.
@@ -695,8 +697,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // Set when a sent prompt is appended: the next layout scrolls the tail into
   // view so the new message and the answer's growth follow the normal flow.
   const pendingScrollToUserRef = useRef(false);
-  const isNearBottomRef = useRef(true);
+  // User intent to follow the tail. Only user actions change it; layout shifts,
+  // browser scroll clamping and programmatic scrolls leave it alone.
+  const isNearBottomRef = useRef(!opts.deferInitialScroll);
   const previousScrollTopRef = useRef(0);
+  const userScrollDirectionRef = useRef<"up" | "down" | null>(null);
+  const lastUserScrollAtRef = useRef(0);
   const liveFollowFrameRef = useRef<number | null>(null);
   const executeBashRef = useRef<(command: string, excludeFromContext: boolean) => Promise<void> | undefined>(undefined);
   const handleNavigateRef = useRef<((entryId: string) => Promise<boolean>) | undefined>(undefined);
@@ -2468,6 +2474,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     });
     dispatch({ type: "start" });
     pendingScrollToUserRef.current = true;
+    isNearBottomRef.current = true;
 
     // A queued prompt (parked behind compaction, or queued into a run) is not a
     // sent message yet: the queue rows show it, and the transcript shows it when
@@ -3356,16 +3363,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel]);
 
-  const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
+  const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16, options?: { detachFollow?: boolean }) => {
     const container = scrollContainerRef.current;
     if (!container) return;
-    if (liveFollowFrameRef.current !== null) {
-      cancelAnimationFrame(liveFollowFrameRef.current);
-      liveFollowFrameRef.current = null;
+    if (options?.detachFollow) {
+      isNearBottomRef.current = false;
+      userScrollDirectionRef.current = null;
+      lastUserScrollAtRef.current = 0;
+      if (liveFollowFrameRef.current !== null) {
+        cancelAnimationFrame(liveFollowFrameRef.current);
+        liveFollowFrameRef.current = null;
+      }
     }
     initialScrollDoneRef.current = true;
     pendingScrollToUserRef.current = false;
-    isNearBottomRef.current = false;
     container.scrollTo({
       top: element.getBoundingClientRect().top
         - container.getBoundingClientRect().top
@@ -3378,30 +3389,24 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const handleScrollPositionChange = useCallback(() => {
     const container = scrollContainerRef.current;
-    if (container) {
-      const { scrollTop, clientHeight, scrollHeight } = container;
-      const isAgentRunning = agentRunningRef.current;
-      const wasAttached = isNearBottomRef.current;
-      const isAttached = getLiveFollowAttached(
-        wasAttached,
-        previousScrollTopRef.current,
-        scrollTop,
-        clientHeight,
-        scrollHeight,
-        isAgentRunning
-          ? CHAT_SCROLL_REATTACH_TOLERANCE
-          : CHAT_SCROLL_TAIL_TOLERANCE,
-      );
-      isNearBottomRef.current = isAttached;
-      previousScrollTopRef.current = scrollTop;
-      const shouldShow = shouldShowScrollToLatest(scrollTop, clientHeight, scrollHeight);
-      setShowScrollToBottom((previous) => (previous === shouldShow ? previous : shouldShow));
-      if (!wasAttached && isAttached && isAgentRunning) {
-        scrollToBottom("auto");
-      } else if (!isAttached && liveFollowFrameRef.current !== null) {
-        cancelAnimationFrame(liveFollowFrameRef.current);
-        liveFollowFrameRef.current = null;
-      }
+    if (!container) return;
+    const { scrollTop, clientHeight, scrollHeight } = container;
+    previousScrollTopRef.current = scrollTop;
+    const shouldShow = shouldShowScrollToLatest(scrollTop, clientHeight, scrollHeight);
+    setShowScrollToBottom((previous) => (previous === shouldShow ? previous : shouldShow));
+    // Only a downward user scroll that reaches the tail reattaches. Scroll
+    // events from layout, clamping or programmatic scrolling never change the
+    // user's follow intent.
+    if (
+      !isNearBottomRef.current
+      && userScrollDirectionRef.current === "down"
+      && Date.now() - lastUserScrollAtRef.current <= USER_SCROLL_INTENT_MS
+      && isScrollAtTail(scrollTop, clientHeight, scrollHeight, CHAT_SCROLL_REATTACH_TOLERANCE)
+    ) {
+      isNearBottomRef.current = true;
+      userScrollDirectionRef.current = null;
+      lastUserScrollAtRef.current = 0;
+      if (agentRunningRef.current) scrollToBottom("auto");
     }
   }, [scrollToBottom]);
 
@@ -3679,7 +3684,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     container.addEventListener("scroll", handleScrollPositionChange, { passive: true });
     // Detach live follow on the input that starts an upward scroll, before
     // the scroll event (and the next streamed chunk's frame) can race it.
-    const detachUpward = () => {
+    const markUserScroll = (direction: "up" | "down") => {
+      if (direction === "down") {
+        userScrollDirectionRef.current = "down";
+        lastUserScrollAtRef.current = Date.now();
+        return;
+      }
+      userScrollDirectionRef.current = null;
+      lastUserScrollAtRef.current = 0;
       isNearBottomRef.current = false;
       if (liveFollowFrameRef.current !== null) {
         cancelAnimationFrame(liveFollowFrameRef.current);
@@ -3687,7 +3699,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
     };
     const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) detachUpward();
+      if (event.deltaY < 0) markUserScroll("up");
+      else if (event.deltaY > 0) markUserScroll("down");
     };
     let touchY: number | null = null;
     const onTouchStart = (event: TouchEvent) => {
@@ -3695,19 +3708,78 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     };
     const onTouchMove = (event: TouchEvent) => {
       const y = event.touches[0]?.clientY;
-      // A finger moving down drags the transcript upward.
-      if (touchY !== null && y !== undefined && y > touchY) detachUpward();
+      if (touchY === null || y === undefined) return;
+      // A finger moving down drags the transcript upward; moving up scrolls down.
+      if (y > touchY) markUserScroll("up");
+      else if (y < touchY) markUserScroll("down");
+      touchY = y;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement
+        && (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")
+      ) return;
+      if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") {
+        markUserScroll("up");
+      } else if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === "End" || event.key === " ") {
+        markUserScroll("down");
+      }
+    };
+    let scrollbarDrag: { pointerId: number; lastY: number } | null = null;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const rect = container.getBoundingClientRect();
+      const gutter = container.offsetWidth - container.clientWidth;
+      if (gutter <= 0 || event.clientX < rect.right - gutter) return;
+      scrollbarDrag = { pointerId: event.pointerId, lastY: event.clientY };
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!scrollbarDrag || event.pointerId !== scrollbarDrag.pointerId) return;
+      const delta = event.clientY - scrollbarDrag.lastY;
+      scrollbarDrag.lastY = event.clientY;
+      if (delta < 0) markUserScroll("up");
+      else if (delta > 0) markUserScroll("down");
+    };
+    const onPointerEnd = (event: PointerEvent) => {
+      if (scrollbarDrag && event.pointerId === scrollbarDrag.pointerId) scrollbarDrag = null;
+    };
+    // Coming back to the page restores the tail only when the user was
+    // following; it never changes the user's follow intent.
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible" || !isNearBottomRef.current) return;
+      if (liveFollowFrameRef.current !== null) {
+        cancelAnimationFrame(liveFollowFrameRef.current);
+        liveFollowFrameRef.current = null;
+      }
+      liveFollowFrameRef.current = requestAnimationFrame(() => {
+        liveFollowFrameRef.current = null;
+        if (isNearBottomRef.current) scrollToBottom("auto");
+      });
     };
     container.addEventListener("wheel", onWheel, { passive: true });
     container.addEventListener("touchstart", onTouchStart, { passive: true });
     container.addEventListener("touchmove", onTouchMove, { passive: true });
+    container.addEventListener("keydown", onKeyDown);
+    container.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       container.removeEventListener("scroll", handleScrollPositionChange);
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("touchstart", onTouchStart);
       container.removeEventListener("touchmove", onTouchMove);
+      container.removeEventListener("keydown", onKeyDown);
+      container.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [messages.length, loading, handleScrollPositionChange]);
+  }, [messages.length, loading, handleScrollPositionChange, scrollToBottom]);
 
   useLayoutEffect(() => {
     if (messages.length > 0) {
@@ -3716,16 +3788,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // into view and let the answer grow from there.
         pendingScrollToUserRef.current = false;
         initialScrollDoneRef.current = true;
-        isNearBottomRef.current = true;
         scrollToBottom("auto");
       } else if (!initialScrollDoneRef.current) {
         initialScrollDoneRef.current = true;
         scrollToBottom("instant");
-      } else if (!agentRunningRef.current && isNearBottomRef.current) {
+      } else if (isNearBottomRef.current) {
         scrollToBottom("auto");
       }
     }
-  }, [messages.length, agentRunning, scrollToBottom]);
+  }, [messages, agentRunning, scrollToBottom]);
 
   // Load the model list with bounded retries; loadModels exposes each failure.
   useEffect(() => {
