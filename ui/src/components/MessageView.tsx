@@ -214,6 +214,13 @@ function loadThinkingContent(sessionId: string, entryId: string, blockIndex: num
 interface Props {
   message: AgentMessage;
   isStreaming?: boolean;
+  /**
+   * The message belongs to the turn that is still under way. Its tool calls
+   * without a result are running, not left behind by an interrupted run.
+   * Separate from `isStreaming`, which also drives token/timer estimates for
+   * the streaming bubble itself.
+   */
+  liveToolCalls?: boolean;
   toolResults?: Map<string, ToolResultMessage>;
   modelNames?: Record<string, string>;
   cwd?: string;
@@ -322,12 +329,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, liveToolCalls, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} liveToolCalls={liveToolCalls} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -353,6 +360,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
 }, (prev, next) => {
   return prev.message === next.message
     && prev.isStreaming === next.isStreaming
+    && prev.liveToolCalls === next.liveToolCalls
     && haveSameRelevantToolResults(prev.message, prev.toolResults, next.toolResults)
     && prev.modelNames === next.modelNames
     && prev.cwd === next.cwd
@@ -762,6 +770,7 @@ export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = n
 function AssistantMessageView({
   message,
   isStreaming,
+  liveToolCalls,
   toolResults,
   modelNames,
   cwd,
@@ -788,6 +797,7 @@ function AssistantMessageView({
 }: {
   message: AssistantMessage;
   isStreaming?: boolean;
+  liveToolCalls?: boolean;
   toolResults?: Map<string, ToolResultMessage>;
   modelNames?: Record<string, string>;
   cwd?: string;
@@ -822,7 +832,8 @@ function AssistantMessageView({
   const providerError = getAssistantErrorMessage(message, { isStreaming });
   const truncated = isAssistantTruncated(message, { isStreaming });
   const unansweredTruncation = truncated && !hasAssistantAnswer(message);
-  const interruptedToolCalls = isStreaming ? [] : (message.content ?? []).filter((block): block is ToolCallContent => {
+  const toolCallsLive = Boolean(isStreaming || liveToolCalls);
+  const interruptedToolCalls = toolCallsLive ? [] : (message.content ?? []).filter((block): block is ToolCallContent => {
     if (block.type !== "toolCall") return false;
     const result = toolResults?.get(block.toolCallId);
     return !result || result.piStarInterrupted === true;
@@ -1003,7 +1014,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} liveToolCalls={liveToolCalls} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -1161,7 +1172,7 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, subagentStatuses, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, isStreaming, liveToolCalls, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, subagentStatuses, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; liveToolCalls?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
@@ -1172,11 +1183,12 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    // A call with no result while the message streams is still running. Once
+    // A call with no result while its turn is live is still running. Once
     // settled, a call without a result — or with the synthetic result our
     // backend appends after a crash — was interrupted, never a success.
-    const interrupted = !isStreaming && (!result || result.piStarInterrupted === true);
-    return <ToolCallBlock block={tc} result={result} duration={duration} running={Boolean(isStreaming) && !result} interrupted={interrupted} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
+    const live = Boolean(isStreaming || liveToolCalls);
+    const interrupted = result?.piStarInterrupted === true || (!live && !result);
+    return <ToolCallBlock block={tc} result={result} duration={duration} running={live && !result} interrupted={interrupted} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
   }
   return null;
 }

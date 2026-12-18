@@ -61,6 +61,11 @@ test("updates a reused message when its written files change", () => {
   assert.equal(MessageView.compare(props, { ...props, writtenFiles: [{ path: "/tmp/result.txt" }] }), false);
 });
 
+test("updates a reused message when its live turn state changes", () => {
+  const props = { message: { role: "assistant", content: [] } };
+  assert.equal(MessageView.compare(props, { ...props, liveToolCalls: true }), false);
+});
+
 test("on a narrow phone a message's actions drop their labels and keep their titles", () => {
   const html = renderMessage({ role: "user", content: "Hi", timestamp: 1 }, { entryId: "entry", onFork: () => {}, onEditContent: () => {} });
   assert.equal(html.match(/class="message-action-label"/g)?.length, 3);
@@ -1338,6 +1343,16 @@ test("an interrupted settled tool call shows a badge and a turn notice instead o
   const streaming = renderMessage(message, { toolResults: new Map(), isStreaming: true });
   assert.match(streaming, /data-tool-state="pending"/);
   assert.doesNotMatch(streaming, /data-interrupted-tool-calls/);
+});
+
+test("a live turn's tool call without a result is pending, not interrupted", () => {
+  const block = { type: "toolCall", toolCallId: "call-agent-live", toolName: "Agent", input: { description: "Implement C02", prompt: "..." } };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  const live = renderMessage(message, { toolResults: new Map(), liveToolCalls: true });
+  assert.match(live, /data-tool-state="pending"/);
+  assert.doesNotMatch(live, /data-interrupted-tool-calls/);
+  assert.doesNotMatch(live, /role="alert"/);
+  assert.ok(textOf(live).includes("Waiting for sub-agent"));
 });
 
 test("a collapsed custom message's preview never ends in half an emoji", async () => {
