@@ -28,7 +28,12 @@ import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thin
 import { TurnChanges } from "./TurnChanges";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 import type { WrittenFile } from "@/lib/turn-written-files";
-import type { CheckpointDiffSource } from "@/lib/git-types";
+import type { CheckpointDiffSource, CheckpointFileChange } from "@/lib/git-types";
+
+export interface TurnCheckpointView extends CheckpointDiffSource {
+  /** Changed files embedded in this turn's checkpoint record, when present. */
+  files?: readonly CheckpointFileChange[] | null;
+}
 import { skillExpansionContent, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { isSubagentDetailsKind, parseSubagentNotification } from "@/lib/subagent-report";
@@ -241,7 +246,7 @@ interface Props {
    */
   writtenFiles?: WrittenFile[];
   /** The turn's checkpoint, when its commit is already recorded. */
-  turnCheckpoint?: CheckpointDiffSource;
+  turnCheckpoint?: TurnCheckpointView;
   onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
   /** Open the session's artifacts pane from the turn's file block. */
   onOpenArtifacts?: () => void;
@@ -368,6 +373,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.writtenFiles === next.writtenFiles
     && prev.turnCheckpoint?.sessionId === next.turnCheckpoint?.sessionId
     && prev.turnCheckpoint?.oid === next.turnCheckpoint?.oid
+    && prev.turnCheckpoint?.files === next.turnCheckpoint?.files
     && prev.onOpenTurnFile === next.onOpenTurnFile
     && prev.onOpenArtifacts === next.onOpenArtifacts
     && prev.turnDurationMs === next.turnDurationMs
@@ -795,7 +801,7 @@ function AssistantMessageView({
   entryId?: string;
   searchBlock?: AssistantContentBlock;
   writtenFiles?: WrittenFile[];
-  turnCheckpoint?: CheckpointDiffSource;
+  turnCheckpoint?: TurnCheckpointView;
   onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
   onOpenArtifacts?: () => void;
   turnDurationMs?: number;
@@ -816,6 +822,11 @@ function AssistantMessageView({
   const providerError = getAssistantErrorMessage(message, { isStreaming });
   const truncated = isAssistantTruncated(message, { isStreaming });
   const unansweredTruncation = truncated && !hasAssistantAnswer(message);
+  const interruptedToolCalls = isStreaming ? [] : (message.content ?? []).filter((block): block is ToolCallContent => {
+    if (block.type !== "toolCall") return false;
+    const result = toolResults?.get(block.toolCallId);
+    return !result || result.piStarInterrupted === true;
+  });
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
   const streamStartRef = useRef<StreamRateStart | null>(null);
@@ -996,6 +1007,28 @@ function AssistantMessageView({
         ))}
       </div>
 
+      {interruptedToolCalls.length > 0 && (
+        <div
+          role="alert"
+          data-interrupted-tool-calls={interruptedToolCalls.length}
+          style={{
+            marginTop: blocks.length > 0 ? 8 : 0,
+            padding: "7px 10px",
+            border: "1px solid rgba(248,113,113,0.35)",
+            borderRadius: 6,
+            background: "rgba(248,113,113,0.07)",
+            color: "var(--danger)",
+            fontFamily: "var(--font-mono)",
+            fontSize: 12,
+            lineHeight: 1.5,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {t("chat.interruptedToolCallsNotice")}
+        </div>
+      )}
+
       {providerError && (
         <div
           role="alert"
@@ -1065,6 +1098,7 @@ function AssistantMessageView({
         <TurnChanges
           sessionId={turnCheckpoint.sessionId}
           oid={turnCheckpoint.oid}
+          files={turnCheckpoint.files}
           fallbackFiles={writtenFiles}
           missingPaths={missingWrittenPaths}
           onOpenTurnFile={onOpenTurnFile}
@@ -1138,9 +1172,11 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    // A call with no result while the message streams is still running; a
-    // history entry has its result, and an aborted run never gets one.
-    return <ToolCallBlock block={tc} result={result} duration={duration} running={Boolean(isStreaming) && !result} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
+    // A call with no result while the message streams is still running. Once
+    // settled, a call without a result — or with the synthetic result our
+    // backend appends after a crash — was interrupted, never a success.
+    const interrupted = !isStreaming && (!result || result.piStarInterrupted === true);
+    return <ToolCallBlock block={tc} result={result} duration={duration} running={Boolean(isStreaming) && !result} interrupted={interrupted} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
   }
   return null;
 }
@@ -1357,7 +1393,7 @@ export function formatToolDuration(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m ${remainder}s`;
 }
 
-function ToolCallBlock({ block, result, duration, running = false, onOpenSubagent, subagentStatuses }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; running?: boolean; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>> }) {
+function ToolCallBlock({ block, result, duration, running = false, interrupted = false, onOpenSubagent, subagentStatuses }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; running?: boolean; interrupted?: boolean; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>> }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
   const toggleExpanded = () => {
@@ -1423,7 +1459,7 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
     : subagentTool && running ? "running" : null;
   const childActive = childStatus === "running" || childStatus === "queued" || childStatus === "starting";
   const childFailed = childStatus === "failed";
-  const cardIsError = isError || childFailed;
+  const cardIsError = isError || childFailed || interrupted;
   // Neutral until the call has its final result, as pi's TUI draws a call in
   // `toolPendingBg` until then: a running card must not read as a finished one.
   const pending = !cardIsError && (running || childActive);
@@ -1523,6 +1559,26 @@ function ToolCallBlock({ block, result, duration, running = false, onOpenSubagen
           {codemodeCallCount > 0 && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
               {codemodeCallCount === 1 ? t("codemode.callCountOne") : t("codemode.callCount", { count: codemodeCallCount })}
+            </span>
+          )}
+          {interrupted && (
+            <span
+              title={t("chat.interruptedToolCallsNotice")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+                padding: "1px 7px",
+                borderRadius: 999,
+                color: "var(--danger)",
+                fontSize: 11,
+                lineHeight: "16px",
+                background: "color-mix(in srgb, var(--danger) 12%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--danger) 35%, transparent)",
+              }}
+            >
+              {t("chat.toolInterrupted")}
             </span>
           )}
           {duration !== undefined && (

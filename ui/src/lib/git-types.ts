@@ -116,6 +116,21 @@ export interface GitFileDiffResponse {
   rev?: string;
 }
 
+/** One changed file in a turn checkpoint record. */
+export interface CheckpointFileChange {
+  filePath: string;
+  status: string;
+  originalPath?: string | null;
+}
+
+/** The turn checkpoint fields the chat renders and maps to an answer. */
+export interface TurnCheckpointSummary {
+  afterEntryId: string;
+  oid: string;
+  turn?: number;
+  files?: CheckpointFileChange[] | null;
+}
+
 /** One turn's commit metadata, from the session's checkpoint list. */
 export interface CheckpointTurn {
   oid: string;
@@ -126,6 +141,8 @@ export interface CheckpointTurn {
   kind: "baseline" | "turn";
   createdAt: string;
   message: string;
+  /** Embedded at commit time; older records omit it and can be read from status. */
+  files?: CheckpointFileChange[] | null;
 }
 
 export interface CheckpointListResponse {

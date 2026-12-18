@@ -66,6 +66,13 @@ that open one session from another.
   row of an unchanged file, so a change to what `SessionInfo` derives — the
   relation, the status — must bump its `version` (now 5), or old sessions keep
   the old row.
+- Opening a long session keeps the tail read cheap: `read_session` parses large
+  transcripts (2 MB+) on up to four workers in order, the branch tree stores
+  navigation-only entries and bounded previews instead of copying message
+  bodies, `session_settings` follows parent links backwards, and
+  `build_context`/`slice_active_branch` avoid cloning the raw branch before
+  projecting the latest window. A `GET /api/sessions/{id}?tree=summary`
+  no longer pays for megabyte message bodies the branch panel never reads.
 - Sub-agent metadata, status and result custom entries stay on the child's
   message branch (`parentId` chains from the current leaf). When an older file
   has them as detached roots, `/context` falls back to the newest message-bearing

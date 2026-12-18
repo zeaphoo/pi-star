@@ -284,6 +284,9 @@ impl AppState {
                 }
             }
         }
+        running.sort();
+        awaiting.sort();
+        subagents_active.sort();
         json!({
             "sessionListVersion": self.session_index.version(),
             "runningSessionIds": running,
@@ -411,7 +414,8 @@ fn checkpoint_callback(state: &Arc<AppState>) -> Arc<dyn Fn(&str, Option<&str>) 
             })
             .await;
             match result {
-                Ok(Ok(_)) => {}
+                Ok(Ok(Some(record))) => emit_turn_checkpoint(&state, &id, &record),
+                Ok(Ok(None)) => {}
                 Ok(Err(error)) => {
                     tracing::warn!(session = %id, %error, "could not commit a session checkpoint");
                 }
@@ -421,4 +425,27 @@ fn checkpoint_callback(state: &Arc<AppState>) -> Arc<dyn Fn(&str, Option<&str>) 
             }
         });
     })
+}
+
+/// Tell the session's agent stream that a turn's checkpoint is durable. The
+/// payload is also part of the session read (`turnCheckpoints`), so a client
+/// that missed this event still gets it on the next reload.
+fn emit_turn_checkpoint(
+    state: &AppState,
+    id: &str,
+    record: &pi_star_core::checkpoints::CheckpointRecord,
+) {
+    let Ok(mut event) = serde_json::to_value(record) else {
+        return;
+    };
+    if let Some(object) = event.as_object_mut() {
+        object.insert("type".into(), serde_json::Value::String("turn_checkpoint".into()));
+        object.insert("sessionId".into(), serde_json::Value::String(id.to_string()));
+    }
+    if let Some(session) = state.pi_rpc.get(id) {
+        session.emit_event(event.clone());
+    }
+    if let Some(runtime) = state.agents.get(id) {
+        runtime.emit_event(event);
+    }
 }

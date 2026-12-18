@@ -854,8 +854,12 @@ impl Hub {
         // terminal would stay blank). Every first subscriber starts from the
         // source snapshot instead; cursors only resume an existing channel.
         let fresh = st.ring.events.is_empty();
+        // The sessions status channel carries complete snapshots; always
+        // install a fresh one on attach rather than replaying a cursor whose
+        // missing events may have been evicted from the small ring.
+        let always_snapshot = matches!(channel.kind, ChannelKind::Sessions);
         match (channel.resume, &parsed) {
-            _ if fresh => resync = true,
+            _ if fresh || always_snapshot => resync = true,
             (_, None) => resync = true,
             (Resume::Version, Some(cursor)) => {
                 let current = channel.source.snapshot().into_iter().next();

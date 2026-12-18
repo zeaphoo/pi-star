@@ -4206,6 +4206,89 @@ for line in sys.stdin:
 }
 
 #[tokio::test]
+async fn pi_rpc_shutdown_gracefully_aborts_a_running_session_before_killing() {
+    let temp = tempfile::tempdir().unwrap();
+    let agent_dir = temp.path().join("agent");
+    let cwd = temp.path().join("project");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let log = temp.path().join("events.log");
+    let script = temp.path().join("fake-pi-rpc.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import sys, json, os, time
+log_path = os.environ.get("FAKE_PI_LOG")
+def log(event):
+    if log_path:
+        with open(log_path, "a") as file:
+            file.write(event + "\n")
+for line in sys.stdin:
+    try:
+        command = json.loads(line)
+    except Exception:
+        continue
+    kind = command.get("type")
+    request_id = command.get("id")
+    if kind == "prompt":
+        log("prompt")
+        print(json.dumps({"type": "agent_start"}), flush=True)
+        print(json.dumps({"id": request_id, "type": "response", "command": "prompt", "success": True, "data": {"disposition": "started"}}), flush=True)
+    elif kind == "abort":
+        log("abort")
+        time.sleep(0.2)
+        log("settled")
+        print(json.dumps({"type": "agent_settled", "aborted": True}), flush=True)
+        print(json.dumps({"id": request_id, "type": "response", "command": "abort", "success": True, "data": {}}), flush=True)
+    else:
+        print(json.dumps({"id": request_id, "type": "response", "command": kind, "success": True, "data": {}}), flush=True)
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let config = pi_star_core::Config::new(Some(agent_dir), None).unwrap();
+    let registry = crate::pi_rpc::PiRpcRegistry::new_with_options(
+        config,
+        script.to_string_lossy(),
+        None,
+        vec![(
+            "FAKE_PI_LOG".into(),
+            log.to_string_lossy().into_owned(),
+        )],
+        8,
+    );
+    let session = registry
+        .create(&cwd, crate::pi_rpc::PiSpawnOptions::default())
+        .await
+        .unwrap();
+    let started = session
+        .send(&json!({"type": "prompt", "message": "hi"}))
+        .await
+        .unwrap();
+    assert_eq!(started["disposition"], "started");
+    assert!(session.is_running());
+
+    let started_at = std::time::Instant::now();
+    let running = registry
+        .shutdown_gracefully(std::time::Duration::from_secs(2))
+        .await;
+    assert_eq!(running, vec![session.id()]);
+    assert!(
+        started_at.elapsed() >= std::time::Duration::from_millis(100),
+        "shutdown waited for agent_settled instead of killing immediately"
+    );
+    assert!(!session.is_running());
+    let events = std::fs::read_to_string(&log).unwrap();
+    assert!(events.contains("abort\n"), "sent abort: {events}");
+    assert!(events.contains("settled\n"), "waited for settle: {events}");
+    registry.shutdown();
+}
+
+#[tokio::test]
 async fn pi_rpc_parks_prompts_during_compaction_and_flushes_them_in_order() {
     let temp = tempfile::tempdir().unwrap();
     let agent_dir = temp.path().join("agent");
@@ -6108,7 +6191,7 @@ async fn session_artifacts_merge_explicit_writes_with_checkpoint_turns() {
 
     let app = router(&fixture).await;
     let (status, body) = call(
-        app,
+        app.clone(),
         Request::builder()
             .uri(format!("/api/sessions/{}/artifacts", fixture.session_id))
             .body(Body::empty())
@@ -6128,4 +6211,31 @@ async fn session_artifacts_merge_explicit_writes_with_checkpoint_turns() {
     assert_eq!(artifacts[1]["filePath"], generated);
     assert_eq!(artifacts[1]["sources"], json!(["tool"]));
     assert_eq!(artifacts[1]["writes"], 1);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/sessions/{}/checkpoints", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["turns"][0]["afterEntryId"], "a2");
+    assert_eq!(body["turns"][0]["files"].as_array().unwrap().len(), 2);
+
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri(format!("/api/sessions/{}", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let turn_checkpoints = body["turnCheckpoints"].as_array().unwrap();
+    assert_eq!(turn_checkpoints.len(), 1, "{body}");
+    assert_eq!(turn_checkpoints[0]["afterEntryId"], "a2");
+    assert_eq!(turn_checkpoints[0]["oid"], "turn1");
+    assert_eq!(turn_checkpoints[0]["files"].as_array().unwrap().len(), 2);
 }

@@ -108,6 +108,27 @@ test("a send that throws while draining the ready queue does not spin", () => {
   assert.equal(relay.snapshot().reconnects, 0);
 });
 
+test("a late sessions tab asks for a fresh snapshot instead of waiting for a change", () => {
+  const h = harness();
+  h.ready();
+  h.relay.fromTab("a", { type: "sub", channel: "sessions:status", cursor: 12 });
+  h.relay.fromTab("b", { type: "sub", channel: "sessions:status", cursor: 12 });
+  assert.deepEqual(h.sent.slice(-2), [
+    { op: "unsub", id: 1 },
+    { op: "sub", id: 2, channel: "sessions:status", cursor: null },
+  ]);
+  h.frame({ op: "ev", channel: "sessions:status", seq: 13, data: { type: "snapshot" } });
+  const evTabs = h.toTab
+    .filter(([, message]) => message.type === "frame" && message.frame.op === "ev")
+    .map(([tab]) => tab);
+  assert.deepEqual(evTabs, ["a", "b"]);
+  h.frame({ op: "sub_ok", id: 2, channel: "sessions:status" });
+  const ackTabs = h.toTab
+    .filter(([, message]) => message.type === "frame" && message.frame.op === "ack")
+    .map(([tab]) => tab);
+  assert.deepEqual(ackTabs, ["a", "b"]);
+});
+
 test("closing a tab releases its channels", () => {
   const h = harness();
   h.ready();

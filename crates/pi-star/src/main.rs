@@ -197,6 +197,18 @@ async fn main() -> Result<()> {
             Ok(())
         }
     };
+    // Let a running pi child abort and write its error tool results before the
+    // hard kill below: killing it mid-tool leaves dangling tool calls on disk.
+    let aborted = state
+        .pi_rpc
+        .shutdown_gracefully(std::time::Duration::from_secs(5))
+        .await;
+    if !aborted.is_empty() {
+        tracing::info!(
+            sessions = ?aborted,
+            "aborted running pi sessions before shutdown"
+        );
+    }
     state.shutdown();
     result?;
     Ok(())

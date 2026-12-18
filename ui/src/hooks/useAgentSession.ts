@@ -29,6 +29,7 @@ import { forkFailureMessage } from "@/lib/sidebar-actions";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
+import type { CheckpointFileChange, TurnCheckpointSummary } from "@/lib/git-types";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { carryMessageKeys, messageRenderKeys } from "@/lib/message-keys";
@@ -102,11 +103,60 @@ export interface SessionData {
   };
   /** Cumulative usage over ALL session-file entries (incl. compacted history). */
   stats?: SessionFileStats;
+  /** Turns whose checkpoint metadata is durable in the session file. */
+  turnCheckpoints?: TurnCheckpointSummary[];
 }
 
 interface AgentEvent {
   type: string;
   [key: string]: unknown;
+}
+
+function turnCheckpointFromEvent(event: AgentEvent): TurnCheckpointSummary | null {
+  const afterEntryId = typeof event.afterEntryId === "string" ? event.afterEntryId : null;
+  const oid = typeof event.oid === "string" ? event.oid : null;
+  if (!afterEntryId || !oid) return null;
+  const files = Array.isArray(event.files)
+    ? event.files as CheckpointFileChange[]
+    : undefined;
+  return {
+    afterEntryId,
+    oid,
+    ...(typeof event.turn === "number" ? { turn: event.turn } : {}),
+    ...(files !== undefined ? { files } : {}),
+  };
+}
+
+/**
+ * Union checkpoint turns into the map keyed by the final assistant entry.
+ * A session read can return an older list than an event that already arrived,
+ * so an existing entry's files are kept unless the incoming turn replaces them.
+ */
+function mergeTurnCheckpoints(
+  previous: Map<string, TurnCheckpointSummary>,
+  incoming: readonly TurnCheckpointSummary[],
+): Map<string, TurnCheckpointSummary> {
+  let changed = false;
+  const next = new Map(previous);
+  for (const turn of incoming) {
+    if (!turn.afterEntryId || !turn.oid) continue;
+    const existing = next.get(turn.afterEntryId);
+    if (!existing) {
+      next.set(turn.afterEntryId, turn);
+      changed = true;
+      continue;
+    }
+    const files = turn.files ?? existing.files;
+    if (
+      existing.oid !== turn.oid
+      || existing.files !== files
+      || (turn.turn !== undefined && existing.turn !== turn.turn)
+    ) {
+      next.set(turn.afterEntryId, { ...existing, ...turn, files });
+      changed = true;
+    }
+  }
+  return changed ? next : previous;
 }
 
 interface CompactCommandResult {
@@ -467,6 +517,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [loading, setLoading] = useState(!isNew);
   const [error, setError] = useState<string | null>(null);
   const [activeLeafId, setActiveLeafId] = useState<string | null>(null);
+  const [turnCheckpoints, setTurnCheckpoints] = useState<Map<string, TurnCheckpointSummary>>(() => new Map());
   const [sessionState, dispatchSession] = useReducer(sessionStateReducer, INITIAL_SESSION_STATE);
   const {
     messages,
@@ -994,6 +1045,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (showLoading) {
           setData(null);
           setActiveLeafId(null);
+          setTurnCheckpoints(new Map());
           dispatchSession({ type: "messages/replace", messages: [], entryIds: [] });
           setLiveUserEntryIds(new Map());
           setHistoryCursor(null);
@@ -1007,6 +1059,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json() as SessionData;
       if (sessionIdRef.current !== sid) return null;
+      if (Array.isArray(d.turnCheckpoints)) {
+        setTurnCheckpoints((previous) => mergeTurnCheckpoints(previous, d.turnCheckpoints ?? []));
+      }
       // A run ended while this read was out: its snapshot lacks the run's last
       // messages, so read again rather than show it.
       if (readSeq <= readsBeforeRunEndRef.current) {
@@ -1993,6 +2048,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // Opening the stream is what resumes an idle-reaped session, so the
         // mount's state read may have found no runtime and no usage to show.
         if (sessionIdRef.current) void refreshContextUsage(sessionIdRef.current);
+        break;
+      }
+      case "turn_checkpoint": {
+        const checkpoint = turnCheckpointFromEvent(event);
+        if (checkpoint) {
+          setTurnCheckpoints((previous) => mergeTurnCheckpoints(previous, [checkpoint]));
+        }
         break;
       }
       case "agent_start":
@@ -3752,7 +3814,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   return {
     // State
-    data, loading, error, activeLeafId, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
+    data, loading, error, activeLeafId, turnCheckpoints, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
     agentRunning, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,

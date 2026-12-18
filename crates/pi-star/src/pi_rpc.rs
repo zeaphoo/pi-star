@@ -20,7 +20,7 @@ use tokio::sync::{broadcast, oneshot};
 use pi_star_core::Config;
 use pi_star_core::session::{
     append_lines, create_session_file, is_tool_selection_type, new_entry, read_session,
-    resolve_session_path,
+    repair_interrupted_tool_calls, resolve_session_path,
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -458,6 +458,10 @@ impl PiRpcSession {
                 {
                     let mut state = self.state.lock();
                     state.running = false;
+                    // A settled run cannot still be compacting; an auto-compaction
+                    // that ended without its own event must not keep the session
+                    // reported as running forever.
+                    state.compacting = false;
                     // A settled run cannot still be parked on a dialog. This
                     // also drops a blocking request pi resolved on its own
                     // timeout without emitting `extension_ui_closed`.
@@ -465,7 +469,13 @@ impl PiRpcSession {
                     if let Some(object) = state.state.as_object_mut() {
                         object.insert("isStreaming".into(), Value::Bool(false));
                         object.insert("isPromptRunning".into(), Value::Bool(false));
+                        object.insert("isCompacting".into(), Value::Bool(false));
                     }
+                }
+                if !self.parked_prompts.lock().is_empty() {
+                    // Prompts parked behind a compaction that did not announce
+                    // its own end still get delivered once the run settles.
+                    flush_after_event = true;
                 }
                 {
                     let callback = self.completion.lock().clone();
@@ -702,9 +712,11 @@ impl PiRpcSession {
     }
 
     pub fn is_running(&self) -> bool {
-        let parked = !self.parked_prompts.lock().is_empty();
+        // Parked prompts wait behind compaction (or a failed flush); they are
+        // queued input, not a live run. Counting them here left a session that
+        // could not flush them reported as running forever.
         let state = self.state.lock();
-        state.running || state.compacting || parked
+        state.running || state.compacting
     }
 
     pub fn state_json(&self) -> Value {
@@ -839,6 +851,11 @@ impl PiRpcSession {
 
     pub fn subscribe(&self) -> broadcast::Receiver<Value> {
         self.events.subscribe()
+    }
+
+    /// Publish a host-generated event on the session's agent stream.
+    pub fn emit_event(&self, event: Value) {
+        let _ = self.events.send(event);
     }
 
     pub async fn request(&self, mut command: Value, timeout: Duration) -> Result<Value, String> {
@@ -1096,6 +1113,43 @@ impl PiRpcSession {
         })
     }
 
+    /// Ask pi to abort an in-flight run and wait up to `grace` for its error
+    /// tool results and `agent_settled` to be written. A hard kill here would
+    /// leave the assistant's tool calls dangling in the session file.
+    pub async fn abort_for_shutdown(&self, grace: Duration) -> bool {
+        if !self.is_running() {
+            return true;
+        }
+        if grace.is_zero() {
+            return false;
+        }
+        let mut events = self.subscribe();
+        self.aborted.store(true, Ordering::SeqCst);
+        let abort_timeout = Duration::from_secs(2).min(grace);
+        let _ = tokio::time::timeout(
+            abort_timeout,
+            self.request(json!({"type": "abort"}), abort_timeout),
+        )
+        .await;
+        let deadline = tokio::time::Instant::now() + grace;
+        while self.is_running() {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let remaining = deadline - now;
+            match tokio::time::timeout(remaining.min(Duration::from_millis(100)), events.recv())
+                .await
+            {
+                Ok(Ok(_)) => {}
+                Ok(Err(broadcast::error::RecvError::Lagged(_))) => {}
+                Ok(Err(broadcast::error::RecvError::Closed)) => break,
+                Err(_) => {}
+            }
+        }
+        !self.is_running()
+    }
+
     pub fn shutdown(&self) {
         if let Some(mut child) = self.child.lock().take() {
             let _ = child.start_kill();
@@ -1337,6 +1391,35 @@ impl PiRpcRegistry {
         Ok(())
     }
 
+    /// Give every running pi child a chance to abort and persist its tool
+    /// results before the process is torn down. Returns the ids that were
+    /// running when shutdown began.
+    pub async fn shutdown_gracefully(&self, grace: Duration) -> Vec<String> {
+        let sessions: Vec<Arc<PiRpcSession>> = self
+            .sessions
+            .lock()
+            .values()
+            .filter(|session| session.is_running())
+            .cloned()
+            .collect();
+        let ids: Vec<String> = sessions.iter().map(|session| session.id()).collect();
+        let settled = futures_util::future::join_all(
+            sessions
+                .into_iter()
+                .map(|session| async move { session.abort_for_shutdown(grace).await }),
+        )
+        .await;
+        for (id, settled) in ids.iter().zip(settled) {
+            if !settled {
+                tracing::warn!(
+                    session = %id,
+                    "pi rpc run did not settle before shutdown; killing it"
+                );
+            }
+        }
+        ids
+    }
+
     pub fn shutdown(&self) {
         let sessions: Vec<Arc<PiRpcSession>> = self.sessions.lock().values().cloned().collect();
         for session in sessions {
@@ -1395,7 +1478,7 @@ impl PiRpcRegistry {
         let requested_tools = options.tool_names.clone();
         self.make_room()?;
         let read_path = path.to_path_buf();
-        let session = crate::routes::blocking_result(move || read_session(&read_path)).await?;
+        let mut session = crate::routes::blocking_result(move || read_session(&read_path)).await?;
         let id = session.id().to_string();
         let child_session = session.entries.iter().any(|entry| {
             entry.get("type").and_then(Value::as_str) == Some("custom")
@@ -1415,6 +1498,13 @@ impl PiRpcRegistry {
         }
         if let Some(existing) = self.get(&id) {
             return Ok(existing);
+        }
+        if let Err(error) = repair_interrupted_tool_calls(path, &mut session.entries) {
+            tracing::warn!(
+                session = %id,
+                %error,
+                "could not repair interrupted tool calls before opening pi rpc"
+            );
         }
         // A session recorded on Windows may spell its folder `\\?\C:\...`,
         // and CreateProcess refuses that as a working directory.

@@ -265,6 +265,14 @@ impl SessionRuntime {
         Ok(self.harness().await?.subscribe())
     }
 
+    /// Publish a host-generated event on this session's agent stream, once the
+    /// harness has opened. A session that never opened has no stream to carry it.
+    pub fn emit_event(&self, event: Value) {
+        if let Some(harness) = self.harness.get() {
+            harness.emit_event(event);
+        }
+    }
+
     pub fn is_running(&self) -> bool {
         self.harness
             .get()

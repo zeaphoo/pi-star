@@ -89,6 +89,8 @@ export interface ToolResultMessage {
   toolName?: string;
   content: (TextContent | ImageContent)[];
   isError?: boolean;
+  /** Set on synthetic error results pi-star appends for calls cut off by a crash/restart. */
+  piStarInterrupted?: boolean;
   details?: unknown;
   timestamp?: number;
   /** How long the tool ran, measured by pi with a monotonic clock (pi 1.1); absent for older results. */

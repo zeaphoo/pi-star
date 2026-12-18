@@ -539,13 +539,19 @@ impl HarnessBackend {
     }
 
     pub fn is_running(&self) -> bool {
+        // A parked prompt is queued input waiting behind compaction or recall,
+        // not a live run; only an active turn or compaction counts.
         self.running.load(Ordering::SeqCst)
             || self.compacting.load(Ordering::SeqCst)
-            || !self.parking.lock().is_empty()
     }
 
     fn emit(&self, event: Value) {
         let _ = self.events.send(event);
+    }
+
+    /// Publish a host-generated event on the session's agent stream.
+    pub fn emit_event(&self, event: Value) {
+        self.emit(event);
     }
 
     pub fn entries_snapshot(&self) -> Vec<Value> {
@@ -724,6 +730,9 @@ impl HarnessBackend {
         tokio::spawn(async move {
             let result = this.lane.prompt_text(&text, images).await;
             this.running.store(false, Ordering::SeqCst);
+            // A settled run cannot still be compacting: a missed watcher end
+            // must not leave the session reported as running forever.
+            this.compacting.store(false, Ordering::SeqCst);
             let error_message = result.as_ref().err().map(|error| error.to_string());
             let aborted = error_message
                 .as_deref()

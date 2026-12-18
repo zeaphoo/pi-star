@@ -420,7 +420,9 @@ function armHiddenRelease(): void {
       hiddenTimer = null;
       if (document.visibilityState !== "hidden") return;
       for (const channel of channels.keys()) {
-        if (channel.startsWith("agent:")) continue;
+        // The agent stream keeps a run live; the tiny sessions:status channel
+        // keeps the sidebar's cross-session state current while hidden.
+        if (channel.startsWith("agent:") || channel.startsWith("sessions:")) continue;
         if (detached.has(channel)) continue;
         detached.add(channel);
         link?.send({ type: "unsub", channel });

@@ -9,8 +9,9 @@ const constant = (name) => Number(chatWindow.match(new RegExp(`const ${name} = (
 
 test("the composer's column centres in the transcript's box, its scrollbar gutter included (#1991)", () => {
   // The transcript: a scroll container with a stable gutter and no side
-  // padding of its own, the minimap beside it, 16px padding inside it, and
-  // the column centred in what is left.
+  // padding of its own, 16px padding inside it, and the column centred in
+  // what is left. The inline turn outline is a sibling column on the right,
+  // not an overlay the composer has to inset around.
   const transcript = chatWindow.match(/ref=\{scrollContainerRef\}[\s\S]*?className="([^"]+)"/)[1].split(/\s+/);
   assert.ok(transcript.includes("[scrollbar-gutter:stable]"));
   assert.ok(!transcript.some((name) => /^(p|px|pl|pr|border|border-[lrx])(-|$)/.test(name)), "border box less content box must be the gutter alone");
@@ -23,14 +24,18 @@ test("the composer's column centres in the transcript's box, its scrollbar gutte
   assert.match(chatWindow, /root\.style\.setProperty\("--chat-scrollbar", next\);/);
   assert.match(chatWindow, /root\.style\.removeProperty\("--chat-scrollbar"\);/);
 
-  // The composer's right padding is the transcript's whole right side: its
-  // padding, the minimap on a desktop, and the gutter.
-  const padding = chatInput.match(/paddingRight: compact \? 0 : `calc\(\$\{isMobile \? (\d+) : (\d+)\}px \+ var\(--chat-scrollbar, 0px\)\)`/);
+  // The history outline is a real sibling column, so only the transcript's
+  // own padding and scrollbar gutter sit on the composer's right side.
+  assert.match(chatWindow, /\{!isMobile && !pendingScrollRestore && !isEmptyNew && \(\s*<ChatMinimap/);
+  assert.ok(!chatWindow.includes("CHAT_MINIMAP_WIDTH"), "no overlay minimap inset remains");
+
+  // The composer's right padding is the transcript's right side: its padding
+  // plus the gutter.
+  const padding = chatInput.match(/paddingRight: compact \? 0 : "calc\((\d+)px \+ var\(--chat-scrollbar, 0px\)\)"/);
   assert.ok(padding, "the composer's right padding adds --chat-scrollbar");
   assert.equal(Number(padding[1]), constant("CHAT_COLUMN_PADDING"));
-  assert.equal(Number(padding[2]), constant("CHAT_COLUMN_PADDING") + constant("CHAT_MINIMAP_WIDTH"));
   assert.match(chatInput, /padding: compact \? 0 : "0 16px 8px",/);
 
   // The scroll-to-bottom button centres over the same column.
-  assert.match(chatWindow, /right: `calc\(\$\{isMobile \? 0 : CHAT_MINIMAP_WIDTH\}px \+ var\(--chat-scrollbar, 0px\)\)`,\s*display: "flex",\s*justifyContent: "center",/);
+  assert.match(chatWindow, /right: "var\(--chat-scrollbar, 0px\)",\s*display: "flex",\s*justifyContent: "center",/);
 });

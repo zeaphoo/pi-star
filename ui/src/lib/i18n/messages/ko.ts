@@ -891,6 +891,8 @@ export const koLocale = {
     "chat.generatingToolInput": "도구 인자 생성 중...",
     "chat.truncatedByOutputLimit": "모델의 최대 출력 한도에 도달해 응답이 끊겼습니다. 이어서 작성하게 하려면 계속해 달라고 메시지를 보내세요.",
     "chat.truncatedWithoutAnswer": "답변을 출력하기 전에 출력 토큰 한도를 모두 소진했습니다(사고 과정이 길었거나 컨텍스트가 거의 찼을 때 발생). 그대로 메시지를 더 보내면 또 끊길 가능성이 높으니 먼저 컨텍스트를 압축하거나 추론 강도를 낮추세요.",
+    "chat.toolInterrupted": "중단됨",
+    "chat.interruptedToolCallsNotice": "일부 도구 호출이 결과를 반환하기 전에 중단되었습니다(pi-star 서버가 실행 중 중지되거나 재시작되었을 수 있습니다). 이 턴에는 최종 답변이 없습니다. 필요한 경우 명령을 다시 실행하세요.",
     "chat.runningNamedTool": "{name} 실행 중...",
     "chat.runningTools": "{names} 실행 중...",
     "chat.runningToolsMore": "{names} 외 {count}개 실행 중...",

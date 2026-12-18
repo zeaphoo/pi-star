@@ -220,6 +220,13 @@ export function createRelay(transport: RelayTransport, options: RelayOptions) {
       if (!serverReady) return;
       entry.serverId = nextId++;
       send(JSON.stringify({ op: "sub", id: entry.serverId, channel, cursor: entry.cursor }));
+      return;
+    }
+    // A returning or additional tab joining an existing sessions subscription
+    // missed whatever was published while it was detached. Ask the server for
+    // its current snapshot; every tab in the entry receives it and the ack.
+    if (channel.startsWith("sessions:") && serverReady) {
+      resync(tab, channel);
     }
   }
 

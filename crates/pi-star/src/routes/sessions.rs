@@ -13,7 +13,7 @@ use pi_star_core::models;
 use pi_star_core::session::{
     self, append_lines, append_session_info, build_context, build_tree, compute_stats,
     create_session_file, entry_id, entry_type, is_tool_selection_type, read_session,
-    slice_active_branch, total_active_ms,
+    read_session_repairing_interruptions, slice_active_branch, total_active_ms,
 };
 use pi_star_core::session_search;
 use pi_star_core::settings;
@@ -137,8 +137,20 @@ pub async fn get_session(
     let defer_thinking = query.defer_thinking.clone();
     let defer_media = query.defer_media.clone();
     let notices_config = state.config.clone();
+    let repair_interrupted = state.active_backend(&id).is_none()
+        && !state
+            .config
+            .agent_dir
+            .join("pi-star-subagent-locks")
+            .join(format!("{id}.json"))
+            .is_file();
     let prepared = match blocking(move || -> Result<_, String> {
-        let session = read_session(&read_path).map_err(|error| error.to_string())?;
+        let session = if repair_interrupted {
+            read_session_repairing_interruptions(&read_path)
+        } else {
+            read_session(&read_path)
+        }
+        .map_err(|error| error.to_string())?;
         // The v3 file is the source of truth, live wrapper or not: the harness
         // appends through to it, and every other read path (`/context`,
         // `/entries`, `/stats`) already reads it. A wrapper used to shadow the
@@ -181,8 +193,29 @@ pub async fn get_session(
         let latest = entries.last().and_then(entry_id).unwrap_or_default();
         let revision = format!("{}:{}:{}", info.modified, entries.len(), latest);
         let total_ms = total_active_ms(entries);
+        let turn_checkpoints: Vec<Value> = pi_star_core::checkpoints::turns::from_entries(entries)
+            .into_iter()
+            .filter(|record| record.kind == pi_star_core::checkpoints::CheckpointKind::Turn)
+            .filter_map(|record| {
+                let after_entry_id = record.after_entry_id?;
+                Some(json!({
+                    "afterEntryId": after_entry_id,
+                    "oid": record.oid,
+                    "turn": record.turn,
+                    "files": record.files,
+                }))
+            })
+            .collect();
         Ok((
-            info, leaf_id, context, tree, stats, tool_names, revision, total_ms,
+            info,
+            leaf_id,
+            context,
+            tree,
+            stats,
+            tool_names,
+            revision,
+            total_ms,
+            turn_checkpoints,
         ))
     })
     .await
@@ -190,7 +223,17 @@ pub async fn get_session(
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
-    let (info, leaf_id, context, tree, stats, tool_names, revision, total_ms) = match prepared {
+    let (
+        info,
+        leaf_id,
+        context,
+        tree,
+        stats,
+        tool_names,
+        revision,
+        total_ms,
+        turn_checkpoints,
+    ) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => return internal(error),
     };
@@ -223,6 +266,7 @@ pub async fn get_session(
         "context": context,
         "stats": stats,
         "totalActiveMs": total_ms,
+        "turnCheckpoints": turn_checkpoints,
     });
     if query.tree.as_deref() == Some("summary") {
         response["treeFormat"] = Value::String("summary".into());
@@ -835,8 +879,20 @@ pub async fn context(
     let defer_thinking = query.defer_thinking.clone();
     let defer_media = query.defer_media.clone();
     let notices_config = state.config.clone();
+    let repair_interrupted = state.active_backend(&id).is_none()
+        && !state
+            .config
+            .agent_dir
+            .join("pi-star-subagent-locks")
+            .join(format!("{id}.json"))
+            .is_file();
     let prepared = match blocking(move || -> Result<_, String> {
-        let session = read_session(&read_path).map_err(|error| error.to_string())?;
+        let session = if repair_interrupted {
+            read_session_repairing_interruptions(&read_path)
+        } else {
+            read_session(&read_path)
+        }
+        .map_err(|error| error.to_string())?;
         let tail = tail_query
             .unwrap_or(session::DEFAULT_TAIL)
             .clamp(1, session::MAX_TAIL);

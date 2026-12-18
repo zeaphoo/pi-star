@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
 
@@ -119,4 +120,9 @@ test("sessions status subscriptions hear connection close and resume by sequence
   off();
   subscribe("sessions:status", () => {});
   assert.equal(sent.filter((message) => message.type === "sub").at(-1).cursor, 4);
+});
+
+test("hidden pages keep the sessions status channel subscribed", async () => {
+  const source = await readFile(new URL("./stream-bus.ts", import.meta.url), "utf8");
+  assert.match(source, /channel\.startsWith\("agent:"\) \|\| channel\.startsWith\("sessions:"\)\) continue;/);
 });

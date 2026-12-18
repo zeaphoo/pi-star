@@ -10,10 +10,9 @@ import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
 import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBlocks, hasAssistantAnswer, isHiddenCustomMessage, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { collectSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
-import type { CheckpointDiffSource, CheckpointListResponse } from "@/lib/git-types";
+import type { CheckpointDiffSource } from "@/lib/git-types";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
-import { scheduleTurnListRefresh } from "@/lib/checkpoint-refresh";
 import { recallProcessFold, rememberProcessFold } from "@/lib/process-fold";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { isHiddenRelation } from "@/lib/session-family";
@@ -422,6 +421,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const {
     loading, error, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
+    turnCheckpoints,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId, forkIntoCwd,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats, autoCompactionEnabled,
@@ -975,46 +975,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     }
     return map;
   }, [messages]);
-  // Turn oids mapped from the final assistant entry id. The chat only needs
-  // the mapping; each visible turn fetches its own file list lazily.
-  const [turnOids, setTurnOids] = useState<Map<string, string>>(() => new Map());
+  // Turn checkpoints keyed by the final assistant entry. The server pushes
+  // each committed turn and includes the durable list in every session read:
+  // the chat renders what the server sends without polling or waiting for the
+  // sidebar's running flag.
   const turnSessionId = session?.id ?? sessionIdRef.current ?? null;
-  const refreshTurnOids = useCallback(async (sid: string) => {
-    try {
-      const response = await fetch(`/api/sessions/${encodeURIComponent(sid)}/checkpoints`);
-      if (!response.ok) return;
-      const data = await response.json() as CheckpointListResponse;
-      const next = new Map<string, string>();
-      for (const turn of data.turns ?? []) {
-        if (turn.afterEntryId) next.set(turn.afterEntryId, turn.oid);
-      }
-      setTurnOids(next);
-    } catch {
-      // The written-file fallback remains; a failed mapping is not a chat error.
-    }
-  }, []);
-  useEffect(() => {
-    setTurnOids(new Map());
-    if (!turnSessionId) return;
-    void refreshTurnOids(turnSessionId);
-  }, [turnSessionId, refreshTurnOids]);
-  // Re-read the list a few times after a settle, and keep those reads alive
-  // across the next run starting: a queued follow-up begins the moment this turn
-  // ends, and the commit that names this turn lands inside it. Cancelling on
-  // `sessionRunning` again left the finished turn with its written-file fallback
-  // until the follow-up ended, and only then showed its changed files.
-  const settleRefreshes = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    if (!turnSessionId || sessionRunning) return;
-    settleRefreshes.current?.();
-    settleRefreshes.current = scheduleTurnListRefresh(() => {
-      void refreshTurnOids(turnSessionId);
-    });
-  }, [turnSessionId, sessionRunning, refreshTurnOids]);
-  useEffect(() => () => {
-    settleRefreshes.current?.();
-    settleRefreshes.current = null;
-  }, [turnSessionId]);
 
   // The loaded transcript's artifacts, for the session's right pane. The full
   // history is scanned there too; this is the live list, available at once.
@@ -1225,6 +1190,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 const notices = options.withNotices === false ? [] : getTranscriptNotices(messages[idx]);
                 const isVisible = isMessageGroupAnchor(msg) || msg.role === "assistant";
                 const currentRefIdx = visibleRefIndexByMessage.get(idx);
+                const checkpoint = entryIds[idx] ? turnCheckpoints.get(entryIds[idx]) : undefined;
                 const keyPrefix = options.keyPrefix ?? "message";
                 // Not the entry id alone: a message sent or streamed in this run
                 // gets its id only when the file is read again (#1184).
@@ -1273,8 +1239,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     prevTimestamp={idx > 0 ? (messages[idx - 1] as AgentMessage & { timestamp?: number }).timestamp : undefined}
                     sessionId={session?.id ?? sessionIdRef.current ?? undefined}
                     writtenFiles={options.writtenFiles}
-                    turnCheckpoint={entryIds[idx] && turnSessionId && turnOids.get(entryIds[idx])
-                      ? { sessionId: turnSessionId, oid: turnOids.get(entryIds[idx])! }
+                    turnCheckpoint={checkpoint && turnSessionId
+                      ? { sessionId: turnSessionId, oid: checkpoint.oid, files: checkpoint.files }
                       : undefined}
                     onOpenTurnFile={onOpenTurnFile}
                     onOpenArtifacts={onOpenArtifacts}

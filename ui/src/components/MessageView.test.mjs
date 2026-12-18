@@ -1299,12 +1299,45 @@ test("a tool card stays neutral until its call has a final result, as pi's TUI p
   const block = { type: "toolCall", toolCallId: "call-bash-state", toolName: "bash", input: { command: "sleep 5" } };
   const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
   const stateOf = (props) => renderMessage(message, props).match(/data-tool-state="(\w+)"/)?.[1];
-  const output = (isError) => ({ role: "toolResult", toolCallId: block.toolCallId, toolName: "bash", content: [{ type: "text", text: "out" }], isError });
+  const output = (isError, extra = {}) => ({ role: "toolResult", toolCallId: block.toolCallId, toolName: "bash", content: [{ type: "text", text: "out" }], isError, ...extra });
 
   assert.equal(stateOf({ toolResults: new Map(), isStreaming: true }), "pending", "no result yet while streaming");
-  assert.equal(stateOf({ toolResults: new Map() }), "done", "a call that will never run keeps the finished look");
+  assert.equal(stateOf({ toolResults: new Map() }), "error", "settled with no result is interrupted, not a success");
   assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(false)]]) }), "done");
   assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(true)]]) }), "error");
+  assert.equal(
+    stateOf({ toolResults: new Map([[block.toolCallId, output(false, { piStarInterrupted: true })]]) }),
+    "error",
+    "the synthetic recovery result is an error even if isError were omitted",
+  );
+});
+
+test("an interrupted settled tool call shows a badge and a turn notice instead of looking finished", () => {
+  const block = { type: "toolCall", toolCallId: "call-bash-lost", toolName: "bash", input: { command: "sleep 9" } };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+
+  const missing = renderMessage(message, { toolResults: new Map() });
+  assert.match(missing, /data-tool-state="error"/);
+  assert.match(missing, /data-interrupted-tool-calls="1"/);
+  assert.match(missing, /role="alert"/);
+  assert.match(missing, /Interrupted/);
+
+  const synthetic = {
+    role: "toolResult",
+    toolCallId: block.toolCallId,
+    toolName: "bash",
+    content: [{ type: "text", text: "Tool execution was interrupted before its result was recorded." }],
+    isError: true,
+    piStarInterrupted: true,
+  };
+  const repaired = renderMessage(message, { toolResults: new Map([[block.toolCallId, synthetic]]) });
+  assert.match(repaired, /data-tool-state="error"/);
+  assert.match(repaired, /data-interrupted-tool-calls="1"/);
+
+  // A live call without its result is still pending, not an error yet.
+  const streaming = renderMessage(message, { toolResults: new Map(), isStreaming: true });
+  assert.match(streaming, /data-tool-state="pending"/);
+  assert.doesNotMatch(streaming, /data-interrupted-tool-calls/);
 });
 
 test("a collapsed custom message's preview never ends in half an emoji", async () => {

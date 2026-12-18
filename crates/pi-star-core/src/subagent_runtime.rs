@@ -391,7 +391,12 @@ impl SubagentController {
     }
 
     pub fn live_ids(&self) -> Vec<String> {
-        self.runs.lock().keys().cloned().collect()
+        self.runs
+            .lock()
+            .values()
+            .filter(|run| !run.info.status.is_terminal())
+            .map(|run| run.info.session_id.clone())
+            .collect()
     }
 
     /// A terminal result the parent collected: its completion report must not be

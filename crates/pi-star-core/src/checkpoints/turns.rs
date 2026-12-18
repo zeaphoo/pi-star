@@ -97,18 +97,27 @@ pub fn append(session_path: &Path, record: &CheckpointRecord) -> Result<()> {
 /// is ignored rather than breaking the transcript or the chat.
 pub fn list(session_path: &Path) -> Result<Vec<CheckpointRecord>> {
     let entries = session::custom_entries(session_path, CUSTOM_TYPE)?;
-    let mut records = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let Some(data) = entry.get("data") else {
-            continue;
-        };
-        let Ok(record) = serde_json::from_value::<CheckpointRecord>(data.clone()) else {
-            continue;
-        };
-        if record.format == FORMAT && !record.oid.is_empty() {
-            records.push(record);
-        }
+    Ok(trim_epoch(entries.iter().filter_map(parse_record).collect()))
+}
+
+/// Checkpoint records parsed from already-loaded session entries, root first.
+/// Used by the session read so a client gets each turn's checkpoint metadata
+/// without a second pass over the file.
+pub fn from_entries(entries: &[serde_json::Value]) -> Vec<CheckpointRecord> {
+    trim_epoch(entries.iter().filter_map(parse_record).collect())
+}
+
+fn parse_record(entry: &serde_json::Value) -> Option<CheckpointRecord> {
+    if entry.get("type").and_then(serde_json::Value::as_str) != Some("custom")
+        || entry.get("customType").and_then(serde_json::Value::as_str) != Some(CUSTOM_TYPE)
+    {
+        return None;
     }
+    let record = serde_json::from_value::<CheckpointRecord>(entry.get("data")?.clone()).ok()?;
+    (record.format == FORMAT && !record.oid.is_empty()).then_some(record)
+}
+
+fn trim_epoch(mut records: Vec<CheckpointRecord>) -> Vec<CheckpointRecord> {
     // A reset appends a new baseline; the records before it belong to the
     // previous epoch and must not reappear in the current turn list.
     if let Some(start) = records
@@ -117,7 +126,7 @@ pub fn list(session_path: &Path) -> Result<Vec<CheckpointRecord>> {
     {
         records = records.split_off(start);
     }
-    Ok(records)
+    records
 }
 
 pub fn baseline(records: &[CheckpointRecord]) -> Option<&CheckpointRecord> {
@@ -226,5 +235,37 @@ mod tests {
         let path = dir.path().join("session.jsonl");
         let result = append(&path, &record(1, "a", "e1"));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn entries_keep_embedded_files_after_the_last_baseline() {
+        let mut first = record(1, "t1", "e1");
+        first.files = Some(vec![CheckpointFileChange {
+            file_path: "/repo/old.ts".to_string(),
+            status: "modified".to_string(),
+            original_path: None,
+        }]);
+        let baseline = CheckpointRecord::baseline(
+            std::path::Path::new("/repo"),
+            "b2".to_string(),
+            Some("e2".to_string()),
+        );
+        let mut second = record(2, "t2", "e3");
+        second.files = Some(vec![CheckpointFileChange {
+            file_path: "/repo/new.ts".to_string(),
+            status: "added".to_string(),
+            original_path: None,
+        }]);
+        let entries = vec![
+            serde_json::json!({"type": "custom", "customType": CUSTOM_TYPE, "data": serde_json::to_value(&first).unwrap()}),
+            serde_json::json!({"type": "message", "id": "m1"}),
+            serde_json::json!({"type": "custom", "customType": CUSTOM_TYPE, "data": serde_json::to_value(&baseline).unwrap()}),
+            serde_json::json!({"type": "custom", "customType": CUSTOM_TYPE, "data": serde_json::to_value(&second).unwrap()}),
+        ];
+        let records = from_entries(&entries);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].kind, CheckpointKind::Baseline);
+        assert_eq!(records[1].oid, "t2");
+        assert_eq!(records[1].files.as_ref().unwrap()[0].file_path, "/repo/new.ts");
     }
 }

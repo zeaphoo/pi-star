@@ -31,3 +31,23 @@ test("renders nothing for a turn with no files and no fallback", () => {
   const html = render({ sessionId: "s1", oid: "turn-1" });
   assert.equal(html, "");
 });
+
+test("renders the checkpoint's embedded files without waiting for status", () => {
+  const html = render({
+    sessionId: "s1",
+    oid: "turn-1",
+    files: [{ filePath: "/repo/generated.ts", status: "modified" }],
+  });
+  assert.match(html, /generated\.ts/);
+  assert.match(html, /Files changed|改动的文件/);
+});
+
+test("an embedded empty file list is authoritative over the written-file fallback", () => {
+  const html = render({
+    sessionId: "s1",
+    oid: "turn-1",
+    files: [],
+    fallbackFiles: [{ filePath: "/repo/written.ts" }],
+  });
+  assert.doesNotMatch(html, /written\.ts/);
+});

@@ -117,6 +117,7 @@ pub async fn list(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<Str
                     "kind": record.kind,
                     "createdAt": record.created_at,
                     "message": record.message,
+                    "files": record.files,
                 })
             })
             .collect();

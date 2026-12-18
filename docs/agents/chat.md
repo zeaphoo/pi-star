@@ -22,7 +22,9 @@ history pages above it, the notices under a turn, and the composer that sends.
 - The agent channel carries a `seq`; the bus remembers the last one so a
   re-subscription resumes rather than repeats. Commands go back over the same
   connection (`sendCommand`), which is why an agent command and its answer cannot
-  be split by a lost stream.
+  be split by a lost stream. A settled turn's checkpoint metadata also arrives
+  on this channel as a `turn_checkpoint` event, and the same `turnCheckpoints`
+  list is part of every session read (see [checkpoints.md](checkpoints.md)).
 - Agent commands generally have a 15 s client deadline, but a `prompt` has none:
   the server may create the session, start its backend or initialize turn
   checkpoints before it acknowledges the prompt, and timing out that wait left an
@@ -31,8 +33,13 @@ history pages above it, the notices under a turn, and the composer that sends.
   Agent commands run off the WebSocket read loop, so a long manual compaction
   does not block event delivery, a prompt to park, or Stop compaction.
 - A hidden page releases its terminal and file channels after a 30-second grace
-  (the agent channel stays, so a run is never cut by a backgrounded tab); the same
-  watchdog surfaces a full connection pool to the Debug panel.
+  (the agent and `sessions:status` channels stay, so a run is never cut by a
+  backgrounded tab and the sidebar keeps its cross-session state); the same
+  watchdog surfaces a full connection pool to the Debug panel. A tab joining an
+  existing `sessions:status` relay entry re-subscribes for a fresh snapshot
+  instead of waiting for the next change, and the server installs a fresh
+  snapshot on every sessions-channel attach so a cursor can never skip a status
+  transition.
 
 ## Transcript and history
 
@@ -77,6 +84,18 @@ history pages above it, the notices under a turn, and the composer that sends.
   Its label is the run's description, and it has a named "View session" button
   (the completion report's own button is named the same); both open the
   transcript in `SubagentDialog`.
+- A settled tool call with no result — or with a result marked
+  `piStarInterrupted` by recovery — is an interrupted call, not a finished one:
+  the card renders as an error with an "Interrupted" pill and the assistant
+  message shows a role="alert" notice. On shutdown the server asks running
+  `pi --mode rpc` children to abort and waits briefly for their error tool
+  results and `agent_settled` before killing them; if a process died anyway,
+  the first session/context read repairs the trailing batch on the active
+  branch by appending one synthetic error `toolResult` per unanswered call
+  (`piStarInterrupted: true`, parent chained to the leaf, see
+  `session::repair_interrupted_tool_calls`). An older dangling batch followed
+  by a later turn is left on disk — appending its results at the leaf would
+  place them after later turns — and the chat still flags it as interrupted.
 - A thinking block folds and unfolds from a click anywhere on the card, not only
   from its bulb (`ThinkingBlock` in `MessageView.tsx`). A drag that selects text
   keeps the block open, and a fold waits 300ms so a double-click selects a word

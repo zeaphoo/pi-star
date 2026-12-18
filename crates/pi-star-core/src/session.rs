@@ -390,8 +390,91 @@ pub fn read_header(path: &Path) -> Result<SessionHeader> {
     Ok(header)
 }
 
+const PARALLEL_SESSION_PARSE_MIN_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_SESSION_PARSE_WORKERS: usize = 4;
+
+fn parse_session_line(line: &[u8], path: &Path, entries: &mut Vec<Value>) {
+    if line.iter().all(|byte| byte.is_ascii_whitespace()) {
+        return;
+    }
+    match serde_json::from_slice::<Value>(line) {
+        Ok(value) if value.get("type").and_then(Value::as_str) == Some("session") => {}
+        Ok(value) => entries.push(value),
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
+        }
+    }
+}
+
+/// Parse a large transcript on a few cores. Session opening is dominated by
+/// `serde_json` materializing tens of megabytes of entries; the sidebar already
+/// parallelizes scans, and a long session's own read should not sit on one
+/// worker while the rest of the machine waits. Order is preserved by chunk.
+fn parse_session_entries_parallel(data: &[u8], path: &Path) -> Vec<Value> {
+    let parallelism = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(1);
+    let workers = parallelism.min(MAX_SESSION_PARSE_WORKERS).max(1);
+    if workers == 1 || data.len() < PARALLEL_SESSION_PARSE_MIN_BYTES as usize {
+        let mut entries = Vec::new();
+        for line in data.split(|&byte| byte == b'\n') {
+            parse_session_line(line, path, &mut entries);
+        }
+        return entries;
+    }
+    let chunk_size = data.len().div_ceil(workers);
+    let mut ranges = Vec::with_capacity(workers);
+    let mut start = 0usize;
+    while start < data.len() {
+        let end = if start + chunk_size >= data.len() {
+            data.len()
+        } else {
+            let target = start + chunk_size;
+            data[target..]
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map(|offset| target + offset + 1)
+                .unwrap_or(data.len())
+        };
+        ranges.push((start, end));
+        start = end;
+    }
+    let parsed: Vec<Vec<Value>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ranges
+            .iter()
+            .map(|&(start, end)| {
+                let chunk = &data[start..end];
+                scope.spawn(move || {
+                    let mut entries = Vec::new();
+                    for line in chunk.split(|&byte| byte == b'\n') {
+                        parse_session_line(line, path, &mut entries);
+                    }
+                    entries
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    });
+    parsed.into_iter().flatten().collect()
+}
+
 pub fn read_session(path: &Path) -> Result<SessionFile> {
     let header = read_header(path)?;
+    if fs::metadata(path)
+        .map(|meta| meta.len() >= PARALLEL_SESSION_PARSE_MIN_BYTES)
+        .unwrap_or(false)
+        && let Ok(data) = fs::read(path)
+    {
+        let entries = parse_session_entries_parallel(&data, path);
+        return Ok(SessionFile {
+            path: path.to_path_buf(),
+            header,
+            entries,
+        });
+    }
     let file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let reader = BufReader::new(file);
     let mut entries = Vec::new();
@@ -716,6 +799,164 @@ pub fn last_assistant_entry_id(session: &SessionFile) -> Option<String> {
         .and_then(entry_id)
 }
 
+/// Text attached to the synthetic tool result that stands in for RPC tool
+/// calls cut off before their real result was written. Same intent as the
+/// harness's interrupted-operation notice: the outcome is unknown, so neither
+/// the user nor the model should assume the tool had no effect.
+pub const INTERRUPTED_TOOL_RESULT_TEXT: &str = concat!(
+    "Tool execution was interrupted before its result was recorded. ",
+    "The external outcome is unknown: this tool may or may not have taken effect."
+);
+
+const INTERRUPTED_TOOL_RESULT_FIELD: &str = "piStarInterrupted";
+
+/// Serializes repair passes across concurrent session reads.
+static INTERRUPTED_REPAIR_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+fn active_branch(entries: &[Value]) -> Vec<&Value> {
+    let by_id: HashMap<&str, &Value> = entries
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .get("id")
+                .and_then(Value::as_str)
+                .map(|id| (id, entry))
+        })
+        .collect();
+    let mut current = entries.last();
+    let mut chain = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(entry) = current {
+        chain.push(entry);
+        let Some(parent) = entry_parent_id(entry) else {
+            break;
+        };
+        if !seen.insert(parent.clone()) {
+            break;
+        }
+        current = by_id.get(parent.as_str()).copied();
+    }
+    chain.reverse();
+    chain
+}
+
+/// Trailing assistant tool calls on the active branch with no matching result.
+/// RPC sessions leave these behind when the pi child dies mid-tool (server
+/// restart, kill, crash): pi never gets to write its error tool results. Only
+/// the final batch can be repaired by appending tool results at the leaf; an
+/// older dangling batch followed by another turn is left untouched (appending
+/// its results at the tail would put a tool result after later turns, which
+/// providers reject). The UI still flags such historical calls as interrupted.
+pub fn unresolved_tool_calls(entries: &[Value]) -> Vec<(String, String)> {
+    let mut pending: Vec<(String, String)> = Vec::new();
+    for entry in active_branch(entries) {
+        match entry_type(entry) {
+            Some("message") => {
+                let Some(message) = entry.get("message") else {
+                    continue;
+                };
+                match message.get("role").and_then(Value::as_str) {
+                    Some("assistant") => {
+                        // A newer assistant message means the previous batch may
+                        // already be historical; only the newest batch can land
+                        // at the current leaf.
+                        pending.clear();
+                        let Some(content) = message.get("content").and_then(Value::as_array)
+                        else {
+                            continue;
+                        };
+                        for block in content {
+                            if block.get("type").and_then(Value::as_str) != Some("toolCall") {
+                                continue;
+                            }
+                            let id = block
+                                .get("toolCallId")
+                                .or_else(|| block.get("id"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            if id.is_empty()
+                                || pending.iter().any(|(existing, _)| existing == id)
+                            {
+                                continue;
+                            }
+                            let name = block
+                                .get("toolName")
+                                .or_else(|| block.get("name"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            pending.push((id.to_string(), name.to_string()));
+                        }
+                    }
+                    Some("toolResult") => {
+                        if let Some(id) = message.get("toolCallId").and_then(Value::as_str) {
+                            pending.retain(|(existing, _)| existing != id);
+                        }
+                    }
+                    Some("user") => pending.clear(),
+                    _ => {}
+                }
+            }
+            Some("custom_message" | "compaction" | "branch_summary") => pending.clear(),
+            _ => {}
+        }
+    }
+    pending
+}
+
+/// Append one synthetic error toolResult per unresolved call at the current
+/// leaf. Returns the number of entries appended.
+pub fn repair_interrupted_tool_calls(path: &Path, entries: &mut Vec<Value>) -> Result<usize> {
+    let unresolved = unresolved_tool_calls(entries);
+    if unresolved.is_empty() {
+        return Ok(0);
+    }
+    let mut parent = entries.last().and_then(entry_id);
+    let mut appended = Vec::with_capacity(unresolved.len());
+    for (tool_call_id, tool_name) in &unresolved {
+        let timestamp = Utc::now().timestamp_millis();
+        let mut message = Map::new();
+        message.insert("role".into(), Value::String("toolResult".into()));
+        message.insert("toolCallId".into(), Value::String(tool_call_id.clone()));
+        if !tool_name.is_empty() {
+            message.insert("toolName".into(), Value::String(tool_name.clone()));
+        }
+        message.insert(
+            "content".into(),
+            json!([{"type": "text", "text": INTERRUPTED_TOOL_RESULT_TEXT}]),
+        );
+        message.insert("isError".into(), Value::Bool(true));
+        message.insert(INTERRUPTED_TOOL_RESULT_FIELD.into(), Value::Bool(true));
+        message.insert("timestamp".into(), json!(timestamp));
+        let mut extra = Map::new();
+        extra.insert("message".into(), Value::Object(message));
+        let entry = new_entry("message", parent.as_deref(), extra);
+        parent = entry_id(&entry);
+        appended.push(entry);
+    }
+    append_lines(path, &appended)?;
+    let count = appended.len();
+    entries.extend(appended);
+    Ok(count)
+}
+
+/// Read a session and, when no live runtime owns it any more, repair tool
+/// calls left without a result by a process that died mid-run. The repair is
+/// persisted before the transcript is returned so the UI sees error results
+/// and a later pi run gets a valid tool-result pairing.
+pub fn read_session_repairing_interruptions(path: &Path) -> Result<SessionFile> {
+    let session = read_session(path)?;
+    if unresolved_tool_calls(&session.entries).is_empty() {
+        return Ok(session);
+    }
+    let _guard = INTERRUPTED_REPAIR_LOCK.lock();
+    let mut latest = read_session(path)?;
+    if unresolved_tool_calls(&latest.entries).is_empty() {
+        return Ok(latest);
+    }
+    repair_interrupted_tool_calls(path, &mut latest.entries)?;
+    Ok(latest)
+}
+
 /// Append a custom entry after the current leaf. Custom entries are ignored
 /// by the transcript builder unless their type is one it knows; checkpoints
 /// use them as durable metadata, not as chat messages.
@@ -888,19 +1129,79 @@ pub fn message_text(entry: &Value) -> String {
     }
 }
 
+/// Internal build node: the navigation-only fields of an entry. Keeping these
+/// as strings instead of building a JSON `Value` per entry avoids allocating
+/// five thousand maps just to throw most of them away in `project_tree`. The
+/// public tree entry is materialized only for the projected nodes the branch
+/// panel reads.
+struct BuildNode {
+    id: String,
+    kind: Option<String>,
+    parent_id: Option<String>,
+    timestamp: Option<String>,
+    role: Option<String>,
+    branch_preview: Option<BranchPreview>,
+    children: Vec<BuildNode>,
+    compressed_entry_ids: Vec<String>,
+}
+
+impl BuildNode {
+    fn into_tree_node(self) -> TreeNode {
+        let mut entry = Map::new();
+        entry.insert("id".into(), Value::String(self.id));
+        if let Some(kind) = self.kind {
+            entry.insert("type".into(), Value::String(kind));
+        }
+        if let Some(parent) = self.parent_id {
+            entry.insert("parentId".into(), Value::String(parent));
+        }
+        if let Some(timestamp) = self.timestamp {
+            entry.insert("timestamp".into(), Value::String(timestamp));
+        }
+        if let Some(role) = self.role {
+            entry.insert("message".into(), json!({ "role": role }));
+        }
+        TreeNode {
+            entry: Value::Object(entry),
+            children: self
+                .children
+                .into_iter()
+                .map(BuildNode::into_tree_node)
+                .collect(),
+            compressed_entry_ids: self.compressed_entry_ids,
+            branch_preview: self.branch_preview,
+        }
+    }
+}
+
 pub fn build_tree(entries: &[Value]) -> Vec<TreeNode> {
-    let mut nodes: HashMap<String, TreeNode> = HashMap::new();
+    let mut nodes: HashMap<String, BuildNode> = HashMap::new();
     let mut order = Vec::new();
     for entry in entries {
         let Some(id) = entry_id(entry) else { continue };
+        let role = if entry_type(entry) == Some("message") {
+            entry
+                .pointer("/message/role")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        } else {
+            None
+        };
         order.push(id.clone());
         nodes.insert(
-            id,
-            TreeNode {
-                entry: entry.clone(),
+            id.clone(),
+            BuildNode {
+                id,
+                kind: entry_type(entry).map(str::to_owned),
+                parent_id: entry_parent_id(entry),
+                timestamp: entry
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                role,
+                branch_preview: preview_for_entry(entry),
                 children: Vec::new(),
                 compressed_entry_ids: Vec::new(),
-                branch_preview: preview_for_entry(entry),
             },
         );
     }
@@ -919,11 +1220,11 @@ pub fn build_tree(entries: &[Value]) -> Vec<TreeNode> {
     // stack (and a depth limit used to leave its tail behind as fake roots).
     fn take(
         id: &str,
-        nodes: &mut HashMap<String, TreeNode>,
+        nodes: &mut HashMap<String, BuildNode>,
         attached: &HashMap<String, Vec<String>>,
-    ) -> Option<TreeNode> {
+    ) -> Option<BuildNode> {
         struct Frame {
-            node: TreeNode,
+            node: BuildNode,
             children: Vec<String>,
             next: usize,
         }
@@ -973,31 +1274,33 @@ pub fn build_tree(entries: &[Value]) -> Vec<TreeNode> {
     project_tree(result)
 }
 
-fn project_tree(nodes: Vec<TreeNode>) -> Vec<TreeNode> {
-    fn keep(node: &TreeNode, root: bool) -> bool {
+fn project_tree(nodes: Vec<BuildNode>) -> Vec<TreeNode> {
+    fn keep(node: &BuildNode, root: bool) -> bool {
         root || node.children.len() != 1
     }
-    fn project(node: TreeNode, root: bool, depth: usize) -> Option<TreeNode> {
+    fn project(node: BuildNode, root: bool, depth: usize) -> Option<BuildNode> {
         if depth > 200 {
             return Some(node);
         }
         if !keep(&node, root) {
             return project(node.children.into_iter().next()?, false, depth + 1);
         }
-        let mut projected = TreeNode {
-            entry: node.entry,
+        let mut projected = BuildNode {
+            id: node.id,
+            kind: node.kind,
+            parent_id: node.parent_id,
+            timestamp: node.timestamp,
+            role: node.role,
+            branch_preview: node.branch_preview,
             children: Vec::new(),
             compressed_entry_ids: node.compressed_entry_ids,
-            branch_preview: node.branch_preview,
         };
         for child in node.children {
             let mut compressed = Vec::new();
             let mut current = child;
             while !keep(&current, false) && current.children.len() == 1 {
-                if let Some(id) = entry_id(&current.entry) {
-                    compressed.push(id);
-                }
-                let preview = current.branch_preview.clone();
+                compressed.push(current.id);
+                let preview = current.branch_preview;
                 current = current.children.into_iter().next()?;
                 if projected.branch_preview.is_none() {
                     projected.branch_preview = preview;
@@ -1013,7 +1316,77 @@ fn project_tree(nodes: Vec<TreeNode>) -> Vec<TreeNode> {
     nodes
         .into_iter()
         .filter_map(|node| project(node, true, 0))
+        .map(BuildNode::into_tree_node)
         .collect()
+}
+
+/// At most `limit` non-leading characters of a message's text, with each
+/// whitespace character turned into a space (matching `message_text` plus the
+/// old whole-string replacement). Stops as soon as the limit is exceeded, so a
+/// 100 KB tool result never gets copied just to take its first line.
+fn bounded_message_text(entry: &Value, limit: usize) -> (String, bool) {
+    let message = entry.get("message").unwrap_or(entry);
+    let mut out = String::new();
+    let mut chars = 0usize;
+    let mut pending_spaces = 0usize;
+    let mut started = false;
+    let mut exceeded = false;
+    let mut feed = |text: &str| {
+        for ch in text.chars() {
+            if ch.is_whitespace() {
+                if started {
+                    pending_spaces += 1;
+                }
+                continue;
+            }
+            if !started {
+                started = true;
+            } else if pending_spaces > 0 {
+                let room = limit.saturating_sub(chars);
+                let take = pending_spaces.min(room);
+                for _ in 0..take {
+                    out.push(' ');
+                }
+                chars += take;
+                pending_spaces = 0;
+                if take == 0 || chars >= limit {
+                    exceeded = true;
+                    return false;
+                }
+            }
+            if chars >= limit {
+                exceeded = true;
+                return false;
+            }
+            out.push(ch);
+            chars += 1;
+        }
+        true
+    };
+    match message.get("content") {
+        Some(Value::String(text)) => {
+            feed(text);
+        }
+        Some(Value::Array(blocks)) => {
+            let mut first = true;
+            for block in blocks {
+                if block.get("type").and_then(Value::as_str) != Some("text") {
+                    continue;
+                }
+                if !first && !feed(" ") {
+                    break;
+                }
+                first = false;
+                if let Some(text) = block.get("text").and_then(Value::as_str)
+                    && !feed(text)
+                {
+                    break;
+                }
+            }
+        }
+        _ => {}
+    }
+    (out, exceeded)
 }
 
 fn preview_for_entry(entry: &Value) -> Option<BranchPreview> {
@@ -1024,33 +1397,30 @@ fn preview_for_entry(entry: &Value) -> Option<BranchPreview> {
     if role == "system" {
         return None;
     }
-    let text = message_text(entry).replace(char::is_whitespace, " ");
-    let text = text.trim();
-    let text = if text.is_empty() {
-        if role == "assistant" {
+    let (mut text, exceeded) = bounded_message_text(entry, 40);
+    if exceeded {
+        text.push('…');
+    } else if text.is_empty() {
+        text = if role == "assistant" {
             "[assistant]".to_string()
         } else {
             "message".to_string()
-        }
-    } else if text.chars().count() > 40 {
-        format!("{}…", text.chars().take(40).collect::<String>())
-    } else {
-        text.to_string()
-    };
+        };
+    }
     Some(BranchPreview {
         role: matches!(role, "user" | "assistant").then(|| role.to_string()),
         text,
     })
 }
 
-pub fn slice_active_branch(
-    entries: &[Value],
+fn slice_active_branch_refs<'a>(
+    entries: &'a [Value],
     leaf_id: Option<&str>,
     tail: usize,
     exclude_leaf: bool,
-) -> Vec<Value> {
+) -> Vec<&'a Value> {
     if tail == 0 {
-        return entries.to_vec();
+        return entries.iter().collect();
     }
     let by_id: HashMap<&str, &Value> = entries
         .iter()
@@ -1076,7 +1446,7 @@ pub fn slice_active_branch(
     let mut visible = 0usize;
     let raw_cap = MIN_RAW_WINDOW_ENTRIES.max(tail.saturating_mul(6));
     loop {
-        chain.push(current.clone());
+        chain.push(current);
         if counts_toward_tail(current) {
             visible += 1;
         }
@@ -1091,6 +1461,18 @@ pub fn slice_active_branch(
     }
     chain.reverse();
     chain
+}
+
+pub fn slice_active_branch(
+    entries: &[Value],
+    leaf_id: Option<&str>,
+    tail: usize,
+    exclude_leaf: bool,
+) -> Vec<Value> {
+    slice_active_branch_refs(entries, leaf_id, tail, exclude_leaf)
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
 fn counts_toward_tail(entry: &Value) -> bool {
@@ -1132,13 +1514,13 @@ pub fn build_context(
         ),
     };
     let mut branch_leaf = leaf;
-    let mut sliced = slice_active_branch(entries, branch_leaf.as_deref(), tail, exclude);
+    let mut sliced = slice_active_branch_refs(entries, branch_leaf.as_deref(), tail, exclude);
     // Older sub-agent files appended their status/result custom entries with a
     // null parentId. That made the last entry look like its own one-node branch:
     // the trace (raw entries) still showed the run while `/context` projected no
     // messages at all. When the chosen leaf contributes no transcript entries,
     // read back from the newest message-bearing entry on the file instead.
-    if before.is_none() && !sliced.iter().any(is_context_entry) {
+    if before.is_none() && !sliced.iter().any(|entry| is_context_entry(entry)) {
         let fallback = entries
             .iter()
             .rev()
@@ -1146,13 +1528,14 @@ pub fn build_context(
             .and_then(entry_id);
         if let Some(fallback) = fallback {
             branch_leaf = Some(fallback.clone());
-            sliced = slice_active_branch(entries, Some(&fallback), tail, false);
+            sliced = slice_active_branch_refs(entries, Some(&fallback), tail, false);
         }
     }
-    let has_more = sliced.first().and_then(entry_parent_id).is_some();
+    let has_more = sliced.first().copied().and_then(entry_parent_id).is_some();
     let turns_before = if has_more {
         sliced
             .first()
+            .copied()
             .and_then(entry_parent_id)
             .map(|parent| count_turns_before(entries, &parent))
             .unwrap_or(0)
@@ -1161,7 +1544,7 @@ pub fn build_context(
     };
     let mut messages = Vec::new();
     let mut entry_ids = Vec::new();
-    for entry in &sliced {
+    for entry in sliced.iter().copied() {
         if let Some(message) = entry_to_ui_message(entry, session_id, defer_thinking, defer_media) {
             messages.push(message);
             if let Some(id) = entry_id(entry) {
@@ -1173,7 +1556,7 @@ pub fn build_context(
     SessionContext {
         messages,
         entry_ids,
-        oldest_entry_id: sliced.first().and_then(entry_id),
+        oldest_entry_id: sliced.first().copied().and_then(entry_id),
         has_more,
         turns_before,
         thinking_level,
@@ -1396,10 +1779,23 @@ pub fn session_settings(
     entries: &[Value],
     leaf_id: Option<&str>,
 ) -> (String, Option<ContextModel>) {
-    let branch = slice_active_branch(entries, leaf_id, entries.len().max(1), false);
+    let by_id: HashMap<&str, &Value> = entries
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .get("id")
+                .and_then(Value::as_str)
+                .map(|id| (id, entry))
+        })
+        .collect();
+    let mut current = leaf_id
+        .and_then(|id| by_id.get(id).copied())
+        .or_else(|| entries.last());
     let mut thinking = None;
     let mut response_model = None;
-    for entry in branch.iter().rev() {
+    let mut model_change = None;
+    let mut saw_model_change = false;
+    while let Some(entry) = current {
         if thinking.is_none() && entry_type(entry) == Some("thinking_level_change") {
             thinking = entry
                 .get("thinkingLevel")
@@ -1418,21 +1814,23 @@ pub fn session_settings(
                 }
             }
         }
-        if thinking.is_some() && response_model.is_some() {
+        if !saw_model_change && entry_type(entry) == Some("model_change") {
+            saw_model_change = true;
+            model_change = entry
+                .get("provider")
+                .and_then(Value::as_str)
+                .zip(entry.get("modelId").and_then(Value::as_str))
+                .map(|(provider, model_id)| ContextModel {
+                    provider: provider.to_string(),
+                    model_id: model_id.to_string(),
+                });
+        }
+        if thinking.is_some() && (saw_model_change || response_model.is_some()) {
             break;
         }
+        current = entry_parent_id(entry).and_then(|id| by_id.get(id.as_str()).copied());
     }
-    let model = branch
-        .iter()
-        .rev()
-        .find(|entry| entry_type(entry) == Some("model_change"))
-        .and_then(|entry| {
-            Some(ContextModel {
-                provider: entry.get("provider")?.as_str()?.to_string(),
-                model_id: entry.get("modelId")?.as_str()?.to_string(),
-            })
-        })
-        .or(response_model);
+    let model = model_change.or(response_model);
     (thinking.unwrap_or_else(|| "off".to_string()), model)
 }
 
@@ -1788,6 +2186,220 @@ mod tests {
         let streamed =
             serde_json::to_value(read_session_info(&path).expect("streamed info")).unwrap();
         assert_eq!(streamed, serde_json::to_value(info).unwrap());
+    }
+
+    #[test]
+    fn repairs_tool_calls_left_without_a_result_by_a_dead_rpc_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("broken.jsonl");
+        let header = json!({
+            "type": "session",
+            "id": "s1",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "cwd": "/tmp/repo",
+        });
+        let lines = vec![
+            header.to_string(),
+            json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"run"}})
+                .to_string(),
+            json!({
+                "type":"message",
+                "id":"a1",
+                "parentId":"u1",
+                "message":{
+                    "role":"assistant",
+                    "content":[
+                        {"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"a"}},
+                        {"type":"toolCall","id":"call-2","name":"bash","arguments":{"command":"sleep 9"}},
+                    ],
+                    "stopReason":"toolUse",
+                },
+            })
+            .to_string(),
+            json!({
+                "type":"message",
+                "id":"t1",
+                "parentId":"a1",
+                "message":{"role":"toolResult","toolCallId":"call-1","toolName":"read","content":[{"type":"text","text":"ok"}],"isError":false},
+            })
+            .to_string(),
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+
+        let repaired = read_session_repairing_interruptions(&path).unwrap();
+        assert_eq!(repaired.entries.len(), 4);
+        let appended = &repaired.entries[3];
+        assert_eq!(appended["parentId"], "t1");
+        assert_eq!(appended["message"]["role"], "toolResult");
+        assert_eq!(appended["message"]["toolCallId"], "call-2");
+        assert_eq!(appended["message"]["toolName"], "bash");
+        assert_eq!(appended["message"]["isError"], true);
+        assert_eq!(appended["message"]["piStarInterrupted"], true);
+        assert_eq!(
+            appended["message"]["content"][0]["text"],
+            INTERRUPTED_TOOL_RESULT_TEXT
+        );
+        assert!(unresolved_tool_calls(&repaired.entries).is_empty());
+        // The resolved call is not given a second result.
+        assert_eq!(
+            repaired
+                .entries
+                .iter()
+                .filter(|entry| entry.pointer("/message/toolCallId").and_then(Value::as_str) == Some("call-1"))
+                .count(),
+            1
+        );
+
+        // The file is durable, and a second read is a no-op.
+        let reread = read_session_repairing_interruptions(&path).unwrap();
+        assert_eq!(reread.entries.len(), 4);
+        assert!(unresolved_tool_calls(&reread.entries).is_empty());
+    }
+
+    #[test]
+    fn a_resolved_tool_call_needs_no_repair() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("complete.jsonl");
+        let entries = vec![
+            json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"run"}}),
+            json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[
+                {"type":"toolCall","id":"call-1","name":"bash","arguments":{}}
+            ]}}),
+            json!({"type":"message","id":"t1","parentId":"a1","message":{"role":"toolResult","toolCallId":"call-1","toolName":"bash","content":[],"isError":false}}),
+        ];
+        let header = json!({"type":"session","id":"s1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp/repo"});
+        let body = std::iter::once(header.to_string())
+            .chain(entries.iter().map(Value::to_string))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, body + "\n").unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        let session = read_session_repairing_interruptions(&path).unwrap();
+        assert_eq!(session.entries.len(), 3);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn dangling_calls_on_an_inactive_branch_are_not_repaired() {
+        let entries = vec![
+            json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"run"}}),
+            json!({"type":"message","id":"broken","parentId":"u1","message":{"role":"assistant","content":[
+                {"type":"toolCall","id":"call-old","name":"bash","arguments":{}}
+            ]}}),
+            json!({"type":"message","id":"a2","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}),
+        ];
+        assert!(unresolved_tool_calls(&entries).is_empty());
+    }
+
+    #[test]
+    fn a_dangling_batch_before_a_later_turn_is_not_appended_at_the_leaf() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("history.jsonl");
+        let header = json!({
+            "type": "session",
+            "id": "s1",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "cwd": "/tmp/repo",
+        });
+        let entries = vec![
+            json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"run"}}),
+            json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[
+                {"type":"toolCall","id":"call-old","name":"bash","arguments":{}}
+            ]}}),
+            json!({"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":"what happened?"}}),
+            json!({"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","content":[{"type":"text","text":"retrying"}]}}),
+        ];
+        let body = std::iter::once(header.to_string())
+            .chain(entries.iter().map(Value::to_string))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, body + "\n").unwrap();
+        assert!(
+            unresolved_tool_calls(&entries).is_empty(),
+            "the old call is before a later turn and cannot be appended at the leaf"
+        );
+        let before = std::fs::read_to_string(&path).unwrap();
+        let session = read_session_repairing_interruptions(&path).unwrap();
+        assert_eq!(session.entries.len(), 4);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn tree_entries_keep_navigation_fields_without_message_bodies() {
+        let entries = vec![
+            json!({"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"build a very long prompt ".repeat(100)}}),
+            json!({"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"assistant","content":[{"type":"text","text":"answer body"}]}}),
+            json!({"type":"session_info","id":"s1","parentId":"u1","timestamp":"2026-01-01T00:00:02.000Z","name":"named"}),
+        ];
+        let tree = build_tree(&entries);
+        let root = &tree[0];
+        assert_eq!(root.entry["id"], "u1");
+        assert_eq!(root.entry["type"], "message");
+        assert_eq!(root.entry["message"]["role"], "user");
+        assert!(root.entry.get("content").is_none());
+        assert!(root.entry.pointer("/message/content").is_none());
+        assert_eq!(root.branch_preview.as_ref().unwrap().role.as_deref(), Some("user"));
+        assert!(root.branch_preview.as_ref().unwrap().text.ends_with('…'));
+        assert_eq!(root.branch_preview.as_ref().unwrap().text.chars().count(), 41);
+        let leaf = root
+            .children
+            .iter()
+            .find(|node| node.entry["id"] == "a1")
+            .expect("assistant leaf");
+        assert_eq!(leaf.entry["type"], "message");
+        assert_eq!(leaf.entry["message"]["role"], "assistant");
+        assert!(leaf.entry.pointer("/message/content").is_none());
+    }
+
+    #[test]
+    fn bounded_preview_trims_trailing_whitespace_before_truncating() {
+        let entry = json!({"type":"message","message":{"role":"user","content":format!("{}  ", "a".repeat(39))}});
+        let (text, exceeded) = bounded_message_text(&entry, 40);
+        assert!(!exceeded);
+        assert_eq!(text, "a".repeat(39));
+        let entry = json!({"type":"message","message":{"role":"user","content":format!("{}   b", "a".repeat(40))}});
+        let (text, exceeded) = bounded_message_text(&entry, 40);
+        assert!(exceeded);
+        assert_eq!(text, "a".repeat(40));
+    }
+
+    #[test]
+    fn parallel_session_parse_preserves_order_and_skips_bad_lines() {
+        let mut data = String::new();
+        data.push_str("{\"type\":\"session\",\"id\":\"s\"}\n");
+        for index in 0..5000 {
+            data.push_str(&format!(
+                "{{\"type\":\"message\",\"id\":\"e{index}\",\"parentId\":\"p\",\"message\":{{\"role\":\"user\",\"content\":\"{}\"}}}}\n",
+                "x".repeat(400)
+            ));
+            if index == 1234 {
+                data.push_str("{\"type\":\"custom\",\"broken\":\n");
+            }
+        }
+        let entries = parse_session_entries_parallel(data.as_bytes(), Path::new("s.jsonl"));
+        let ids: Vec<&str> = entries
+            .iter()
+            .filter_map(|entry| entry.get("id").and_then(Value::as_str))
+            .collect();
+        assert_eq!(ids.len(), 5000);
+        assert_eq!(ids[0], "e0");
+        assert_eq!(ids[1234], "e1234");
+        assert_eq!(ids[4999], "e4999");
+    }
+
+    #[test]
+    fn session_settings_prefers_the_newest_model_switch_and_ignores_other_branches() {
+        let entries = vec![
+            json!({"type":"model_change","id":"m1","parentId":null,"provider":"a","modelId":"one"}),
+            json!({"type":"message","id":"u1","parentId":"m1","message":{"role":"user","content":"hi"}}),
+            json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","provider":"a","model":"one","content":[]}}),
+            json!({"type":"message","id":"other","parentId":"u1","message":{"role":"assistant","provider":"b","model":"other","content":[]}}),
+            json!({"type":"thinking_level_change","id":"t1","parentId":"a1","thinkingLevel":"high"}),
+            json!({"type":"model_change","id":"m2","parentId":"t1","provider":"b","modelId":"two"}),
+        ];
+        let (thinking, model) = session_settings(&entries, Some("m2"));
+        assert_eq!(thinking, "high");
+        assert_eq!(model.unwrap().model_id, "two");
     }
 
     #[test]

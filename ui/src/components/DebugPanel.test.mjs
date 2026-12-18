@@ -808,13 +808,13 @@ test("Escape with focus in the panel gives it back to the Debug button, after th
   assert.deepEqual(focused, ["debug"]);
 });
 
-test("the sidebar's running poll records its request alone, not the session-list reload after it", () => {
+test("the sidebar's running poll records its request alone, not the status handling after it", () => {
   const poll = between(sidebarSource, "const poll = async () => {", "const onVisibilityChange = () => {");
   const json = poll.indexOf("await res.json()");
   const answered = poll.indexOf("answeredAt = Date.now();");
   assert.ok(json !== -1 && answered > json, "after the answer is read");
   assert.ok(answered < poll.indexOf("if (stopped || controller !== current) return;"), "before a poll that lost the race returns");
-  assert.ok(answered < poll.indexOf("await loadSessions();"), "before the reload");
+  assert.ok(answered < poll.indexOf("applySessionsStatus("), "before applying the snapshot and its list reload");
   assert.match(poll, /\} finally \{[^]*?noteRunningPoll\(startedAt, outcome, httpStatus, answeredAt\);\s*\}/);
 });
 

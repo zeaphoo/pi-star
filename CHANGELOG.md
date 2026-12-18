@@ -28,6 +28,9 @@
   longer refetch an unchanged file. Checkpoint diff/status answers are cached server-side and
   hovered turn chips warm their diff, while the syntax highlighter starts idle so the first file
   opens faster.
+- **Long sessions open faster** — session reads parse large transcripts in parallel, build the
+  branch tree from navigation-only entries instead of copying message bodies, walk settings by
+  parent links, and project the latest window without cloning the raw branch first.
 
 ### Fixed
 
@@ -55,6 +58,18 @@
   instead of giving up after 15 seconds while the session starts or its turn checkpoints
   initialize, so a message that will be saved no longer sits with no answer and returns to the
   input box after a reload.
+- **A finished answer always shows its changed files** — the server now publishes each turn's
+  changed-file list as soon as the turn commits and includes it in the session read, so the
+  list under the answer appears without waiting for the sidebar's running indicator or polling.
+- **Finished sessions settle back to idle in the sidebar** — a settled run clears stale
+  compaction state, queued prompts waiting behind compaction no longer count as an active run,
+  and the sessions status channel always re-syncs from a fresh snapshot when a tab joins or the
+  stream reconnects instead of replaying from a cursor that may have skipped a transition.
+- **Interrupted runs no longer look like completed tool calls** — a server shutdown asks running
+  pi sessions to abort and waits briefly for their tool results before killing the child, and a
+  later session read repairs calls left without results by appending marked error tool results.
+  The chat draws such calls as interrupted errors with a visible notice instead of green done
+  cards, so a restart mid-tool cannot silently end a turn with no result.
 
 ### 中文
 
@@ -74,6 +89,8 @@
   器），缓存文件内容和 diff 结果，隐藏标签不再重新请求未变化的文件；检查点 diff/status
   由服务端缓存，鼠标悬停轮次变更文件时预取 diff，语法高亮 worker 在空闲时预热，首次打开
   文件更快。
+- **超长会话打开更快**：会话读取会并行解析大文件，分支树只保存导航所需字段而不是复制消息
+  正文，设置沿父链回查，并直接投影最新窗口而不先克隆整条分支。
 
 **修复**
 
@@ -93,6 +110,15 @@
   正常扫描，删除过的文件保留为缺失状态，并且一次服务端请求替代了逐页读取会话和逐行元数据请求。
 - **慢速发送不再看起来丢失**：输入框会等待服务器接受消息，而不是在会话启动或回合检查点初始化
   超过 15 秒时提前超时，因此即将保存的消息不会再停留在没有回复的状态，刷新后又回到输入框。
+- **回答结束后一定显示改动文件**：服务器在回合提交后立即推送该回合的改动文件列表，并将它
+  写入会话读取结果，回答下方的文件列表不再依赖侧栏运行状态或轮询，结束后即可显示。
+- **结束的会话会回到空闲状态**：回合 settle 时清除残留的压缩状态，排在压缩后面的输入
+  不再被当作正在运行；页面隐藏或流重连后，状态通道总是重新获取完整快照，不会因为跳过
+  游标而漏掉状态变化。
+- **被中断的运行不再显示为已完成工具调用**：服务关闭时会请求运行中的 pi 会话中止，并短暂
+  等待工具结果落盘后再终止子进程；之后读取会话时会为末尾缺少结果的工具调用补写带标记的错误结果。
+  聊天界面把这类调用显示为中断错误和明确提示，而不是绿色完成卡片，服务重启不会再静默地
+  结束一轮任务。
 
 ## [0.9.0] - 2026-12-16
 

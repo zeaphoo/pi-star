@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { getFileName } from "@/lib/file-paths";
 import { fileStatusMessageKey } from "@/lib/file-status";
-import type { CheckpointDiffSource, GitFileStatus } from "@/lib/git-types";
+import type { CheckpointDiffSource, CheckpointFileChange } from "@/lib/git-types";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import { FileIcon } from "./FileIcons";
 import { prefetchCheckpointDiff } from "./FileViewer";
@@ -12,17 +12,19 @@ import { FileStatusIcon } from "./FileStatusIcon";
 import { TurnFilesBlock } from "./TurnFiles";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 
-const cache = new Map<string, GitFileStatus[]>();
+const cache = new Map<string, readonly CheckpointFileChange[]>();
 const MAX_CHIPS = 12;
 
 /**
- * The files a turn changed, from fodelta. While the TurnChanges request is in
- * flight (or if it fails), the existing written-file list is shown; that list
- * only covers write/edit/apply_patch and is deliberately a fallback.
+ * The files a turn changed, from fodelta. Newer checkpoint records carry their
+ * changed-file list, so the committed turn renders immediately; older records
+ * without `files` fall back to the status request. While the list is unknown the
+ * written-file fallback is shown (write/edit/apply_patch only).
  */
 export function TurnChanges({
   sessionId,
   oid,
+  files: embeddedFiles,
   fallbackFiles,
   missingPaths,
   onOpenTurnFile,
@@ -30,6 +32,8 @@ export function TurnChanges({
 }: {
   sessionId: string;
   oid: string;
+  /** The checkpoint record's embedded changed files, when it has them. */
+  files?: readonly CheckpointFileChange[] | null;
   fallbackFiles?: WrittenFile[];
   missingPaths?: ReadonlySet<string>;
   onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
@@ -37,46 +41,53 @@ export function TurnChanges({
 }) {
   const { t } = useI18n();
   const key = `${sessionId}:${oid}`;
-  const [files, setFiles] = useState<GitFileStatus[] | null>(cache.get(key) ?? null);
-  const [failed, setFailed] = useState(false);
+  const provided = Array.isArray(embeddedFiles) ? embeddedFiles : null;
+  const [loadedFiles, setLoadedFiles] = useState<readonly CheckpointFileChange[] | null>(
+    () => provided ?? cache.get(key) ?? null,
+  );
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
+    if (provided) {
+      cache.set(key, provided);
+      setLoadedFiles(provided);
+      return;
+    }
     if (cache.has(key)) {
-      setFiles(cache.get(key) ?? []);
-      setFailed(false);
+      setLoadedFiles(cache.get(key) ?? []);
       return;
     }
     const controller = new AbortController();
-    setFiles(null);
-    setFailed(false);
+    setLoadedFiles(null);
     const params = new URLSearchParams({ rev: oid });
     fetch(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoints/status?${params.toString()}`, {
       signal: controller.signal,
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json() as Promise<{ files?: GitFileStatus[] }>;
+        return response.json() as Promise<{ files?: CheckpointFileChange[] }>;
       })
       .then((data) => {
         if (controller.signal.aborted) return;
         const next = data.files ?? [];
         cache.set(key, next);
-        setFiles(next);
+        setLoadedFiles(next);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        // The written-file fallback stays; an old record that cannot be read
+        // must not break the answer.
       });
     return () => controller.abort();
-  }, [key, oid, sessionId]);
+  }, [key, oid, sessionId, provided]);
 
-  if ((files === null && !failed) || (failed && fallbackFiles && fallbackFiles.length > 0)) {
+  const files = provided ?? loadedFiles;
+  if (files === null) {
     return <TurnWrittenFiles files={fallbackFiles ?? []} missingPaths={missingPaths} onOpenFile={(filePath) => onOpenTurnFile?.(filePath, { sessionId, oid })} onOpenArtifacts={onOpenArtifacts} />;
   }
-  // A settled status response is authoritative: an empty list means every
-  // change was filtered (for example a build output), so the written-file
-  // fallback must not bring it back.
-  if (!files || files.length === 0) {
+  // A settled list is authoritative: an empty list means every change was
+  // filtered (for example a build output), so the written-file fallback must
+  // not bring it back.
+  if (files.length === 0) {
     return null;
   }
 

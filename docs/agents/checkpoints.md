@@ -45,22 +45,26 @@ cwd; pi-star only commits and reads it.
 
 ## The UI
 
-- The chat maps an answer to its turn with `GET /api/sessions/{id}/checkpoints`,
-  and re-reads that list at 0, 500, 1500, 3000 and 6000 ms after a run settles
-  (`lib/checkpoint-refresh.ts`). Those reads deliberately outlive the next run:
-  a queued follow-up starts the instant this turn ends and the commit that names
-  it lands inside that run, so a single read gated on "the session is idle" left
-  the finished turn with its written-file fallback until the follow-up ended.
+- The server owns the turn result. After a settled turn's `commit_turn` appends
+  its `pi-star:checkpoints` record, the runtime publishes a `turn_checkpoint`
+  event on `agent:<sid>` carrying the record (`afterEntryId`, `oid`, `files`).
+  The same durable metadata rides in every `GET /api/sessions/{id}` response as
+  `turnCheckpoints`, so a reload or a missed event reads the record from the
+  session file instead of polling or waiting on the sidebar's running flag.
+- `GET /api/sessions/{id}/checkpoints` also carries each record's embedded
+  `files`. `TurnChanges` renders those files directly; only older records with no
+  embedded `files` fetch
+  `GET /api/sessions/{id}/checkpoints/status?rev=<oid>`. While the list is
+  unknown it shows the written-file fallback (write/edit/apply_patch only), and
+  a settled empty list is authoritative and renders nothing so a turn that only
+  produced ignored artifacts does not leak through the fallback.
 - Reading a checkpoint is kept cheap because it happens on every diff request:
   `session::custom_entries` scans the transcript for the records instead of
   parsing every line into a `Value` (a session of a few megabytes cost hundreds
   of milliseconds), and a file's change kind comes from the patch's own header
-  rather than a second `--name-status` walk of the store.
-- `TurnChanges` is rendered where `TurnWrittenFiles` used to be. It fetches
-  `GET /api/sessions/{id}/checkpoints/status?rev=<oid>`; while that request is
-  unresolved or failed it shows the written-file fallback (write/edit/apply_patch
-  only). A successful empty list is authoritative and renders nothing, so a
-  turn that only produced ignored artifacts does not leak through the fallback.
+  rather than a second `--name-status` walk of the store. The session read
+  parses the already-loaded entries (`turns::from_entries`) for
+  `turnCheckpoints` instead of reading the file again.
 - Both render through `TurnFilesBlock`: a line closes the answer, then a
   `Files changed` heading with the total and, where the transcript can reach it,
   an `Artifacts` shortcut that opens the session pane without toggling it shut.
