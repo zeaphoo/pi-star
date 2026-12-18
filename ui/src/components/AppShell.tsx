@@ -309,7 +309,9 @@ export function AppShell() {
   const selectedSessionRef = useRef(selectedSession);
   selectedSessionRef.current = selectedSession;
   const [sessionCatalog, setSessionCatalog] = useState<SessionInfo[]>([]);
+  const sessionCatalogRef = useRef<SessionInfo[]>([]);
   const handleSessionsChange = useCallback((sessions: SessionInfo[]) => {
+    sessionCatalogRef.current = sessions;
     setSessionCatalog(sessions);
     // The sidebar hydrates metadata after the selected session has already
     // mounted. Merge that update into the active session without changing the
@@ -452,9 +454,15 @@ export function AppShell() {
   const [artifactPanes, setArtifactPanes] = useState<Record<string, ArtifactPaneState>>({});
   // The sub-agent transcript modal; one at a time and never persisted.
   const [subagentDialog, setSubagentDialog] = useState<{ sessionId: string; label: string } | null>(null);
-  // A transcript belongs to the session that spawned it; a switch closes it.
+  // A transcript belongs to the session family that spawned it; switching to
+  // another root closes it. Opening a subagent from its parent's session selects
+  // that parent and opens the dialog together, so the family check keeps it.
   useEffect(() => {
-    setSubagentDialog(null);
+    setSubagentDialog((current) => {
+      if (!current || !selectedSession) return current;
+      const family = getSessionFamily(sessionsWithSelection, selectedSession.id);
+      return family?.subagents.some((child) => child.id === current.sessionId) ? current : null;
+    });
   }, [selectedSession?.id]);
   const [liveArtifacts, setLiveArtifacts] = useState<SessionArtifact[]>([]);
   const [historyArtifacts, setHistoryArtifacts] = useState<SessionArtifact[]>([]);
@@ -1020,6 +1028,14 @@ export function AppShell() {
     setInitialCwdAttempt((attempt) => attempt + 1);
   }, []);
 
+  // A sub-agent's transcript opens in its own modal, not in the artifacts pane:
+  // that pane stays about the files the session wrote.
+  const openSubagentDialog = useCallback((sessionId: string, label: string) => {
+    setSubagentDialog({ sessionId, label });
+    closeBarMenu();
+    if (isMobile) setSidebarOpen(false);
+  }, [closeBarMenu, isMobile]);
+
   // Restore the workspace's last open session after switching to it. Called
   // from handleCwdChange once the outgoing context has been reset. The session
   // is looked up against the live list so a deleted or drifted session falls
@@ -1146,7 +1162,19 @@ export function AppShell() {
   }, [activeCwd, invalidateWorkspaceRestore, newSessionCwd, router, selectedSession, restoreWorkspaceContext]);
 
   const handleSelectSession = useCallback((session: SessionInfo, isRestore = false, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
-    setSearchTarget(entryId ? { sessionId: session.id, entryId, blockIndex } : null);
+    let target = session;
+    if (isHiddenRelation(session.relation)) {
+      // A subagent is read-only history delegated by its parent: never make it
+      // the main chat (that would let the composer start a writable pi RPC
+      // wrapper and append a new branch to the child's session file). Open its
+      // transcript dialog over the parent instead.
+      const relation = session.relation;
+      openSubagentDialog(session.id, relation.description || relation.profile || sessionTitle(session));
+      const parent = sessionCatalogRef.current.find((entry) => entry.id === relation.parentSessionId);
+      if (!parent) return;
+      target = parent;
+    }
+    setSearchTarget(entryId ? { sessionId: target.id, entryId, blockIndex } : null);
     invalidateWorkspaceRestore();
     const activeDraftKey = activeNewSessionDraftKeyRef.current;
     const activeDraftCwd = newSessionCwd ?? (selectedSession === null ? activeCwd : null);
@@ -1155,7 +1183,7 @@ export function AppShell() {
     }
     activeNewSessionDraftKeyRef.current = null;
     // Adopt an explicitly selected session before the sidebar reports its cwd.
-    const projectKey = workspaceKeyOf(session);
+    const projectKey = workspaceKeyOf(target);
     if (activeProjectKeyRef.current !== projectKey) {
       barMenu.closeExcept("debug");
     }
@@ -1167,14 +1195,14 @@ export function AppShell() {
     // the full re-select flow.
     if (!isRestore && selectedSession) {
       const sameProject =
-        workspaceKeyOf(selectedSession) === workspaceKeyOf(session);
-      if (selectedSession.id === session.id && sameProject) {
+        workspaceKeyOf(selectedSession) === workspaceKeyOf(target);
+      if (selectedSession.id === target.id && sameProject) {
         if (isMobile) setSidebarOpen(false);
         return;
       }
     }
     setNewSessionCwd(null);
-    setSelectedSession(session);
+    setSelectedSession(target);
     setSessionKey((k) => k + 1);
     setBranchTree([]);
     setBranchActiveLeafId(null);
@@ -1196,10 +1224,10 @@ export function AppShell() {
     // replace in production Next.js triggers a Suspense remount loop.
     // Tab-memory restore lands on `/` and must write `?session=` so reload
     // and copy-link keep this session.
-    if (!isRestore || new URLSearchParams(window.location.search).get("session") !== session.id) {
-      router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
+    if (!isRestore || new URLSearchParams(window.location.search).get("session") !== target.id) {
+      router.replace(`?session=${encodeURIComponent(target.id)}`, { scroll: false });
     }
-  }, [activeCwd, invalidateWorkspaceRestore, router, isMobile, newSessionCwd, selectedSession]);
+  }, [activeCwd, invalidateWorkspaceRestore, router, isMobile, newSessionCwd, openSubagentDialog, selectedSession]);
 
   const handleNewSession = useCallback((sessionId: string, cwd: string, projectKey?: string | null, options?: NewSessionOptions) => {
     invalidateWorkspaceRestore();
@@ -1620,14 +1648,6 @@ export function AppShell() {
       return next === current ? panes : { ...panes, [key]: next };
     });
   }, [artifactPaneKey]);
-
-  // A sub-agent's transcript opens in its own modal, not in the artifacts pane:
-  // that pane stays about the files the session wrote.
-  const openSubagentDialog = useCallback((sessionId: string, label: string) => {
-    setSubagentDialog({ sessionId, label });
-    closeBarMenu();
-    if (isMobile) setSidebarOpen(false);
-  }, [closeBarMenu, isMobile]);
 
   const closeSubagentDialog = useCallback(() => setSubagentDialog(null), []);
 

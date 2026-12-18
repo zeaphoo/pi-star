@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import {
+    appendSubagentFinalEntries,
     childArguments,
     isReadOnlySelection,
     parentModelReference,
@@ -12,6 +13,7 @@ import {
     readOnlyParentTools,
     refuseWriteCapableChild,
     registerSubagentTools,
+    repairSubagentSessionChain,
     resolveExtensionArg,
     resolvePiInvocation,
 } from "./subagent.js";
@@ -73,6 +75,51 @@ test("a Bun virtual script falls back to PATH like pi's own subagent example", (
         { execPath: "/usr/bin/bun", script: "/$bunfs/root/pi" },
     );
     assert.deepEqual(invocation, { command: "pi", args });
+});
+
+test("subagent final entries follow the transcript branch and repair orphan metadata", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-star-subagent-chain-"));
+    try {
+        const path = join(dir, "child.jsonl");
+        const lines = [
+            { type: "session", id: "child", cwd: dir },
+            { type: "custom", id: "meta", parentId: "child", customType: "pi-star:subagent", data: {} },
+            { type: "message", id: "u1", parentId: "meta", message: { role: "user", content: "task" } },
+            { type: "message", id: "a1", parentId: "u1", message: { role: "assistant", content: "done" } },
+            // Old RPC runs wrote these two as new roots.
+            { type: "custom", id: "s1", parentId: null, customType: "pi-star:subagent-status", data: { status: "aborted" } },
+            { type: "custom", id: "r1", parentId: null, customType: "pi-star:subagent-result", data: { status: "aborted" } },
+            // A later continuation hangs off the orphan result.
+            { type: "model_change", id: "m1", parentId: "r1" },
+            { type: "message", id: "u2", parentId: "m1", message: { role: "user", content: "hi" } },
+        ];
+        writeFileSync(path, lines.map((line) => JSON.stringify(line)).join("\n") + "\n", "utf8");
+
+        assert.equal(repairSubagentSessionChain(path), true);
+        const repaired = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+        assert.equal(repaired.find((entry) => entry.id === "s1").parentId, "a1");
+        assert.equal(repaired.find((entry) => entry.id === "r1").parentId, "s1");
+        assert.equal(repaired.find((entry) => entry.id === "m1").parentId, "r1");
+        assert.equal(repairSubagentSessionChain(path), false, "already chained");
+
+        appendSubagentFinalEntries(path, {
+            status: "completed",
+            result: "ok",
+            completedAt: "2026-12-18T12:56:00.000Z",
+        });
+        const final = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+        const [status, result] = final.slice(-2);
+        assert.equal(status.customType, "pi-star:subagent-status");
+        assert.equal(status.parentId, "u2");
+        assert.equal(status.data.status, "completed");
+        assert.equal(result.customType, "pi-star:subagent-result");
+        assert.equal(result.parentId, status.id);
+        assert.equal(result.data.status, "completed");
+        assert.equal(final.filter((entry) => entry.type === "custom" && entry.parentId === null).length, 0);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test("project profiles load only when the server says the folder is trusted", async () => {

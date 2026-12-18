@@ -10,7 +10,7 @@
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -560,37 +560,147 @@ function onTerminal(run) {
     if (!run.stopped) deliverReport(run).catch(() => { });
 }
 
-/**
- * The child process is gone, so appending the final status and result cannot
- * race its own writes. Without this the session file would keep saying
- * "running" for ever and a restart would report a finished run as interrupted.
- */
-function writeFinal(run) {
-    if (!run.path || !existsSync(run.path))
-        return;
-    const entry = (customType, data) => JSON.stringify({
-        type: "custom",
-        id: randomUUID(),
-        parentId: null,
-        timestamp: new Date().toISOString(),
-        customType,
-        data,
-    });
+const SUBAGENT_CHAIN_CUSTOM_TYPES = new Set([
+    "pi-star:subagent",
+    "pi-web:subagent",
+    "pi-star:subagent-status",
+    "pi-web:subagent-status",
+    "pi-star:subagent-result",
+    "pi-web:subagent-result",
+]);
+
+function lastSessionEntryId(path) {
     try {
-        appendFileSync(run.path, [
-            entry("pi-star:subagent-status", { version: 1, status: run.status }),
+        const lines = readFileSync(path, "utf8").split("\n");
+        for (let i = lines.length - 1; i >= 0; i -= 1) {
+            const line = lines[i].trim();
+            if (!line)
+                continue;
+            const entry = JSON.parse(line);
+            if (typeof entry?.id === "string" && entry.id)
+                return entry.id;
+        }
+    }
+    catch {
+        // A missing tail only means there is nothing to parent to yet.
+    }
+    return null;
+}
+
+/**
+ * Older RPC subagent files wrote their final status/result entries with a null
+ * `parentId`, making each one a separate root. Continuing or reading that file
+ * then treats the metadata as the active branch and hides the transcript.
+ * Re-attach those orphan custom entries in file order, as the Rust runtime does.
+ */
+export function repairSubagentSessionChain(path) {
+    if (!path || !existsSync(path))
+        return false;
+    let text;
+    try {
+        text = readFileSync(path, "utf8");
+    }
+    catch {
+        return false;
+    }
+    const output = [];
+    let previousId = null;
+    let changed = false;
+    for (const line of text.split("\n")) {
+        if (!line.trim())
+            continue;
+        let value;
+        try {
+            value = JSON.parse(line);
+        }
+        catch {
+            output.push(line);
+            continue;
+        }
+        let mutated = false;
+        if (value?.type === "custom"
+            && SUBAGENT_CHAIN_CUSTOM_TYPES.has(value.customType)
+            && (value.parentId === null || value.parentId === undefined)
+            && previousId) {
+            value.parentId = previousId;
+            mutated = true;
+            changed = true;
+        }
+        if (typeof value?.id === "string" && value.id)
+            previousId = value.id;
+        output.push(mutated ? JSON.stringify(value) : line);
+    }
+    if (!changed)
+        return false;
+    const temp = `${path}.${randomUUID()}.tmp`;
+    try {
+        writeFileSync(temp, `${output.join("\n")}\n`, "utf8");
+        renameSync(temp, path);
+    }
+    catch {
+        try {
+            unlinkSync(temp);
+        }
+        catch {
+            // Best effort: the original stays intact.
+        }
+        return false;
+    }
+    return true;
+}
+
+/** Append the final status/result on the transcript's leaf branch. */
+export function appendSubagentFinalEntries(path, { status, result, error, completedAt }) {
+    if (!path || !existsSync(path))
+        return;
+    try {
+        repairSubagentSessionChain(path);
+    }
+    catch {
+        // Appending still works; the caller just loses the old-file repair.
+    }
+    let parent = lastSessionEntryId(path);
+    const entry = (customType, data) => {
+        const value = {
+            type: "custom",
+            id: randomUUID(),
+            parentId: parent ?? null,
+            timestamp: new Date().toISOString(),
+            customType,
+            data,
+        };
+        parent = value.id;
+        return JSON.stringify(value);
+    };
+    try {
+        appendFileSync(path, [
+            entry("pi-star:subagent-status", { version: 1, status }),
             entry("pi-star:subagent-result", {
                 version: 1,
-                status: run.status,
-                result: run.result,
-                error: run.error,
-                completedAt: run.completedAt,
+                status,
+                result,
+                error,
+                completedAt,
             }),
         ].join("\n") + "\n", "utf8");
     }
     catch {
         // Best-effort: the session is still inspectable, just without the result.
     }
+}
+
+/**
+ * The child process is gone, so appending the final status and result cannot
+ * race its own writes. Without this the session file would keep saying
+ * "running" for ever and a restart would report a finished run as interrupted.
+ */
+function writeFinal(run) {
+    appendSubagentFinalEntries(run.path, {
+        status: run.status,
+        result: run.result,
+        error: run.error,
+        completedAt: run.completedAt,
+    });
 }
 
 /**
@@ -753,6 +863,9 @@ async function resumeSubagent(pi, id, params, signal, ctx) {
     const path = previous.path;
     if (!path || !existsSync(path))
         return errorResult(`Subagent ${id}'s session file is missing (${path ?? "unknown"}). Start a new subagent instead.`);
+    // Older RPC subagent files left their final status/result as orphan roots;
+    // repair the branch before pi resumes from its leaf.
+    repairSubagentSessionChain(path);
     const cwd = sessionCwd(path);
     if (!cwd || !existsSync(cwd))
         return errorResult(`Subagent ${id}'s working directory is gone. Start a new subagent instead.`);
