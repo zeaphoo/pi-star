@@ -25,7 +25,10 @@ and one entry per transition:
 
 Statuses: `queued → starting → running → completed | failed | aborted |
 interrupted`. A persisted `running`/`queued` with no live run reads as
-`interrupted`, so a restart never leaves a spinner that cannot end.
+`interrupted`, so a restart never leaves a spinner that cannot end. A standard PI
+child writes a lock marker under `<agent_dir>/pi-star-subagent-locks/<id>.json`
+while its process runs; the server treats that marker as the live run and keeps
+the child in `runningSessionIds`.
 
 The tool result that started the run carries
 `details.kind = "pi-star-subagent"` with the session id, profile, description,
@@ -110,7 +113,9 @@ runs without it unless its tool list names `codemode` explicitly.
 
 The sub-agent transcript dialog has two views:
 
-- **Transcript** — the child's messages, polled from `/api/sessions/{id}/context`.
+- **Transcript** — the child's messages, polled every two seconds from
+  `/api/sessions/{id}/context` while the run is live (from the running poll or
+  the child's own active status), with a manual refresh button as a fallback.
 - **Trace** — the same dense event list as the main Trace tab, read from
   `/api/sessions/{id}/entries`.
 
@@ -118,3 +123,16 @@ Both are read-only and never open an agent event stream, so viewing a run cannot
 resume, disturb or resurrect it. The dialog opens from the Agent tool card, the
 completion report card in the transcript, or the Agents list; Escape, the
 backdrop, and its close button close it.
+
+## Usage and active time
+
+The top bar usage button, the Session Info panel, the composer gauges and the
+Agents panel share one family usage reading: the root session plus every
+sub-agent descendant. Token counts, cost and tool counts are additive across
+the family; active time is the union of each member's active intervals (taken
+from the recorded `durationMs` on assistant and tool-result entries, with a
+bounded timestamp fallback for older logs), so a parent waiting on a child or
+two concurrent children count once in wall-clock time. Context usage, model,
+branch, session file and transcript message counts remain properties of the
+current session only. Per-session summaries are cached by file fingerprint so
+polling a family with many large sub-agent logs only re-parses changed files.

@@ -61,4 +61,7 @@ test("a main checkout has no checkout chip; the dock variant is the header's tit
   const inline = render(context(), { variant: "inline" });
   assert.match(inline, /class="project-context project-context-inline"/);
   assert.match(inline, />app</, "the inline toolbar row names the project too");
+
+  const colored = render(context({ projectColor: "teal" }));
+  assert.match(colored, /class="project-context-name" data-project-color="teal">app</);
 });

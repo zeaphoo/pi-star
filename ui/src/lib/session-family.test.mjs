@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-const { canDeleteSubagent, getAgentsBadge, getFoldedMoreAgentsBadge, getSessionFamily, listSessionFamilies } =
-  await createJiti(import.meta.url).import("./session-family.ts");
+const {
+  canDeleteSubagent,
+  getAgentsBadge,
+  getFoldedMoreAgentsBadge,
+  getSessionFamily,
+  isActiveSubagentStatus,
+  isRunningSubagent,
+  listSessionFamilies,
+} = await createJiti(import.meta.url).import("./session-family.ts");
 
 function session(id, modified, relation) {
   return {
@@ -73,6 +80,39 @@ test("the Agents badge counts running subagents while any runs, else all of them
   assert.deepEqual(getAgentsBadge(subagents, new Set(["main", "elsewhere"])), { count: 3, running: false });
   assert.deepEqual(getAgentsBadge(subagents, new Set(["b"])), { count: 1, running: true });
   assert.deepEqual(getAgentsBadge(subagents, new Set(["a", "c", "main"])), { count: 2, running: true });
+});
+
+test("a subagent stays live from its persisted active status while the running poll misses it", () => {
+  const child = (id, status) => session(id, "2026-01-01T00:00:00.000Z", {
+    kind: "subagent", parentSessionId: "main", profile: "explore", description: id, status,
+  });
+  assert.equal(isActiveSubagentStatus("starting"), true);
+  assert.equal(isActiveSubagentStatus("queued"), true);
+  assert.equal(isActiveSubagentStatus("running"), true);
+  assert.equal(isActiveSubagentStatus("completed"), false);
+  assert.equal(isActiveSubagentStatus("failed"), false);
+  assert.equal(isRunningSubagent(child("a", "running"), new Set()), true);
+  assert.equal(isRunningSubagent(child("b", "completed"), new Set(["b"])), true);
+  assert.equal(isRunningSubagent(child("c", "completed"), new Set()), false);
+  assert.equal(isRunningSubagent(null, new Set(["c"])), false);
+});
+
+test("the Agents badge counts subagents whose persisted status is active even without a live id", () => {
+  const subagent = (id, status) => session(id, "2026-01-01T00:00:00.000Z", {
+    kind: "subagent", parentSessionId: "main", profile: "explore", description: id, status,
+  });
+  const subagents = [
+    subagent("a", "running"),
+    subagent("b", "queued"),
+    subagent("c", "starting"),
+    subagent("d", "completed"),
+  ];
+
+  // A standard PI child runs in its own process, so the server's running poll
+  // can miss it while its session file still says running.
+  assert.deepEqual(getAgentsBadge(subagents, new Set()), { count: 3, running: true });
+  assert.deepEqual(getAgentsBadge(subagents, new Set(["d"])), { count: 4, running: true });
+  assert.deepEqual(getAgentsBadge([subagent("e", "failed"), subagent("f", "aborted")], new Set()), { count: 2, running: false });
 });
 
 test("a folded More button carries the Agents badge only while subagents run", () => {

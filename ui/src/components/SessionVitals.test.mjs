@@ -23,7 +23,7 @@ test("the composer's gauges show context and cache at a glance", () => {
   assert.match(html, />62%</);
   assert.match(html, /class="session-vital-label">Cache</);
   assert.match(html, />60%</);
-  assert.match(html, /title="Context 62% · 624k \/ 1.0M"/);
+  assert.match(html, /title="Current session context 62% · 624k \/ 1.0M"/);
   assert.match(html, /title="Cache hit rate 60%"/);
   // Closed by default: the richer panels open on click.
   assert.doesNotMatch(html, /role="dialog"/);
@@ -82,4 +82,26 @@ test("the cache panel waits for the first request", () => {
 
   assert.match(html, /No data yet/);
   assert.doesNotMatch(html, /Cache Read/);
+});
+
+test("the cache panel aggregates the family and breaks it down", () => {
+  const token = (input, cacheRead) => ({ input, output: 0, cacheRead, cacheWrite: 0, total: input + cacheRead });
+  const familyUsage = {
+    root: { tokens: token(100, 900), cost: 0.1, toolCalls: 1, activeMs: 1000, activeSpans: [[0, 1000]] },
+    subagents: { tokens: token(100, 1900), cost: 0.2, toolCalls: 2, activeMs: 2000, activeSpans: [[0, 2000]] },
+    total: { tokens: token(200, 2800), cost: 0.3, toolCalls: 3, activeMs: 2000, activeSpans: [[0, 2000]] },
+    subagentCount: 1,
+  };
+  const html = render(React.createElement(SessionVitalsBody, {
+    panel: "cache",
+    tokens: token(100, 900),
+    familyUsage,
+  }));
+
+  assert.match(html, /Avg cache hit rate · Total/);
+  assert.match(html, />93%</);
+  assert.match(html, /This session/);
+  assert.match(html, /Sub-agents/);
+  assert.match(html, /Total/);
+  assert.match(html, />3k</);
 });

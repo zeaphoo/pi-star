@@ -62,6 +62,11 @@ impl Config {
         self.agent_dir.join("pi-star-session-state.json")
     }
 
+    /// Per-project personalization (name, color, future settings).
+    pub fn project_settings_path(&self) -> PathBuf {
+        self.state_dir().join("project-settings.json")
+    }
+
     /// Per-project workspace files.
     pub fn workspaces_dir(&self) -> PathBuf {
         self.state_dir().join("workspaces")
@@ -85,6 +90,12 @@ impl Config {
     /// Cross-process locks for pi-star's own state files.
     pub fn locks_dir(&self) -> PathBuf {
         self.data_dir.join("locks")
+    }
+
+    /// Markers the standard PI subagent extension writes while a child process
+    /// runs; one `<session-id>.json` per live child.
+    pub fn subagent_locks_dir(&self) -> PathBuf {
+        self.agent_dir.join("pi-star-subagent-locks")
     }
 
     /// Create pi-star's private data directories with owner-only permissions.

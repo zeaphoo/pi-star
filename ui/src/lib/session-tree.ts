@@ -19,6 +19,7 @@
 
 import { listSessionFamilies, type SessionFamily } from "./session-family";
 import { storedProjectName, type ProjectMovePosition, type SessionUiFamilyState, type SessionUiState } from "./session-ui-state-shared";
+import { projectColorOfSettings, projectNameOfSettings, type ProjectColorId, type ProjectSettingsEntry } from "./project-settings";
 import type { SessionInfo } from "./types";
 import { workspaceKeyOf } from "./workspace-memory";
 
@@ -56,7 +57,7 @@ export const PINNED_MORE_KEY = "pinned";
  * `name` is what the sidebar shows: the user's display name for the project
  * (`customName`, from its group menu's Rename…), else its folder's name.
  */
-export interface SidebarProject { key: string; root: string; name: string; customName: string | null; pinned: boolean; current: boolean }
+export interface SidebarProject { key: string; root: string; name: string; customName: string | null; color: ProjectColorId | null; pinned: boolean; current: boolean }
 export interface SidebarFamilyStatus { running: boolean; awaiting: boolean; unread: boolean; selected: boolean; transient: boolean }
 
 // A folded header's counts follow its rows' right column: a family awaiting
@@ -116,6 +117,8 @@ export interface SessionTreeInput {
   /** Families revealed beyond the base limit by "show more", per projectKey or PINNED_MORE_KEY. */
   moreShown: Readonly<Record<string, number>>;
   pinnedCollapsed: boolean;
+  /** Per-project names and colors from `/api/project-settings`. */
+  projectSettings?: Readonly<Record<string, ProjectSettingsEntry>>;
 }
 
 export interface SessionTreeModel {
@@ -326,6 +329,7 @@ function familyProjectRoot(family: SessionFamily): string {
 function createProjectResolver(
   uiState: SessionUiState,
   currentProject: { key: string; root: string } | null,
+  projectSettings?: Readonly<Record<string, ProjectSettingsEntry>>,
 ) {
   const roots = new Map<string, string>();
   const projects = new Map<string, SidebarProject>();
@@ -344,12 +348,16 @@ function createProjectResolver(
         ?? (current ? currentProject.root : undefined)
         ?? pinnedEntry?.root
         ?? key;
-      const customName = storedProjectName(uiState, key) ?? null;
+      const customName = (projectSettings ? projectNameOfSettings(projectSettings, key) : undefined)
+        ?? storedProjectName(uiState, key)
+        ?? null;
+      const color = projectSettings ? projectColorOfSettings(projectSettings, key) : null;
       const project: SidebarProject = {
         key,
         root,
         name: customName ?? projectNameOf(root),
         customName,
+        color,
         pinned: pinnedEntry !== undefined,
         current,
       };
@@ -469,7 +477,7 @@ function moreRowState(total: number, visible: number, revealed: number): { hidde
 export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   const { uiState, runningIds, currentProject } = input;
   const families = listSessionFamilies(input.sessions);
-  const resolver = createProjectResolver(uiState, currentProject);
+  const resolver = createProjectResolver(uiState, currentProject, input.projectSettings);
 
   let archivedCount = 0;
   const pinnedFamilies: SessionFamily[] = [];
@@ -661,12 +669,12 @@ export function nextProjectKeysToRecord(toRecord: readonly string[], sent: Reado
  * own choice, lib/sidebar-prefs.ts); folded, only its header shows.
  */
 export function buildArchiveRows(
-  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "unreadIds" | "selectedSessionId" | "currentProject">
+  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "unreadIds" | "selectedSessionId" | "currentProject" | "projectSettings">
     & { collapsed?: ReadonlySet<string> },
 ): SidebarRow[] {
   const { uiState, runningIds } = input;
   const flags: FamilyFlagsInput = input;
-  const resolver = createProjectResolver(uiState, input.currentProject);
+  const resolver = createProjectResolver(uiState, input.currentProject, input.projectSettings);
   const groups = new Map<string, { newest: number; families: { family: SessionFamily; archivedAt: number }[] }>();
 
   for (const family of listSessionFamilies(input.sessions)) {

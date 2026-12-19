@@ -524,11 +524,22 @@ export function ProjectWorktreePicker({
         {/* A twin's parent folder is cut before its name, the "/" never. */}
         {inline && project ? (
           <span className="project-picker-name">
+            {project.color && <span className="project-color-dot" data-project-color={project.color} aria-hidden="true" />}
             {project.alias === undefined && projectName?.note && <><span className="project-picker-parent">{projectName.note}</span>/</>}
-            <span className="project-picker-leaf">{project.alias ?? projectName?.name ?? projectNameOf(project.root)}</span>
+            <span
+              className="project-picker-leaf"
+              data-project-color={project.color ?? undefined}
+            >
+              {project.alias ?? projectName?.name ?? projectNameOf(project.root)}
+            </span>
           </span>
         ) : project?.alias !== undefined ? (
-          <span className="project-picker-label is-alias">{project.alias}</span>
+          <span
+            className="project-picker-label is-alias"
+            data-project-color={project.color ?? undefined}
+          >
+            {project.alias}
+          </span>
         ) : project ? (
           <span className="project-picker-path"><span>{displayPath(project.root, homeDir)}</span></span>
         ) : (

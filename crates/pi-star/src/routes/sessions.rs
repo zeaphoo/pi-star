@@ -13,7 +13,7 @@ use pi_star_core::models;
 use pi_star_core::session::{
     self, append_lines, append_session_info, build_context, build_tree, compute_stats,
     create_session_file, entry_id, entry_type, is_tool_selection_type, read_session,
-    read_session_repairing_interruptions, slice_active_branch, total_active_ms,
+    read_session_repairing_interruptions, session_active_spans, slice_active_branch,
 };
 use pi_star_core::session_search;
 use pi_star_core::settings;
@@ -69,7 +69,8 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
     awaiting.extend(state.pi_rpc.awaiting_input_ids());
     let mut subagents_active: Vec<String> = Vec::new();
     let mut sessions = sessions;
-    if let Some(controller) = state.agents.subagent_controller() {
+    let controller = state.agents.subagent_controller();
+    if let Some(controller) = controller {
         for id in controller.live_ids() {
             if !running.contains(&id) {
                 running.push(id.clone());
@@ -81,20 +82,39 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
                 subagents_active.push(info.parent_session_id);
             }
         }
-        // A persisted `running`/`queued` status with no live run was cut off by a
-        // restart: report it as interrupted instead of a spinner that never ends.
-        for session in &mut sessions {
-            let Some(relation) = session.relation.as_mut() else {
-                continue;
-            };
-            let session::SessionRelation::Subagent { status, .. } = relation else {
-                continue;
-            };
-            if let Some(info) = controller.get(&session.id) {
-                if !info.status.is_terminal() {
-                    *status = info.status.as_str().to_string();
+    }
+    let locks = session::subagent_locks(&state.config);
+    let locked_ids: std::collections::HashSet<&str> = locks.iter().map(|lock| lock.id.as_str()).collect();
+    for lock in &locks {
+        if !running.contains(&lock.id) {
+            running.push(lock.id.clone());
+        }
+        if let Some(parent) = &lock.parent_session_id
+            && !subagents_active.contains(parent)
+        {
+            subagents_active.push(parent.clone());
+        }
+    }
+    // A persisted `running`/`queued` status with no live run was cut off by a
+    // restart: report it as interrupted instead of a spinner that never ends.
+    // A standard PI child's lock marker is its live run.
+    for session in &mut sessions {
+        let Some(relation) = session.relation.as_mut() else {
+            continue;
+        };
+        let session::SessionRelation::Subagent { status, parent_session_id, .. } = relation else {
+            continue;
+        };
+        if let Some(info) = controller.and_then(|controller| controller.get(&session.id)) {
+            if !info.status.is_terminal() {
+                *status = info.status.as_str().to_string();
+            }
+        } else if matches!(status.as_str(), "running" | "queued" | "starting") {
+            if locked_ids.contains(session.id.as_str()) {
+                if !parent_session_id.is_empty() && !subagents_active.contains(parent_session_id) {
+                    subagents_active.push(parent_session_id.clone());
                 }
-            } else if matches!(status.as_str(), "running" | "queued" | "starting") {
+            } else {
                 *status = "interrupted".to_string();
             }
         }
@@ -140,8 +160,7 @@ pub async fn get_session(
     let repair_interrupted = state.active_backend(&id).is_none()
         && !state
             .config
-            .agent_dir
-            .join("pi-star-subagent-locks")
+            .subagent_locks_dir()
             .join(format!("{id}.json"))
             .is_file();
     let prepared = match blocking(move || -> Result<_, String> {
@@ -192,7 +211,7 @@ pub async fn get_session(
             .and_then(|entry| entry.pointer("/data/tools").cloned());
         let latest = entries.last().and_then(entry_id).unwrap_or_default();
         let revision = format!("{}:{}:{}", info.modified, entries.len(), latest);
-        let total_ms = total_active_ms(entries);
+        let activity = session_active_spans(entries);
         let turn_checkpoints: Vec<Value> = pi_star_core::checkpoints::turns::from_entries(entries)
             .into_iter()
             .filter(|record| record.kind == pi_star_core::checkpoints::CheckpointKind::Turn)
@@ -214,7 +233,7 @@ pub async fn get_session(
             stats,
             tool_names,
             revision,
-            total_ms,
+            activity,
             turn_checkpoints,
         ))
     })
@@ -231,7 +250,7 @@ pub async fn get_session(
         stats,
         tool_names,
         revision,
-        total_ms,
+        activity,
         turn_checkpoints,
     ) = match prepared {
         Ok(prepared) => prepared,
@@ -242,17 +261,18 @@ pub async fn get_session(
         state.roots.add(root);
     }
     let mut info = info;
-    // Same settlement as the list: a live controller owns a running subagent's
-    // status; a persisted one with no live run was cut off by a restart.
-    if let Some(controller) = state.agents.subagent_controller()
-        && let Some(relation) = info.relation.as_mut()
+    // Same settlement as the list: a live controller or a standard PI child's
+    // lock marker owns a running subagent's status; a persisted one with no
+    // live run was cut off by a restart.
+    let locked = session::has_subagent_lock(&state.config, &info.id);
+    if let Some(relation) = info.relation.as_mut()
         && let session::SessionRelation::Subagent { status, .. } = relation
     {
-        if let Some(live) = controller.get(&info.id) {
+        if let Some(live) = state.agents.subagent_controller().and_then(|controller| controller.get(&info.id)) {
             if !live.status.is_terminal() {
                 *status = live.status.as_str().to_string();
             }
-        } else if matches!(status.as_str(), "running" | "queued" | "starting") {
+        } else if !locked && matches!(status.as_str(), "running" | "queued" | "starting") {
             *status = "interrupted".to_string();
         }
     }
@@ -265,7 +285,9 @@ pub async fn get_session(
         "snapshotRevision": revision,
         "context": context,
         "stats": stats,
-        "totalActiveMs": total_ms,
+        "totalActiveMs": activity.active_ms,
+        "activeMs": activity.active_ms,
+        "activeSpans": activity.active_spans,
         "turnCheckpoints": turn_checkpoints,
     });
     if query.tree.as_deref() == Some("summary") {
@@ -398,22 +420,10 @@ pub async fn stats(State(state): State<Arc<AppState>>, Json(body): Json<StatsBod
     let stats = match blocking(move || {
         let mut stats = serde_json::Map::new();
         for id in ids {
-            if let Some(path) = session::resolve_session_path(&config, &id) {
-                if let Ok(session) = read_session(&path) {
-                    let value = compute_stats(&session.entries);
-                    let (thinking_level, model) = session::session_settings(&session.entries, None);
-                    stats.insert(
-                        id,
-                        json!({
-                            "tokens": value.tokens,
-                            "cost": value.cost,
-                            "toolCalls": value.tool_calls,
-                            "totalActiveMs": total_active_ms(&session.entries),
-                            "model": model,
-                            "thinkingLevel": thinking_level,
-                        }),
-                    );
-                }
+            if let Some(path) = session::resolve_session_path(&config, &id)
+                && let Some(summary) = pi_star_core::session_stats::summary_for_path(&path)
+            {
+                stats.insert(id, summary);
             }
         }
         stats
@@ -882,8 +892,7 @@ pub async fn context(
     let repair_interrupted = state.active_backend(&id).is_none()
         && !state
             .config
-            .agent_dir
-            .join("pi-star-subagent-locks")
+            .subagent_locks_dir()
             .join(format!("{id}.json"))
             .is_file();
     let prepared = match blocking(move || -> Result<_, String> {

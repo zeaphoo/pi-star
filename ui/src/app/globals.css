@@ -7068,3 +7068,140 @@ span.token.table {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Per-project colors (lib/project-settings.ts): categorical identity colors,
+   not status. Values are theme tokens so every palette maps the same stored id
+   to something readable on its own surfaces. */
+:root {
+  --project-red: #b91c1c;
+  --project-orange: #a1450a;
+  --project-yellow: #854d0e;
+  --project-lime: #3f6212;
+  --project-green: #157347;
+  --project-teal: #0f766e;
+  --project-cyan: #0e7490;
+  --project-blue: #1d4ed8;
+  --project-indigo: #4338ca;
+  --project-purple: #7e22ce;
+  --project-magenta: #a21caf;
+  --project-pink: #be185d;
+  --project-brown: #78350f;
+  --project-gray: #374151;
+  --project-stone: #57534e;
+}
+html.dark {
+  --project-red: #fca5a5;
+  --project-orange: #fdba74;
+  --project-yellow: #facc15;
+  --project-lime: #bef264;
+  --project-green: #86efac;
+  --project-teal: #5eead4;
+  --project-cyan: #67e8f9;
+  --project-blue: #93c5fd;
+  --project-indigo: #a5b4fc;
+  --project-purple: #d8b4fe;
+  --project-magenta: #f0abfc;
+  --project-pink: #f9a8d4;
+  --project-brown: #e7c6a5;
+  --project-gray: #d1d5db;
+  --project-stone: #d6d3d1;
+}
+:not(.project-color-dot)[data-project-color="red"] { color: var(--project-red); }
+:not(.project-color-dot)[data-project-color="orange"] { color: var(--project-orange); }
+:not(.project-color-dot)[data-project-color="yellow"] { color: var(--project-yellow); }
+:not(.project-color-dot)[data-project-color="lime"] { color: var(--project-lime); }
+:not(.project-color-dot)[data-project-color="green"] { color: var(--project-green); }
+:not(.project-color-dot)[data-project-color="teal"] { color: var(--project-teal); }
+:not(.project-color-dot)[data-project-color="cyan"] { color: var(--project-cyan); }
+:not(.project-color-dot)[data-project-color="blue"] { color: var(--project-blue); }
+:not(.project-color-dot)[data-project-color="indigo"] { color: var(--project-indigo); }
+:not(.project-color-dot)[data-project-color="purple"] { color: var(--project-purple); }
+:not(.project-color-dot)[data-project-color="magenta"] { color: var(--project-magenta); }
+:not(.project-color-dot)[data-project-color="pink"] { color: var(--project-pink); }
+:not(.project-color-dot)[data-project-color="brown"] { color: var(--project-brown); }
+:not(.project-color-dot)[data-project-color="gray"] { color: var(--project-gray); }
+:not(.project-color-dot)[data-project-color="stone"] { color: var(--project-stone); }
+.project-color-dot {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--text-dim);
+}
+.project-color-dot[data-project-color="red"] { background: var(--project-red); }
+.project-color-dot[data-project-color="orange"] { background: var(--project-orange); }
+.project-color-dot[data-project-color="yellow"] { background: var(--project-yellow); }
+.project-color-dot[data-project-color="lime"] { background: var(--project-lime); }
+.project-color-dot[data-project-color="green"] { background: var(--project-green); }
+.project-color-dot[data-project-color="teal"] { background: var(--project-teal); }
+.project-color-dot[data-project-color="cyan"] { background: var(--project-cyan); }
+.project-color-dot[data-project-color="blue"] { background: var(--project-blue); }
+.project-color-dot[data-project-color="indigo"] { background: var(--project-indigo); }
+.project-color-dot[data-project-color="purple"] { background: var(--project-purple); }
+.project-color-dot[data-project-color="magenta"] { background: var(--project-magenta); }
+.project-color-dot[data-project-color="pink"] { background: var(--project-pink); }
+.project-color-dot[data-project-color="brown"] { background: var(--project-brown); }
+.project-color-dot[data-project-color="gray"] { background: var(--project-gray); }
+.project-color-dot[data-project-color="stone"] { background: var(--project-stone); }
+/* Terminal-style palette: sixteen large filled blocks in two rows of eight
+   (fifteen colors plus Default), so a swatch reads at a glance. */
+.project-color-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 28px);
+  gap: 5px;
+  justify-content: start;
+}
+.project-color-swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+.project-color-swatch .project-color-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+}
+.project-color-swatch:hover { background: var(--bg-hover); border-color: var(--border); }
+.project-color-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.project-color-swatch[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.project-color-swatch[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid var(--bg);
+  border-bottom: 2px solid var(--bg);
+  transform: translate(-50%, -60%) rotate(-45deg);
+  pointer-events: none;
+}
+.project-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+.project-settings-field label { font-size: 12px; font-weight: 600; color: var(--text); }
+.project-settings-input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.project-settings-error { margin-top: 10px; font-size: 12px; color: var(--danger); }
+.project-menu-color-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.project-menu-color-title { font-size: 11px; font-weight: 600; color: var(--text-muted); }

@@ -22,6 +22,8 @@ interface Props {
   onRevealInSidebar: () => void;
   /** Pick one of the project's checkouts: starts a session there. */
   onOpenWorktree: (worktree: WorktreeChoice) => void;
+  /** Open the project settings dialog (name, color and future settings). */
+  onOpenProjectSettings?: () => void;
 }
 
 /** The full paths behind the row: what its tooltip says. */
@@ -44,6 +46,7 @@ export function ProjectContextBar({
   isMobile,
   onRevealInSidebar,
   onOpenWorktree,
+  onOpenProjectSettings,
 }: Props) {
   const { t } = useI18n();
   const [menu, setMenu] = useState<{ anchor: SidebarMenuAnchor; opener: HTMLElement } | null>(null);
@@ -80,6 +83,13 @@ export function ProjectContextBar({
   };
 
   const items: SidebarMenuItem[] = [
+    ...(onOpenProjectSettings ? [{
+      type: "item" as const,
+      id: "project-settings",
+      label: t("sidebar.projectSettings"),
+      title: t("sidebar.projectSettings"),
+      onSelect: onOpenProjectSettings,
+    }] : []),
     {
       type: "item",
       id: "copy-path",
@@ -136,7 +146,12 @@ export function ProjectContextBar({
         onClick={openMenu}
       >
         {variant !== "dock" && <FolderIcon size={TOOLBAR_ICON_SIZE} />}
-        <span className="project-context-name">{context.displayName}</span>
+        <span
+          className="project-context-name"
+          data-project-color={context.color ?? undefined}
+        >
+          {context.displayName}
+        </span>
         {context.worktreeLabel && (
           <span className="project-context-worktree">
             <BranchIcon size={11} />

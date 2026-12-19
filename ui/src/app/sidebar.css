@@ -429,7 +429,7 @@ a.session-tree-main {
 }
 
 .session-tree-meta.is-running {
-  color: var(--accent);
+  color: var(--accent-hover);
 }
 
 .session-tree-session:hover .session-tree-meta {
@@ -677,7 +677,7 @@ a.session-tree-main {
 }
 
 .session-tree-summary-running svg {
-  color: var(--accent);
+  color: var(--accent-hover);
 }
 
 .session-tree-summary-dot {

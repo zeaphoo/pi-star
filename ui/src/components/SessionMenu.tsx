@@ -7,6 +7,7 @@ import type { ToolEntry } from "@/lib/tool-presets";
 import { SessionContextPanel } from "./SessionContextPanel";
 import { BarMenu, useBarMenu } from "./BarMenu";
 import { anchoredSpec } from "@/lib/bar-menu";
+import { SpinnerIcon } from "./SidebarIcons";
 
 /**
  * The session itself, in the top bar: the bar reads `project › title ▾`, and
@@ -294,12 +295,7 @@ export function SessionMenu({
               onClick={() => void suggest()}
               disabled={generateBlocked}
             >
-              {suggesting ? (
-                <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
-                  <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              ) : <PencilSparkleIcon size={13} />}
+              {suggesting ? <SpinnerIcon size={14} /> : <PencilSparkleIcon size={14} />}
               <span>{suggesting ? t("title.generating") : t("title.generateSession")}</span>
             </button>
           </div>

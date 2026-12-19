@@ -66,6 +66,13 @@ that open one session from another.
   never pi's directory) caches the row of an unchanged file, so a change to what
   `SessionInfo` derives — the relation, the status — must bump its `version`
   (now 5), or old sessions keep the old row.
+- A standard PI child runs in its own pi process, outside both server run
+  registries; the subagent extension writes `<agent_dir>/pi-star-subagent-locks/<id>.json`
+  while it lives. The server's running snapshot and session list read those
+  markers so a live RPC child is in `runningSessionIds` and its status is not
+  downgraded to `interrupted`, and the Agents badge also counts active persisted
+  statuses (`starting`, `queued`, `running`), so a running child shows the
+  running count inside the spinner-ringed badge instead of the family total.
 - Opening a long session keeps the tail read cheap: `read_session` parses large
   transcripts (2 MB+) on up to four workers in order, the branch tree stores
   navigation-only entries and bounded previews instead of copying message
@@ -78,7 +85,12 @@ that open one session from another.
   has them as detached roots, `/context` falls back to the newest message-bearing
   entry so the transcript is not empty while the trace still has entries; resuming
   repairs the chain before pi opens the session. A transient empty tail poll
-  never wipes an already loaded transcript in `SubagentViewer`.
+  never wipes an already loaded transcript in `SubagentViewer`. While a child
+  runs, the viewer's transcript poll and trace follow either the running poll's
+  id or an active persisted status (`starting` / `queued` / `running`), and it
+  refreshes the session info while that persisted status is the only live
+  signal, so a standard PI child the server's poll missed still updates without
+  a manual refresh.
 - The Agents panel lists the families' children, opens a transcript, trace or
   report, and switches to one without leaving the chat. The transcript opens in
   `SubagentDialog`, a modal over the chat — the panel's button wears a window,

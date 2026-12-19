@@ -22,6 +22,13 @@
   on the server (`state/workspaces/<hash>.json`), with per-section revisions so unrelated edits do
   not conflict. `localStorage` remains the first-paint cache and migrates old data once; clearing a
   browser or opening the same server in another browser restores the same workbench.
+- **Project colors and a project settings dialog** — each project can pick an identity color from
+  a theme-aware 15-color palette plus Default, drawn as a terminal-style 8×2 grid of large filled
+  blocks with a check on the selected swatch, so its name is colored in the sidebar groups,
+  date-list rows, project bars, pickers and search results. The project menu opens a quick palette,
+  and a new Project Settings dialog edits the display name and color. Project names move out of
+  session UI state into `state/project-settings.json` (`GET`/`PATCH /api/project-settings`) and are
+  migrated on first start; the palette meets WCAG AA contrast on every theme.
 
 ### Changed
 
@@ -80,6 +87,35 @@
   later session read repairs calls left without results by appending marked error tool results.
   The chat draws such calls as interrupted errors with a visible notice instead of green done
   cards, so a restart mid-tool cannot silently end a turn with no result.
+- **A running Agent card opens its sub-agent transcript again** — while a
+  foreground `Agent` call is still waiting, its card links to the active child
+  session from the family catalog, shows that child's running/queued status
+  instead of an unclickable "Waiting for sub-agent…" pill, and offers the View
+  session button before the tool result arrives.
+- **Running sub-agent transcripts refresh on their own again** — the transcript
+  and trace dialog now keeps polling while the sub-agent is active either in the
+  server's running set or in the session's persisted `starting` / `queued` /
+  `running` status, and refreshes the header status too, so a standard PI child
+  updates without pressing the refresh button.
+- **The Agents button shows running sub-agents again** — while sub-agents are
+  starting, queued or running, the top-bar Agents badge shows that running count
+  ringed by a spinner instead of falling back to the family's total count. A
+  standard PI sub-agent child is recognized through its live lock marker, so its
+  running status is not downgraded to interrupted.
+- **Session usage includes sub-agents without double-counting time** — the top bar usage
+  button, Session Info panel, composer context/cache gauges and Agents panel now share one
+  family usage reading: tokens, cost and tool counts sum the root session and every sub-agent,
+  while active time is the union of recorded active intervals so concurrent sub-agents no longer
+  turn 12 hours into 24. Context, model and message counts stay scoped to the current session,
+  live `get_state`/`get_session_stats` carry real active time instead of `0`, `/session` no longer
+  shows a stale snapshot time, and per-session summaries are cached per file fingerprint.
+
+- **Running indicators share one quiet ring** — sidebar running rows, Agent
+  status marks, tool cards and the Agents button badge now draw the same light
+  circular track with a small rotating accent arc, and stop under reduced motion.
+- **Running spinners are easier to see** — the inline running spinners in sidebar
+  rows, group summaries, Agent rows and tool cards are larger and use the
+  palette's stronger accent color, while keeping the same light ring and short arc.
 
 ### 中文
 
@@ -95,6 +131,12 @@
   最近运行任务改为按项目保存在服务端（`state/workspaces/<hash>.json`，按 section 维护独立
   revision，互不冲突）。`localStorage` 只作首屏缓存并在首次启动时迁移旧数据；清空浏览器或换
   一个浏览器访问同一服务都能恢复同一份工作台。
+- **项目颜色与项目设置弹层**：每个项目可从跟随主题的 15 色加默认色中挑选标识色，调色板参考
+  终端配色以 8×2 网格显示大尺寸实心色块并在选中项上打勾；项目名称会在侧栏分组、按日期列表、
+  项目上下文栏、项目选择器和搜索结果中着色。项目菜单提供快捷调色板，并新增“项目设置”弹层
+  编辑显示名称与颜色。项目名称从侧栏会话状态迁到独立的 `state/project-settings.json`
+  （`GET`/`PATCH /api/project-settings`），首次启动自动迁移；调色板在所有主题上满足 WCAG AA
+  对比度。
 
 **变更**
 
@@ -137,6 +179,25 @@
   等待工具结果落盘后再终止子进程；之后读取会话时会为末尾缺少结果的工具调用补写带标记的错误结果。
   聊天界面把这类调用显示为中断错误和明确提示，而不是绿色完成卡片，服务重启不会再静默地
   结束一轮任务。
+- **运行中的 Agent 卡片可以直接打开子 Agent 对话**：前台 `Agent` 调用仍在等待时，
+  卡片会从会话家族的实时目录匹配到正在运行的子会话，显示该子会话的正在启动/排队/运行状态，
+  并在工具结果返回前就提供“查看会话”按钮，不再只能显示无法点击的“正在等待子代理…”。
+- **运行中的子 Agent 对话会自动刷新**：对话与 Trace 对话框在子 Agent 处于服务端运行集合
+  中，或会话自身记录为正在启动、排队中、运行中时都会持续轮询内容，并同步刷新标题栏状态，
+  标准 PI 引擎的子 Agent 不再需要手动点击刷新。
+- **Agents 按钮重新显示运行中的子 Agent**：当子 Agent 处于正在启动、排队中或运行中时，
+  顶栏 Agents 徽章会显示正在运行的数量并在外面套上旋转圆环，而不是退回显示家族总数；
+  标准 PI 引擎的子 Agent 进程通过运行锁标记识别，状态不再被误判为已中断。
+- **会话用量计入子 Agent 且不再重复计算时间**：右上角用量按钮、会话信息面板、输入框下方的
+  上下文/缓存指标与 Agents 面板共享同一份家族用量：Token、费用与工具调用按根会话与全部子 Agent
+  求和，活跃时长改为活跃区间并集，并发的子 Agent 不再把 12 小时算成 24 小时。上下文、模型与
+  消息数量仍只属于当前会话；实时 `get_state`/`get_session_stats` 返回真实活跃时长而不是 `0`，
+  `/session` 不再显示旧快照时间；会话摘要按文件指纹缓存，避免多子 Agent 轮询时重复解析日志。
+
+- **运行状态指示统一为浅色圆环加小弧**：侧边栏运行行、Agent 状态、工具卡片与 Agents
+  按钮徽标统一使用浅色圆形轨道和小段旋转强调弧，在减少动态效果偏好下保持静止。
+- **运行中的 spinner 更清楚了**：侧边栏会话行、分组汇总、Agent 行和工具卡片里的行内
+  spinner 更大，并使用每套主题里对比更高的强调色，仍保持浅色圆环加小段弧线的形状。
 
 ## [0.9.0] - 2026-12-16
 

@@ -41,6 +41,11 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/workspace-state",
             get(routes::workspace_state::get_workspace).put(routes::workspace_state::put_workspace),
         )
+        .route(
+            "/project-settings",
+            get(routes::project_settings::get_project_settings)
+                .patch(routes::project_settings::patch_project_settings),
+        )
         .route("/sessions/fork", post(routes::sessions::fork_body))
         .route("/sessions/{id}/fork", post(routes::sessions::fork_session))
         .route("/sessions/{id}/state", get(routes::sessions::state))

@@ -10,6 +10,7 @@ pub mod misc;
 pub mod oauth_bridge;
 pub mod plugins_ops;
 pub mod preview;
+pub mod project_settings;
 pub mod sessions;
 pub mod settings;
 pub mod skills_install;

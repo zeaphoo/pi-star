@@ -87,12 +87,37 @@ export function getSessionFamily(
   return listSessionFamilies(sessions).find((family) => family.root.id === rootId) ?? null;
 }
 
-/** Subagents of a family that the sidebar's running poll lists. */
+const ACTIVE_SUBAGENT_STATUSES: readonly SubagentSessionStatus[] = ["starting", "queued", "running"];
+
+/** Whether a subagent status is still in flight. */
+export function isActiveSubagentStatus(status: SubagentSessionStatus): boolean {
+  return ACTIVE_SUBAGENT_STATUSES.includes(status);
+}
+
+/**
+ * Whether one child is still running: listed by the sidebar's running poll,
+ * or carrying an active persisted status (a standard PI child runs in its own
+ * process, so the server's poll may not know its session id).
+ */
+export function isRunningSubagent(
+  session: (Pick<SessionInfo, "relation"> & { id: string }) | null | undefined,
+  runningSessionIds: ReadonlySet<string>,
+): boolean {
+  if (!session) return false;
+  if (runningSessionIds.has(session.id)) return true;
+  return session.relation?.kind === "subagent" && isActiveSubagentStatus(session.relation.status);
+}
+
+/**
+ * Subagents of a family that are still running: listed by the sidebar's
+ * running poll, or carrying an active persisted status (a standard PI child
+ * runs in its own process, so the server's poll may not know its session id).
+ */
 export function countRunningSubagents(
   subagents: readonly SessionInfo[],
   runningSessionIds: ReadonlySet<string>,
 ): number {
-  return subagents.filter((session) => runningSessionIds.has(session.id)).length;
+  return subagents.filter((session) => isRunningSubagent(session, runningSessionIds)).length;
 }
 
 /** The top bar's Agents badge: how many run while any does, else how many there are. */

@@ -14,6 +14,7 @@ use pi_star_core::checkpoints::CheckpointManager;
 use pi_star_core::file_access::AllowedRoots;
 use pi_star_core::model_catalog::CatalogEntry;
 use pi_star_core::models::{ModelsData, load_models};
+use pi_star_core::project_settings::ProjectSettingsStore;
 use pi_star_core::session_index::SessionIndex;
 use pi_star_core::terminal::TerminalManager;
 use pi_star_core::ui_state::UiStateStore;
@@ -69,6 +70,7 @@ pub struct AppState {
     pub pi_rpc: Arc<PiRpcRegistry>,
     pub terminals: Arc<TerminalManager>,
     pub ui_state: Arc<UiStateStore>,
+    pub project_settings: Arc<ProjectSettingsStore>,
     pub workspaces: Arc<WorkspaceStore>,
     pub session_index: Arc<SessionIndex>,
     pub checkpoints: Arc<CheckpointManager>,
@@ -149,6 +151,15 @@ impl AppState {
             config.ui_state_path(),
             Some(config.legacy_ui_state_path()),
         ));
+        let project_settings = Arc::new(ProjectSettingsStore::new(&config));
+        let ui_state_source = if config.ui_state_path().exists() {
+            config.ui_state_path()
+        } else {
+            config.legacy_ui_state_path()
+        };
+        if let Err(error) = project_settings.import_legacy_project_names(&ui_state_source) {
+            tracing::warn!(%error, "could not migrate legacy project names into project settings");
+        }
         let workspaces = Arc::new(WorkspaceStore::new(&config));
         let terminals = Arc::new(TerminalManager::new());
         let password = password
@@ -189,6 +200,7 @@ impl AppState {
             pi_rpc,
             terminals,
             ui_state,
+            project_settings,
             workspaces,
             session_index,
             checkpoints: Arc::new(CheckpointManager::new()),
@@ -291,6 +303,18 @@ impl AppState {
                 {
                     subagents_active.push(info.parent_session_id);
                 }
+            }
+        }
+        // Standard PI children run in their own pi processes, outside both
+        // registries; their lock markers are the server's only live signal.
+        for lock in pi_star_core::session::subagent_locks(&self.config) {
+            if running_set.insert(lock.id.clone()) {
+                running.push(lock.id);
+            }
+            if let Some(parent) = lock.parent_session_id
+                && !subagents_active.contains(&parent)
+            {
+                subagents_active.push(parent);
             }
         }
         running.sort();

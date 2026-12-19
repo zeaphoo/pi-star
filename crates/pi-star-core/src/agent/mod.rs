@@ -297,9 +297,11 @@ impl SessionRuntime {
             return harness.state_json(include_prompt);
         }
         let name = self.session_name();
-        let model = session_settings(&self.entries_snapshot(), None)
+        let entries = self.entries_snapshot();
+        let model = session_settings(&entries, None)
             .1
             .map(|model| json!({ "provider": model.provider, "id": model.model_id }));
+        let activity = crate::session::session_active_spans(&entries);
         let mut value = json!({
             "running": false,
             "sessionId": self.id,
@@ -316,7 +318,9 @@ impl SessionRuntime {
             "extensionWidgets": [],
             "queuedMessages": { "steering": [], "followUp": [] },
             "contextUsage": { "percent": Value::Null, "contextWindow": 0, "tokens": Value::Null },
-            "totalActiveMs": 0,
+            "totalActiveMs": activity.active_ms,
+            "activeMs": activity.active_ms,
+            "activeSpans": activity.active_spans,
             "lastUsage": {},
         });
         if include_prompt {
@@ -400,6 +404,7 @@ impl SessionRuntime {
 
     pub fn session_stats(&self) -> Value {
         let entries = self.entries_snapshot();
+        let activity = crate::session::session_active_spans(&entries);
         let count = |role: &str| {
             entries
                 .iter()
@@ -419,7 +424,9 @@ impl SessionRuntime {
             "totalMessages": entries.len(),
             "tokens": 0,
             "cost": 0,
-            "totalActiveMs": 0,
+            "totalActiveMs": activity.active_ms,
+            "activeMs": activity.active_ms,
+            "activeSpans": activity.active_spans,
         })
     }
 

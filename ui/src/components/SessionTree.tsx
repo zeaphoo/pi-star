@@ -597,7 +597,7 @@ const SessionRowView = memo(function SessionRowView({
     metaState = " is-awaiting";
     metaTitle = t("sidebar.agentAwaitingInput");
   } else if (status.running) {
-    meta = <SpinnerIcon size={12} label={t("sidebar.agentRunning")} />;
+    meta = <SpinnerIcon size={14} label={t("sidebar.agentRunning")} />;
     metaState = " is-running";
     metaTitle = t("sidebar.agentRunning");
   } else if (status.unread) {
@@ -605,7 +605,14 @@ const SessionRowView = memo(function SessionRowView({
     metaState = " is-unread";
     metaTitle = t("sidebar.newActivity");
   } else if (context === "pinned" || row.showProject) {
-    meta = <span className="session-tree-project">{row.project.name}</span>;
+    meta = (
+      <span
+        className="session-tree-project"
+        data-project-color={row.project.color ?? undefined}
+      >
+        {row.project.name}
+      </span>
+    );
   } else {
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
   }
@@ -831,7 +838,7 @@ export function ActivitySummary({ running, awaiting = 0, unread, t }: { running:
           title={t("sidebar.agentRunning")}
           aria-label={`${t("sidebar.agentRunning")} (${running})`}
         >
-          <SpinnerIcon size={10} />
+          <SpinnerIcon size={12} />
           {running}
         </span>
       )}
@@ -944,7 +951,12 @@ const GroupRowView = memo(function GroupRowView({
             column of its own, so the name starts where the session titles
             below it do and every header's chevron lines up. */}
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
-        <span className="session-tree-group-name">{project.name}</span>
+        <span
+          className="session-tree-group-name"
+          data-project-color={project.color ?? undefined}
+        >
+          {project.name}
+        </span>
         {project.pinned && <PinIcon size={10} className="session-tree-group-pin" label={t("sidebar.pinnedProject")} />}
         {!expanded && <ActivitySummary running={row.running} awaiting={row.awaiting} unread={row.unread} t={t} />}
       </button>
@@ -1151,7 +1163,12 @@ const ArchiveGroupRowView = memo(function ArchiveGroupRowView({
         onClick={(event) => handlers.current.onToggleArchiveGroup?.(project.key, event.altKey)}
       >
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
-        <span className="session-tree-group-name">{project.name}</span>
+        <span
+          className="session-tree-group-name"
+          data-project-color={project.color ?? undefined}
+        >
+          {project.name}
+        </span>
         <span className="session-tree-archive-group-count">· {row.count}</span>
       </button>
       <span className="session-tree-group-actions">

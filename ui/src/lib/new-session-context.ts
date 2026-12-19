@@ -8,6 +8,7 @@
  */
 
 import { projectNameOf, type SidebarProject } from "./session-tree";
+import type { ProjectColorId } from "./project-settings";
 import { workspaceKeyOf } from "./workspace-memory";
 
 export interface WorktreeChoice {
@@ -22,6 +23,8 @@ export interface ProjectChoice {
   root: string;
   /** The display name the user gave it (a group menu's Rename…), shown in place of its path or folder name. */
   alias?: string;
+  /** The project's identity color, shown wherever its name is. */
+  color?: ProjectColorId | null;
 }
 
 /** Where a new session starts: the header "+", a group's "+", the composer's bar. */
@@ -114,9 +117,10 @@ export function contextForCwd(
   const project = moved?.project ?? projects.find((choice) => choice.root === cwd) ?? { key: cwd, root: cwd };
   // A move names its project by key and root: its display name is the list's.
   const alias = project.alias ?? projects.find((choice) => choice.key === project.key)?.alias;
+  const color = project.color ?? projects.find((choice) => choice.key === project.key)?.color;
   return {
     cwd,
-    project: alias === undefined ? project : { ...project, alias },
+    project: { ...project, ...(alias === undefined ? {} : { alias }), ...(color === undefined ? {} : { color }) },
     worktrees: null,
     currentWorktreePath: null,
     projects,
@@ -176,24 +180,35 @@ export function projectChoices(context: ProjectWorktreeContext): ProjectChoice[]
 }
 
 /** `choice` as a picker takes it: its key and root, and the display name `names` holds for its key. */
-export function withProjectAlias(choice: ProjectChoice, names: Readonly<Record<string, string>> | undefined): ProjectChoice {
+export function withProjectAlias(
+  choice: ProjectChoice,
+  names: Readonly<Record<string, string>> | undefined,
+  colors?: Readonly<Record<string, ProjectColorId>>,
+): ProjectChoice {
   const { key, root } = choice;
   const alias = names && Object.hasOwn(names, key) ? names[key] : undefined;
-  return alias === undefined ? { key, root } : { key, root, alias };
+  const color = colors && Object.hasOwn(colors, key) ? colors[key] : undefined;
+  return {
+    key,
+    root,
+    ...(alias === undefined ? {} : { alias }),
+    ...(color === undefined ? {} : { color }),
+  };
 }
 
-/** `first` in order, then whatever of `more` it does not list yet (by key), each with its display name from `names`. */
+/** `first` in order, then whatever of `more` it does not list yet (by key), each with its display name and color. */
 export function mergeProjectChoices(
   first: readonly ProjectChoice[],
   more: readonly ProjectChoice[],
   names?: Readonly<Record<string, string>>,
+  colors?: Readonly<Record<string, ProjectColorId>>,
 ): ProjectChoice[] {
   const seen = new Set<string>();
   const merged: ProjectChoice[] = [];
   for (const choice of [...first, ...more]) {
     if (seen.has(choice.key)) continue;
     seen.add(choice.key);
-    merged.push(withProjectAlias(choice, names));
+    merged.push(withProjectAlias(choice, names, colors));
   }
   return merged;
 }
@@ -241,8 +256,9 @@ export function newSessionContextKey(context: NewSessionContext | null): string 
     context.project.key,
     context.project.root,
     context.project.alias ?? null,
+    context.project.color ?? null,
     context.currentWorktreePath,
     context.worktrees?.map((worktree) => [worktree.path, worktree.branch, worktree.isMain]) ?? null,
-    context.projects.map((project) => [project.key, project.root, project.alias ?? null]),
+    context.projects.map((project) => [project.key, project.root, project.alias ?? null, project.color ?? null]),
   ]);
 }

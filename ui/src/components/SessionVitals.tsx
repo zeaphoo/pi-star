@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { cacheHitRate, contextUsageColor } from "@/lib/session-metrics";
+import type { FamilyUsage } from "@/lib/session-stats";
 import { CacheIcon, ContextIcon } from "./SessionVitalIcons";
 
 export interface SessionTokenTotals {
@@ -63,6 +64,7 @@ interface BodyProps {
   panel: SessionVitalPanel;
   contextUsage?: ContextUsageInfo | null;
   tokens?: SessionTokenTotals | null;
+  familyUsage?: FamilyUsage | null;
   autoCompactionEnabled?: boolean;
   /** Opens the session panel with every number; the popover closes first. */
   onOpenDetails?: () => void;
@@ -74,6 +76,7 @@ export function SessionVitalsBody({
   panel,
   contextUsage,
   tokens,
+  familyUsage,
   autoCompactionEnabled,
   onOpenDetails,
   onClose,
@@ -86,16 +89,27 @@ export function SessionVitalsBody({
   const used = contextUsage?.tokens ?? null;
   const contextWindow = contextUsage?.contextWindow ?? 0;
   const remaining = hasContext && used !== null ? Math.max(0, contextWindow - used) : null;
-  const hit = cacheHitRate(tokens);
+  const hasSubagents = (familyUsage?.subagentCount ?? 0) > 0;
+  const cacheTokens = familyUsage?.total?.tokens ?? tokens;
+  const currentTokens = familyUsage?.root?.tokens ?? tokens ?? null;
+  const subagentTokens = familyUsage?.subagents?.tokens ?? null;
+  const totalTokens = familyUsage?.total?.tokens ?? tokens ?? null;
+  const hit = cacheHitRate(cacheTokens);
   const hitText = hit === null ? "—" : `${Math.round(hit)}%`;
-  const cacheTotal = tokens ? tokens.input + tokens.cacheRead + tokens.cacheWrite : 0;
+  const cacheTotal = cacheTokens ? cacheTokens.input + cacheTokens.cacheRead + cacheTokens.cacheWrite : 0;
+  const scopeText = (scope: SessionTokenTotals | null): string => {
+    if (!scope) return "—";
+    const rate = cacheHitRate(scope);
+    const inputClass = scope.input + scope.cacheRead + scope.cacheWrite;
+    return `${rate === null ? "—" : `${Math.round(rate)}%`} · ${formatCompactCount(scope.cacheRead)} / ${formatCompactCount(inputClass)}`;
+  };
 
   return (
     <>
       {panel === "context" ? (
         <>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 8 }}>
-            <span style={{ color: "var(--text)", fontSize: 12, fontWeight: 600 }}>{t("session.context")}</span>
+            <span style={{ color: "var(--text)", fontSize: 12, fontWeight: 600 }}>{t("session.currentContext")}</span>
             <span style={{ color: contextColor, fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{percentText}</span>
           </div>
           {hasContext ? (
@@ -130,21 +144,30 @@ export function SessionVitalsBody({
       ) : (
         <>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 8 }}>
-            <span style={{ color: "var(--text)", fontSize: 12, fontWeight: 600 }}>{t("session.cacheHitRate")}</span>
+            <span style={{ color: "var(--text)", fontSize: 12, fontWeight: 600 }}>
+              {t("session.cacheHitRate")}{hasSubagents ? ` · ${t("session.usageTotal")}` : ""}
+            </span>
             <span style={{ color: "var(--text)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{hitText}</span>
           </div>
-          {tokens && cacheTotal > 0 ? (
+          {cacheTokens && cacheTotal > 0 ? (
             <>
               <div style={{ display: "flex", height: 6, borderRadius: 3, background: TRACK, overflow: "hidden" }}>
-                <div style={{ width: `${(tokens.cacheRead / cacheTotal) * 100}%`, background: "var(--accent)" }} />
-                <div style={{ width: `${(tokens.cacheWrite / cacheTotal) * 100}%`, background: CACHE_WRITE_COLOR }} />
-                <div style={{ width: `${(tokens.input / cacheTotal) * 100}%`, background: "color-mix(in srgb, var(--border) 90%, transparent)" }} />
+                <div style={{ width: `${(cacheTokens.cacheRead / cacheTotal) * 100}%`, background: "var(--accent)" }} />
+                <div style={{ width: `${(cacheTokens.cacheWrite / cacheTotal) * 100}%`, background: CACHE_WRITE_COLOR }} />
+                <div style={{ width: `${(cacheTokens.input / cacheTotal) * 100}%`, background: "color-mix(in srgb, var(--border) 90%, transparent)" }} />
               </div>
               <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
-                <InfoRow label={t("session.cacheRead")} value={formatCompactCount(tokens.cacheRead)} />
-                <InfoRow label={t("session.cacheWrite")} value={formatCompactCount(tokens.cacheWrite)} />
-                <InfoRow label={t("session.input")} value={formatCompactCount(tokens.input)} />
+                <InfoRow label={t("session.cacheRead")} value={formatCompactCount(cacheTokens.cacheRead)} />
+                <InfoRow label={t("session.cacheWrite")} value={formatCompactCount(cacheTokens.cacheWrite)} />
+                <InfoRow label={t("session.input")} value={formatCompactCount(cacheTokens.input)} />
               </div>
+              {hasSubagents && (
+                <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)", display: "grid", gap: 6 }}>
+                  <InfoRow label={t("session.current")} value={scopeText(currentTokens)} />
+                  <InfoRow label={t("session.subagents")} value={scopeText(subagentTokens)} />
+                  <InfoRow label={t("session.usageTotal")} value={scopeText(totalTokens)} />
+                </div>
+              )}
               <div style={{ marginTop: 8, fontSize: 11, lineHeight: 1.5, color: "var(--text-dim)" }}>
                 {t("vitals.cacheFormula")}
               </div>
@@ -179,8 +202,10 @@ export function SessionVitalsBody({
 interface Props {
   /** What the model window is holding right now; `null` before it reports. */
   contextUsage?: ContextUsageInfo | null;
-  /** The session's cumulative token totals, for the cache hit rate. */
+  /** The current session's cumulative token totals. */
   tokens?: SessionTokenTotals | null;
+  /** Session + sub-agent usage; the cache gauge uses its total. */
+  familyUsage?: FamilyUsage | null;
   /** Whether pi compacts on its own; shown in the context panel. */
   autoCompactionEnabled?: boolean;
   /** Opens the top bar's session panel with every number in one place. */
@@ -195,6 +220,7 @@ interface Props {
 export function SessionVitals({
   contextUsage,
   tokens,
+  familyUsage,
   autoCompactionEnabled,
   onOpenDetails,
 }: Props) {
@@ -222,15 +248,17 @@ export function SessionVitals({
     };
   }, [open]);
 
+  const cacheTokens = familyUsage?.total?.tokens ?? tokens;
+  const hasSubagents = (familyUsage?.subagentCount ?? 0) > 0;
   // Nothing to say before the session has a turn behind it.
-  if (!contextUsage && !tokens) return null;
+  if (!contextUsage && !tokens && !familyUsage?.total) return null;
 
   const hasContext = Boolean(contextUsage?.contextWindow);
   const percent = contextUsage?.percent ?? null;
   const percentText = percent === null ? "—" : `${percent.toFixed(0)}%`;
   const contextColor = contextUsageColor(percent);
   const used = contextUsage?.tokens ?? null;
-  const hit = cacheHitRate(tokens);
+  const hit = cacheHitRate(cacheTokens);
   const hitText = hit === null ? "—" : `${Math.round(hit)}%`;
 
   const toggle = (panel: SessionVitalPanel, opener: HTMLButtonElement) => {
@@ -262,8 +290,8 @@ export function SessionVitals({
         aria-expanded={open === "context"}
         aria-controls={open === "context" ? panelId : undefined}
         title={hasContext
-          ? t("vitals.contextTooltip", { percent: percentText, used: usedOf(used, contextUsage?.contextWindow ?? 0) })
-          : t("session.context")}
+          ? t("vitals.contextCurrentTooltip", { percent: percentText, used: usedOf(used, contextUsage?.contextWindow ?? 0) })
+          : t("session.currentContext")}
         onClick={(event) => toggle("context", event.currentTarget)}
         style={chipStyle(open === "context")}
         onMouseEnter={(event) => {
@@ -288,7 +316,9 @@ export function SessionVitals({
         aria-haspopup="dialog"
         aria-expanded={open === "cache"}
         aria-controls={open === "cache" ? panelId : undefined}
-        title={hit === null ? t("session.cacheHitRate") : t("vitals.cacheTooltip", { percent: hitText })}
+        title={hit === null
+          ? t("session.cacheHitRate")
+          : t(hasSubagents ? "vitals.cacheFamilyTooltip" : "vitals.cacheTooltip", { percent: hitText })}
         onClick={(event) => toggle("cache", event.currentTarget)}
         style={chipStyle(open === "cache")}
         onMouseEnter={(event) => {
@@ -318,6 +348,7 @@ export function SessionVitals({
             panel={open}
             contextUsage={contextUsage}
             tokens={tokens}
+            familyUsage={familyUsage}
             autoCompactionEnabled={autoCompactionEnabled}
             onOpenDetails={onOpenDetails}
             onClose={() => setOpen(null)}

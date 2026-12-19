@@ -36,6 +36,7 @@ export interface TurnCheckpointView extends CheckpointDiffSource {
 }
 import { skillExpansionContent, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
+import { matchRunningSubagent } from "@/lib/subagent-link";
 import { isSubagentDetailsKind, parseSubagentNotification } from "@/lib/subagent-report";
 import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
 import { StatusIcon, statusColor } from "./AgentSessionPanel";
@@ -62,7 +63,7 @@ import type {
   ImageContent,
   ToolCallContent,
   ThinkingContent,
-  SubagentSessionStatus,
+  SubagentChildSummary, SubagentSessionStatus,
 } from "@/lib/types";
 
 // CJK chars ~1 token each (GLM/DeepSeek/GPT-o200k); other chars ~4 chars/token.
@@ -231,6 +232,8 @@ interface Props {
   onOpenSubagent?: (sessionId: string, label: string) => void;
   /** Live state of this family's children, by session id: a child's card follows its run. */
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
+  /** The family's children, so a running tool call can link to its child before the result arrives. */
+  subagentChildren?: readonly SubagentChildSummary[];
   entryId?: string;
   /** The entry to fork before, when the live prompt has no file entry id yet. */
   forkEntryId?: string;
@@ -329,12 +332,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, liveToolCalls, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, liveToolCalls, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, subagentChildren, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} liveToolCalls={liveToolCalls} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} liveToolCalls={liveToolCalls} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -368,6 +371,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, liv
     && prev.missingWrittenPaths === next.missingWrittenPaths
     && prev.onOpenSubagent === next.onOpenSubagent
     && prev.subagentStatuses === next.subagentStatuses
+    && prev.subagentChildren === next.subagentChildren
     && prev.entryId === next.entryId
     && prev.forkEntryId === next.forkEntryId
     && prev.searchBlock === next.searchBlock
@@ -778,6 +782,7 @@ function AssistantMessageView({
   missingWrittenPaths,
   onOpenSubagent,
   subagentStatuses,
+  subagentChildren,
   showTimestamp,
   prevTimestamp,
   sessionId,
@@ -805,6 +810,7 @@ function AssistantMessageView({
   missingWrittenPaths?: ReadonlySet<string>;
   onOpenSubagent?: (sessionId: string, label: string) => void;
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
+  subagentChildren?: readonly SubagentChildSummary[];
   showTimestamp?: boolean;
   prevTimestamp?: number;
   sessionId?: string;
@@ -1014,7 +1020,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} liveToolCalls={liveToolCalls} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} liveToolCalls={liveToolCalls} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -1172,7 +1178,7 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, isStreaming, liveToolCalls, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, subagentStatuses, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; liveToolCalls?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, isStreaming, liveToolCalls, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, subagentStatuses, subagentChildren, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; liveToolCalls?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; subagentChildren?: readonly SubagentChildSummary[]; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
@@ -1188,7 +1194,7 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, liveToolCall
     // backend appends after a crash — was interrupted, never a success.
     const live = Boolean(isStreaming || liveToolCalls);
     const interrupted = result?.piStarInterrupted === true || (!live && !result);
-    return <ToolCallBlock block={tc} result={result} duration={duration} running={live && !result} interrupted={interrupted} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
+    return <ToolCallBlock block={tc} result={result} duration={duration} running={live && !result} interrupted={interrupted} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} />;
   }
   return null;
 }
@@ -1405,7 +1411,7 @@ export function formatToolDuration(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m ${remainder}s`;
 }
 
-function ToolCallBlock({ block, result, duration, running = false, interrupted = false, onOpenSubagent, subagentStatuses }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; running?: boolean; interrupted?: boolean; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>> }) {
+function ToolCallBlock({ block, result, duration, running = false, interrupted = false, onOpenSubagent, subagentStatuses, subagentChildren }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; running?: boolean; interrupted?: boolean; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; subagentChildren?: readonly SubagentChildSummary[] }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
   const toggleExpanded = () => {
@@ -1466,9 +1472,20 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
   // to say so (and then say the completion) or the transcript cannot tell the
   // two apart.
   const subagentTool = block.toolName === "Agent" || block.toolName === "get_subagent_result";
-  const childStatus: SubagentSessionStatus | null = subagent
-    ? (subagentStatuses?.[subagent.sessionId] ?? subagent.status)
-    : subagentTool && running ? "running" : null;
+  // A foreground Agent call has no result (and no sessionId) until the child
+  // finishes; link it to the already-running child in the family catalog so
+  // its transcript can be opened while the call is still waiting.
+  const runningChild = !subagent && subagentTool && running && !isStreamingInput
+    ? matchRunningSubagent(block.toolName, block.input, subagentChildren)
+    : null;
+  const subagentTarget = subagent
+    ? { sessionId: subagent.sessionId, description: subagent.description, profile: subagent.profile, status: subagent.status }
+    : runningChild;
+  const linkedStatus = subagentTarget
+    ? (subagentStatuses?.[subagentTarget.sessionId] ?? subagentTarget.status)
+    : null;
+  const childStatus: SubagentSessionStatus | null = linkedStatus
+    ?? (subagentTool && running ? "running" : null);
   const childActive = childStatus === "running" || childStatus === "queued" || childStatus === "starting";
   const childFailed = childStatus === "failed";
   const cardIsError = isError || childFailed || interrupted;
@@ -1478,9 +1495,10 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
   const divider = cardIsError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
   // `get_subagent_result` is the call that waits for the child; a background
   // `Agent` has already returned while the child runs on. While the call's own
-  // arguments still stream, nothing has started yet.
-  const waitingSubagent = running && !isStreamingInput && subagentTool;
-  const childDescription = subagent?.description?.trim()
+  // arguments still stream, or until the child appears in the catalog, there
+  // is no linked transcript yet; once linked, the child's own state says it.
+  const waitingSubagent = running && !isStreamingInput && subagentTool && !subagentTarget;
+  const childDescription = subagentTarget?.description?.trim()
     || (typeof block.input?.description === "string" ? block.input.description.trim() : "");
   const previewText = subagentTool && childDescription
     ? childDescription
@@ -1526,8 +1544,8 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
           }}
         >
           {running && !waitingSubagent && (
-            <span style={{ display: "inline-flex", flexShrink: 0, color: "var(--accent)" }}>
-              <SpinnerIcon size={11} />
+            <span style={{ display: "inline-flex", flexShrink: 0, color: "var(--accent-hover)" }}>
+              <SpinnerIcon size={13} />
             </span>
           )}
           <span
@@ -1600,10 +1618,13 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
             <polyline points="2 3.5 5 6.5 8 3.5" />
           </svg>
         </button>
-        {subagent && onOpenSubagent && (
+        {subagentTarget && onOpenSubagent && (
           <button
             type="button"
-            onClick={() => onOpenSubagent(subagent.sessionId, subagent.description || subagent.profile)}
+            onClick={() => onOpenSubagent(
+              subagentTarget.sessionId,
+              subagentTarget.description || subagentTarget.profile || t("agentSwitcher.subagent"),
+            )}
             title={t("subagent.openTab")}
             aria-label={t("subagent.openTab")}
             style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "0 10px", border: "none", borderLeft: "1px solid var(--border)", background: "none", color: "var(--text-muted)", cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap", fontSize: 11 }}

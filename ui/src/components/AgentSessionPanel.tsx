@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { canDeleteSubagent, countRunningSubagents } from "@/lib/session-family";
-import type { SessionUsageSummary } from "@/lib/session-stats";
+import {
+  hasUsageSummary,
+  summaryActiveMs,
+  type FamilyUsage,
+  type SessionFileStats,
+  type SessionUsageSummary,
+} from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
+import { SpinnerIcon } from "./SidebarIcons";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 
 interface Props {
@@ -20,60 +27,32 @@ interface Props {
   onToggleSubagentSession: (sessionId: string, label: string) => void;
   /** Deletes a settled subagent's session; the panel asks first. */
   onDeleteSubagent: (session: SessionInfo) => void;
+  /** Per-session usage, shared with the top bar and session info. */
+  usage: Record<string, SessionUsageSummary>;
+  /** Family totals: additive usage and union wall-clock time. */
+  familyUsage: FamilyUsage | null;
 }
 
-const STATS_POLL_MS = 3000;
-
-/**
- * Usage of every agent in the family, as the toolbar's stats popover counts
- * it. Read on open and whenever a run starts or ends; polled while one runs,
- * on a visible page, one request at a time.
- */
-function useAgentUsage(ids: readonly string[], runningKey: string): Record<string, SessionUsageSummary> {
-  const [usage, setUsage] = useState<Record<string, SessionUsageSummary>>({});
-  const idsKey = ids.join(",");
-  useEffect(() => {
-    const requested = idsKey ? idsKey.split(",") : [];
-    if (requested.length === 0) return;
-    const controller = new AbortController();
-    let inFlight = false;
-    const load = async () => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const res = await fetch("/api/sessions/stats", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids: requested }),
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const data = await res.json() as { stats?: Record<string, SessionUsageSummary> };
-        if (!controller.signal.aborted && data.stats) setUsage(data.stats);
-      } catch {
-        /* best-effort: rows keep their last numbers */
-      } finally {
-        inFlight = false;
-      }
-    };
-    void load();
-    if (!runningKey) return () => controller.abort();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, STATS_POLL_MS);
-    return () => {
-      clearInterval(timer);
-      controller.abort();
-    };
-  }, [idsKey, runningKey]);
-  return usage;
+interface UsageLineData {
+  tokens: SessionFileStats["tokens"];
+  cost: number;
+  toolCalls: number;
+  activeMs: number;
 }
 
-function usageTooltip(usage: SessionUsageSummary, t: (key: string) => string, locale: string): string {
+function usageData(usage: SessionUsageSummary): UsageLineData {
+  return {
+    tokens: usage.tokens,
+    cost: usage.cost,
+    toolCalls: usage.toolCalls,
+    activeMs: summaryActiveMs(usage),
+  };
+}
+
+function usageTooltip(usage: UsageLineData, t: (key: string) => string, locale: string): string {
   const { tokens } = usage;
   return [
-    `${t("session.totalActive")}: ${formatActiveDuration(usage.totalActiveMs)}`,
+    `${t("session.totalActive")}: ${formatActiveDuration(usage.activeMs)}`,
     `${t("session.input")}: ${tokens.input.toLocaleString(locale)}`,
     `${t("session.output")}: ${tokens.output.toLocaleString(locale)}`,
     ...(tokens.cacheRead > 0 ? [`${t("session.cacheRead")}: ${tokens.cacheRead.toLocaleString(locale)}`] : []),
@@ -84,7 +63,7 @@ function usageTooltip(usage: SessionUsageSummary, t: (key: string) => string, lo
   ].join("\n");
 }
 
-function UsageLine({ usage, style }: { usage: SessionUsageSummary; style?: React.CSSProperties }) {
+function UsageLine({ usage, style }: { usage: UsageLineData; style?: React.CSSProperties }) {
   const { locale, t } = useI18n();
   const cost = formatCostShort(usage.cost);
   return (
@@ -92,12 +71,12 @@ function UsageLine({ usage, style }: { usage: SessionUsageSummary; style?: React
       title={usageTooltip(usage, t, locale)}
       style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, color: "var(--text-dim)", fontSize: 11, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", ...style }}
     >
-      {usage.totalActiveMs > 0 && (
+      {usage.activeMs > 0 && (
         <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
           </svg>
-          {formatActiveDuration(usage.totalActiveMs)}
+          {formatActiveDuration(usage.activeMs)}
         </span>
       )}
       {usage.tokens.total > 0 && (
@@ -106,10 +85,6 @@ function UsageLine({ usage, style }: { usage: SessionUsageSummary; style?: React
       {cost && <span style={{ color: "var(--text-muted)" }}>{cost}</span>}
     </span>
   );
-}
-
-function hasUsage(usage: SessionUsageSummary | undefined): usage is SessionUsageSummary {
-  return Boolean(usage && (usage.tokens.total > 0 || usage.totalActiveMs > 0));
 }
 
 export function sessionTitle(session: SessionInfo): string {
@@ -130,7 +105,7 @@ function formatRelativeTime(value: string, locale: string): string {
 }
 
 export function statusColor(status: SubagentSessionStatus): string {
-  if (status === "running" || status === "starting") return "var(--accent)";
+  if (status === "running" || status === "starting" || status === "queued") return "var(--accent-hover)";
   if (status === "completed") return "var(--success)";
   if (status === "failed") return "var(--danger)";
   if (status === "aborted") return "var(--warning)";
@@ -138,13 +113,8 @@ export function statusColor(status: SubagentSessionStatus): string {
 }
 
 export function StatusIcon({ status }: { status: SubagentSessionStatus }) {
-  if (status === "running" || status === "starting") {
-    return (
-      <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
-        <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    );
+  if (status === "running" || status === "starting" || status === "queued") {
+    return <SpinnerIcon size={15} />;
   }
   if (status === "failed") {
     return (
@@ -264,7 +234,7 @@ function AgentRow({
             </>}
             {!main && thinkingLevel && <span style={{ flexShrink: 0 }}>· {thinkingLevel}</span>}
           </span>
-          {hasUsage(usage) && <UsageLine usage={usage} style={{ marginTop: 3 }} />}
+          {hasUsageSummary(usage) && <UsageLine usage={usageData(usage)} style={{ marginTop: 3 }} />}
         </span>
         <span style={{ display: "flex", alignItems: "center", gap: 6, color: main && !running ? "var(--text-dim)" : statusColor(status), fontSize: 11, whiteSpace: "nowrap" }}>
           {main && !running ? (
@@ -316,7 +286,7 @@ function AgentRow({
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentSessionId, onToggleSubagentSession, onDeleteSubagent }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentSessionId, onToggleSubagentSession, onDeleteSubagent, usage, familyUsage }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const askDelete = (session: SessionInfo) => {
@@ -340,30 +310,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
       })
     : sortedSubagents;
   const runningCount = countRunningSubagents(subagents, runningSessionIds);
-  const familyIds = useMemo(() => [rootSession.id, ...subagents.map((session) => session.id)], [rootSession.id, subagents]);
-  const runningKey = familyIds.filter((id) => runningSessionIds.has(id)).join(",");
-  const usage = useAgentUsage(familyIds, runningKey);
-  const familyUsage = useMemo(() => {
-    const listed = familyIds.map((id) => usage[id]).filter(hasUsage);
-    if (listed.length === 0) return null;
-    const total: SessionUsageSummary = {
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      cost: 0,
-      toolCalls: 0,
-      totalActiveMs: 0,
-    };
-    for (const item of listed) {
-      total.tokens.input += item.tokens.input;
-      total.tokens.output += item.tokens.output;
-      total.tokens.cacheRead += item.tokens.cacheRead;
-      total.tokens.cacheWrite += item.tokens.cacheWrite;
-      total.tokens.total += item.tokens.total;
-      total.cost += item.cost;
-      total.toolCalls += item.toolCalls;
-      total.totalActiveMs += item.totalActiveMs;
-    }
-    return total;
-  }, [familyIds, usage]);
+  const familyTotal = familyUsage?.total ?? null;
 
   return (
     // The bar menu's shell (components/BarMenu.tsx) draws the frame, the name and
@@ -379,10 +326,10 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
             {t("agentSwitcher.count", { count: subagents.length })}
           </span>
           <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            {familyUsage && (
+            {familyTotal && (
               <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
                 <span style={{ color: "var(--text-dim)", fontSize: 11, whiteSpace: "nowrap" }} title={t("agentSwitcher.totalUsageHint")}>{t("agentSwitcher.totalUsage")}</span>
-                <UsageLine usage={familyUsage} />
+                <UsageLine usage={familyTotal} />
               </span>
             )}
             {runningCount > 0 && (

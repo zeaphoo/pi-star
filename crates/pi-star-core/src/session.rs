@@ -16,6 +16,83 @@ pub const DEFAULT_TAIL: usize = 50;
 pub const MAX_TAIL: usize = 1000;
 const MIN_RAW_WINDOW_ENTRIES: usize = 200;
 
+/// A standard PI subagent child that is still running: its session id and the
+/// parent that started it (when the marker names one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubagentLock {
+    pub id: String,
+    pub parent_session_id: Option<String>,
+}
+
+fn subagent_lock_pid_alive(pid: Option<u64>) -> bool {
+    let Some(pid) = pid else {
+        return true;
+    };
+    if pid == 0 || pid > i32::MAX as u64 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        // Signal 0 only checks existence and permission; EPERM means it exists.
+        let result = unsafe { libc::kill(pid as i32, 0) };
+        result == 0
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(not(unix))]
+    {
+        // Without a portable liveness probe the marker's existence is the signal.
+        true
+    }
+}
+
+fn read_subagent_lock(path: &Path) -> Option<(Option<u64>, Option<String>)> {
+    let bytes = fs::read(path).ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    let pid = value.get("pid").and_then(Value::as_u64);
+    let parent = value
+        .get("parentSessionId")
+        .and_then(Value::as_str)
+        .filter(|parent| !parent.is_empty())
+        .map(str::to_owned);
+    Some((pid, parent))
+}
+
+/// The live standard PI subagent children, read from the extension's lock
+/// markers. Lock files are created when a child spawns and removed when it
+/// settles; QuickPI children are tracked in memory instead. A marker whose
+/// recorded process is gone is stale (a crashed parent) and ignored.
+pub fn subagent_locks(config: &Config) -> Vec<SubagentLock> {
+    let Ok(entries) = fs::read_dir(config.subagent_locks_dir()) else {
+        return Vec::new();
+    };
+    let mut locks = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".json")) else {
+            continue;
+        };
+        let Some((pid, parent_session_id)) = read_subagent_lock(&entry.path()) else {
+            continue;
+        };
+        if !subagent_lock_pid_alive(pid) {
+            continue;
+        }
+        locks.push(SubagentLock {
+            id: id.to_string(),
+            parent_session_id,
+        });
+    }
+    locks.sort_by(|a, b| a.id.cmp(&b.id));
+    locks
+}
+
+/// Whether a standard PI subagent child currently holds a live lock marker.
+pub fn has_subagent_lock(config: &Config, id: &str) -> bool {
+    let path = config.subagent_locks_dir().join(format!("{id}.json"));
+    read_subagent_lock(&path)
+        .is_some_and(|(pid, _)| subagent_lock_pid_alive(pid))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionHeader {
@@ -1902,9 +1979,61 @@ fn add_usage(stats: &mut SessionStats, usage: Option<&Value>) {
         .unwrap_or(0.0);
 }
 
-pub fn total_active_ms(entries: &[Value]) -> i64 {
-    let mut total = 0i64;
-    let mut previous = None;
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionActivity {
+    pub active_spans: Vec<[i64; 2]>,
+    pub active_ms: i64,
+}
+
+/// Merge overlapping or adjacent active spans, keeping the result sorted.
+pub fn merge_active_spans(mut spans: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
+    spans.retain(|span| span[1] > span[0]);
+    spans.sort_unstable_by_key(|span| (span[0], span[1]));
+    let mut merged: Vec<[i64; 2]> = Vec::new();
+    for span in spans {
+        if let Some(last) = merged.last_mut()
+            && span[0] <= last[1]
+        {
+            if span[1] > last[1] {
+                last[1] = span[1];
+            }
+        } else {
+            merged.push(span);
+        }
+    }
+    merged
+}
+
+fn entry_timestamp_ms(entry: &Value) -> Option<i64> {
+    entry
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.timestamp_millis())
+}
+
+fn entry_duration_ms(entry: &Value) -> Option<i64> {
+    let duration = entry
+        .pointer("/message/durationMs")
+        .or_else(|| entry.get("durationMs"))
+        .and_then(Value::as_f64)
+        .filter(|duration| duration.is_finite() && *duration > 0.0)?;
+    let ms = duration.round();
+    (ms.is_finite() && ms > 0.0).then_some(ms as i64)
+}
+
+/// Estimate the session's active wall-clock time from its append-only log.
+///
+/// Assistant and tool-result entries record how long the request/tool actually
+/// ran (`durationMs`), so their active intervals are exact and can be merged
+/// across agents: a parent's `Agent` tool call overlaps the child's own
+/// intervals and only counts once in a family union. Older logs without
+/// `durationMs` fall back to timestamp gaps bounded by user/bash/background
+/// notification entries so idle time is not counted as active.
+pub fn session_active_spans(entries: &[Value]) -> SessionActivity {
+    let mut spans: Vec<[i64; 2]> = Vec::new();
+    let mut previous: Option<i64> = None;
     for entry in entries {
         let kind = entry_type(entry).unwrap_or("");
         if !matches!(
@@ -1913,27 +2042,44 @@ pub fn total_active_ms(entries: &[Value]) -> i64 {
         ) {
             continue;
         }
-        let Some(timestamp) = entry
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
-            .map(|t| t.timestamp_millis())
-        else {
+        let Some(timestamp) = entry_timestamp_ms(entry) else {
             continue;
         };
         let role = entry.pointer("/message/role").and_then(Value::as_str);
-        if matches!(role, Some("user" | "bashExecution")) {
+        if matches!(role, Some("user" | "bashExecution")) || kind == "custom_message" {
+            // Human input and background reports begin a new activity boundary:
+            // the gap before them is idle (or already covered by duration spans).
             previous = Some(timestamp);
             continue;
         }
-        if let Some(previous) = previous {
-            if timestamp > previous {
-                total += timestamp - previous;
+        if let Some(duration) = entry_duration_ms(entry) {
+            let start = timestamp.saturating_sub(duration);
+            if timestamp > start {
+                spans.push([start, timestamp]);
             }
+            previous = Some(timestamp);
+            continue;
+        }
+        if let Some(previous) = previous
+            && timestamp > previous
+        {
+            spans.push([previous, timestamp]);
         }
         previous = Some(timestamp);
     }
-    total
+    let active_spans = merge_active_spans(spans);
+    let active_ms = active_spans
+        .iter()
+        .map(|span| span[1].saturating_sub(span[0]))
+        .sum();
+    SessionActivity {
+        active_spans,
+        active_ms,
+    }
+}
+
+pub fn total_active_ms(entries: &[Value]) -> i64 {
+    session_active_spans(entries).active_ms
 }
 
 pub fn parse_timestamp(entry: &Value) -> Option<i64> {
@@ -1995,6 +2141,42 @@ mod tests {
         assert!(read_entry(&path, "nope").unwrap().is_none());
         // The session header is not an entry.
         assert!(read_entry(&path, "s1").unwrap().is_none());
+    }
+
+    #[test]
+    fn subagent_locks_report_live_children_and_their_parents() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config {
+            agent_dir: temp.path().to_path_buf(),
+            sessions_dir: temp.path().join("sessions"),
+            data_dir: temp.path().join("data"),
+            ui_dir: None,
+        };
+        assert!(subagent_locks(&config).is_empty());
+        assert!(!has_subagent_lock(&config, "child"));
+        let dir = config.subagent_locks_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("child.json"),
+            json!({"pid": std::process::id(), "startedAt": 1, "parentSessionId": "parent"}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("stale.json"),
+            json!({"pid": u32::MAX, "startedAt": 1, "parentSessionId": "parent"}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("note.txt"), "ignored").unwrap();
+
+        assert!(has_subagent_lock(&config, "child"));
+        assert!(!has_subagent_lock(&config, "stale"));
+        assert_eq!(
+            subagent_locks(&config),
+            vec![SubagentLock {
+                id: "child".to_string(),
+                parent_session_id: Some("parent".to_string()),
+            }]
+        );
     }
 
     #[test]
@@ -2494,5 +2676,44 @@ mod tests {
         // Paging above the branch still stops at the cursor as before.
         let older = build_context("s", &entries, leaf.as_deref(), 1, None, false, false);
         assert_eq!(older.entry_ids, vec!["a1"]);
+    }
+
+    #[test]
+    fn active_spans_use_recorded_durations_and_merge_overlap() {
+        let entries = vec![
+            json!({"type":"message","id":"u","timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"go"}}),
+            json!({"type":"message","id":"a","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"assistant","durationMs":1000,"content":"x"}}),
+            json!({"type":"message","id":"t","timestamp":"2026-01-01T00:00:10.000Z","message":{"role":"toolResult","toolName":"Agent","durationMs":9000}}),
+            json!({"type":"message","id":"a2","timestamp":"2026-01-01T00:00:12.000Z","message":{"role":"assistant","durationMs":3000,"content":"x"}}),
+        ];
+        let activity = session_active_spans(&entries);
+        let base = DateTime::parse_from_rfc3339("2026-01-01T00:00:00.000Z")
+            .unwrap()
+            .timestamp_millis();
+        // [0,1000] + [1000,10000] + [9000,12000] merge into one 12s span.
+        assert_eq!(activity.active_spans, vec![[base, base + 12_000]]);
+        assert_eq!(activity.active_ms, 12_000);
+
+        let merged = merge_active_spans(vec![[0, 1000], [500, 2000], [3000, 4000]]);
+        assert_eq!(merged, vec![[0, 2000], [3000, 4000]]);
+    }
+
+    #[test]
+    fn active_spans_do_not_count_idle_before_a_background_report() {
+        let entries = vec![
+            json!({"type":"message","id":"u","timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"go"}}),
+            json!({"type":"message","id":"a","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"assistant","content":"x"}}),
+            json!({"type":"custom_message","id":"n","timestamp":"2026-01-01T01:00:00.000Z","customType":"pi-star:subagent-notification","content":"done"}),
+            json!({"type":"message","id":"a2","timestamp":"2026-01-01T01:00:01.000Z","message":{"role":"assistant","content":"x"}}),
+        ];
+        let activity = session_active_spans(&entries);
+        let base = DateTime::parse_from_rfc3339("2026-01-01T00:00:00.000Z")
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(activity.active_ms, 2000);
+        assert_eq!(
+            activity.active_spans,
+            vec![[base, base + 1000], [base + 3_600_000, base + 3_601_000]]
+        );
     }
 }

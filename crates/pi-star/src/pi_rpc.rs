@@ -720,10 +720,14 @@ impl PiRpcSession {
     }
 
     pub fn state_json(&self) -> Value {
+        let path = self.path();
+        let total_active_ms = pi_star_core::session_stats::active_ms_for_path(&path);
         let parked = self.parked_prompts.lock().clone();
         let state = self.state.lock();
         let mut value = state.state.clone();
         if let Some(object) = value.as_object_mut() {
+            object.insert("totalActiveMs".into(), json!(total_active_ms));
+            object.insert("activeMs".into(), json!(total_active_ms));
             let base = object.get("queuedMessages").cloned();
             object.insert(
                 "queuedMessages".into(),
@@ -968,6 +972,24 @@ impl PiRpcSession {
             "get_state" => {
                 self.refresh_state().await;
                 Ok(self.state_json())
+            }
+            "get_session_stats" => {
+                let mut value = self.request(command.clone(), REQUEST_TIMEOUT).await?;
+                let path = self.path();
+                if let Ok(Some(summary)) = crate::routes::blocking(move || {
+                    pi_star_core::session_stats::summary_for_path(&path)
+                })
+                .await
+                {
+                    if let Some(object) = value.as_object_mut() {
+                        for key in ["totalActiveMs", "activeMs", "activeSpans"] {
+                            if let Some(field) = summary.get(key) {
+                                object.insert(key.to_string(), field.clone());
+                            }
+                        }
+                    }
+                }
+                Ok(value)
             }
             "get_tools" => self.host_command("get_tools", json!({})).await,
             "set_tools" => {
@@ -1486,11 +1508,7 @@ impl PiRpcRegistry {
                     entry.get("customType").and_then(Value::as_str),
                 )
         });
-        let lock = self
-            .config
-            .agent_dir
-            .join("pi-star-subagent-locks")
-            .join(format!("{id}.json"));
+        let lock = self.config.subagent_locks_dir().join(format!("{id}.json"));
         if lock.is_file() {
             return Err(anyhow!(
                 "Session {id} is owned by a running subagent process"

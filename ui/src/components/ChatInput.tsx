@@ -49,6 +49,7 @@ import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { AgentBackendSelector, type AgentBackendOption } from "./AgentBackendSelector";
 import { SessionVitals, type ContextUsageInfo, type SessionTokenTotals } from "./SessionVitals";
+import type { FamilyUsage } from "@/lib/session-stats";
 import type { MessageKey } from "@/lib/i18n/types";
 
 export { filterModelOptions } from "./ModelSelector";
@@ -121,9 +122,11 @@ interface Props {
   onCompact?: () => void;
   onAbortCompaction?: () => void;
   isCompacting?: boolean;
-  /** The two gauges under the box: context use now, cache hit rate over the session. */
+  /** The two gauges under the box: context use now, cache hit rate over the family. */
   contextUsage?: ContextUsageInfo | null;
   sessionTokens?: SessionTokenTotals | null;
+  /** Session + sub-agent usage; cache gauge uses its total. */
+  familyUsage?: FamilyUsage | null;
   autoCompactionEnabled?: boolean;
   /** Opens the top bar's session panel with every number in one place. */
   onOpenSessionStats?: () => void;
@@ -823,6 +826,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   compact = false,
   contextUsage,
   sessionTokens,
+  familyUsage,
   autoCompactionEnabled,
   onOpenSessionStats,
 }: Props, ref) {
@@ -2866,6 +2870,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               <SessionVitals
                 contextUsage={contextUsage}
                 tokens={sessionTokens}
+                familyUsage={familyUsage}
                 autoCompactionEnabled={autoCompactionEnabled}
                 onOpenDetails={onOpenSessionStats}
               />

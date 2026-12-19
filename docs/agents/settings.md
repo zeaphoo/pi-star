@@ -108,6 +108,27 @@ what a route answered, and a route is the only place that reads or writes a file
 - Session info shows `Forked from <origin>` when a fork's origin still exists
   and opens it on click.
 
+## Project settings
+
+- Per-project personalization lives in `<data_dir>/state/project-settings.json`, not in
+  `session-state.json`, workspace files or a repository: `appearance.name` (display name),
+  `appearance.color` (a semantic id from `PROJECT_COLORS`, never raw hex) and space for future
+  per-project defaults. `GET /api/project-settings` returns the whole document and
+  `PATCH /api/project-settings` merges `appearance` fields atomically with a growing revision.
+- On startup legacy `projectNames` from the session UI state move into `appearance.name` and are
+  removed from the session state; a name already present in project settings wins.
+- Colors are categorical tokens (`--project-red` … `--project-stone`: fifteen ids plus the null
+  Default) defined once per theme (light values in `:root`, dark overrides under `html.dark`),
+  checked for WCAG AA contrast by `ui/src/app/project-color-contrast.test.mjs`. They are not status
+  colors. Both pickers draw a terminal-style 8×2 grid of large filled blocks with a selected check,
+  and stored ids from the earlier eight-color set keep their meaning. The client caches the
+  document in `localStorage` (`pi-star:project-settings:v1`) for first paint and re-reads it on
+  window focus.
+- The quick palette is in the sidebar project menu; the full dialog (`ProjectSettingsDialog`,
+  lazy-loaded) opens from that menu and from `ProjectContextBar`. Names are colored in the sidebar
+  group headers, archived groups, date-list project labels, the project context bar and the project
+  pickers.
+
 - `PATCH /api/skills` takes the session `cwd` and edits only files the resource loader
   loads as skills for it (so a skill linked in from another folder can be toggled);
   a read-only file answers `409` with `code: "read_only"`, which the panel renders as
@@ -115,4 +136,4 @@ what a route answered, and a route is the only place that reads or writes a file
   `ProjectTrustDialog` load on demand in `AppShell`, with `SettingsSectionIcon` and
   `DebugPanelBoundary` in their own modules.
 
-Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star/src/routes/settings.rs`
+Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star/src/routes/settings.rs`, `crates/pi-star-core/src/project_settings.rs`, `crates/pi-star/src/routes/project_settings.rs`, `ui/src/lib/project-settings.ts`, `ui/src/hooks/useProjectSettings.ts`, `ui/src/components/ProjectSettingsDialog.tsx`

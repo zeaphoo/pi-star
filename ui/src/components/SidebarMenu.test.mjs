@@ -253,11 +253,12 @@ test("icons are decorative unless labelled, and the spinner turns through a clas
   assert.match(more, /^<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">/);
   const spinner = renderToStaticMarkup(h(SpinnerIcon, { size: 12, label: "Agent running", className: "row-status" }));
   assert.match(spinner, /width="12"/);
-  assert.match(spinner, /stroke-width="2\.8"/);
+  assert.match(spinner, /stroke-width="2\.2"/);
   assert.match(spinner, /class="sidebar-spin row-status"/);
   assert.match(spinner, /role="img" aria-label="Agent running"/);
   assert.doesNotMatch(spinner, /aria-hidden/);
-  assert.match(spinner, /<path d="M21 12a9 9 0 1 1-3\.8-7\.4"><\/path>/);
+  assert.match(spinner, /<circle cx="12" cy="12" r="9" opacity="0\.22"><\/circle>/);
+  assert.match(spinner, /<path d="M21 12a9 9 0 0 0-9-9"><\/path>/);
 });
 
 const projectChoices = Array.from({ length: SIDEBAR_MENU_FILTER_MIN_CHOICES }, (_, index) => ({

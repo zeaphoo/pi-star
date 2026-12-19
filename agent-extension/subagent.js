@@ -1501,7 +1501,11 @@ function spawnChild(run, profile, params, queued = false, options = {}) {
     const marker = lockPath(run.id);
     if (marker) {
         try {
-            writeFileSync(marker, JSON.stringify({ pid: proc.pid, startedAt: Date.now() }));
+            writeFileSync(marker, JSON.stringify({
+                pid: proc.pid,
+                startedAt: Date.now(),
+                parentSessionId: run.parentSessionId ?? null,
+            }));
         }
         catch {
             // A missing marker only weakens the duplicate-open guard.

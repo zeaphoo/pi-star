@@ -348,6 +348,15 @@ export type SubagentSessionStatus =
   | "aborted"
   | "interrupted";
 
+/** A subagent child as the transcript's tool cards need it to find a live run. */
+export interface SubagentChildSummary {
+  id: string;
+  description: string;
+  profile: string;
+  status: SubagentSessionStatus;
+  created: string;
+}
+
 export interface SessionTreeNode {
   entry: SessionEntry;
   children: SessionTreeNode[];

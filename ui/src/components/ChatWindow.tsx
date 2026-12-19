@@ -44,7 +44,9 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
 import type { FileLinkTarget } from "@/lib/file-links";
+import type { SubagentChildSummary } from "@/lib/types";
 import type { SessionStatsInfo } from "@/lib/pi-types";
+import type { FamilyUsage } from "@/lib/session-stats";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
@@ -97,6 +99,8 @@ interface Props {
   onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
   onSessionStatsChange?: (stats: SessionStatsInfo | null) => void;
   onSessionStatsPanelOpen?: () => void;
+  /** Family usage shared with the top bar, session info and composer vitals. */
+  familyUsage?: FamilyUsage | null;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
   onOpenSettings?: (section: SettingsSection) => void;
   onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
@@ -118,6 +122,8 @@ interface Props {
   onOpenSubagent?: (sessionId: string, label: string) => void;
   /** Live state of this family's children, by session id (`session.relation.status`). */
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
+  /** The family's children, so a running tool call can link to its child before the result arrives. */
+  subagentChildren?: readonly SubagentChildSummary[];
   onAskInNewChat?: (prompt: string, sourceSessionId: string, sourceEntryId: string) => Promise<void>;
   quoteSelectionEnabled?: boolean;
   initialPrompt?: string;
@@ -367,7 +373,7 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
 /** Whether this page has already put the caret in the main composer once (#1973). */
 let composerFocusedOnPageLoad = false;
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnFile, onOpenArtifacts, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, subagentStatuses, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, familyUsage, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnFile, onOpenArtifacts, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, subagentStatuses, subagentChildren, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -1058,6 +1064,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onAttachFiles={onAttachFiles}
       contextUsage={contextUsage}
       sessionTokens={sessionStats?.tokens ?? null}
+      familyUsage={familyUsage}
       autoCompactionEnabled={autoCompactionEnabled}
       onOpenSessionStats={onSessionStatsPanelOpen}
     />
@@ -1227,6 +1234,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     missingWrittenPaths={missingWrittenPaths}
                     onOpenSubagent={onOpenSubagent}
                     subagentStatuses={subagentStatuses}
+                    subagentChildren={subagentChildren}
                     entryId={entryIds[idx]}
                     forkEntryId={forkEntryId}
                     searchBlock={entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined}
@@ -1430,7 +1438,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               );
             })()}
             {isStreaming && hasStreamingContent && (
-              <StreamingReply store={streamingStore} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />
+              <StreamingReply store={streamingStore} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} />
             )}
 
             {(agentRunning || isCompacting) && !hasStreamingContent && (agentPhase || isCompacting) && (
@@ -1573,7 +1581,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 }
 
 // The reply being streamed: the one part of the chat a chunk re-renders.
-const StreamingReply = memo(function StreamingReply({ store, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses }: {
+const StreamingReply = memo(function StreamingReply({ store, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses, subagentChildren }: {
   store: StreamingStore;
   toolResults: Map<string, ToolResultMessage>;
   modelNames: Record<string, string>;
@@ -1583,10 +1591,11 @@ const StreamingReply = memo(function StreamingReply({ store, toolResults, modelN
   onOpenSession?: (sessionId: string) => void;
   onOpenSubagent?: (sessionId: string, label: string) => void;
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
+  subagentChildren?: readonly SubagentChildSummary[];
 }) {
   const message = useStreamingSelector(store, selectStreamingMessage);
   if (!message) return null;
-  return <MessageView message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} />;
+  return <MessageView message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} />;
 });
 
 // A one-line notice is exactly as tall as its entrance animation pins it, and

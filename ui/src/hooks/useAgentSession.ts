@@ -989,9 +989,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const liveActiveMs = liveTotalActiveMs && liveTotalActiveMs.sessionId === data?.sessionId
       ? liveTotalActiveMs.value
       : undefined;
-    const totalActiveMs = snapshotActiveMs === undefined && liveActiveMs === undefined
-      ? undefined
-      : Math.max(snapshotActiveMs ?? 0, liveActiveMs ?? 0);
+    // `/session` reads pi's fresh stats; its active time can be newer than a
+    // snapshot loaded when the page opened (e.g. a long turn before /session).
+    const overrideActiveMs = typeof sessionStatsOverride?.totalActiveMs === "number"
+      ? sessionStatsOverride.totalActiveMs
+      : undefined;
+    const hasActiveReading = snapshotActiveMs !== undefined
+      || liveActiveMs !== undefined
+      || overrideActiveMs !== undefined;
+    const totalActiveMs = hasActiveReading
+      ? Math.max(snapshotActiveMs ?? 0, liveActiveMs ?? 0, overrideActiveMs ?? 0)
+      : undefined;
     if (sessionStatsOverride) {
       return {
         ...sessionStatsOverride,

@@ -4,6 +4,12 @@ import type { MessageKey } from "@/lib/i18n/types";
 import { useEffect, useImperativeHandle, useLayoutEffect, useState, useCallback, useMemo, useRef, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject } from "react";
 import type { SessionInfo } from "@/lib/types";
 import { isHiddenRelation, listSessionFamilies, type SessionFamily } from "@/lib/session-family";
+import {
+  PROJECT_COLOR_IDS,
+  type ProjectAppearancePatch,
+  type ProjectColorId,
+  type ProjectSettingsEntry,
+} from "@/lib/project-settings";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
@@ -45,7 +51,6 @@ import {
   deleteProjectSessions,
   forkFailureMessage,
   projectNameMenuEntries,
-  projectRenameRequest,
   sessionMenuEntries,
   type SessionMenuActionId,
   worktreeCreateFailure,
@@ -156,6 +161,13 @@ interface Props {
   hiddenFinishedSessionIds?: Set<string>;
   onRunningSessionIdsChange?: (ids: Set<string>) => void;
   onSessionsChange?: (sessions: SessionInfo[]) => void;
+  /** Per-project names and colors from `/api/project-settings`. */
+  projectSettings?: Readonly<Record<string, ProjectSettingsEntry>>;
+  onPatchProjectSettings?: (
+    projectKey: string,
+    patch: { appearance?: ProjectAppearancePatch },
+  ) => Promise<boolean>;
+  onOpenProjectSettings?: (project: { key: string; root: string; name: string }) => void;
 }
 
 /**
@@ -217,7 +229,7 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  */
 type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean; askColor?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope };
 
@@ -455,7 +467,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, projectSettings = {}, onPatchProjectSettings, onOpenProjectSettings }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's row heights follow a finger, not only a phone's width:
@@ -1305,7 +1317,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     moreShown,
     pinnedCollapsed,
     mode: sidebarMode,
-  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, sidebarMode]);
+    projectSettings,
+  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, sidebarMode, projectSettings]);
   // Built while the archive view is rendered, its way out included: it
   // leaves as it was, not empty.
   const archiveMounted = archiveMotion.archiveMounted;
@@ -1319,7 +1332,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     selectedSessionId,
     currentProject,
     collapsed: archiveCollapsedSet,
-  }) : []), [archiveMounted, allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, archiveCollapsedSet]);
+    projectSettings,
+  }) : []), [archiveMounted, allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, archiveCollapsedSet, projectSettings]);
   // The archive's projects, top to bottom, folded or not.
   const archiveGroups = useMemo(
     () => archiveRows.flatMap((row) => (row.kind === "archive-group" ? [row] : [])),
@@ -1359,10 +1373,25 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   // group (all of them archived, or pinned while the project is not): the
   // project menus of the New menu and of the bar above a fresh composer,
   // with the names the user gave them.
-  const projectNames = uiState.projectNames;
+  const projectNames = useMemo(() => {
+    const names: Record<string, string> = { ...(uiState.projectNames ?? {}) };
+    for (const [key, entry] of Object.entries(projectSettings ?? {})) {
+      const name = entry.appearance?.name;
+      if (name) names[key] = name;
+    }
+    return names;
+  }, [projectSettings, uiState.projectNames]);
+  const projectColors = useMemo(() => {
+    const colors: Record<string, ProjectColorId> = {};
+    for (const [key, entry] of Object.entries(projectSettings ?? {})) {
+      const color = entry.appearance?.color;
+      if (color) colors[key] = color;
+    }
+    return colors;
+  }, [projectSettings]);
   const projectChoiceList = useMemo(
-    () => mergeProjectChoices(model.projects, recentProjects, projectNames),
-    [model.projects, recentProjects, projectNames],
+    () => mergeProjectChoices(model.projects, recentProjects, projectNames, projectColors),
+    [model.projects, recentProjects, projectNames, projectColors],
   );
 
   // What both pickers show for this cwd: the project, its worktrees where
@@ -1374,12 +1403,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     const listed = showWorktreeSwitcher && worktreeState !== null;
     return {
       cwd: selectedCwd,
-      project: withProjectAlias(selectedProject, projectNames),
+      project: withProjectAlias(selectedProject, projectNames, projectColors),
       worktrees: listed ? worktreeState.worktrees.map(({ path, branch, isMain }) => ({ path, branch, isMain })) : null,
       currentWorktreePath: listed ? currentWorktreePath : null,
       projects: projectChoiceList,
     };
-  }, [selectedCwd, selectedProject, showWorktreeSwitcher, worktreeState, currentWorktreePath, projectChoiceList, projectNames]);
+  }, [selectedCwd, selectedProject, showWorktreeSwitcher, worktreeState, currentWorktreePath, projectChoiceList, projectNames, projectColors]);
   const newSessionContextRef = useRef(newSessionContext);
   newSessionContextRef.current = newSessionContext;
   const newSessionContextSignature = newSessionContextKey(newSessionContext);
@@ -1662,11 +1691,24 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     focusAfterCommit(() => groupHeaderButton(projectKey));
   }, [focusAfterCommit, groupHeaderButton]);
 
+  const applyProjectSettingsPatch = useCallback(async (
+    projectKey: string,
+    patch: { appearance?: ProjectAppearancePatch },
+  ): Promise<boolean> => {
+    if (!onPatchProjectSettings) return false;
+    const ok = await onPatchProjectSettings(projectKey, patch);
+    if (!ok) showToast(t("sidebar.projectSettingsSaveFailed"));
+    return ok;
+  }, [onPatchProjectSettings, showToast, t]);
+
   const commitProjectRename = useCallback((project: SidebarProject, value: string) => {
     endProjectRename(project.key);
-    const request = projectRenameRequest(project, value);
-    if (request) void applyUiState(request);
-  }, [applyUiState, endProjectRename]);
+    const name = value.trim();
+    if (name === project.name) return;
+    const clear = name === "" || name === projectNameOf(project.root);
+    if (clear && project.customName === null) return;
+    void applyProjectSettingsPatch(project.key, { appearance: { name: clear ? null : name } });
+  }, [applyProjectSettingsPatch, endProjectRename]);
 
   const performDelete = useCallback(async (family: SessionFamily) => {
     const session = family.root;
@@ -2091,7 +2133,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     const recentChoices = recentProjects
       .filter((project) => project.key !== currentProjectKey)
       .map((project) => projectChoiceList.find((choice) => choice.key === project.key)
-        ?? withProjectAlias(project, projectNames))
+        ?? withProjectAlias(project, projectNames, projectColors))
       .slice(0, 5);
     return [
       {
@@ -2170,7 +2212,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       id,
       label: t("sidebar.resetProjectName"),
       icon: <RestoreIcon />,
-      onSelect: () => { void applyUiState({ action: "rename-project", projectKey: project.key, name: null }); },
+      onSelect: () => { void applyProjectSettingsPatch(project.key, { appearance: { name: null } }); },
     }));
     // Three groups, by what they act on: the project itself, its place in the
     // list, its sessions (Delete all last, in red).
@@ -2183,6 +2225,26 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         onSelect: () => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: !project.pinned }); },
       },
       ...nameItems,
+      {
+        type: "item",
+        id: "project-color",
+        label: t("sidebar.projectColor"),
+        icon: <span className="project-color-dot" data-project-color={project.color ?? undefined} aria-hidden="true" />,
+        onSelect: ({ keepOpen }) => {
+          keepOpen();
+          setMenu((current) => (current?.kind === "group" ? { ...current, askColor: true, askDelete: false } : current));
+        },
+      },
+      ...(onOpenProjectSettings ? [{
+        type: "item" as const,
+        id: "project-settings",
+        label: t("sidebar.projectSettings"),
+        icon: <PencilIcon />,
+        onSelect: () => {
+          setMenu(null);
+          onOpenProjectSettings({ key: project.key, root: project.root, name: project.name });
+        },
+      }] : []),
       { type: "separator", id: "separator-layout" },
       {
         type: "item",
@@ -2410,7 +2472,51 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     menuLabel = t("sidebar.projectActions", { name: project.name });
     menuItems = groupMenuItems(project, menu.olderCount, menu.allCount);
     if (menu.askDelete) menuBody = projectDeleteBody(project);
-    menuWidth = 264;
+    else if (menu.askColor) {
+      menuWidth = 288;
+      menuBody = (
+        <div className="project-menu-color-body">
+          <div className="project-menu-color-title">{t("sidebar.projectColor")}</div>
+          <div className="project-color-swatches" role="radiogroup" aria-label={t("sidebar.projectColor")}>
+            {PROJECT_COLOR_IDS.map((color, index) => (
+              <button
+                key={color}
+                type="button"
+                role="menuitemradio"
+                aria-checked={project.color === color}
+                aria-label={t(`projectSettings.color.${color}`)}
+                title={t(`projectSettings.color.${color}`)}
+                className="project-color-swatch"
+                data-sidebar-menu-item=""
+                {...(index === 0 ? { "data-sidebar-menu-autofocus": "" } : {})}
+                onClick={() => {
+                  setMenu(null);
+                  void applyProjectSettingsPatch(project.key, { appearance: { color } });
+                }}
+              >
+                <span className="project-color-dot" data-project-color={color} aria-hidden="true" />
+              </button>
+            ))}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={project.color === null}
+              aria-label={t("projectSettings.color.default")}
+              title={t("projectSettings.color.default")}
+              className="project-color-swatch"
+              data-sidebar-menu-item=""
+              onClick={() => {
+                setMenu(null);
+                void applyProjectSettingsPatch(project.key, { appearance: { color: null } });
+              }}
+            >
+              <span className="project-color-dot" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      );
+    }
+    menuWidth ??= 264;
   } else if (menu?.kind === "archive-group") {
     const project = archiveGroups.find((row) => row.project.key === menu.project.key)?.project ?? menu.project;
     menuTitle = project.name;
@@ -2602,6 +2708,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           onSelectSession={handleSelectSessionFromList}
           archivedSessionIds={archiveIndex.ids}
           projectNames={projectNames}
+          projectColors={projectColors}
         >
           {/* The tree and the archive view share one cell: the archive
               slides in over the tree and away from it again. */}

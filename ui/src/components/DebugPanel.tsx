@@ -572,7 +572,7 @@ function StatusSlot({ state, label }: { state: DebugStatusState; label: string }
   if (state === "running") {
     return (
       <span className="debug-status is-accent" title={label}>
-        <SpinnerIcon size={12} label={label} />
+        <SpinnerIcon size={14} label={label} />
       </span>
     );
   }
@@ -1298,7 +1298,7 @@ const RUN_TONES: Partial<Record<string, DebugTone>> = {
 /** A subagent run's mark: the sidebar's spinner while it runs, the agent switcher's shapes once settled. */
 function RunIcon({ status }: { status: string }) {
   if (status === "running" || status === "starting") {
-    return <span className="debug-run-icon is-accent"><SpinnerIcon size={12} /></span>;
+    return <span className="debug-run-icon is-accent"><SpinnerIcon size={14} /></span>;
   }
   const tone = RUN_TONES[status];
   if (tone) return <span className={`debug-run-icon is-${tone}`}><StatusIcon status={status as SubagentSessionStatus} /></span>;

@@ -22,7 +22,7 @@ interface SessionSearchResponse {
   truncated: boolean;
 }
 
-export function SessionSearch({ open, query, children, selectedSessionId, onSelectSession, archivedSessionIds, projectNames }: {
+export function SessionSearch({ open, query, children, selectedSessionId, onSelectSession, archivedSessionIds, projectNames, projectColors }: {
   open: boolean;
   query: string;
   children: ReactNode;
@@ -32,6 +32,8 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
   archivedSessionIds?: ReadonlySet<string>;
   /** The sidebar's project display names, by project key: a hit names its project like the tree's groups do. */
   projectNames?: Readonly<Record<string, string>>;
+  /** The sidebar's project identity colors, by project key. */
+  projectColors?: Readonly<Record<string, string>>;
 }) {
   const { t, locale } = useI18n();
   const [state, setState] = useState<{ query: string; response?: SessionSearchResponse; failed?: boolean }>({ query: "" });
@@ -44,6 +46,12 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
     return projectNames && Object.prototype.hasOwnProperty.call(projectNames, key)
       ? projectNames[key]
       : projectNameOf(root);
+  };
+  const projectColorOf = (session: SessionInfo) => {
+    const key = workspaceKeyOf(session);
+    return projectColors && Object.prototype.hasOwnProperty.call(projectColors, key)
+      ? projectColors[key]
+      : undefined;
   };
 
   // Re-runs only when the query changes. It deliberately does not depend on the
@@ -98,7 +106,12 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
           </span>
           <span className="mt-1 flex min-w-0 gap-2 text-[10px] text-text-dim">
             <span className="min-w-0 flex-1 truncate" dir="auto" title={session.cwd}>
-              <span className="font-medium text-text-muted">{projectLabelOf(session)}</span>
+              <span
+                className="font-medium text-text-muted"
+                data-project-color={projectColorOf(session)}
+              >
+                {projectLabelOf(session)}
+              </span>
               {session.cwd !== (session.projectRoot ?? session.cwd) && ` · ${session.cwd}`}
             </span>
             <span className="shrink-0">{formatRelativeTime(session.modified, locale)}</span>

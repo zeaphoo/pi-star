@@ -377,6 +377,26 @@ test("a project's display name replaces its folder name everywhere, and changes 
   assert.deepEqual(describeRows(archive), ["archive-group:Old <b>sims</b>:1", "archive:c1"]);
 });
 
+test("project settings supply names and identity colors to groups and rows", () => {
+  const sessions = [
+    session("a1", { project: "/work/alpha", modified: BASE + DAY }),
+    session("b1", { project: "/work/beta", modified: BASE }),
+  ];
+  const model = buildSessionTree(input({
+    sessions,
+    projectSettings: {
+      "/work/alpha": { appearance: { name: "Frontend", color: "blue" } },
+      "/work/beta": { appearance: { color: "teal" } },
+    },
+  }));
+  const alpha = model.projects.find((project) => project.key === "/work/alpha");
+  const beta = model.projects.find((project) => project.key === "/work/beta");
+  assert.equal(alpha.name, "Frontend");
+  assert.equal(alpha.color, "blue");
+  assert.equal(beta.name, "beta");
+  assert.equal(beta.color, "teal");
+});
+
 test("expanded groups show six families plus running, unread and selected ones", () => {
   const sessions = Array.from({ length: 10 }, (_, index) => session(`s${index}`, { modified: BASE - index * 1000 }));
   sessions.push(subagent("s8-child", "s8", { modified: BASE - 8 * 1000 - 1 }));

@@ -465,6 +465,36 @@ test("renders subagents as standard tool calls with an extra session button", ()
   assert.match(piWebHtml, /aria-label="View sub-agent transcript"/);
 });
 
+test("a running Agent call links to its live child and opens the transcript", () => {
+  const block = {
+    type: "toolCall",
+    toolCallId: "call-agent-running",
+    toolName: "Agent",
+    input: { subagent_type: "general-purpose", description: "F07: SkStrikeCache", prompt: "..." },
+  };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  const opened = [];
+  const html = renderMessage(message, {
+    liveToolCalls: true,
+    toolResults: new Map(),
+    onOpenSubagent: (sessionId, label) => opened.push([sessionId, label]),
+    subagentStatuses: { "child-f07": "running" },
+    subagentChildren: [{
+      id: "child-f07",
+      description: "F07: SkStrikeCache",
+      profile: "general-purpose",
+      status: "running",
+      created: "2026-01-01T00:00:00.000Z",
+    }],
+  });
+  // The linked child's own state replaces the ambiguous "waiting" pill.
+  assert.ok(textOf(html).includes("Running"));
+  assert.ok(!textOf(html).includes("Waiting for sub-agent"));
+  assert.match(html, /aria-label="View sub-agent transcript"/);
+  assert.ok(textOf(html).includes("View session"));
+  assert.equal(opened.length, 0);
+});
+
 test("a tool call waiting on a sub-agent says so while it runs", () => {
   const block = {
     type: "toolCall",
@@ -476,7 +506,7 @@ test("a tool call waiting on a sub-agent says so while it runs", () => {
   const running = renderMessage(message, { isStreaming: true, toolResults: new Map() });
   assert.ok(textOf(running).includes("Waiting for sub-agent…"));
   assert.ok(!textOf(running).includes("Running"));
-  assert.match(running, /animate-spin/);
+  assert.match(running, /sidebar-spin/);
   // Not a finished call: no success green, no result, neutral card.
   assert.match(running, /border:1px solid var\(--border\)/);
 
@@ -498,7 +528,7 @@ test("a tool call waiting on a sub-agent says so while it runs", () => {
   });
   assert.ok(!textOf(done).includes("Waiting for sub-agent"));
   assert.ok(textOf(done).includes("Completed"));
-  assert.doesNotMatch(done, /animate-spin/);
+  assert.doesNotMatch(done, /sidebar-spin/);
 });
 
 test("a sub-agent card follows the child's live state, not the state it was called in", () => {

@@ -7,6 +7,7 @@
 
 import { describeProjectChoices, type ProjectChoice, type WorktreeChoice } from "./new-session-context";
 import { projectNameOf } from "./session-tree";
+import type { ProjectColorId } from "./project-settings";
 
 export interface ProjectContext {
   projectKey: string;
@@ -14,6 +15,8 @@ export interface ProjectContext {
   projectRoot: string;
   /** The project's display name: a user alias, else its folder name, disambiguated when two projects share one. */
   displayName: string;
+  /** The project's identity color, or null for the theme default. */
+  color: ProjectColorId | null;
   /** The directory the current view works in (a worktree, or a project subdirectory). */
   cwd: string | null;
   /** `cwd` below the current checkout, when it is a subdirectory; null at its root. */
@@ -34,6 +37,8 @@ export interface ProjectContextInput {
   cwd: string | null;
   /** The sidebar's alias for the project, when it has one. */
   projectAlias?: string | null;
+  /** The project's identity color, when it has one. */
+  projectColor?: ProjectColorId | null;
   /** Every project the sidebar knows: names are disambiguated against these. */
   projects?: readonly ProjectChoice[];
   /** The checkout of `cwd`, server-resolved. */
@@ -103,6 +108,7 @@ export function projectContextOf(input: ProjectContextInput): ProjectContext | n
     projectKey,
     projectRoot,
     displayName,
+    color: input.projectColor ?? described?.choice.color ?? null,
     cwd: input.cwd,
     cwdRelative: relativeInside(worktreePath ?? projectRoot, input.cwd),
     worktreePath: isMainCheckout ? null : worktreePath,

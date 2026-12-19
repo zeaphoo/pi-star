@@ -770,7 +770,7 @@ async fn data_directory_is_independent_and_migrates_legacy_ui_state() {
 
     let app = router(&fixture).await;
     let (status, body) = call(
-        app,
+        app.clone(),
         Request::builder()
             .uri("/api/sessions/ui-state")
             .body(Body::empty())
@@ -779,7 +779,20 @@ async fn data_directory_is_independent_and_migrates_legacy_ui_state() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["state"]["revision"], 4);
-    assert_eq!(body["state"]["projectNames"]["/repo"], "Repo");
+    assert!(
+        body["state"].get("projectNames").is_none(),
+        "names move to project settings"
+    );
+    let (status, settings) = call(
+        app,
+        Request::builder()
+            .uri("/api/project-settings")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert_eq!(settings["projects"]["/repo"]["appearance"]["name"], "Repo");
 
     let migrated = fixture.data_dir.join("state/session-state.json");
     assert!(migrated.exists(), "migrated UI state lives in data_dir");
@@ -801,6 +814,91 @@ async fn data_directory_is_independent_and_migrates_legacy_ui_state() {
             .any(|entry| entry.file_name().to_string_lossy().starts_with("pi-star-")),
         "pi's directory has no pi-star-owned files"
     );
+}
+
+#[tokio::test]
+async fn project_settings_patch_migrates_legacy_names_and_round_trips() {
+    let fixture = write_fixture();
+    // The pre-migration session UI state carries project names beside its pins.
+    let ui_state_path = fixture.data_dir.join("state/session-state.json");
+    std::fs::create_dir_all(ui_state_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &ui_state_path,
+        json!({
+            "version": 1,
+            "revision": 2,
+            "sessions": {},
+            "projects": {},
+            "projectOrder": [],
+            "projectNames": {"/repo": "Legacy Name"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let app = router(&fixture).await;
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri("/api/project-settings")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["projects"]["/repo"]["appearance"]["name"],
+        "Legacy Name"
+    );
+    let migrated: Value =
+        serde_json::from_str(&std::fs::read_to_string(&ui_state_path).unwrap()).unwrap();
+    assert!(
+        migrated.get("projectNames").is_none(),
+        "legacy names move out of session state"
+    );
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("PATCH")
+            .uri("/api/project-settings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "projectKey": "/repo",
+                    "patch": {"appearance": {"color": "blue"}}
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["settings"]["appearance"]["name"], "Legacy Name");
+    assert_eq!(body["settings"]["appearance"]["color"], "blue");
+    assert_eq!(body["revision"], 2);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("PATCH")
+            .uri("/api/project-settings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "projectKey": "/repo",
+                    "patch": {"appearance": {"color": "not-a-color"}}
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let stored = fixture.data_dir.join("state/project-settings.json");
+    assert!(stored.exists());
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&stored).unwrap()).unwrap();
+    assert_eq!(doc["projects"]["/repo"]["appearance"]["color"], "blue");
 }
 
 #[tokio::test]
@@ -2040,6 +2138,10 @@ async fn real_pi_session_fixture_reads_and_forks() {
     assert_eq!(body["info"]["id"], id);
     assert_eq!(body["stats"]["toolCalls"], 1);
     assert!(body["context"]["messages"].as_array().unwrap().len() >= 4);
+    assert!(body["activeMs"].is_number());
+    assert!(body["totalActiveMs"].is_number());
+    assert_eq!(body["activeMs"], body["totalActiveMs"]);
+    assert!(body["activeSpans"].is_array());
 
     let (status, body) = call(
         app,
@@ -3353,6 +3455,8 @@ async fn session_rename_search_stats_and_delete() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(body["stats"][fixture.session_id.as_str()]["totalActiveMs"].is_number());
+    assert!(body["stats"][fixture.session_id.as_str()]["activeMs"].is_number());
+    assert!(body["stats"][fixture.session_id.as_str()]["activeSpans"].is_array());
 
     let (status, body) = call(
         app.clone(),

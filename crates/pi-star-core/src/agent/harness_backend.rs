@@ -604,6 +604,7 @@ impl HarnessBackend {
     }
 
     pub fn state_json(&self, include_prompt: bool) -> Value {
+        let total_active_ms = crate::session_stats::active_ms_for_path(&self.path);
         let model = self.model.read().clone();
         let thinking = self.thinking.read().clone();
         let prompt_running = self.running.load(Ordering::SeqCst);
@@ -635,7 +636,8 @@ impl HarnessBackend {
                 "followUp": follow_up,
             },
             "contextUsage": self.context_usage(),
-            "totalActiveMs": 0,
+            "totalActiveMs": total_active_ms,
+            "activeMs": total_active_ms,
             "lastUsage": {},
         });
         if include_prompt {
@@ -932,6 +934,7 @@ impl HarnessBackend {
                             .unwrap_or(0.0);
                     }
                 }
+                let activity = crate::session::session_active_spans(&entries);
                 Ok(json!({
                     "sessionFile": self.path.to_string_lossy(),
                     "sessionId": self.id,
@@ -942,7 +945,9 @@ impl HarnessBackend {
                     "totalMessages": user_messages + assistant_messages + tool_results,
                     "tokens": tokens,
                     "cost": cost,
-                    "totalActiveMs": 0,
+                    "totalActiveMs": activity.active_ms,
+                    "activeMs": activity.active_ms,
+                    "activeSpans": activity.active_spans,
                 }))
             }
             "get_last_assistant_text" => {

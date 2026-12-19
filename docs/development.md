@@ -108,7 +108,9 @@ pi-star's own data lives in an independent directory — `--data-dir`, then `PI_
 the platform default (`$XDG_DATA_HOME/pi-star` / `~/Library/Application Support/pi-star` /
 `%LOCALAPPDATA%\pi-star`). It is not derived from `PI_CODING_AGENT_DIR`:
 
-- `state/session-state.json` — sidebar pins, project order and aliases
+- `state/session-state.json` — sidebar pins and project order
+- `state/project-settings.json` — per-project display name, identity color and future personal settings
+  (`GET`/`PATCH /api/project-settings`; old `projectNames` move here on startup)
 - `state/workspaces/<sha256(projectKey)[:16]>.json` — per-project terminal/code/git/preview/dock state
 - `cache/session-index.json` — derived session list cache, safe to delete
 - `locks/` — cross-process locks for pi-star's own files

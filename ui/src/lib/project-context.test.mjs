@@ -23,6 +23,16 @@ test("a project names its alias, or its folder, and disambiguates duplicate fold
     projects,
   });
   assert.equal(aliased?.displayName, "Storefront", "the user's name wins over the folder");
+
+  const colored = projectContextOf({
+    projectKey: "/work/client-a/app",
+    projectRoot: "/work/client-a/app",
+    cwd: "/work/client-a/app",
+    projectColor: "blue",
+    projects,
+  });
+  assert.equal(colored?.color, "blue");
+  assert.equal(projectContextOf({ projectKey: "/work/client-a/app", projectRoot: "/work/client-a/app", cwd: "/work/client-a/app" })?.color, null);
 });
 
 test("a linked worktree names its branch, and the cwd below it stays relative", () => {

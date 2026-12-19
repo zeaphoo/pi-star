@@ -61,6 +61,8 @@ import { RightDock } from "./RightDock";
 import { DockPanelIcon } from "./dock-icons";
 import { useTheme } from "@/hooks/useTheme";
 import { useProjectWorkspaces } from "@/hooks/useProjectWorkspaces";
+import { useProjectSettings } from "@/hooks/useProjectSettings";
+import { projectColorOfSettings, projectNameOfSettings } from "@/lib/project-settings";
 import { useCodeThemePreference } from "@/hooks/useCodeTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useFileIconStyle } from "@/hooks/useFileIconStyle";
@@ -123,12 +125,15 @@ import type { BlockingExtensionUiRequest, SessionInfo, SessionTreeNode, Subagent
 import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
+import type { SubagentChildSummary } from "@/lib/types";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import { cacheHitRate, contextUsageColor } from "@/lib/session-metrics";
+import { useFamilyUsage } from "@/hooks/useFamilyUsage";
+import type { SessionUsageSummary, UsageMetrics } from "@/lib/session-stats";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import { PRESET_READ_ONLY, type ToolEntry } from "@/lib/tool-presets";
-import { getAgentsBadge, getSessionFamily, isHiddenRelation } from "@/lib/session-family";
+import { getAgentsBadge, getSessionFamily, isActiveSubagentStatus, isHiddenRelation, isRunningSubagent } from "@/lib/session-family";
 import { settingsSectionRequiresProject, type SettingsSection } from "@/lib/settings-navigation";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { loadSessionArtifacts, mergeSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
@@ -138,6 +143,7 @@ import type { MessageKey } from "@/lib/i18n/types";
 // shipping their bundles until one opens.
 const SettingsPanel = lazy(() => import("./SettingsPanel").then((mod) => ({ default: mod.SettingsPanel })));
 const ProjectTrustDialog = lazy(() => import("./ProjectTrustDialog").then((mod) => ({ default: mod.ProjectTrustDialog })));
+const ProjectSettingsDialog = lazy(() => import("./ProjectSettingsDialog").then((mod) => ({ default: mod.ProjectSettingsDialog })));
 const DebugPanel = lazy(() => import("./DebugPanel").then((mod) => ({ default: mod.DebugPanel })));
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
@@ -346,14 +352,31 @@ export function AppShell() {
   // signature: the map keeps its identity while no status changes, so a catalog
   // poll does not re-render every message in the transcript.
   const subagentStatusKey = (activeSessionFamily?.subagents ?? [])
-    .map((child) => `${child.id}:${child.relation?.kind === "subagent" ? child.relation.status : ""}`)
+    .map((child) => {
+      const relation = child.relation?.kind === "subagent" ? child.relation : null;
+      return relation
+        ? `${child.id}:${relation.status}:${runningSessionIds.has(child.id) ? "live" : ""}:${relation.profile}:${relation.description}:${child.created}`
+        : "";
+    })
     .join(",");
-  const subagentStatuses = useMemo(() => {
+  const { subagentStatuses, subagentChildren } = useMemo(() => {
     const statuses: Record<string, SubagentSessionStatus> = {};
+    const children: SubagentChildSummary[] = [];
     for (const child of activeSessionFamily?.subagents ?? []) {
-      if (child.relation?.kind === "subagent") statuses[child.id] = child.relation.status;
+      if (child.relation?.kind !== "subagent") continue;
+      const status: SubagentSessionStatus = runningSessionIds.has(child.id) && !isActiveSubagentStatus(child.relation.status)
+        ? "running"
+        : child.relation.status;
+      statuses[child.id] = status;
+      children.push({
+        id: child.id,
+        description: child.relation.description,
+        profile: child.relation.profile,
+        status,
+        created: child.created,
+      });
     }
-    return statuses;
+    return { subagentStatuses: statuses, subagentChildren: children };
     // Rebuilt only when a child's state changes; see subagentStatusKey.
   }, [subagentStatusKey]);
   const agentsBadge = activeSessionFamily ? getAgentsBadge(activeSessionFamily.subagents, runningSessionIds) : null;
@@ -408,6 +431,7 @@ export function AppShell() {
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
+  const [projectSettingsTarget, setProjectSettingsTarget] = useState<{ key: string; root: string; name: string } | null>(null);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   // Trust is recorded immediately, but its resources reload only once the
@@ -756,6 +780,26 @@ export function AppShell() {
     setContextUsage(usage);
   }, []);
 
+  // Shared family usage: the root session plus every sub-agent descendant.
+  // Top bar, session info, composer vitals and the Agents panel all read it.
+  const fallbackRootSummary = useMemo<SessionUsageSummary | null>(() => sessionStats ? {
+    tokens: sessionStats.tokens,
+    cost: sessionStats.cost ?? 0,
+    toolCalls: sessionStats.toolCalls,
+    totalActiveMs: sessionStats.totalActiveMs ?? 0,
+  } : null, [sessionStats]);
+  const familyRootId = activeSessionFamily?.root.id ?? selectedSession?.id ?? null;
+  const familySubagentIds = useMemo(
+    () => activeSessionFamily?.subagents.map((session) => session.id) ?? [],
+    [activeSessionFamily],
+  );
+  const { bySession: familyBySession, family: familyUsage } = useFamilyUsage(
+    familyRootId,
+    familySubagentIds,
+    runningSessionIds,
+    fallbackRootSummary,
+  );
+
   // The bar's menus, in one stack (components/BarMenu.tsx): pressing a bar button
   // replaces whatever panel was open, and Esc, a press outside or the button
   // again closes it. Two panels can never be on screen together.
@@ -896,6 +940,10 @@ export function AppShell() {
     ? makeCodeWorkspaceKey(codeProjectIdentity, codeRoot)
     : null;
   const gitProjectRoot = activeProjectKey ?? selectedSession?.projectRoot ?? codeRoot;
+  const {
+    projects: projectSettings,
+    patch: patchProjectSettings,
+  } = useProjectSettings();
   const {
     terminalWorkspaces,
     codeWorkspaces,
@@ -1916,17 +1964,20 @@ export function AppShell() {
   // The project every content surface names: the sidebar's own report (which
   // carries the display alias and the checkout list), the selected session's
   // resolved root, then the cwd while the sidebar is still hydrating.
+  const contextProjectKey = sidebarNewSessionContext?.project.key ?? activeProjectKey ?? selectedSession?.projectKey ?? null;
   const projectContext = useMemo(() => projectContextOf({
-    projectKey: sidebarNewSessionContext?.project.key ?? activeProjectKey ?? selectedSession?.projectKey ?? null,
+    projectKey: contextProjectKey,
     projectRoot: sidebarNewSessionContext?.project.root ?? selectedSession?.projectRoot ?? activeCwd ?? null,
     projectAlias: sidebarNewSessionContext?.project.alias ?? null,
+    projectColor: sidebarNewSessionContext?.project.color
+      ?? (contextProjectKey ? projectColorOfSettings(projectSettings, contextProjectKey) : null),
     projects: sidebarNewSessionContext?.projects,
     cwd: selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd ?? null,
     worktreePath: sidebarNewSessionContext?.currentWorktreePath ?? null,
     isWorktree: selectedSession?.isWorktree ?? false,
     branch: selectedSession?.branch ?? newSessionMoveRef.current?.branch ?? null,
     worktrees: sidebarNewSessionContext?.worktrees ?? null,
-  }), [activeCwd, activeProjectKey, effectiveNewSessionCwd, selectedSession, sidebarNewSessionContext]);
+  }), [activeCwd, contextProjectKey, effectiveNewSessionCwd, projectSettings, selectedSession, sidebarNewSessionContext]);
   const revealProjectInSidebar = useCallback(() => {
     setSidebarOpen(true);
     sidebarControlRef.current?.revealCurrentProject();
@@ -1947,6 +1998,11 @@ export function AppShell() {
       isMobile={isMobile}
       onRevealInSidebar={revealProjectInSidebar}
       onOpenWorktree={openWorktreeFromContext}
+      onOpenProjectSettings={() => setProjectSettingsTarget({
+        key: projectContext.projectKey,
+        root: projectContext.projectRoot,
+        name: projectContext.displayName,
+      })}
     />
   ) : null;
   const dockProjectContext = projectContextBarNode("dock");
@@ -2091,6 +2147,9 @@ export function AppShell() {
         hiddenFinishedSessionIds={hiddenFinishedSessionIds}
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
         onSessionsChange={handleSessionsChange}
+        projectSettings={projectSettings}
+        onPatchProjectSettings={patchProjectSettings}
+        onOpenProjectSettings={setProjectSettingsTarget}
       />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
         {([
@@ -2248,7 +2307,7 @@ export function AppShell() {
       style={{
         position: "relative",
         minWidth: 15, height: 15, padding: "0 4px", display: "grid", placeItems: "center",
-        borderRadius: 7,
+        borderRadius: 999,
         background: badge.running ? "color-mix(in srgb, var(--accent) 22%, var(--bg-panel))" : "var(--bg-selected)",
         color: "var(--accent)",
         fontSize: 10, lineHeight: 1, fontVariantNumeric: "tabular-nums",
@@ -2258,11 +2317,11 @@ export function AppShell() {
     >
       {badge.running && (
         <svg
-          className="animate-spin motion-reduce:animate-none"
+          className="sidebar-spin"
           viewBox="0 0 24 24" fill="none" aria-hidden="true"
           style={{ position: "absolute", top: -3, left: -3, width: "calc(100% + 6px)", height: "calc(100% + 6px)", pointerEvents: "none" }}
         >
-          <circle cx="12" cy="12" r="11" stroke="currentColor" strokeWidth="2" opacity="0.2" />
+          <circle cx="12" cy="12" r="11" stroke="currentColor" strokeWidth="2" opacity="0.22" />
           <path d="M23 12a11 11 0 0 0-11-11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         </svg>
       )}
@@ -2382,10 +2441,18 @@ export function AppShell() {
   };
 
   const renderSessionStatsButton = (mobile: boolean) => {
-    if (!mobile && (!showChat || (!sessionStats && !contextUsage))) return null;
+    if (!mobile && (!showChat || (!sessionStats && !contextUsage && !familyUsage?.total))) return null;
 
-    const tokens = sessionStats?.tokens;
-    const cost = sessionStats?.cost ?? 0;
+    const fallbackMetrics: UsageMetrics | null = fallbackRootSummary ? {
+      tokens: fallbackRootSummary.tokens,
+      cost: fallbackRootSummary.cost,
+      toolCalls: fallbackRootSummary.toolCalls,
+      activeMs: fallbackRootSummary.totalActiveMs,
+      activeSpans: [],
+    } : null;
+    const usageTotal = familyUsage?.total ?? fallbackMetrics;
+    const tokens = usageTotal?.tokens ?? sessionStats?.tokens;
+    const cost = usageTotal?.cost ?? sessionStats?.cost ?? 0;
     const formatCompact = formatCompactCount;
     const costText = formatCostShort(cost);
 
@@ -2407,6 +2474,19 @@ export function AppShell() {
       tooltipParts.push(`${translate("session.cacheRead")}: ${tokens.cacheRead.toLocaleString(locale)}`);
       tooltipParts.push(`${translate("session.cacheWrite")}: ${tokens.cacheWrite.toLocaleString(locale)}`);
       if (cost > 0) tooltipParts.push(`${translate("session.cost")}: $${cost.toFixed(4)}`);
+    }
+    if (familyUsage && familyUsage.subagentCount > 0) {
+      const scope = (label: string, metrics: UsageMetrics | null) => {
+        if (!metrics) return null;
+        return `${label}: ${metrics.tokens.total.toLocaleString(locale)} ${translate("session.tokens")}, $${metrics.cost.toFixed(4)}`;
+      };
+      for (const line of [
+        scope(translate("session.current"), familyUsage.root),
+        scope(translate("session.subagents"), familyUsage.subagents),
+        scope(translate("session.usageTotal"), familyUsage.total),
+      ]) {
+        if (line) tooltipParts.push(line);
+      }
     }
     if (contextUsage?.contextWindow) {
       const percent = contextUsage.percent;
@@ -2901,13 +2981,25 @@ export function AppShell() {
                   openSubagentSessionId={subagentDialog?.sessionId ?? null}
                   onToggleSubagentSession={handleToggleSubagent}
                   onDeleteSubagent={handleDeleteSubagent}
+                  usage={familyBySession}
+                  familyUsage={familyUsage}
                 />
             )}
           </BarMenu>
           <BarMenu id="stats" title={translate("session.title")}>
                 <div style={{ padding: "12px 14px" }}>
                   {sessionStats ? (() => {
-                    const totalActiveMs = sessionStats.totalActiveMs ?? 0;
+                    const fallbackMetrics: UsageMetrics = {
+                      tokens: sessionStats.tokens,
+                      cost: sessionStats.cost ?? 0,
+                      toolCalls: sessionStats.toolCalls,
+                      activeMs: sessionStats.totalActiveMs ?? 0,
+                      activeSpans: [],
+                    };
+                    const usageRoot = familyUsage?.root ?? fallbackMetrics;
+                    const usageSubagents = familyUsage?.subagents ?? null;
+                    const usageTotal = familyUsage?.total ?? fallbackMetrics;
+                    const hasSubagentUsage = (familyUsage?.subagentCount ?? 0) > 0;
                     const ws = selectedSession;
                     // A fork links back to its origin while that session still exists.
                     const forkOriginId = ws?.relation?.kind === "fork" ? ws.relation.originSessionId : undefined;
@@ -2916,7 +3008,6 @@ export function AppShell() {
                        ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
                        { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
                        { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
-                       ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs), copyField: null }] : []),
                        ...(forkParent ? [{ label: translate("session.forkedFrom"), value: sessionTitle(forkParent), copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
                     ];
                     const projectRows = [
@@ -2932,22 +3023,28 @@ export function AppShell() {
                        [translate("session.total"), sessionStats.totalMessages.toLocaleString(locale)],
                     ];
                     const tokenRows = [
-                       [translate("session.input"), sessionStats.tokens.input.toLocaleString(locale)],
-                       [translate("session.output"), sessionStats.tokens.output.toLocaleString(locale)],
-                       ...(sessionStats.tokens.cacheRead > 0 ? [[translate("session.cacheRead"), sessionStats.tokens.cacheRead.toLocaleString(locale)]] : []),
-                       ...(sessionStats.tokens.cacheWrite > 0 ? [[translate("session.cacheWrite"), sessionStats.tokens.cacheWrite.toLocaleString(locale)]] : []),
-                       [translate("session.total"), sessionStats.tokens.total.toLocaleString(locale)],
+                       [translate("session.input"), usageTotal.tokens.input.toLocaleString(locale)],
+                       [translate("session.output"), usageTotal.tokens.output.toLocaleString(locale)],
+                       ...(usageTotal.tokens.cacheRead > 0 ? [[translate("session.cacheRead"), usageTotal.tokens.cacheRead.toLocaleString(locale)]] : []),
+                       ...(usageTotal.tokens.cacheWrite > 0 ? [[translate("session.cacheWrite"), usageTotal.tokens.cacheWrite.toLocaleString(locale)]] : []),
+                       [translate("session.total"), usageTotal.tokens.total.toLocaleString(locale)],
                     ];
                     const ctx = contextUsage ?? sessionStats.contextUsage;
-                    const hitRate = cacheHitRate(sessionStats.tokens);
+                    const hitRate = cacheHitRate(usageTotal.tokens);
                     const extraTokenRows = [
-                       ...(sessionStats.cost > 0 ? [[translate("session.cost"), `$${sessionStats.cost.toFixed(4)}`]] : []),
                        ...(ctx?.contextWindow ? [[translate("session.context"), `${ctx.percent !== null ? `${ctx.percent.toFixed(1)}%` : "?"} / ${formatCompactCount(ctx.contextWindow)}`]] : []),
                        // Cache hit rate = cache reads / (input + cache writes + cache reads) — the denominator covers all input-class tokens.
                        ...(hitRate !== null
                          ? [[translate("session.cacheHitRate"), `${hitRate.toFixed(1)}%`]]
                          : []),
                     ];
+                    const usageScopes: { label: string; metrics: UsageMetrics }[] = hasSubagentUsage
+                      ? [
+                          { label: translate("session.current"), metrics: usageRoot },
+                          ...(usageSubagents ? [{ label: translate("session.subagents"), metrics: usageSubagents }] : []),
+                          { label: translate("session.usageTotal"), metrics: usageTotal },
+                        ]
+                      : [{ label: translate("session.current"), metrics: usageTotal }];
                     const section = (
                       title: string,
                       sectionRows: string[][],
@@ -3096,7 +3193,37 @@ export function AppShell() {
                           {projectInfoSection}
                         </div>
                          {section(translate("session.messages"), messageRows)}
-                         {section(translate("session.tokens"), [...tokenRows, ...extraTokenRows], "right", true)}
+                         <div style={{ minWidth: 0 }}>
+                           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{translate("session.tokens")}</div>
+                           <div style={{ display: "grid", gap: 10 }}>
+                             {usageScopes.map(({ label, metrics }) => (
+                               <div key={`usage-scope:${label}`}>
+                                 <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{label}</div>
+                                 <div style={{
+                                   display: "grid",
+                                   gridTemplateColumns: "max-content max-content",
+                                   columnGap: 14,
+                                   rowGap: 2,
+                                   justifyContent: "start",
+                                   color: "var(--text-muted)",
+                                   fontVariantNumeric: "tabular-nums",
+                                 }}>
+                                   <div>{translate("session.tokens")}</div>
+                                   <div>{formatCompactCount(metrics.tokens.total)}</div>
+                                   <div>{translate("session.cost")}</div>
+                                   <div>${metrics.cost.toFixed(4)}</div>
+                                   <div>{translate("session.totalActive")}</div>
+                                   <div>{formatActiveDuration(metrics.activeMs)}</div>
+                                   <div>{translate("session.toolCalls")}</div>
+                                   <div>{metrics.toolCalls.toLocaleString(locale)}</div>
+                                 </div>
+                               </div>
+                             ))}
+                           </div>
+                           <div style={{ marginTop: 10 }}>
+                             {section(`${translate("session.usageTotal")} · ${translate("session.tokens")}`, [...tokenRows, ...extraTokenRows], "right", true)}
+                           </div>
+                         </div>
                       </div>
                     );
                   })() : (
@@ -3188,6 +3315,7 @@ export function AppShell() {
               onSessionStatsPanelOpen={openSessionStatsPanel}
               onOpenSettings={openSettingsSection}
               onContextUsageChange={handleContextUsageChange}
+              familyUsage={familyUsage}
                   onOpenFile={handleOpenArtifactFile}
                   onOpenTurnFile={handleOpenTurnFile}
                   onOpenArtifacts={openArtifactsPane}
@@ -3198,6 +3326,7 @@ export function AppShell() {
                   onFilesUploaded={handleExplorerRefresh}
               onOpenSubagent={openSubagentDialog}
               subagentStatuses={subagentStatuses}
+              subagentChildren={subagentChildren}
               onAskInNewChat={handleAskInNewChat}
               quoteSelectionEnabled={quoteSelectionEnabled}
               initialPrompt={pendingQuotePrompt?.sessionId === selectedSession?.id ? pendingQuotePrompt?.text : undefined}
@@ -3405,11 +3534,13 @@ export function AppShell() {
         />
       )}
     </div>
-    {subagentDialog && (
+    {subagentDialog && (() => {
+      const dialogSession = sessionsWithSelection.find((session) => session.id === subagentDialog.sessionId);
+      return (
       <SubagentDialog
         sessionId={subagentDialog.sessionId}
         label={subagentDialog.label}
-        running={runningSessionIds.has(subagentDialog.sessionId)}
+        running={dialogSession ? isRunningSubagent(dialogSession, runningSessionIds) : runningSessionIds.has(subagentDialog.sessionId)}
         onClose={closeSubagentDialog}
         onOpenFile={(filePath, target) => {
           handleOpenArtifactFile(filePath, target, subagentDialog.sessionId);
@@ -3417,7 +3548,8 @@ export function AppShell() {
         }}
         onOpenSubagent={openSubagentDialog}
       />
-    )}
+      );
+    })()}
     {settingsSection && (
       <Suspense fallback={null}>
       <SettingsPanel
@@ -3451,6 +3583,20 @@ export function AppShell() {
         onConfirm={() => void handleTrustProject()}
         onStatus={setProjectTrust}
       />
+      </Suspense>
+    )}
+    {projectSettingsTarget && (
+      <Suspense fallback={null}>
+        <ProjectSettingsDialog
+          key={projectSettingsTarget.key}
+          projectKey={projectSettingsTarget.key}
+          root={projectSettingsTarget.root}
+          name={projectNameOfSettings(projectSettings, projectSettingsTarget.key) ?? ""}
+          hasCustomName={projectNameOfSettings(projectSettings, projectSettingsTarget.key) !== undefined}
+          color={projectColorOfSettings(projectSettings, projectSettingsTarget.key)}
+          onPatch={patchProjectSettings}
+          onClose={() => setProjectSettingsTarget(null)}
+        />
       </Suspense>
     )}
     </BarMenuProvider>

@@ -7,6 +7,7 @@ import { SubagentTrace } from "./SubagentTrace";
 import { StatusIcon, statusColor } from "./AgentSessionPanel";
 import { buildToolResultsMap, EMPTY_TRANSCRIPT, mergeTailPage, prependOlderPage, type SubagentTranscript } from "./subagent-viewer-state";
 import { useI18n } from "@/hooks/useI18n";
+import { isActiveSubagentStatus } from "@/lib/session-family";
 import type { SessionInfo } from "@/lib/types";
 import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
 
@@ -64,28 +65,52 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
   const [refreshKey, setRefreshKey] = useState(0);
   const [view, setView] = useState<"transcript" | "trace">("transcript");
 
+  const loadInfo = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+        signal,
+        cache: "no-store",
+      });
+      if (res.status === 404) return; // keep the fallback label; the context poll reports "starting"
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json() as { info?: SessionInfo; error?: string };
+      if (!data.info) throw new Error(data.error ?? `HTTP ${res.status}`);
+      if (signal?.aborted) return;
+      setInfo(data.info);
+      setLabel(data.info.name || data.info.firstMessage || fallbackLabel);
+    } catch {
+      /* non-fatal: the context view below is the primary content */
+    }
+  }, [sessionId, fallbackLabel]);
+
   // Session info on open, when the run starts or ends (the persisted status
   // takes over from the live flag), and on manual refresh: label, cwd, status.
   useEffect(() => {
     const controller = new AbortController();
-    (async () => {
-      try {
-        const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (res.status === 404) return; // keep the fallback label; the context poll reports "starting"
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json() as { info?: SessionInfo; error?: string };
-        if (!data.info) throw new Error(data.error ?? `HTTP ${res.status}`);
-        setInfo(data.info);
-        setLabel(data.info.name || data.info.firstMessage || fallbackLabel);
-      } catch {
-        /* non-fatal: the context view below is the primary content */
-      }
-    })();
+    void loadInfo(controller.signal);
     return () => controller.abort();
-  }, [sessionId, running, refreshKey, fallbackLabel]);
+  }, [loadInfo, running, refreshKey]);
+
+  const infoRunning = info?.relation?.kind === "subagent"
+    && isActiveSubagentStatus(info.relation.status);
+  // Keep polling when either the live set or the session's own persisted
+  // status says the child is running (a standard PI child can be missing from
+  // the running poll while its file still says running).
+  const live = running || infoRunning;
+
+  // While the persisted status is the only live signal, refresh the session
+  // info too so the header settles to completed/failed and polling stops.
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void loadInfo(controller.signal);
+    }, POLL_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [live, loadInfo]);
 
   // Initial context load; while the subagent runs, poll for new entries. Each
   // poll is the newest page, folded into the older pages already loaded.
@@ -118,7 +143,7 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
       }
     };
     void load();
-    if (!running) {
+    if (!live) {
       return () => {
         cancelled = true;
         controller.abort();
@@ -132,7 +157,7 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
       clearInterval(timer);
       controller.abort();
     };
-  }, [sessionId, running, refreshKey]);
+  }, [sessionId, live, refreshKey]);
 
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
@@ -186,7 +211,9 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
 
   const toolResults = useMemo(() => buildToolResultsMap(messages), [messages]);
   const relation = info?.relation?.kind === "subagent" ? info.relation : null;
-  const status = running ? "running" as const : relation?.status ?? "completed" as const;
+  const status = relation?.status && isActiveSubagentStatus(relation.status)
+    ? relation.status
+    : running ? "running" as const : relation?.status ?? "completed" as const;
   const traceRevision = info ? `${info.modified}:${info.messageCount}` : "";
 
   return (
@@ -280,7 +307,7 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
       </div>
 
       {view === "trace" ? (
-        <SubagentTrace sessionId={sessionId} running={running} tools={null} revision={traceRevision} />
+        <SubagentTrace sessionId={sessionId} running={live} tools={null} revision={traceRevision} />
       ) : (
       <div
         ref={listRef}

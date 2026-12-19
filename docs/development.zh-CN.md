@@ -95,7 +95,9 @@ pi-star 自有数据放在独立数据目录：优先 `--data-dir`，其次 `PI_
 （`$XDG_DATA_HOME/pi-star`、`~/Library/Application Support/pi-star`、
 `%LOCALAPPDATA%\pi-star`），不从 `PI_CODING_AGENT_DIR` 派生：
 
-- `state/session-state.json`：侧边栏 pin、项目排序与别名
+- `state/session-state.json`：侧边栏 pin 与项目排序
+- `state/project-settings.json`：按项目的显示名称、标识颜色及后续个性化设置
+  （`GET`/`PATCH /api/project-settings`；启动时把旧的 `projectNames` 迁入这里）
 - `state/workspaces/<sha256(projectKey)[:16]>.json`：按项目的终端/代码/Git/预览/dock 状态
 - `cache/session-index.json`：派生的会话列表缓存，可随时删除
 - `locks/`：pi-star 自有文件的跨进程锁

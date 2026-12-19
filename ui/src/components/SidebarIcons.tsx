@@ -257,8 +257,9 @@ export function MessageIcon(props: SidebarIconProps) {
  */
 export function SpinnerIcon({ className, ...props }: SidebarIconProps) {
   return (
-    <SidebarIcon {...props} strokeWidth={2.8} className={className ? `sidebar-spin ${className}` : "sidebar-spin"}>
-      <path d="M21 12a9 9 0 1 1-3.8-7.4" />
+    <SidebarIcon {...props} strokeWidth={2.2} className={className ? `sidebar-spin ${className}` : "sidebar-spin"}>
+      <circle cx="12" cy="12" r="9" opacity="0.22" />
+      <path d="M21 12a9 9 0 0 0-9-9" />
     </SidebarIcon>
   );
 }

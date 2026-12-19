@@ -15,9 +15,9 @@ function callback(name) {
   return new Script(ts.transpileModule(`(${node.initializer.arguments[0].getText(source)})`, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText);
 }
 
-function setup({ snapshotActiveMs, liveActiveMs, liveSessionId = "a", sessionId = "a" } = {}) {
+function setup({ snapshotActiveMs, liveActiveMs, overrideActiveMs, liveSessionId = "a", sessionId = "a" } = {}) {
   const context = createContext({
-    sessionStatsOverride: null,
+    sessionStatsOverride: overrideActiveMs === undefined ? null : { totalActiveMs: overrideActiveMs },
     contextUsage: null,
     messages: [],
     session: { id: sessionId, name: "s" },
@@ -49,4 +49,14 @@ test("a live reading from another session is ignored", () => {
 test("without either reading the panel shows none", () => {
   assert.equal(setup({}).totalActiveMs, undefined);
   assert.equal(setup({ liveActiveMs: 5000 }).totalActiveMs, 5000);
+});
+
+test("a fresh /session override leads over an older snapshot or live reading", () => {
+  const stats = setup({ snapshotActiveMs: 17_220_000, liveActiveMs: 0, overrideActiveMs: 44_700_000 });
+  assert.equal(stats.totalActiveMs, 44_700_000);
+});
+
+test("an older /session override does not shadow a newer live reading", () => {
+  const stats = setup({ snapshotActiveMs: 17_220_000, liveActiveMs: 44_700_000, overrideActiveMs: 20_000_000 });
+  assert.equal(stats.totalActiveMs, 44_700_000);
 });
