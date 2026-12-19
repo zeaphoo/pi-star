@@ -97,7 +97,9 @@ pub fn append(session_path: &Path, record: &CheckpointRecord) -> Result<()> {
 /// is ignored rather than breaking the transcript or the chat.
 pub fn list(session_path: &Path) -> Result<Vec<CheckpointRecord>> {
     let entries = session::custom_entries(session_path, CUSTOM_TYPE)?;
-    Ok(trim_epoch(entries.iter().filter_map(parse_record).collect()))
+    Ok(trim_epoch(
+        entries.iter().filter_map(parse_record).collect(),
+    ))
 }
 
 /// Checkpoint records parsed from already-loaded session entries, root first.
@@ -266,6 +268,9 @@ mod tests {
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].kind, CheckpointKind::Baseline);
         assert_eq!(records[1].oid, "t2");
-        assert_eq!(records[1].files.as_ref().unwrap()[0].file_path, "/repo/new.ts");
+        assert_eq!(
+            records[1].files.as_ref().unwrap()[0].file_path,
+            "/repo/new.ts"
+        );
     }
 }

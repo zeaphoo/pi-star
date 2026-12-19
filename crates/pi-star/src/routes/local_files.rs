@@ -211,7 +211,10 @@ mod tests {
         let entries = stat.entries.unwrap();
         let names: Vec<_> = entries.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(names, [".hidden", "photo.png", "src"]);
-        let photo = entries.iter().find(|entry| entry.name == "photo.png").unwrap();
+        let photo = entries
+            .iter()
+            .find(|entry| entry.name == "photo.png")
+            .unwrap();
         assert_eq!(photo.kind, "file");
         assert_eq!(photo.size, Some(3));
         assert_eq!(photo.mime.as_deref(), Some("image/png"));
@@ -248,13 +251,7 @@ mod tests {
         let local = Some(Extension(ConnectInfo("127.0.0.1:4567".parse().unwrap())));
         let remote = Some(Extension(ConnectInfo("192.168.1.20:4567".parse().unwrap())));
 
-        let response = stat(
-            local,
-            Json(LocalPathBody {
-                path: path.clone(),
-            }),
-        )
-        .await;
+        let response = stat(local, Json(LocalPathBody { path: path.clone() })).await;
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
@@ -288,9 +285,7 @@ mod tests {
 
         let denied = content(
             remote,
-            Query(LocalContentQuery {
-                path: Some(path),
-            }),
+            Query(LocalContentQuery { path: Some(path) }),
             HeaderMap::default(),
         )
         .await;

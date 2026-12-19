@@ -541,8 +541,7 @@ impl HarnessBackend {
     pub fn is_running(&self) -> bool {
         // A parked prompt is queued input waiting behind compaction or recall,
         // not a live run; only an active turn or compaction counts.
-        self.running.load(Ordering::SeqCst)
-            || self.compacting.load(Ordering::SeqCst)
+        self.running.load(Ordering::SeqCst) || self.compacting.load(Ordering::SeqCst)
     }
 
     fn emit(&self, event: Value) {

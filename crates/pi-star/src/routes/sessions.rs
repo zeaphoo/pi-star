@@ -84,7 +84,8 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
         }
     }
     let locks = session::subagent_locks(&state.config);
-    let locked_ids: std::collections::HashSet<&str> = locks.iter().map(|lock| lock.id.as_str()).collect();
+    let locked_ids: std::collections::HashSet<&str> =
+        locks.iter().map(|lock| lock.id.as_str()).collect();
     for lock in &locks {
         if !running.contains(&lock.id) {
             running.push(lock.id.clone());
@@ -102,7 +103,12 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
         let Some(relation) = session.relation.as_mut() else {
             continue;
         };
-        let session::SessionRelation::Subagent { status, parent_session_id, .. } = relation else {
+        let session::SessionRelation::Subagent {
+            status,
+            parent_session_id,
+            ..
+        } = relation
+        else {
             continue;
         };
         if let Some(info) = controller.and_then(|controller| controller.get(&session.id)) {
@@ -242,20 +248,11 @@ pub async fn get_session(
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
-    let (
-        info,
-        leaf_id,
-        context,
-        tree,
-        stats,
-        tool_names,
-        revision,
-        activity,
-        turn_checkpoints,
-    ) = match prepared {
-        Ok(prepared) => prepared,
-        Err(error) => return internal(error),
-    };
+    let (info, leaf_id, context, tree, stats, tool_names, revision, activity, turn_checkpoints) =
+        match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return internal(error),
+        };
     state.roots.add(&info.cwd);
     if let Some(root) = &info.project_root {
         state.roots.add(root);
@@ -268,7 +265,11 @@ pub async fn get_session(
     if let Some(relation) = info.relation.as_mut()
         && let session::SessionRelation::Subagent { status, .. } = relation
     {
-        if let Some(live) = state.agents.subagent_controller().and_then(|controller| controller.get(&info.id)) {
+        if let Some(live) = state
+            .agents
+            .subagent_controller()
+            .and_then(|controller| controller.get(&info.id))
+        {
             if !live.status.is_terminal() {
                 *status = live.status.as_str().to_string();
             }
@@ -840,12 +841,9 @@ pub async fn artifacts(
         let session = read_session(&read_path).map_err(|error| error.to_string())?;
         let cwd = PathBuf::from(&session.header.cwd);
         let leaf = requested_leaf.or_else(|| session.leaf_id());
-        let computed = pi_star_core::artifacts::collect_session_artifacts(
-            &read_path,
-            &cwd,
-            leaf.as_deref(),
-        )
-        .map_err(|error| error.to_string())?;
+        let computed =
+            pi_star_core::artifacts::collect_session_artifacts(&read_path, &cwd, leaf.as_deref())
+                .map_err(|error| error.to_string())?;
         let revision = format!(
             "{}:{}:{}",
             modified,

@@ -35,8 +35,7 @@ fn subagent_lock_pid_alive(pid: Option<u64>) -> bool {
     {
         // Signal 0 only checks existence and permission; EPERM means it exists.
         let result = unsafe { libc::kill(pid as i32, 0) };
-        result == 0
-            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
     #[cfg(not(unix))]
     {
@@ -89,8 +88,7 @@ pub fn subagent_locks(config: &Config) -> Vec<SubagentLock> {
 /// Whether a standard PI subagent child currently holds a live lock marker.
 pub fn has_subagent_lock(config: &Config, id: &str) -> bool {
     let path = config.subagent_locks_dir().join(format!("{id}.json"));
-    read_subagent_lock(&path)
-        .is_some_and(|(pid, _)| subagent_lock_pid_alive(pid))
+    read_subagent_lock(&path).is_some_and(|(pid, _)| subagent_lock_pid_alive(pid))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -938,8 +936,7 @@ pub fn unresolved_tool_calls(entries: &[Value]) -> Vec<(String, String)> {
                         // already be historical; only the newest batch can land
                         // at the current leaf.
                         pending.clear();
-                        let Some(content) = message.get("content").and_then(Value::as_array)
-                        else {
+                        let Some(content) = message.get("content").and_then(Value::as_array) else {
                             continue;
                         };
                         for block in content {
@@ -951,9 +948,7 @@ pub fn unresolved_tool_calls(entries: &[Value]) -> Vec<(String, String)> {
                                 .or_else(|| block.get("id"))
                                 .and_then(Value::as_str)
                                 .unwrap_or("");
-                            if id.is_empty()
-                                || pending.iter().any(|(existing, _)| existing == id)
-                            {
+                            if id.is_empty() || pending.iter().any(|(existing, _)| existing == id) {
                                 continue;
                             }
                             let name = block
@@ -2158,7 +2153,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("child.json"),
-            json!({"pid": std::process::id(), "startedAt": 1, "parentSessionId": "parent"}).to_string(),
+            json!({"pid": std::process::id(), "startedAt": 1, "parentSessionId": "parent"})
+                .to_string(),
         )
         .unwrap();
         std::fs::write(
@@ -2427,7 +2423,10 @@ mod tests {
             repaired
                 .entries
                 .iter()
-                .filter(|entry| entry.pointer("/message/toolCallId").and_then(Value::as_str) == Some("call-1"))
+                .filter(
+                    |entry| entry.pointer("/message/toolCallId").and_then(Value::as_str)
+                        == Some("call-1")
+                )
                 .count(),
             1
         );
@@ -2520,9 +2519,15 @@ mod tests {
         assert_eq!(root.entry["message"]["role"], "user");
         assert!(root.entry.get("content").is_none());
         assert!(root.entry.pointer("/message/content").is_none());
-        assert_eq!(root.branch_preview.as_ref().unwrap().role.as_deref(), Some("user"));
+        assert_eq!(
+            root.branch_preview.as_ref().unwrap().role.as_deref(),
+            Some("user")
+        );
         assert!(root.branch_preview.as_ref().unwrap().text.ends_with('…'));
-        assert_eq!(root.branch_preview.as_ref().unwrap().text.chars().count(), 41);
+        assert_eq!(
+            root.branch_preview.as_ref().unwrap().text.chars().count(),
+            41
+        );
         let leaf = root
             .children
             .iter()

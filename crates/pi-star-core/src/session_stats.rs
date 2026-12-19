@@ -15,7 +15,7 @@ use std::time::UNIX_EPOCH;
 use serde_json::{Value, json};
 
 use crate::session::{
-    compute_stats, read_session, session_active_spans, session_settings, SessionActivity,
+    SessionActivity, compute_stats, read_session, session_active_spans, session_settings,
 };
 
 const CACHE_LIMIT: usize = 512;
@@ -75,7 +75,9 @@ fn summary_with_activity(entries: &[Value], activity: &SessionActivity) -> Value
 /// Cached summary for a session file, recomputed when its fingerprint changes.
 pub fn summary_for_path(path: &Path) -> Option<Value> {
     let fingerprint = file_fingerprint(path)?;
-    let mut guard = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut guard = cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.clock = guard.clock.wrapping_add(1);
     let clock = guard.clock;
     if let Some(cached) = guard.entries.get_mut(path) {

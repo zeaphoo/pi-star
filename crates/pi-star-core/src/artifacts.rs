@@ -220,10 +220,8 @@ fn collect_checkpoint_events(
     }
 
     let mut incomplete = false;
-    let mut files_by_turn: Vec<Option<Vec<CheckpointFileChange>>> = turns
-        .iter()
-        .map(|record| record.files.clone())
-        .collect();
+    let mut files_by_turn: Vec<Option<Vec<CheckpointFileChange>>> =
+        turns.iter().map(|record| record.files.clone()).collect();
     let pending: Vec<(usize, &str, &str)> = turns
         .iter()
         .enumerate()
@@ -255,9 +253,7 @@ fn collect_checkpoint_events(
                         .iter()
                         .map(|(_, parent, oid)| {
                             scope.spawn(move || {
-                                store
-                                    .changed_files(parent, Some(oid))
-                                    .map_err(|_| ())
+                                store.changed_files(parent, Some(oid)).map_err(|_| ())
                             })
                         })
                         .collect();
@@ -618,14 +614,16 @@ fn parse_patch_document_paths(patch_text: &str) -> Vec<String> {
             current = None;
             current_update = false;
         } else if let Some(path) = line.strip_prefix("*** Move to: ") {
-            if current_update
-                && let Some(index) = current
-            {
+            if current_update && let Some(index) = current {
                 entries[index] = Some(path.trim().to_string());
             }
         }
     }
-    entries.into_iter().flatten().filter(|p| !p.is_empty()).collect()
+    entries
+        .into_iter()
+        .flatten()
+        .filter(|p| !p.is_empty())
+        .collect()
 }
 
 fn timestamp_ms(value: Option<&Value>) -> Option<i64> {
@@ -674,7 +672,10 @@ fn relative_display(file_path: &str, cwd: &str) -> String {
         return file_path.to_string();
     }
     let cwd = cwd.trim_end_matches('/');
-    if let Some(relative) = file_path.strip_prefix(cwd).and_then(|rest| rest.strip_prefix('/')) {
+    if let Some(relative) = file_path
+        .strip_prefix(cwd)
+        .and_then(|rest| rest.strip_prefix('/'))
+    {
         relative.to_string()
     } else {
         file_path.to_string()
@@ -737,8 +738,16 @@ mod tests {
                     ],
                 }),
             ),
-            message("t1", Some("a1"), result("w1", "write", false, Value::Null, 1_000)),
-            message("t2", Some("t1"), result("e1", "edit", false, Value::Null, 3_000)),
+            message(
+                "t1",
+                Some("a1"),
+                result("w1", "write", false, Value::Null, 1_000),
+            ),
+            message(
+                "t2",
+                Some("t1"),
+                result("e1", "edit", false, Value::Null, 3_000),
+            ),
             message(
                 "t3",
                 Some("t2"),
@@ -761,9 +770,21 @@ mod tests {
                     4_000,
                 ),
             ),
-            message("t5", Some("t4"), result("f1", "write", true, Value::Null, 5_000)),
-            message("t6", Some("t5"), result("r1", "read", false, Value::Null, 5_500)),
-            message("t7", Some("t6"), result("w2", "write", false, Value::Null, 6_000)),
+            message(
+                "t5",
+                Some("t4"),
+                result("f1", "write", true, Value::Null, 5_000),
+            ),
+            message(
+                "t6",
+                Some("t5"),
+                result("r1", "read", false, Value::Null, 5_500),
+            ),
+            message(
+                "t7",
+                Some("t6"),
+                result("w2", "write", false, Value::Null, 6_000),
+            ),
         ];
 
         let events = collect_tool_events(&branch, CWD);
@@ -800,7 +821,10 @@ mod tests {
             vec!["src/new.ts".to_string()]
         );
         assert_eq!(
-            apply_patch_paths(Some(&input), Some(&serde_json::json!({"preview": {"files": []}}))),
+            apply_patch_paths(
+                Some(&input),
+                Some(&serde_json::json!({"preview": {"files": []}}))
+            ),
             vec!["src/new.ts".to_string()]
         );
     }
@@ -849,9 +873,11 @@ mod tests {
                 ]),
             },
         ];
-        let branch = vec![
-            message("a1", None, serde_json::json!({"role": "assistant", "content": []})),
-        ];
+        let branch = vec![message(
+            "a1",
+            None,
+            serde_json::json!({"role": "assistant", "content": []}),
+        )];
         let (events, incomplete) = collect_checkpoint_events(&records, &branch, None, CWD);
         assert!(!incomplete);
         let artifacts = merge_artifact_events(events, CWD);

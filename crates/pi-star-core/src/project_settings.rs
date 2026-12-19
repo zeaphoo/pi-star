@@ -25,8 +25,8 @@ const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 /// The categorical colors a project may use. Values are semantic tokens so
 /// every theme maps them to its own readable color; `null` means the default.
 pub const PROJECT_COLORS: [&str; 15] = [
-    "red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue",
-    "indigo", "purple", "magenta", "pink", "brown", "gray", "stone",
+    "red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "indigo", "purple",
+    "magenta", "pink", "brown", "gray", "stone",
 ];
 
 #[derive(Debug)]
