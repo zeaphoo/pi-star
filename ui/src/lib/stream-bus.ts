@@ -6,12 +6,9 @@
  * One WebSocket per browser profile is shared by every tab through a
  * SharedWorker. When that is unavailable a leader tab (Web Locks) holds the
  * socket and relays through BroadcastChannel; a lone page is the last resort.
- * Browsers without either fall back to the old per-feature SSE endpoints so a
- * degraded environment still works, at the old connection cost.
  */
 
 import { createRelay, webSocketTransport, type RelayStatus } from "./stream-relay";
-import { encodeFilePathForApi } from "./file-paths";
 
 export type BusCursor = number | string | null;
 
@@ -52,7 +49,7 @@ const cursors = new Map<string, BusCursor>();
 const pending = new Map<number, { resolve: (value: BusReply) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | null }>();
 
 let link: BrowserLink | null | undefined;
-let status: RelayStatus | "legacy" | "idle" = "idle";
+let status: RelayStatus | "unavailable" | "idle" = "idle";
 let requestId = 0;
 let gaps = 0;
 let dropped = 0;
@@ -86,25 +83,8 @@ function pageId(): string {
   return id;
 }
 
-/**
- * A rollback switch for one release: `?stream=legacy` or the localStorage flag
- * `pi-star:stream=legacy` restores the per-feature SSE endpoints without a
- * rebuild. Absent, the bus is used whenever the browser can host it.
- */
-function busDisabled(): boolean {
-  if (typeof location === "undefined") return false;
-  try {
-    if (new URLSearchParams(location.search).get("stream") === "legacy") return true;
-    if (typeof localStorage !== "undefined" && localStorage.getItem("pi-star:stream") === "legacy") return true;
-  } catch {
-    // Storage can be blocked; the query parameter still works.
-  }
-  return false;
-}
-
 function busSupported(): boolean {
   if (typeof window === "undefined" || typeof location === "undefined") return false;
-  if (busDisabled()) return false;
   return typeof WebSocket !== "undefined" || typeof SharedWorker !== "undefined";
 }
 
@@ -112,11 +92,11 @@ function ensureLink(): BrowserLink | null {
   if (link !== undefined) return link;
   if (!busSupported()) {
     link = null;
-    status = "legacy";
+    status = "unavailable";
     return null;
   }
   link = createWorkerLink() ?? createLeaderLink() ?? createDirectLink();
-  if (!link) status = "legacy";
+  if (!link) status = "unavailable";
   return link;
 }
 
@@ -332,7 +312,10 @@ function resubscribeAll(): void {
 /** Subscribe to one channel; the returned function releases this listener. */
 export function subscribe(channel: string, handler: BusHandler, options: SubscriptionOptions = {}): () => void {
   const active = ensureLink();
-  if (!active) return subscribeLegacy(channel, handler, options);
+  if (!active) {
+    options.onError?.({ code: "unavailable", message: "The stream bus is not available" });
+    return () => {};
+  }
   let entries = channels.get(channel);
   if (!entries) {
     entries = new Set();
@@ -454,7 +437,7 @@ armHiddenRelease();
 /** Test seam: drive the bus without a browser transport. */
 export function __setBusLinkForTests(custom: { send(message: Record<string, unknown>): void; dispose(): void } | null): void {
   link = custom;
-  status = custom ? "open" : "legacy";
+  status = custom ? "open" : "unavailable";
 }
 
 /** Test seam: deliver a server frame (or link message) to the page. */
@@ -482,7 +465,7 @@ export function busReady(): boolean {
 }
 
 export interface BusSnapshot {
-  mode: "bus" | "legacy";
+  mode: "bus" | "unavailable";
   state: string;
   sockets: number;
   channels: { channel: string; kind: string }[];
@@ -493,7 +476,7 @@ export interface BusSnapshot {
 /** This page's subscriptions, for the Debug panel. */
 export function busSnapshot(): BusSnapshot {
   return {
-    mode: link ? "bus" : "legacy",
+    mode: link ? "bus" : "unavailable",
     state: status,
     sockets: link && (status === "open" || status === "connecting") ? 1 : 0,
     channels: [...channels.keys()].map((channel) => ({
@@ -513,57 +496,4 @@ if (typeof window !== "undefined") {
 /** Channels this page holds, for the Debug panel's source list. */
 export function listBusChannels(): { channel: string; kind: string }[] {
   return [...channels.keys()].map((channel) => ({ channel, kind: channel.split(":")[0] ?? channel }));
-}
-
-// ── Legacy fallback (no WebSocket/SharedWorker: tests, exotic webviews) ──
-
-function legacyUrl(channel: string): string | null {
-  const [kind, ...rest] = channel.split(":");
-  const value = rest.join(":");
-  if (!value) return null;
-  const holder = `?holder=${encodeURIComponent(pageId())}`;
-  if (kind === "agent") return `/api/agent/${encodeURIComponent(value)}/events${holder}`;
-  if (kind === "terminal") return `/api/terminal/${encodeURIComponent(value)}/events${holder}`;
-  if (kind === "file") return `/api/files/${encodeFilePathForApi(value)}?type=watch&holder=${encodeURIComponent(pageId())}`;
-  if (kind === "auth") return `/api/auth/login/${encodeURIComponent(value)}`;
-  return null;
-}
-
-function subscribeLegacy(channel: string, handler: BusHandler, options: SubscriptionOptions): () => void {
-  const url = legacyUrl(channel);
-  if (!url) {
-    options.onError?.({ code: "unknown_channel", message: `No legacy stream for ${channel}` });
-    return () => {};
-  }
-  const source = new EventSource(url);
-  source.onopen = () => options.onOpen?.();
-  source.onmessage = (event) => {
-    try {
-      handler(JSON.parse(event.data), { channel, seq: 0 });
-    } catch {
-      // Ignore malformed frames, as the old clients did.
-    }
-  };
-  if (channel.startsWith("file:")) {
-    source.addEventListener("connected", (event) => {
-      const payload = (event as MessageEvent).data;
-      try {
-        handler({ type: "connected", ...JSON.parse(payload) }, { channel, seq: 0 });
-      } catch {
-        handler({ type: "connected" }, { channel, seq: 0 });
-      }
-    });
-    source.addEventListener("change", (event) => {
-      const payload = (event as MessageEvent).data;
-      try {
-        handler({ type: "change", ...JSON.parse(payload) }, { channel, seq: 0 });
-      } catch {
-        handler({ type: "change" }, { channel, seq: 0 });
-      }
-    });
-  }
-  source.onerror = () => {
-    options.onError?.({ code: "stream_error", message: "The event stream failed" });
-  };
-  return () => source.close();
 }

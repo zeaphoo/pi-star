@@ -2053,12 +2053,16 @@ impl AgentTool for AgentToolRs {
             });
         });
         let info = match resume {
-            Some(id) => controller
-                .resume_observing(parent, &id, request, Some(observer))
-                .await,
-            None => controller
-                .start_observing(parent, request, Some(observer))
-                .await,
+            Some(id) => {
+                controller
+                    .resume_observing(parent, &id, request, Some(observer))
+                    .await
+            }
+            None => {
+                controller
+                    .start_observing(parent, request, Some(observer))
+                    .await
+            }
         }
         .map_err(|error| AgentError::tool(error.to_string()))?;
         let text = info.final_text();

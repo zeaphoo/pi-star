@@ -10,6 +10,7 @@ const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", imp
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
+const { installBusStream } = await import("./__fixtures__/bus-stream.mjs");
 
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();
@@ -21,19 +22,8 @@ async function sendAndSwitch(stage) {
   const creation = Promise.withResolvers();
   const acceptance = Promise.withResolvers();
   const commands = [];
-  const sources = [];
+  const { sources } = await installBusStream(jiti);
   const created = [];
-  globalThis.EventSource = class {
-    readyState = 0;
-    onmessage = null;
-    onerror = null;
-    constructor(url) { this.url = url; sources.push(this); }
-    close() { this.readyState = 2; }
-    connect() {
-      this.readyState = 1;
-      this.onmessage?.({ data: JSON.stringify({ type: "connected", isStreaming: false }) });
-    }
-  };
   globalThis.fetch = async (url, init = {}) => {
     const command = init.body ? JSON.parse(init.body) : null;
     if (url.startsWith("/api/models")) return json({ models: {}, modelList: [] });
@@ -93,18 +83,7 @@ test("a composer unmounted before its session exists opens no event stream for i
 test("a new session's reported model keeps its id as the selector's modelId", async () => {
   const creation = Promise.withResolvers();
   const acceptance = Promise.withResolvers();
-  const sources = [];
-  globalThis.EventSource = class {
-    readyState = 0;
-    onmessage = null;
-    onerror = null;
-    constructor(url) { this.url = url; sources.push(this); }
-    close() { this.readyState = 2; }
-    connect() {
-      this.readyState = 1;
-      this.onmessage?.({ data: JSON.stringify({ type: "connected", isStreaming: false }) });
-    }
-  };
+  const { sources } = await installBusStream(jiti);
   globalThis.fetch = async (url, init = {}) => {
     const command = init.body ? JSON.parse(init.body) : null;
     if (url.startsWith("/api/models")) return json({ models: {}, modelList: [], defaultModel: null });

@@ -20,7 +20,6 @@ use pi_star_core::terminal::TerminalManager;
 use pi_star_core::ui_state::UiStateStore;
 use pi_star_core::workspace_state::WorkspaceStore;
 
-use crate::debug_streams::DebugStreams;
 use crate::pi_rpc::PiRpcRegistry;
 use crate::web_assets::WebAssets;
 
@@ -86,7 +85,6 @@ pub struct AppState {
     pub started_epoch_ms: i64,
     /// `PI_WEB_IDLE_TIMEOUT_MS` in effect; 0 means disabled.
     pub idle_timeout_ms: u64,
-    pub debug_streams: Arc<DebugStreams>,
     /// The multiplexed live-stream transport (one WebSocket per browser).
     pub hub: Arc<crate::stream::Hub>,
     /// Preview targets and the per-target proxy listeners framing them.
@@ -212,7 +210,6 @@ impl AppState {
             started: Instant::now(),
             started_epoch_ms: crate::debug_streams::now_ms(),
             idle_timeout_ms,
-            debug_streams: Arc::new(DebugStreams::new()),
             hub,
             previews,
             sqlite: Arc::new(crate::sqlite::SqliteRegistry::new()),

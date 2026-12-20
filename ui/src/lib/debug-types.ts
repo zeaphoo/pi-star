@@ -84,7 +84,7 @@ export interface DebugLivenessProvider {
   byFile: boolean;
 }
 
-/** One open `GET /api/agent/[id]/events` response on the server. */
+/** One open agent stream on the server's stream bus. */
 export interface DebugEventStream {
   /** The page id the stream was opened with (`?holder=`); null for an older page. */
   holder: string | null;
@@ -204,7 +204,7 @@ export interface DebugServerGlobal {
   eventStreams: {
     total: number;
   };
-  /** Legacy SSE responses, each a connection of its browser's pool: agent, terminal, file watch. */
+  /** Retained for older Debug panel clients; the legacy SSE endpoints are gone and this is 0. */
   sseTotal: number;
   /** Stream-bus subscriptions (agent, terminal, file watch); absent on older servers. */
   busTotal?: number;
@@ -393,7 +393,7 @@ export interface DebugTrackedEventSource {
 
 /** The page's stream-bus view: one socket, many channels. */
 export interface DebugBusSnapshot {
-  mode: "bus" | "legacy";
+  mode: "bus" | "unavailable";
   state: string;
   sockets: number;
   channels: { channel: string; kind: string }[];

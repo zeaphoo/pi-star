@@ -7,11 +7,8 @@ import type {
 } from "./debug-types";
 
 /**
- * What this page knows about its own connections, for the debug panel: the EventSources it holds,
- * its visibility history and the HTTP protocol it reached the server with. Tracking only listens:
- * it never opens, closes or reconnects a source, and a closed source simply drops out of the list.
- * Sources are held weakly: one the page closed and dropped is never kept alive here, along with
- * whatever its handlers close over (a terminal's scrollback, a viewer's last file).
+ * What this page knows about its own connections, for the debug panel: the stream-bus channels it
+ * holds, its visibility history and the HTTP protocol it reached the server with.
  */
 
 // This page's id: the label of its event streams (`?holder=`) on the server's debug view, and
@@ -33,73 +30,6 @@ export function pageId(): string {
 export function peekPageId(): string | null {
   const id = (globalThis as Record<PropertyKey, unknown>)[PAGE_ID_KEY];
   return typeof id === "string" ? id : null;
-}
-
-interface EventSourceLike {
-  readonly readyState: number;
-  addEventListener?(type: "open" | "error", listener: () => void): void;
-}
-
-interface TrackedSource {
-  id: number;
-  kind: DebugTrackedEventSourceKind;
-  label: string | null;
-  source: WeakRef<EventSourceLike>;
-  createdAt: number;
-  opens: number;
-  errors: number;
-  lastOpenAt: number | null;
-  lastErrorAt: number | null;
-}
-
-const EVENT_SOURCE_CLOSED = 2;
-
-const tracked = new Set<TrackedSource>();
-let nextTrackedId = 1;
-
-/** The entry's source while it is open or reconnecting; undefined once it closed or was collected. */
-function liveSource(entry: TrackedSource): EventSourceLike | undefined {
-  const source = entry.source.deref();
-  return source && source.readyState !== EVENT_SOURCE_CLOSED ? source : undefined;
-}
-
-function pruneClosed(): void {
-  for (const entry of tracked) {
-    if (!liveSource(entry)) tracked.delete(entry);
-  }
-}
-
-/**
- * Registers an EventSource the page just created and returns it unchanged, so a call site reads
- * `const es = trackEventSource("terminal", source)`. `open` and `error` are counted
- * through extra listeners; the source's own `onopen` / `onerror` / `onmessage` are untouched.
- */
-export function trackEventSource<T extends EventSourceLike>(kind: DebugTrackedEventSourceKind, source: T, label: string | null = null): T {
-  pruneClosed();
-  const entry: TrackedSource = {
-    id: nextTrackedId++,
-    kind,
-    label,
-    source: new WeakRef(source),
-    createdAt: Date.now(),
-    opens: 0,
-    errors: 0,
-    lastOpenAt: null,
-    lastErrorAt: null,
-  };
-  tracked.add(entry);
-  if (typeof source.addEventListener === "function") {
-    // The listeners close over the entry only: the source reaches the entry, never the reverse.
-    source.addEventListener("open", () => {
-      entry.opens += 1;
-      entry.lastOpenAt = Date.now();
-    });
-    source.addEventListener("error", () => {
-      entry.errors += 1;
-      entry.lastErrorAt = Date.now();
-    });
-  }
-  return source;
 }
 
 /** The bus channels this page holds, rendered as sources by the Debug panel. */
@@ -128,28 +58,9 @@ function busSources(): DebugTrackedEventSource[] {
   });
 }
 
-/** The page's sources that are open or reconnecting, oldest first. */
+/** The page's sources, one per stream-bus channel it holds. */
 export function listTrackedEventSources(): DebugTrackedEventSource[] {
-  const list: DebugTrackedEventSource[] = [];
-  for (const entry of tracked) {
-    const source = liveSource(entry);
-    if (!source) {
-      tracked.delete(entry);
-      continue;
-    }
-    list.push({
-      id: entry.id,
-      kind: entry.kind,
-      label: entry.label,
-      state: source.readyState === 1 ? "open" : "connecting",
-      createdAt: entry.createdAt,
-      opens: entry.opens,
-      errors: entry.errors,
-      lastOpenAt: entry.lastOpenAt,
-      lastErrorAt: entry.lastErrorAt,
-    });
-  }
-  return list.concat(busSources());
+  return busSources();
 }
 
 const visibility = {

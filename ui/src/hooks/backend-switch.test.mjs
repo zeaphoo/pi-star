@@ -11,6 +11,7 @@ const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", imp
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
+const { installBusStream } = await import("./__fixtures__/bus-stream.mjs");
 
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();
@@ -32,20 +33,9 @@ const sessionData = {
 
 async function setup() {
   mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-  const sources = [];
+  const { sources } = await installBusStream(jiti);
   const commands = [];
   let serverBackend = "rpc";
-  globalThis.EventSource = class {
-    readyState = 0;
-    onmessage = null;
-    onerror = null;
-    constructor(url) { this.url = url; sources.push(this); }
-    close() { this.readyState = 2; }
-    emit(event) {
-      this.readyState = 1;
-      this.onmessage?.({ data: JSON.stringify(event) });
-    }
-  };
   globalThis.fetch = async (url, init = {}) => {
     const command = init.body ? JSON.parse(init.body) : null;
     if (url.startsWith("/api/models")) return json({ models: {}, modelList: [] });

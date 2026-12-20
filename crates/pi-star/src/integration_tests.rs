@@ -2236,25 +2236,30 @@ fn fixture_agent_dir_session_exists(fixture: &Fixture, encoded: &str, id: &str) 
 #[tokio::test]
 async fn oauth_login_emits_an_authorization_url() {
     let fixture = write_fixture();
-    let app = router(&fixture).await;
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/auth/login/anthropic")
-                .body(Body::empty())
-                .unwrap(),
-        )
+    let state = crate::state::AppState::new_with_paths(
+        Some(fixture.agent_dir.clone()),
+        Some(fixture.data_dir.clone()),
+        Some(fixture.ui_dir.clone()),
+        "127.0.0.1",
+        None,
+    )
+    .await
+    .unwrap();
+    let mut flow = crate::routes::auth::start_flow(state, "anthropic".into())
         .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let mut body = response.into_body();
-    let frame = body.frame().await.unwrap().unwrap();
-    let data = frame.into_data().unwrap_or_default();
-    let text = String::from_utf8_lossy(&data);
-    assert!(text.contains("\"type\":\"auth\""));
-    assert!(text.contains("claude.ai/oauth/authorize"));
+        .expect("the Anthropic flow starts");
+    let event = tokio::time::timeout(std::time::Duration::from_secs(5), flow.rx.recv())
+        .await
+        .expect("an auth event before the timeout")
+        .expect("a flow event");
+    assert_eq!(event["type"], "auth");
+    assert!(
+        event["url"]
+            .as_str()
+            .is_some_and(|url| url.contains("claude.ai/oauth/authorize"))
+    );
 
+    let app = router(&fixture).await;
     let (status, _) = call(
         app,
         Request::builder()
@@ -5791,8 +5796,7 @@ async fn stream_bus_carries_file_watch_events_over_one_websocket() {
     assert_eq!(pages[0]["holder"], "test-page");
     assert_eq!(pages[0]["fileWatch"], 1);
 
-    // The debug endpoint adds the hub's counts to the SSE registry's: this
-    // subscription is a bus stream, not an SSE one.
+    // The debug endpoint reports the hub's counts; no legacy SSE streams remain.
     let debug: Value = reqwest::get(format!("http://{addr}/api/agent/debug"))
         .await
         .unwrap()

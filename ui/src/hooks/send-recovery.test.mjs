@@ -18,6 +18,7 @@ const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", imp
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
+const { installBusStream } = await import("./__fixtures__/bus-stream.mjs");
 const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
 const { deleteSessionViewSnapshot, getSessionViewSnapshot } = await jiti.import("@/lib/session-view-cache");
 
@@ -43,7 +44,7 @@ async function setup({ fresh = false, context } = {}) {
   const t = (key) => key;
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const sid = fresh ? "s1" : "A";
-  const sources = [];
+  const { sources } = await installBusStream(jiti);
   const prompts = [];
   // What the server says: its run state, the session's context (and a branch's,
   // for the branch switch), whether status and session reads get through, how
@@ -57,17 +58,6 @@ async function setup({ fresh = false, context } = {}) {
     leafChange: null,
     response: Promise.withResolvers(),
     outcome: "network",
-  };
-  globalThis.EventSource = class {
-    readyState = 0;
-    onmessage = null;
-    onerror = null;
-    constructor(url) { this.url = url; sources.push(this); }
-    close() { this.readyState = 2; }
-    emit(event) {
-      this.readyState = 1;
-      this.onmessage?.({ data: JSON.stringify(event) });
-    }
   };
   const state = () => ({ running: server.running, state: { isStreaming: server.running, isPromptRunning: server.running } });
   globalThis.fetch = async (requestUrl, init = {}) => {

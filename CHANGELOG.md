@@ -32,6 +32,11 @@
 
 ### Changed
 
+- **Live updates use only the stream bus** — the deprecated per-feature SSE endpoints
+  (`/api/agent/{id}/events`, `/api/terminal/{id}/events`, file `type=watch` and GET
+  `/api/auth/login/{provider}`) and the `?stream=legacy` rollback switch are gone. Hidden tabs
+  only detach terminal and file channels on the bus while keeping the agent channel, and an
+  agent session stays alive through its channel subscription instead of periodic lease requests.
 - **Sub-agent waits read the same and wait longer** — a foreground `Agent` call and a waiting
   `get_subagent_result` card now share one title, “Waiting for sub-agent to complete”, with the raw
   tool name in the tooltip, so a timeout cannot read as a failed launch; the default wait budget is
@@ -176,6 +181,10 @@
 
 **变更**
 
+- **实时更新只走流总线**：已弃用的逐功能 SSE 端点（`/api/agent/{id}/events`、
+  `/api/terminal/{id}/events`、文件 `type=watch` 以及 GET `/api/auth/login/{provider}`）与
+  `?stream=legacy` 回滚开关已移除。隐藏标签页只会在总线上退订终端与文件频道并保留 Agent
+  频道；Agent 会话通过频道订阅保持存活，不再依赖周期性的 lease 请求。
 - **子代理等待文案统一且等待更久**：前台 `Agent` 与等待中的 `get_subagent_result` 卡片统一显示
   “等待子代理完成”，原始工具名保留在悬停提示里，超时不再像启动失败；默认等待上限从 30 分钟
   提高到 2 小时。

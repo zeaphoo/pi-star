@@ -1,16 +1,12 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::debug_streams::StreamKind;
 use crate::pi_rpc::PiSpawnOptions;
 use crate::routes::{bad_request, blocking, internal, no_store, not_found};
 use crate::state::AppState;
@@ -363,184 +359,6 @@ fn backend_command_data(data: Value, command: &Value, backend: BackendKind) -> V
     }
 }
 
-#[derive(Debug, Deserialize, Default)]
-pub struct StreamQuery {
-    holder: Option<String>,
-}
-
-pub async fn events(
-    State(state): State<Arc<AppState>>,
-    AxumPath(id): AxumPath<String>,
-    Query(query): Query<StreamQuery>,
-    headers: HeaderMap,
-) -> Response {
-    if state.route_backend_async(&id).await == BackendKind::Rpc {
-        let session = match state.pi_rpc.open_or_create(&id).await {
-            Ok(session) => session,
-            Err(error) => {
-                return startup_error_stream(&state, &id, query.holder, headers, error.to_string());
-            }
-        };
-        return pi_events(&state, session, query.holder, headers);
-    }
-    let runtime = match state.agents.get(&id) {
-        Some(runtime) => runtime,
-        None => {
-            let state_for = state.clone();
-            let open_id = id.clone();
-            match blocking(move || state_for.agents.open_or_create(&open_id)).await {
-                Ok(Ok(runtime)) => runtime,
-                Ok(Err(error)) => {
-                    return startup_error_stream(
-                        &state,
-                        &id,
-                        query.holder,
-                        headers,
-                        error.to_string(),
-                    );
-                }
-                Err(response) => return response,
-            }
-        }
-    };
-    let mut receiver = match runtime.subscribe().await {
-        Ok(receiver) => receiver,
-        Err(error) => return internal(error),
-    };
-    let runtime_for_state = runtime.clone();
-    let streaming = match blocking(move || runtime_for_state.state_json(false)).await {
-        Ok(state) => state,
-        Err(response) => return response,
-    }
-    .get("isStreaming")
-    .and_then(Value::as_bool)
-    .unwrap_or(false);
-    let pending_ui = runtime.pending_extension_ui_ids();
-    let stream_handle =
-        state
-            .debug_streams
-            .register(StreamKind::Agent, Some(id.clone()), query.holder, &headers);
-    let stream = async_stream::stream! {
-        stream_handle.write();
-        yield Ok::<_, std::convert::Infallible>(
-            axum::response::sse::Event::default().data(json!({
-                "type": "connected",
-                "isStreaming": streaming,
-                "pendingExtensionUiIds": pending_ui,
-            }).to_string())
-        );
-        loop {
-            tokio::select! {
-                received = receiver.recv() => {
-                    match received {
-                        Ok(event) => {
-                            let event = filter_event(event);
-                            if let Some(event) = event {
-                                stream_handle.write();
-                                yield Ok(axum::response::sse::Event::default().data(event.to_string()));
-                            }
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            stream_handle.write();
-                            continue;
-                        }
-                        Err(_) => break,
-                    }
-                }
-                _ = tokio::time::sleep(Duration::from_secs(30)) => {
-                    stream_handle.write();
-                    yield Ok(axum::response::sse::Event::default().data("{\"type\":\"heartbeat\"}"));
-                }
-            }
-        }
-    };
-    axum::response::sse::Sse::new(stream)
-        .keep_alive(axum::response::sse::KeepAlive::default())
-        .into_response()
-}
-
-/// Why a session could not be opened, delivered as an event rather than as an
-/// HTTP status: `EventSource` hides the status, so a 404 reached the browser as
-/// "failed to connect" and nothing else. The client turns `startup_error` into
-/// the send failure's message.
-fn startup_error_stream(
-    state: &Arc<AppState>,
-    id: &str,
-    holder: Option<String>,
-    headers: HeaderMap,
-    message: String,
-) -> Response {
-    tracing::warn!(session = %id, %message, "agent event stream could not open the session");
-    let stream_handle =
-        state
-            .debug_streams
-            .register(StreamKind::Agent, Some(id.to_string()), holder, &headers);
-    let stream = async_stream::stream! {
-        stream_handle.write();
-        yield Ok::<_, std::convert::Infallible>(
-            axum::response::sse::Event::default().data(
-                json!({"type": "startup_error", "errorMessage": message}).to_string(),
-            )
-        );
-    };
-    axum::response::sse::Sse::new(stream).into_response()
-}
-
-fn pi_events(
-    state: &Arc<AppState>,
-    session: Arc<crate::pi_rpc::PiRpcSession>,
-    holder: Option<String>,
-    headers: HeaderMap,
-) -> Response {
-    let mut receiver = session.subscribe();
-    let state_json = session.state_json();
-    let streaming = state_json
-        .get("isStreaming")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let pending_ui = session.pending_extension_ui_ids();
-    let stream_handle =
-        state
-            .debug_streams
-            .register(StreamKind::Agent, Some(session.id()), holder, &headers);
-    let stream = async_stream::stream! {
-        stream_handle.write();
-        yield Ok::<_, std::convert::Infallible>(
-            axum::response::sse::Event::default().data(json!({
-                "type": "connected",
-                "isStreaming": streaming,
-                "pendingExtensionUiIds": pending_ui,
-            }).to_string())
-        );
-        loop {
-            tokio::select! {
-                received = receiver.recv() => {
-                    match received {
-                        Ok(event) => {
-                            if let Some(event) = filter_event(event) {
-                                stream_handle.write();
-                                yield Ok(axum::response::sse::Event::default().data(event.to_string()));
-                            }
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            stream_handle.write();
-                            continue;
-                        }
-                        Err(_) => break,
-                    }
-                }
-                _ = tokio::time::sleep(Duration::from_secs(30)) => {
-                    stream_handle.write();
-                    yield Ok(axum::response::sse::Event::default().data("{\"type\":\"heartbeat\"}"));
-                }
-            }
-        }
-    };
-    axum::response::sse::Sse::new(stream)
-        .keep_alive(axum::response::sse::KeepAlive::default())
-        .into_response()
-}
-
 pub(crate) fn filter_event(event: Value) -> Option<Value> {
     let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
     if matches!(kind, "turn_start" | "turn_end" | "entry_appended") {
@@ -566,59 +384,8 @@ pub(crate) fn filter_event(event: Value) -> Option<Value> {
     Some(event)
 }
 
-/// Whether one of this session's subagents is still live (QuickPI only; the RPC
-/// extension tracks its own children in the browser's family rows).
-fn subagents_active_for(state: &AppState, parent_id: &str) -> bool {
-    state
-        .agents
-        .subagent_controller()
-        .map(|controller| {
-            controller.live_ids().into_iter().any(|id| {
-                controller
-                    .get(&id)
-                    .is_some_and(|info| info.parent_session_id == parent_id)
-            })
-        })
-        .unwrap_or(false)
-}
-
 pub async fn running(State(state): State<Arc<AppState>>) -> Response {
     no_store(state.running_snapshot())
-}
-
-pub async fn lease(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<String>) -> Response {
-    let backend = state.route_backend_async(&id).await;
-    if let Some(session) = state.pi_rpc.get(&id) {
-        session.touch();
-        return no_store(json!({
-            "running": session.is_running(),
-            "awaitingInput": session.is_awaiting_input(),
-            "subagentsActive": false,
-            "backend": backend.id(),
-            "state": with_backend(session.state_json(), backend),
-        }));
-    }
-    if let Some(runtime) = state.agents.get(&id) {
-        runtime.touch();
-        let runtime_for_state = runtime.clone();
-        let state_json = match blocking(move || runtime_for_state.state_json(false)).await {
-            Ok(state) => state,
-            Err(response) => return response,
-        };
-        return no_store(json!({
-            "running": runtime.is_running(),
-            "awaitingInput": false,
-            "subagentsActive": subagents_active_for(&state, &id),
-            "backend": backend.id(),
-            "state": with_backend(state_json, backend),
-        }));
-    }
-    no_store(json!({
-        "running": false,
-        "awaitingInput": false,
-        "subagentsActive": false,
-        "backend": backend.id(),
-    }))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -628,7 +395,6 @@ pub struct DebugQuery {
 
 fn session_summary(state: &AppState, id: &str) -> Value {
     let runtime = state.agents.get(id);
-    let streams = state.debug_streams.session_agent_streams(id);
     let running = runtime.as_ref().is_some_and(|runtime| runtime.is_running());
     json!({
         "sessionId": id,
@@ -636,49 +402,12 @@ fn session_summary(state: &AppState, id: &str) -> Value {
         "running": running,
         "awaitingInput": false,
         "subagent": false,
-        "eventStreams": streams.len() + state.hub.agent_subscribers(id),
+        "eventStreams": state.hub.agent_subscribers(id),
         "providers": 0,
         "nextIdleCheckAt": Value::Null,
         "forcedByStop": false,
         "starts": if runtime.is_some() { 1 } else { 0 },
     })
-}
-
-/// Merges the SSE registry's pages with the bus's: one row per holder, each
-/// kind's count added, the first address and client label kept.
-fn merge_stream_pages(sse: Vec<Value>, bus: Vec<Value>) -> Vec<Value> {
-    let mut rows: BTreeMap<String, Value> = BTreeMap::new();
-    for page in sse.into_iter().chain(bus) {
-        let key = page
-            .get("holder")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        match rows.entry(key) {
-            std::collections::btree_map::Entry::Vacant(slot) => {
-                slot.insert(page);
-            }
-            std::collections::btree_map::Entry::Occupied(mut slot) => {
-                let target = slot.get_mut();
-                for field in ["agent", "terminal", "fileWatch", "auth"] {
-                    let sum = target.get(field).and_then(Value::as_u64).unwrap_or(0)
-                        + page.get(field).and_then(Value::as_u64).unwrap_or(0);
-                    if sum > 0 || field != "auth" {
-                        target[field] = Value::from(sum);
-                    }
-                }
-                for field in ["address", "client"] {
-                    let missing = target.get(field).map(Value::is_null).unwrap_or(true);
-                    if missing {
-                        if let Some(value) = page.get(field).filter(|value| !value.is_null()) {
-                            target[field] = value.clone();
-                        }
-                    }
-                }
-            }
-        }
-    }
-    rows.into_values().collect()
 }
 
 fn wrapper_json(
@@ -737,7 +466,7 @@ fn wrapper_json(
         "awaitingInput": false,
         "pendingUiRequests": runtime.pending_extension_ui_ids().len(),
         "customUis": 0,
-        "eventListeners": state.debug_streams.session_agent_streams(id).len(),
+        "eventListeners": usize::from(state.hub.agent_subscribers(id) > 0),
         "lastEvent": Value::Null,
         "lastCommand": Value::Null,
     })
@@ -751,7 +480,6 @@ pub async fn debug(
     match blocking(move || {
         let state = &state_for;
         let mut ids = state.agents.ids();
-        ids.extend(state.debug_streams.session_ids_with_streams());
         ids.extend(state.hub.agent_session_ids());
         ids.sort();
         ids.dedup();
@@ -759,13 +487,7 @@ pub async fn debug(
 
         let session = query.session.as_ref().map(|id| {
             let runtime = state.agents.get(id);
-            let mut streams: Vec<Value> = state
-                .debug_streams
-                .session_agent_streams(id)
-                .iter()
-                .map(|stream| stream.to_client_json())
-                .collect();
-            streams.extend(state.hub.agent_streams(id));
+            let streams = state.hub.agent_streams(id);
             json!({
                 "sessionId": id,
                 "wrapper": runtime
@@ -781,11 +503,8 @@ pub async fn debug(
             })
         });
 
-        let agent_streams = state.debug_streams.count(StreamKind::Agent);
-        let terminal_streams = state.debug_streams.count(StreamKind::Terminal);
-        let file_watches = state.debug_streams.count(StreamKind::FileWatch);
         let bus = state.hub.stream_counts();
-        let sse_total = agent_streams + terminal_streams + file_watches;
+        let sse_total = 0usize;
         let bus_total = bus.agent + bus.terminal + bus.file;
         let terminals = state.terminals.count();
         no_store(json!({
@@ -799,18 +518,15 @@ pub async fn debug(
                     "closing": 0,
                     "starting": 0,
                 },
-                "eventStreams": { "total": agent_streams + bus.agent },
+                "eventStreams": { "total": bus.agent },
                 "sseTotal": sse_total,
                 "busTotal": bus_total,
                 "streamTotal": sse_total + bus_total,
-                "pages": merge_stream_pages(
-                    state.debug_streams.pages(),
-                    state.hub.pages(),
-                ),
-                "fileWatches": file_watches,
+                "pages": state.hub.pages(),
+                "fileWatches": bus.file,
                 "terminals": {
                     "count": terminals,
-                    "listeners": terminal_streams,
+                    "listeners": bus.terminal,
                     "detached": 0,
                     "exited": state.terminals.exited_count(),
                     "nextCleanupAt": Value::Null,

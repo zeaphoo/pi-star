@@ -6,8 +6,7 @@
 //! panel matches pi-web instead of hiding the providers pi-star cannot
 //! hand-code yet.
 //!
-//! The same flow backs the deprecated SSE route and the `auth:<provider>`
-//! stream-bus channel.
+//! The flow backs the `auth:<provider>` stream-bus channel.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -49,7 +48,7 @@ impl Drop for PromptCleanup {
     }
 }
 
-/// Starts the Node bridge and returns the flow the bus and the SSE route read.
+/// Starts the Node bridge and returns the flow the `auth:<provider>` channel reads.
 pub async fn start_flow(
     state: Arc<AppState>,
     provider: String,

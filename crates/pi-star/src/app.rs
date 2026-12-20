@@ -77,8 +77,6 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/agent/{id}",
             get(routes::agent::get_state).post(routes::agent::command),
         )
-        .route("/agent/{id}/events", get(routes::agent::events))
-        .route("/agent/{id}/lease", post(routes::agent::lease))
         .route("/agent/{id}/bash-output", get(routes::agent::bash_output))
         .route(
             "/files/{*path}",
@@ -139,7 +137,6 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .post(routes::terminal::command)
                 .delete(routes::terminal::kill),
         )
-        .route("/terminal/{id}/events", get(routes::terminal::events))
         .route("/tasks", get(routes::tasks::list))
         .route("/tasks/run", post(routes::tasks::start))
         .route("/tasks/runs", get(routes::tasks::runs))
@@ -171,10 +168,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/models-config/discover", post(routes::settings::discover))
         .route("/models-config/test", post(routes::settings::test_model))
         .route("/auth/providers", get(routes::settings::providers))
-        .route(
-            "/auth/login/{provider}",
-            get(routes::auth::login).post(routes::auth::login_post),
-        )
+        .route("/auth/login/{provider}", post(routes::auth::login_post))
         .route("/auth/logout/{provider}", post(routes::settings::logout))
         .route(
             "/auth/api-key/{provider}",
@@ -286,9 +280,6 @@ async fn cache_headers(
     let path = request.uri().path().to_string();
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
-    if path.starts_with("/api/") && path.ends_with("/events") {
-        headers.insert("Deprecation", axum::http::HeaderValue::from_static("true"));
-    }
     if path.starts_with("/assets/") {
         headers.insert(
             axum::http::header::CACHE_CONTROL,

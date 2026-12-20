@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Json;
 use axum::body::Body;
@@ -14,7 +13,6 @@ use serde_json::json;
 use pi_star_core::files;
 
 use crate::auth::constant_time_eq;
-use crate::debug_streams::StreamKind;
 use crate::routes::{bad_request, blocking, forbidden, internal, no_store, not_found};
 use crate::state::AppState;
 
@@ -25,8 +23,6 @@ pub struct FileQuery {
     hidden: Option<String>,
     offset: Option<u64>,
     conflict: Option<String>,
-    /// The page that opened a watch stream (`?holder=`, Debug panel only).
-    holder: Option<String>,
     /// `1` confirms editing a file outside every project root.
     #[serde(rename = "confirmExternal")]
     confirm_external: Option<String>,
@@ -115,7 +111,7 @@ pub async fn get_file(
         return forbidden("Access denied");
     }
     let exists = file_path.exists();
-    if !exists && kind != "watch" {
+    if !exists {
         return not_found("Not found");
     }
     let authorization_path = if exists {
@@ -203,7 +199,6 @@ pub async fn get_file(
                 Err(response) => response,
             }
         }
-        "watch" => watch_file(file_path, query, headers, state.debug_streams.clone()).await,
         _ => bad_request("Invalid file request type"),
     }
 }
@@ -465,55 +460,6 @@ pub(super) async fn file_response(
         );
     }
     builder.body(body).unwrap_or_else(|error| internal(error))
-}
-
-async fn watch_file(
-    path: PathBuf,
-    query: FileQuery,
-    headers: HeaderMap,
-    streams: Arc<crate::debug_streams::DebugStreams>,
-) -> Response {
-    let stream_handle = streams.register(StreamKind::FileWatch, None, query.holder, &headers);
-    let stream = async_stream::stream! {
-        let mut last = match blocking({
-            let path = path.clone();
-            move || files::modified_version(&path)
-        })
-        .await
-        {
-            Ok(version) => version,
-            Err(_) => None,
-        };
-        stream_handle.connected();
-        yield Ok::<_, std::convert::Infallible>(
-            axum::response::sse::Event::default().event("connected").data(json!({"filePath": path.to_string_lossy()}).to_string())
-        );
-        let mut interval = tokio::time::interval(Duration::from_secs(1));
-        loop {
-            interval.tick().await;
-            let next = match blocking({
-                let path = path.clone();
-                move || files::modified_version(&path)
-            })
-            .await
-            {
-                Ok(version) => version,
-                Err(_) => None,
-            };
-            if next != last {
-                last = next.clone();
-                let payload = match next {
-                    Some((size, mtime)) => json!({"size": size, "mtime": mtime}),
-                    None => json!({"size": 0, "mtime": chrono::Utc::now().to_rfc3339()}),
-                };
-                stream_handle.write();
-                yield Ok(axum::response::sse::Event::default().event("change").data(payload.to_string()));
-            }
-        }
-    };
-    axum::response::sse::Sse::new(stream)
-        .keep_alive(axum::response::sse::KeepAlive::default())
-        .into_response()
 }
 
 pub async fn post_file(

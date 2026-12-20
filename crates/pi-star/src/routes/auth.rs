@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
@@ -19,8 +19,7 @@ const ANTHROPIC_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 const ANTHROPIC_REDIRECT_URI: &str = "https://platform.claude.com/oauth/code/callback";
 const ANTHROPIC_SCOPES: &str = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
 
-/// A running login flow; dropping it cancels the provider work (the bus and
-/// the deprecated SSE route both own one).
+/// A running login flow; dropping it cancels the provider work.
 pub struct Flow {
     pub rx: tokio::sync::mpsc::Receiver<Value>,
     /// Dropping the flow cancels the provider work; the field is a guard.
@@ -48,32 +47,8 @@ where
     }
 }
 
-/// The deprecated per-feature SSE login route, kept for one release. New
-/// clients subscribe to `auth:<provider>` on the stream bus instead.
-pub async fn login(State(state): State<Arc<AppState>>, Path(provider): Path<String>) -> Response {
-    match start_flow(state, provider).await {
-        Ok(flow) => {
-            let stream = async_stream::stream! {
-                // Move the whole flow, including its abort guard, into the
-                // body: a field-wise capture would drop the guard and cancel
-                // the login before the first event.
-                let mut flow = flow;
-                while let Some(event) = flow.rx.recv().await {
-                    yield Ok::<_, std::convert::Infallible>(
-                        axum::response::sse::Event::default().data(event.to_string())
-                    );
-                }
-            };
-            axum::response::sse::Sse::new(stream)
-                .keep_alive(axum::response::sse::KeepAlive::default())
-                .into_response()
-        }
-        Err((status, message)) => crate::routes::json_error(status, message),
-    }
-}
-
-/// Starts one login and returns its event receiver. The old SSE route and the
-/// `auth:<provider>` channel share this; neither duplicates provider logic.
+/// Starts one login and returns its event receiver for the `auth:<provider>`
+/// stream-bus channel.
 pub async fn start_flow(
     state: Arc<AppState>,
     provider: String,

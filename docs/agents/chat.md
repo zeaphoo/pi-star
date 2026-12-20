@@ -6,8 +6,7 @@ history pages above it, the notices under a turn, and the composer that sends.
 ## The transport is the stream bus, not SSE
 
 - One WebSocket per browser profile (a SharedWorker; a leader tab with Web Locks
-  plus BroadcastChannel where a worker is unavailable; the old per-feature SSE
-  endpoints only as a last resort). Components subscribe to a channel:
+  plus BroadcastChannel where a worker is unavailable). Components subscribe to a channel:
   `agent:<sid>`, `terminal:<id>`, `file:<path>`, `auth:<provider>`,
   `sessions:status` — and never see a socket (`lib/stream-bus.ts`). The
   `sessions:status` channel pushes the sidebar's cross-session snapshot when it
@@ -33,9 +32,9 @@ history pages above it, the notices under a turn, and the composer that sends.
   Agent commands run off the WebSocket read loop, so a long manual compaction
   does not block event delivery, a prompt to park, or Stop compaction.
 - A hidden page releases its terminal and file channels after a 30-second grace
-  (the agent and `sessions:status` channels stay, so a run is never cut by a
-  backgrounded tab and the sidebar keeps its cross-session state); the same
-  watchdog surfaces a full connection pool to the Debug panel. A tab joining an
+  through the stream bus (the agent and `sessions:status` channels stay, so a run
+  is never cut by a backgrounded tab and the sidebar keeps its cross-session
+  state). A tab joining an
   existing `sessions:status` relay entry re-subscribes for a fresh snapshot
   instead of waiting for the next change, and the server installs a fresh
   snapshot on every sessions-channel attach so a cursor can never skip a status

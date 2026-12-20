@@ -13,6 +13,7 @@ const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", imp
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
+const { installBusStream } = await import("./__fixtures__/bus-stream.mjs");
 
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();
@@ -48,19 +49,8 @@ const runningCodemode = {
 
 async function setup() {
   mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-  const sources = [];
+  const { sources } = await installBusStream(jiti);
   const stateRead = Promise.withResolvers();
-  globalThis.EventSource = class {
-    readyState = 0;
-    onmessage = null;
-    onerror = null;
-    constructor(url) { this.url = url; sources.push(this); }
-    close() { this.readyState = 2; }
-    emit(event) {
-      this.readyState = 1;
-      this.onmessage?.({ data: JSON.stringify(event) });
-    }
-  };
   globalThis.fetch = async (url, init = {}) => {
     if (url.startsWith("/api/models")) return json({ models: {}, modelList: [] });
     if (url.startsWith("/api/sessions/s1?")) return json(sessionData);
@@ -89,7 +79,7 @@ async function setup() {
   // The stream breaks and the connection opens a new one after its delay.
   const reconnect = async () => {
     const broken = stream();
-    broken.onerror?.();
+    broken.fail();
     mock.timers.tick(RECONNECT_DELAY_MS);
     await settle();
     hook.flush();

@@ -228,11 +228,30 @@ impl Source for SessionsStatusSource {
 
 // ── Agent ──
 
+/// While an `agent:<sid>` channel has subscribers, the channel is the page's
+/// lease: it touches the live session periodically so the idle reaper leaves
+/// it alone. Once the last subscriber leaves, the producer task stops and the
+/// existing idle reclamation takes over.
+enum AgentKeepAlive {
+    Rpc(Arc<crate::pi_rpc::PiRpcSession>),
+    Runtime(Arc<pi_star_core::agent::SessionRuntime>),
+}
+
+impl AgentKeepAlive {
+    fn touch(&self) {
+        match self {
+            Self::Rpc(session) => session.touch(),
+            Self::Runtime(runtime) => runtime.touch(),
+        }
+    }
+}
+
 struct AgentSource {
     receiver: Mutex<Option<broadcast::Receiver<Value>>>,
     snapshot: Option<Arc<str>>,
     session_path: std::path::PathBuf,
     config: pi_star_core::Config,
+    keepalive: AgentKeepAlive,
 }
 
 /// pi's transcript notices ride on the `message_end` of the message they
@@ -362,6 +381,7 @@ async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>
             snapshot: Some(connected(streaming, session.pending_extension_ui_ids())),
             session_path: session.path(),
             config: state.config.clone(),
+            keepalive: AgentKeepAlive::Rpc(session.clone()),
         }))
     } else {
         let runtime = match state.agents.get(id) {
@@ -396,6 +416,7 @@ async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>
             snapshot: Some(connected(streaming, runtime.pending_extension_ui_ids())),
             session_path: runtime.path.clone(),
             config: state.config.clone(),
+            keepalive: AgentKeepAlive::Runtime(runtime.clone()),
         }))
     }
 }
@@ -417,8 +438,17 @@ impl Source for AgentSource {
             let Some(mut receiver) = self.receiver.lock().take() else {
                 return;
             };
+            const KEEPALIVE: Duration = Duration::from_secs(30);
+            self.keepalive.touch();
+            let mut keepalive = tokio::time::interval(KEEPALIVE);
+            keepalive.tick().await;
             loop {
-                match receiver.recv().await {
+                tokio::select! {
+                    _ = keepalive.tick() => {
+                        self.keepalive.touch();
+                        continue;
+                    }
+                    received = receiver.recv() => match received {
                     Ok(event) => {
                         let user_message = (event.get("type").and_then(Value::as_str)
                             == Some("message_end"))
@@ -481,6 +511,7 @@ impl Source for AgentSource {
                         );
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
+                }
                 }
             }
         })

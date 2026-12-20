@@ -35,7 +35,6 @@ import {
 import { encodeFilePathForApi, getFileDirectory, getFileName, getRelativeFilePath } from "@/lib/file-paths";
 import { fileVersion, fileVersionChanged } from "@/lib/file-version";
 import { htmlPreviewDocument } from "@/lib/html-preview-document";
-import { HIDDEN_PAGE_GRACE_MS, usePageHiddenFor } from "@/hooks/usePageHidden";
 import { useAgentRunning } from "@/hooks/useAgentRunning";
 import { pageId } from "@/lib/page-debug";
 import { subscribe } from "@/lib/stream-bus";
@@ -1291,11 +1290,7 @@ export function FileViewer({
   onStateChange,
   watchEnabled: watchRequested = true,
 }: Props) {
-  // A page hidden past the grace lets go of its file watch (#1283: one browser
-  // connection each); the watch's `connected` on return re-reads the file if it
-  // changed meanwhile.
-  const pageHidden = usePageHiddenFor(HIDDEN_PAGE_GRACE_MS);
-  const watchEnabled = watchRequested && !pageHidden;
+  const watchEnabled = watchRequested;
   if (isImagePath(filePath)) {
     if (diffSource) {
       return <CheckpointImageViewer filePath={filePath} diffSource={diffSource} cwd={cwd} sourceSessionId={sourceSessionId} refreshKey={refreshKey} />;
