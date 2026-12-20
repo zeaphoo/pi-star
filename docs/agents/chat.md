@@ -62,15 +62,20 @@ history pages above it, the notices under a turn, and the composer that sends.
   sits as a quiet pill (it strengthens on hover/focus) in the header and a
   centred pill footer under the steps and toggles `peek`
   (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; peek is an
-  inner scroll pinned to its tail, so clipped steps stay reachable and focusable
-  rather than hidden from the keyboard. The live turn's process steps render in the same fold group the
+  inner scroll that follows new steps while the reader is at its tail (scrolling
+  up pauses the pin), so clipped steps stay reachable and focusable rather than
+  hidden from the keyboard. The live turn's process steps render in the same fold group the
   settled turn uses, expanded by default, and the group stays mounted when the
   answer lands instead of collapsing the steps the reader just watched. Completed
   turns loaded later still start collapsed, and only an explicit choice is
   remembered (`lib/process-fold.ts`, keyed by the turn's message key). Toggling
   a fold adjusts `scrollTop` so the visible final answer stays put when it is in
-  view, otherwise the header does; expanding and switching to/from peek keep the
-  header fixed (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`).
+  view, otherwise the header does; collapsing from expanded to peek anchors the
+  pill the reader clicked, so a footer click at the bottom of a long turn keeps
+  the shrunken box in place, while expanding keeps the header fixed
+  (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`). A turn's changed-file
+  chips render only under its final answer, never inside the process blocks
+  split out of the same assistant entry.
 - The chat renders the last `visibleCount` rows and pages older ones in with a
   sentinel above them (`lib/chat-lazy-load.ts`, `ChatWindow.tsx`). The cursor is
   held until another one renders, so a page is never requested twice; a failed or

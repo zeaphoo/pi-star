@@ -59,3 +59,19 @@ test("the live step is prominent in the summary and the spinner marks it as runn
   assert.match(group, /<SpinnerIcon size=\{12\} \/>/);
   assert.match(group, /color: "var\(--accent\)", fontWeight: 600/);
 });
+
+test("turn artifacts render under the final answer, not inside the process blocks", () => {
+  assert.match(source, /const checkpoint = options\.showTurnChanges === false/);
+  assert.equal((source.match(/showTurnChanges: false/g) ?? []).length, 4);
+});
+
+test("collapsing to peek anchors the control the reader clicked", () => {
+  assert.match(source, /visible && next === "peek" && clicked/);
+  assert.equal((source.match(/onClick=\{\(event\) => togglePeek\(event\.currentTarget\)\}/g) ?? []).length, 2);
+});
+
+test("peek follows new steps only while the reader is at its tail", () => {
+  assert.match(source, /const peekAtTailRef = useRef\(true\);/);
+  assert.match(source, /peekAtTailRef\.current = isScrollAtTail\(body\.scrollTop, body\.clientHeight, body\.scrollHeight\)/);
+  assert.match(source, /else if \(peekAtTailRef\.current\) \{\s*body\.scrollTop = body\.scrollHeight;/);
+});

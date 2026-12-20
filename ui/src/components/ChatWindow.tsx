@@ -303,6 +303,10 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const pendingAnchorRef = useRef<{ element: HTMLElement; top: number } | null>(null);
   const wasPeekRef = useRef(false);
+  // Whether the peek box was at its tail before new content arrived. Checking
+  // only after the DOM grew missed a whole new step (>8px) and stopped
+  // following; the scroll handler records the reader's intent instead.
+  const peekAtTailRef = useRef(true);
   // Reopening a collapsed turn returns to the open form the reader last used
   // (peek stays peek), instead of always expanding every step.
   const lastOpenRef = useRef<ProcessFoldOpenForm>(recallProcessFoldOpenForm(turnKey));
@@ -340,18 +344,27 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
     }
     const entering = !wasPeekRef.current;
     wasPeekRef.current = true;
-    if (entering || body.scrollHeight - body.scrollTop - body.clientHeight <= 8) {
+    if (entering) {
+      peekAtTailRef.current = true;
+      body.scrollTop = body.scrollHeight;
+    } else if (peekAtTailRef.current) {
       body.scrollTop = body.scrollHeight;
     }
   });
-  const applyFold = (next: ProcessFoldState) => {
+  const applyFold = (next: ProcessFoldState, clicked?: HTMLElement | null) => {
     const root = rootRef.current;
     const container = scrollContainerRef.current;
     const nextVisible = next !== "collapsed" || reveal;
     if (root && container) {
       let anchorElement: HTMLElement = root;
       let anchorTop = root.getBoundingClientRect().top;
-      if (visible && !nextVisible && hasFinalAnswer) {
+      if (visible && next === "peek" && clicked) {
+        // The reader clicked a control at the bottom of a long turn; keep that
+        // control where it was instead of leaving the shrunken box above the
+        // viewport (the header may be screens away).
+        anchorElement = clicked;
+        anchorTop = clicked.getBoundingClientRect().top;
+      } else if (visible && !nextVisible && hasFinalAnswer) {
         const answer = root.parentElement?.nextElementSibling;
         if (answer instanceof HTMLElement) {
           const rect = answer.getBoundingClientRect();
@@ -372,7 +385,7 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
   // family. Reopening returns to the open form the reader was in; peek is the
   // secondary control inside the open state.
   const toggleExpanded = () => applyFold(fold === "collapsed" ? lastOpenRef.current : "collapsed");
-  const togglePeek = () => applyFold(fold === "peek" ? "expanded" : "peek");
+  const togglePeek = (clicked?: HTMLElement | null) => applyFold(fold === "peek" ? "expanded" : "peek", clicked);
   // The chevron already says this folds; the words stay in the accessible name.
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
@@ -452,7 +465,7 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
           <button
             type="button"
             className="process-fold-pill"
-            onClick={togglePeek}
+            onClick={(event) => togglePeek(event.currentTarget)}
             aria-pressed={fold === "peek"}
             title={peekLabel}
             style={PROCESS_FOLD_CHIP_STYLE}
@@ -469,6 +482,11 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
           <div
             ref={bodyRef}
             data-fold-state={fold}
+            onScroll={(event) => {
+              if (fold !== "peek") return;
+              const body = event.currentTarget;
+              peekAtTailRef.current = isScrollAtTail(body.scrollTop, body.clientHeight, body.scrollHeight);
+            }}
             style={fold === "peek"
               ? { maxHeight: PROCESS_PEEK_MAX_HEIGHT, overflowY: "auto", overflowX: "hidden", scrollbarWidth: "thin" }
               : undefined}
@@ -481,7 +499,7 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
             <button
               type="button"
               className="process-fold-pill"
-              onClick={togglePeek}
+              onClick={(event) => togglePeek(event.currentTarget)}
               aria-pressed={fold === "peek"}
               title={peekLabel}
               style={PROCESS_FOLD_CHIP_STYLE}
@@ -1329,14 +1347,20 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 messageRefs.current[refIndex] = el;
               };
 
-              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean; liveToolCalls?: boolean } = {}): ReactNode => {
+              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean; liveToolCalls?: boolean; showTurnChanges?: boolean } = {}): ReactNode => {
                 const msg = options.messageOverride ?? messages[idx];
                 if (isHiddenCustomMessage(msg)) return null;
                 // pi's notices.* (#1265): read from the stored message, not a turn view's copy.
                 const notices = options.withNotices === false ? [] : getTranscriptNotices(messages[idx]);
                 const isVisible = isMessageGroupAnchor(msg) || msg.role === "assistant";
                 const currentRefIdx = visibleRefIndexByMessage.get(idx);
-                const checkpoint = entryIds[idx] ? turnCheckpoints.get(entryIds[idx]) : undefined;
+                // The turn's changed files belong under its answer, not under the
+                // process blocks split out of the same assistant entry.
+                const checkpoint = options.showTurnChanges === false
+                  ? undefined
+                  : entryIds[idx]
+                    ? turnCheckpoints.get(entryIds[idx])
+                    : undefined;
                 const keyPrefix = options.keyPrefix ?? "message";
                 // Not the entry id alone: a message sent or streamed in this run
                 // gets its id only when the file is read again (#1184).
@@ -1467,7 +1491,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     if (processMessage.role === "custom") {
                       if (isHiddenCustomMessage(processMessage)) continue;
                       liveMessageCount += 1;
-                      liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning }));
+                      liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning, showTurnChanges: false }));
                       continue;
                     }
                     if (processMessage.role !== "assistant") continue;
@@ -1480,7 +1504,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     liveProcessRefIdx ??= visibleRefIndexByMessage.get(renderIdx);
                     liveToolCount += countToolCallBlocks(blocks);
                     liveMessageCount += 1;
-                    liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning }));
+                    liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning, showTurnChanges: false }));
                   }
                   // Same keys as the settled group's children, so nothing remounts
                   // when the answer lands and the turn leaves the live tail.
@@ -1537,7 +1561,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     if (isHiddenCustomMessage(processMessage)) continue;
                     revealProcess ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[processIdx]);
                     processMessageCount += 1;
-                    processViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process" }));
+                    processViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process", showTurnChanges: false }));
                     continue;
                   }
                   if (processMessage.role !== "assistant") continue;
@@ -1560,6 +1584,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     messageOverride: message,
                     showTimestamp: false,
                     withNotices,
+                    showTurnChanges: false,
                   }));
                 }
 

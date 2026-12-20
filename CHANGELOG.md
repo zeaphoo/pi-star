@@ -61,6 +61,15 @@
 
 ### Fixed
 
+- **Recent-steps view follows new progress** — the bounded peek view now keeps
+  its tail in view when a new step arrives while the reader is following it, and
+  stops following after the reader scrolls up inside it.
+- **Turn artifacts stay under the answer** — changed-file chips no longer repeat inside the
+  process blocks split out of the same answer entry; they render only under the turn's final
+  answer.
+- **Collapsing to peek keeps the clicked control in view** — clicking “只看最近几步” at the
+  bottom of a long turn scrolls with the shrunken box so the box no longer lands a screen above
+  the viewport.
 - **Sidebar and model loading stop doing redundant work** — the session list no
   longer re-reads every subagent transcript on each request (hundreds of sessions
   and subagents load in milliseconds instead of seconds), the first-message
@@ -188,6 +197,12 @@
 
 **修复**
 
+- **只看最近视图随新进度滚动**：读者停留在尾部时，新增步骤会让受限视图继续贴住最新内容；
+  读者在视图内向上滚动后则暂停自动跟随。
+- **轮次产出物只显示在回答下方**：同一回答条目拆分到处理详情里的过程块不再重复显示改动文件
+  标签，产出物只出现在该轮最终回答下方。
+- **收起为只看最近时保持点击位置**：在长回合底部点击“只看最近几步”后，视图会随收起的区域
+  调整滚动，过程框不再落到视口上方约一屏的位置。
 - **侧边栏和模型列表不再重复加载**：会话列表不再每次请求都重新解析每个子代理会话（数百个会话与
   子代理时从数秒降到毫秒级），首条消息预览限制长度以控制响应体积；开发模式下 StrictMode 重复
   执行 effect 时会复用首次会话与模型请求，不再重复请求或显示被取消的 `/api/models` 错误。
