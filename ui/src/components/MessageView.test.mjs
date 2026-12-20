@@ -432,7 +432,10 @@ test("renders subagents as standard tool calls with an extra session button", ()
   });
 
   assert.match(html, /border:1px solid rgba\(34,197,94,0\.25\)/);
-  assert.match(html, />Agent</);
+  // A foreground Agent card and a waiting get_subagent_result card share one
+  // user-facing label; the raw tool name stays in the title.
+  assert.ok(textOf(html).includes("Waiting for sub-agent to complete"));
+  assert.match(html, /title="Agent"/);
   // The description names the run; the recorded status is spelled out.
   assert.match(html, />Find parser</);
   assert.match(html, />Completed</);
@@ -489,7 +492,7 @@ test("a running Agent call links to its live child and opens the transcript", ()
   });
   // The linked child's own state replaces the ambiguous "waiting" pill.
   assert.ok(textOf(html).includes("Running"));
-  assert.ok(!textOf(html).includes("Waiting for sub-agent"));
+  assert.ok(!textOf(html).includes("Waiting for sub-agent…"));
   assert.match(html, /aria-label="View sub-agent transcript"/);
   assert.ok(textOf(html).includes("View session"));
   assert.equal(opened.length, 0);
@@ -540,7 +543,7 @@ test("a tool call waiting on a sub-agent says so while it runs", () => {
     onOpenSubagent() {},
   });
   assert.ok(textOf(runningAgent).includes("Running"));
-  assert.ok(!textOf(runningAgent).includes("Waiting for sub-agent"));
+  assert.ok(!textOf(runningAgent).includes("Waiting for sub-agent…"));
   assert.match(runningAgent, /aria-label="View sub-agent transcript"/);
 
   const done = renderMessage(message, {
@@ -635,6 +638,7 @@ test("a returned wait that timed out is marked as timed out, not as a running ca
   });
   assert.match(timeout, /data-tool-state="timeout"/);
   assert.ok(textOf(timeout).includes("Wait timed out"));
+  assert.ok(textOf(timeout).includes("Waiting for sub-agent to complete"));
   assert.ok(!textOf(timeout).includes("Running"));
   assert.match(timeout, />30m 0s</);
   assert.match(timeout, /aria-label="View sub-agent transcript"/);
@@ -653,6 +657,7 @@ test("a returned wait that timed out is marked as timed out, not as a running ca
   });
   assert.match(waited, /data-tool-state="timeout"/);
   assert.ok(textOf(waited).includes("Wait timed out"));
+  assert.ok(textOf(waited).includes("Waiting for sub-agent to complete"));
   assert.ok(!textOf(waited).includes("Running"));
 
   // The same call without wait is an immediate status poll: returned, child still running.
@@ -663,6 +668,8 @@ test("a returned wait that timed out is marked as timed out, not as a running ca
   assert.match(poll, /data-tool-state="done"/);
   assert.ok(textOf(poll).includes("Sub-agent: Running"));
   assert.ok(!textOf(poll).includes("Wait timed out"));
+  // A non-waiting poll keeps its raw tool name: it is not a wait.
+  assert.match(poll, />get_subagent_result</);
 
   // Once the child has completed, the timed-out call still says its wait timed out.
   const afterDone = renderMessage(message, {
@@ -673,6 +680,10 @@ test("a returned wait that timed out is marked as timed out, not as a running ca
   assert.match(afterDone, /data-tool-state="timeout"/);
   assert.ok(textOf(afterDone).includes("Wait timed out"));
   assert.ok(!textOf(afterDone).includes("Completed"));
+  // The left edge stays in the timeout tone instead of turning green with the
+  // child's later completion.
+  assert.match(afterDone, /box-shadow:inset 3px 0 0 var\(--warning\)/);
+  assert.doesNotMatch(afterDone, /box-shadow:inset 3px 0 0 var\(--success\)/);
 });
 
 test("a tool card shows the run time pi recorded, else the timestamps' difference, never a tiny one", () => {

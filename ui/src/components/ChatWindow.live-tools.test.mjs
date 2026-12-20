@@ -11,13 +11,47 @@ test("the live turn marks unresolved tool calls as running, not interrupted", ()
   // marking for dangling calls.
   const liveTail = source.slice(
     source.indexOf("const isLiveTail ="),
-    source.indexOf("if (hasAnchor) rendered.push(renderMessage(userIdx));"),
+    source.indexOf("const finalViews ="),
   );
-  assert.match(liveTail, /renderMessage\(renderIdx, \{ liveToolCalls: agentRunning \}\)/);
+  assert.match(liveTail, /liveToolCalls: agentRunning/);
   assert.match(source, /liveToolCalls=\{options\.liveToolCalls\}/);
   const settled = source.slice(
     source.indexOf("const finalViews ="),
     source.indexOf("const { startIndex } ="),
   );
   assert.doesNotMatch(settled, /liveToolCalls/);
+});
+
+test("the live turn renders its process steps in the collapsible group, expanded by default", () => {
+  const liveTail = source.slice(
+    source.indexOf("const isLiveTail ="),
+    source.indexOf("const finalViews ="),
+  );
+  assert.match(liveTail, /<ProcessDetailsGroup/);
+  assert.match(liveTail, /\bdefaultExpanded\b/);
+  assert.match(liveTail, /liveStep=\{liveStep\}/);
+  assert.match(liveTail, /keyPrefix: "process"/);
+});
+
+test("peek is a bounded tail view under the two-state header chevron", () => {
+  assert.match(source, /const PROCESS_PEEK_MAX_HEIGHT = "min\(35vh, 280px\)";/);
+  assert.match(source, /const peekLabel = fold === "peek" \? t\("chat\.processShowAll"\) : t\("chat\.processPeek"\);/);
+  assert.match(source, /fold === "collapsed" \? lastOpenRef\.current : "collapsed"/);
+  assert.match(source, /fold === "peek" \? "expanded" : "peek"/);
+  // The peek control is a styled pill in the header and a centred pill footer
+  // attached to the steps, sharing one action icon.
+  assert.ok((source.match(/\{peekLabel\}/g) ?? []).length >= 2);
+  assert.ok((source.match(/\{peekIcon\}/g) ?? []).length >= 2);
+  assert.match(source, /const PROCESS_FOLD_CHIP_STYLE = \{/);
+  assert.match(source, /const peekIcon = fold === "peek"/);
+  assert.match(source, /justifyContent: "center", marginTop: 6/);
+});
+
+test("the live step is prominent in the summary and the spinner marks it as running", () => {
+  const group = source.slice(
+    source.indexOf("function ProcessDetailsGroup("),
+    source.indexOf("/** Whether this page has already put the caret in the main composer once"),
+  );
+  assert.match(group, /<SpinnerIcon size=\{12\} \/>/);
+  assert.match(group, /color: "var\(--accent\)", fontWeight: 600/);
 });

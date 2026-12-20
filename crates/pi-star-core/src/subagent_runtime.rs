@@ -47,8 +47,8 @@ pub const SUBAGENT_NOTIFICATION_PREFIX: &str = "The following is a background su
 
 pub const DEFAULT_MAX_CONCURRENT: usize = 10;
 pub const MAX_MAX_CONCURRENT: usize = 32;
-/// A foreground call's default wait, matching pi-web's 30 minutes.
-pub const DEFAULT_WAIT_MS: u64 = 30 * 60 * 1000;
+/// A foreground call's default wait: two hours.
+pub const DEFAULT_WAIT_MS: u64 = 120 * 60 * 1000;
 /// How long `stop_subagent` waits for a stopped run to settle, worktree cleanup
 /// included.
 pub const SUBAGENT_STOP_WAIT_MS: u64 = 60 * 1000;

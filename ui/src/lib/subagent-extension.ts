@@ -19,13 +19,13 @@ const HOST_SUBAGENT_EXTENSION_PATH = `<inline:${HOST_SUBAGENT_EXTENSION_NAME}>`;
 const SUBAGENT_TOOL_NAMES = new Set<string>(SUBAGENT_CONTROL_TOOL_NAMES);
 const LEGACY_SUBAGENT_PACKAGE_NAME = "pi-subagents";
 const TERMINAL_SUBAGENT_STATUSES = new Set<SubagentRunInfo["status"]>(["completed", "failed", "aborted", "interrupted"]);
-export const SUBAGENT_WAIT_TIMEOUT_MS = 30 * 60_000;
+export const SUBAGENT_WAIT_TIMEOUT_MS = 120 * 60_000;
 // Node timers overflow above a signed 32-bit millisecond delay.
 const MAX_SUBAGENT_WAIT_SECONDS = Math.floor(2_147_483_647 / 1000);
 const waitTimeoutParameter = () => Type.Optional(Type.Integer({
   minimum: 1,
   maximum: MAX_SUBAGENT_WAIT_SECONDS,
-  description: "Seconds to wait for completion. Default: 1800 (30 minutes). Use a longer budget for long tasks. Applies only to a foreground Agent or get_subagent_result with wait: true; expiry returns status without cancelling the child.",
+  description: "Seconds to wait for completion. Default: 7200 (2 hours). Use a longer budget for long tasks. Applies only to a foreground Agent or get_subagent_result with wait: true; expiry returns status without cancelling the child.",
 }));
 
 function waitTimeoutMs(seconds?: number): number {
@@ -249,7 +249,7 @@ export function createSubagentExtension(
       pi.registerTool(defineTool({
         name: "Agent",
         label: "Agent",
-        description: `Delegate a focused task to a configured subagent. Each subagent runs as a full, inspectable Pi session. Use background mode for independent work and foreground mode when the result is needed immediately. Foreground completion waits default to 30 minutes; set wait_timeout (seconds) for longer tasks. If the wait budget is exhausted, the child keeps running and reports its completion automatically.\n\nAvailable agent types:\n${agentTypeDescription(profiles)}`,
+        description: `Delegate a focused task to a configured subagent. Each subagent runs as a full, inspectable Pi session. Use background mode for independent work and foreground mode when the result is needed immediately. Foreground completion waits default to 2 hours; set wait_timeout (seconds) for longer tasks. If the wait budget is exhausted, the child keeps running and reports its completion automatically.\n\nAvailable agent types:\n${agentTypeDescription(profiles)}`,
         promptSnippet: "Delegate a focused task to an inspectable subagent session",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         promptGuidelines: [
@@ -377,7 +377,7 @@ export function createSubagentExtension(
         exposure: SUBAGENT_TOOL_EXPOSURE,
         parameters: Type.Object({
           agent_id: Type.String({ description: "Subagent session ID." }),
-          wait: Type.Optional(Type.Boolean({ description: "Wait for completion within the wait_timeout budget (default 30 minutes). If still active, return status without cancelling the child." })),
+          wait: Type.Optional(Type.Boolean({ description: "Wait for completion within the wait_timeout budget (default 2 hours). If still active, return status without cancelling the child." })),
           wait_timeout: waitTimeoutParameter(),
         }),
         async execute(_toolCallId, params, signal) {

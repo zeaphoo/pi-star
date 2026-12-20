@@ -1500,11 +1500,18 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
   // A wait that ran out on an active child is a finished call, not a running
   // one. Without this, several waits on the same child all read as "Running"
   // and look like several sub-agents.
+  const inputWaitsForChild = block.toolName === "get_subagent_result"
+    ? (block.input as { wait?: unknown } | undefined)?.wait === true
+    : (block.input as { run_in_background?: unknown } | undefined)?.run_in_background !== true;
   const waitRequested = subagentTool && (
     block.toolName === "get_subagent_result"
-      ? (block.input as { wait?: unknown } | undefined)?.wait === true
+      ? inputWaitsForChild
       : subagent !== null && subagent.runInBackground !== true
   );
+  // Both a foreground `Agent` call and a waiting `get_subagent_result` are the
+  // same user-facing action: waiting for the child to complete. Labelling them
+  // alike also keeps a timeout from reading as a startup failure.
+  const subagentWaitLabel = subagentTool && inputWaitsForChild ? t("chat.subagentWaitingTool") : null;
   const waitTimedOut = Boolean(
     subagent
     && !running
@@ -1558,8 +1565,10 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
               ? "color-mix(in srgb, var(--warning) 6%, transparent)"
               : "rgba(34,197,94,0.04)",
         // A subagent card is marked down its edge in the run's own colour, so it
-        // reads as a child run at a glance instead of as one more tool call.
-        ...(childStatus ? { boxShadow: `inset 3px 0 0 ${statusColor(childStatus)}` } : {}),
+        // reads as a child run at a glance instead of as one more tool call. A
+        // wait that timed out keeps the warning tone even after the child later
+        // completes, matching its timeout border and pill.
+        ...(childStatus ? { boxShadow: `inset 3px 0 0 ${waitTimedOut ? "var(--warning)" : statusColor(childStatus)}` } : {}),
       }}
     >
       {/* ── Tool call header ── */}
@@ -1587,10 +1596,12 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
             </span>
           )}
           <span
-            title={mcpLabel ? block.toolName : undefined}
+            title={mcpLabel || subagentWaitLabel ? block.toolName : undefined}
             style={{ color: cardIsError ? "var(--danger)" : pending ? "var(--text-muted)" : waitTimedOut ? "var(--warning)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
           >
-            {mcpLabel ? (
+            {subagentWaitLabel ? (
+              subagentWaitLabel
+            ) : mcpLabel ? (
               <>
                 <span style={{ fontWeight: 500, opacity: 0.75 }}>{mcpLabel.server}/</span>
                 {mcpLabel.tool}

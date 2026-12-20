@@ -32,6 +32,16 @@
 
 ### Changed
 
+- **Sub-agent waits read the same and wait longer** — a foreground `Agent` call and a waiting
+  `get_subagent_result` card now share one title, “Waiting for sub-agent to complete”, with the raw
+  tool name in the tooltip, so a timeout cannot read as a failed launch; the default wait budget is
+  now two hours instead of 30 minutes.
+- **Long-running turns fold without losing the live step** — process details now offer a peek state
+  that caps the newest steps to a bounded height, with a clearly styled pill control in the header and a centred pill footer
+  attached to the steps, while the summary line leads with the step currently running even when the
+  turn is fully collapsed. The header chevron keeps its two-state collapse/expand toggle and
+  reopening returns to the last open form, so completed turns still open as one line and a long run
+  can be folded down without losing sight of what it is doing.
 - **Selected session row stands out** — the selected session row carries a soft accent wash and a
   full-height left accent edge that follows its rounded corners, replacing the short detached
   mark that was easy to miss.
@@ -51,6 +61,12 @@
 
 ### Fixed
 
+- **Scroll-to-bottom button stays in the chat view** — switching to the terminal, Git, Code or
+  other views no longer leaves the floating down-arrow button hovering over the active view; it
+  only appears while the chat view is active.
+- **Timed-out sub-agent waits keep one state** — a wait that ran out its budget now keeps its
+  warning edge along with its timeout border and pill after the child completes, instead of
+  showing a green edge beside “Wait timed out”.
 - **Composer aligns with the transcript again** — the input box and the new-session hero no longer
   reserve extra right-side space for the old floating history rail, so both sides of the chat
   column line up.
@@ -145,6 +161,13 @@
 
 **变更**
 
+- **子代理等待文案统一且等待更久**：前台 `Agent` 与等待中的 `get_subagent_result` 卡片统一显示
+  “等待子代理完成”，原始工具名保留在悬停提示里，超时不再像启动失败；默认等待上限从 30 分钟
+  提高到 2 小时。
+- **长回合收起后仍能看到当前步骤**：处理详情新增“只看最近进度”的高度受限视图，只展示最新的若干
+  进度，并在标题栏和步骤区域底部提供统一的胶囊形切换控件；摘要行在运行中会优先显示当前正在执行的
+  步骤，完全收起也能看到进度。标题栏箭头仍是折叠／展开二态开关，再次展开会回到上次的展开形态
+  （只看最近收起的回合重新展开仍是只看最近），已完成回合依旧默认一行展示。
 - **选中的会话行更醒目**：选中的会话行带有柔和的强调色底色和沿圆角左边缘贯穿整行的强调边，
   替代了此前容易忽略的短小标记。
 - **轮次目录改为按需展开**：聊天历史轨不再在鼠标掠过时弹出宽面板。目录改由轨道顶部的按钮
@@ -159,6 +182,10 @@
 
 **修复**
 
+- **回到底部按钮只在对话视图显示**：切换到终端、Git、代码等其他视图后，悬浮的向下箭头不再
+  残留在当前视图上，只有对话视图处于活动状态时才会出现。
+- **等待超时的 subagent 卡片状态一致**：等待超时后即使子会话后来完成，卡片左侧边条也保持警告色，
+  与超时边框和“等待超时”标签一致，不再出现绿色边条配超时状态。
 - **输入框重新与聊天内容对齐**：输入框和新建会话首屏不再为旧的历史轨浮层预留右侧额外空隙，
   聊天栏左右两侧恢复对称对齐。
 - **macOS 与 WebKit 下文件、图片可以拖入输入框**：从 Finder 或 WebKit 窗口拖入文件或文件夹

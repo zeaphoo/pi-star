@@ -1960,7 +1960,7 @@ impl AgentToolRs {
                         },
                         "wait_timeout": {
                             "type": "number",
-                            "description": "Seconds to wait for a foreground subagent. Default: 1800."
+                            "description": "Seconds to wait for a foreground subagent. Default: 7200."
                         },
                         "model": {
                             "type": "string",
@@ -2114,7 +2114,7 @@ impl GetSubagentResultTool {
                         },
                         "wait_timeout": {
                             "type": "number",
-                            "description": "Seconds to wait. Default: 1800."
+                            "description": "Seconds to wait. Default: 7200."
                         }
                     },
                     "required": ["agent_id"]

@@ -51,13 +51,24 @@ history pages above it, the notices under a turn, and the composer that sends.
   and entry ids in one action; settling a run clears its phase and early tool
   copies together. Streaming chunks remain in `streaming-message.ts` so a token
   update does not re-render the whole chat.
-- Process details stay mounted while a live turn finishes: the turn rendered
-  flat as a live tail mounts its fold group expanded once it settles, instead of
-  collapsing the steps the reader just watched when the answer arrives. Completed
-  turns loaded later still start folded, and only an explicit toggle is remembered
-  (`lib/process-fold.ts`). Toggling a fold adjusts `scrollTop` so the visible final
-  answer stays put when it is in view, otherwise the header does; expanding keeps
-  the header fixed (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`).
+- Process details have three fold states: `collapsed` (one summary line),
+  `expanded` (every step) and `peek` (the newest steps under a height budget).
+  The header chevron is a two-state disclosure (collapsed against the open
+  family) and reopening returns to the last open form, so collapsing from peek
+  and reopening stays in peek. Its summary line carries the step currently
+  running while the turn is live, first and in the accent colour with a spinner,
+  so a collapsed run still says what is happening. The peek control sits as a
+  styled pill in the header and a centred pill footer under the steps and toggles `peek`
+  (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; peek is an
+  inner scroll pinned to its tail, so clipped steps stay reachable and focusable
+  rather than hidden from the keyboard. The live turn's process steps render in the same fold group the
+  settled turn uses, expanded by default, and the group stays mounted when the
+  answer lands instead of collapsing the steps the reader just watched. Completed
+  turns loaded later still start collapsed, and only an explicit choice is
+  remembered (`lib/process-fold.ts`, keyed by the turn's message key). Toggling
+  a fold adjusts `scrollTop` so the visible final answer stays put when it is in
+  view, otherwise the header does; expanding and switching to/from peek keep the
+  header fixed (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`).
 - The chat renders the last `visibleCount` rows and pages older ones in with a
   sentinel above them (`lib/chat-lazy-load.ts`, `ChatWindow.tsx`). The cursor is
   held until another one renders, so a page is never requested twice; a failed or
@@ -83,7 +94,10 @@ history pages above it, the notices under a turn, and the composer that sends.
   a background `Agent` card moves from Running to Completed when the child does.
   Its label is the run's description, and it has a named "View session" button
   (the completion report's own button is named the same); both open the
-  transcript in `SubagentDialog`. A foreground `Agent` call has no result (and
+  transcript in `SubagentDialog`. A foreground `Agent` call and a waiting
+  `get_subagent_result` share one card title ("Waiting for sub-agent to
+  complete", raw tool name in the title tooltip), so a timed-out wait cannot
+  read as a failed launch. The default wait budget is two hours. A foreground `Agent` call has no result (and
   so no `details.sessionId`) until the child finishes: while it runs,
   `subagentChildren` from the family catalog lets the card link to the active
   child by its description/profile (or a `resume` / `get_subagent_result` id),
@@ -146,9 +160,9 @@ is checked by `lib/stream-outlets.test.mjs`; the
   restores the text, and a new-session remount cannot lose a prompt while the run
   is still starting.
 - A turn's process fold is remembered the same way (`lib/process-fold.ts`), keyed
-  by the turn's message key and its phase: a fold the reader closed stays closed
-  after the switch, and a turn that gains its answer still takes that phase's
-  default rather than the fold before it.
+  by the turn's message key: a choice the reader made stays (`collapsed`,
+  `peek` or `expanded`) after the switch, and a turn that gains its answer keeps
+  its mounted fold instead of returning to the default.
 - `ChatWindow` keeps a phase label (`chat-phase-label.ts`) and a retry banner
   (`retry-banner`, `send-recovery`) for a run that failed or was cut.
 

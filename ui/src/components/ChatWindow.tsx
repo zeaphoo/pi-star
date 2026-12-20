@@ -13,7 +13,7 @@ import { collectSessionArtifacts, type SessionArtifact } from "@/lib/session-art
 import type { CheckpointDiffSource } from "@/lib/git-types";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
-import { recallProcessFold, rememberProcessFold } from "@/lib/process-fold";
+import { recallProcessFold, recallProcessFoldOpenForm, rememberProcessFold, type ProcessFoldOpenForm, type ProcessFoldState } from "@/lib/process-fold";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { isHiddenRelation } from "@/lib/session-family";
 import {
@@ -27,6 +27,7 @@ import {
   type DroppedItem,
 } from "@/lib/file-upload-client";
 import { MessageView } from "./MessageView";
+import { SpinnerIcon } from "./SidebarIcons";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle, type SessionChoice } from "./ChatInput";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
@@ -274,19 +275,51 @@ function getUserInputText(message: AgentMessage): string | null {
   return text.length > 0 ? text : null;
 }
 
-function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, hasFinalAnswer = false, scrollContainerRef, children, t }: { turnKey: string; messageCount: number; toolCallCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; hasFinalAnswer?: boolean; scrollContainerRef: RefObject<HTMLDivElement | null>; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
+/** Height budget of the peek state: the newest steps fill it, older ones scroll above. */
+const PROCESS_PEEK_MAX_HEIGHT = "min(35vh, 280px)";
+
+/** The peek control sits at both ends of the steps, styled as a real button so it is easy to find. */
+const PROCESS_FOLD_CHIP_STYLE = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 5,
+  flexShrink: 0,
+  minHeight: 26,
+  padding: "2px 12px",
+  border: "1px solid var(--border)",
+  borderRadius: 999,
+  background: "var(--bg-panel)",
+  color: "var(--text)",
+  cursor: "pointer",
+  fontSize: 12,
+  fontWeight: 500,
+  whiteSpace: "nowrap",
+} as const;
+
+function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, hasFinalAnswer = false, liveStep, scrollContainerRef, children, t }: { turnKey: string; messageCount: number; toolCallCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; hasFinalAnswer?: boolean; liveStep?: string; scrollContainerRef: RefObject<HTMLDivElement | null>; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
   // The reader's choice survives the session switch that remounts the chat. A
   // live turn keeps its mount when its answer lands, so its default expansion
   // is not re-applied at the moment the answer appears.
-  const [expanded, setExpanded] = useState(() => recallProcessFold(turnKey) ?? defaultExpanded);
+  const [fold, setFold] = useState<ProcessFoldState>(() => recallProcessFold(turnKey) ?? (defaultExpanded ? "expanded" : "collapsed"));
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const pendingAnchorRef = useRef<{ element: HTMLElement; top: number } | null>(null);
+  const wasPeekRef = useRef(false);
+  // Reopening a collapsed turn returns to the open form the reader last used
+  // (peek stays peek), instead of always expanding every step.
+  const lastOpenRef = useRef<ProcessFoldOpenForm>(recallProcessFoldOpenForm(turnKey));
+  const visible = fold !== "collapsed" || reveal;
   useLayoutEffect(() => {
-    if (reveal) setExpanded(true);
+    if (reveal) {
+      lastOpenRef.current = "expanded";
+      setFold("expanded");
+    }
   }, [reveal]);
   // Toggling a disclosure must not move the reader's page: collapse keeps the
   // visible final answer fixed when it is in view, else the header; expansion
-  // keeps the header fixed while the steps open below it.
+  // (and switching to/from peek) keeps the header fixed while the steps change
+  // height below it.
   useLayoutEffect(() => {
     const anchor = pendingAnchorRef.current;
     pendingAnchorRef.current = null;
@@ -298,15 +331,30 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
     if (Math.abs(nextScrollTop - container.scrollTop) > 0.5) {
       container.scrollTop = nextScrollTop;
     }
-  }, [expanded, scrollContainerRef]);
-  const toggleExpanded = () => {
-    const next = !expanded;
+  }, [fold, scrollContainerRef]);
+  // While peeking, keep the newest steps in view: on entering the state (the
+  // body starts at the top of its overflow) and as new steps arrive while the
+  // reader is still at the tail. Scrolling up inside the peek pauses the pin.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (fold !== "peek" || !body) {
+      wasPeekRef.current = false;
+      return;
+    }
+    const entering = !wasPeekRef.current;
+    wasPeekRef.current = true;
+    if (entering || body.scrollHeight - body.scrollTop - body.clientHeight <= 8) {
+      body.scrollTop = body.scrollHeight;
+    }
+  });
+  const applyFold = (next: ProcessFoldState) => {
     const root = rootRef.current;
     const container = scrollContainerRef.current;
+    const nextVisible = next !== "collapsed" || reveal;
     if (root && container) {
       let anchorElement: HTMLElement = root;
       let anchorTop = root.getBoundingClientRect().top;
-      if (expanded && hasFinalAnswer) {
+      if (visible && !nextVisible && hasFinalAnswer) {
         const answer = root.parentElement?.nextElementSibling;
         if (answer instanceof HTMLElement) {
           const rect = answer.getBoundingClientRect();
@@ -319,51 +367,122 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
       }
       pendingAnchorRef.current = { element: anchorElement, top: anchorTop };
     }
+    if (next !== "collapsed") lastOpenRef.current = next;
     rememberProcessFold(turnKey, next);
-    setExpanded(next);
+    setFold(next);
   };
+  // The header chevron stays a two-state disclosure: collapsed against the open
+  // family. Reopening returns to the open form the reader was in; peek is the
+  // secondary control inside the open state.
+  const toggleExpanded = () => applyFold(fold === "collapsed" ? lastOpenRef.current : "collapsed");
+  const togglePeek = () => applyFold(fold === "peek" ? "expanded" : "peek");
   // The chevron already says this folds; the words stay in the accessible name.
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
   if (durationMs !== undefined) parts.push(t("chat.turnDuration", { time: formatTurnDuration(durationMs) }));
   // Folded, the cache misses inside are added up here (#1265); open, each shows under its step.
-  const cacheMissText = cacheMisses && !(expanded || reveal) ? cacheMissSummaryText(t, cacheMisses) : undefined;
+  const cacheMissText = cacheMisses && !visible ? cacheMissSummaryText(t, cacheMisses) : undefined;
+  const peekLabel = fold === "peek" ? t("chat.processShowAll") : t("chat.processPeek");
+  // The icon shows what the click does: peek folds the older steps up, and
+  // "show all" opens them back down.
+  const peekIcon = fold === "peek"
+    ? (
+      <>
+        <polyline points="7 7 12 12 17 7" />
+        <polyline points="7 13 12 18 17 13" />
+      </>
+    )
+    : (
+      <>
+        <polyline points="7 11 12 6 17 11" />
+        <polyline points="7 17 12 12 17 17" />
+      </>
+    );
 
   return (
-    <div ref={rootRef} style={{ marginBottom: 14 }}>
-      <button
-        type="button"
-        aria-expanded={expanded || reveal}
-        aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
-        onClick={toggleExpanded}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          width: "auto",
-          maxWidth: "100%",
-          minHeight: 24,
-          padding: "2px 0",
-          border: "none",
-          background: "transparent",
-          color: "var(--text-muted)",
-          cursor: "pointer",
-          fontSize: 12,
-          textAlign: "left",
-        }}
-        title={expanded ? t("chat.collapseProcess") : t("chat.expandProcess")}
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
-          <polyline points="4 2.5 7.5 6 4 9.5" />
-        </svg>
-        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {parts.join(" · ")}
-          {cacheMissText && <span style={{ color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{` · ${cacheMissText}`}</span>}
-        </span>
-      </button>
-      {(expanded || reveal) && (
+    <div ref={rootRef} data-fold-state={fold} style={{ marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
+        <button
+          type="button"
+          aria-expanded={visible}
+          aria-label={[t("chat.processDetails"), ...(liveStep ? [liveStep] : []), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
+          onClick={toggleExpanded}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flex: "0 1 auto",
+            minWidth: 0,
+            maxWidth: "100%",
+            minHeight: 24,
+            padding: "2px 0",
+            border: "none",
+            background: "transparent",
+            color: "var(--text-muted)",
+            cursor: "pointer",
+            fontSize: 12,
+            textAlign: "left",
+          }}
+          title={visible ? t("chat.collapseProcess") : t("chat.expandProcess")}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: visible ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
+            <polyline points="4 2.5 7.5 6 4 9.5" />
+          </svg>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" }}>
+            {liveStep && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, color: "var(--accent)", fontWeight: 600 }}>
+                <SpinnerIcon size={12} />
+                {liveStep}
+              </span>
+            )}
+            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-muted)" }}>
+              {liveStep ? ` · ${parts.join(" · ")}` : parts.join(" · ")}
+            </span>
+            {cacheMissText && <span style={{ flexShrink: 0, color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{` · ${cacheMissText}`}</span>}
+          </span>
+        </button>
+        {visible && (
+          <button
+            type="button"
+            onClick={togglePeek}
+            aria-pressed={fold === "peek"}
+            title={peekLabel}
+            style={PROCESS_FOLD_CHIP_STYLE}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {peekIcon}
+            </svg>
+            {peekLabel}
+          </button>
+        )}
+      </div>
+      {visible && (
         <div style={{ marginTop: 8 }}>
-          {children}
+          <div
+            ref={bodyRef}
+            data-fold-state={fold}
+            style={fold === "peek"
+              ? { maxHeight: PROCESS_PEEK_MAX_HEIGHT, overflowY: "auto", overflowX: "hidden", scrollbarWidth: "thin" }
+              : undefined}
+          >
+            {children}
+          </div>
+          {/* A centred pill footer keeps the peek control attached to the
+              steps without turning into a heavy extra bar. */}
+          <div style={{ display: "flex", justifyContent: "center", marginTop: 6 }}>
+            <button
+              type="button"
+              onClick={togglePeek}
+              aria-pressed={fold === "peek"}
+              title={peekLabel}
+              style={PROCESS_FOLD_CHIP_STYLE}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {peekIcon}
+              </svg>
+              {peekLabel}
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -1323,8 +1442,63 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                       liveKeys.delete(oldest);
                     }
                   }
-                  for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
-                    rendered.push(renderMessage(renderIdx, { liveToolCalls: agentRunning }));
+                  // The live turn's process steps stay in the same fold group the
+                  // settled turn uses, expanded by default, so the reader can fold
+                  // or peek the run while it is still going. The header carries the
+                  // step currently running, so even a fully folded run still says
+                  // what is happening.
+                  if (hasAnchor) rendered.push(renderMessage(userIdx));
+                  const liveProcessViews: ReactNode[] = [];
+                  let liveMessageCount = 0;
+                  let liveToolCount = 0;
+                  let liveProcessRefIdx: number | undefined;
+                  const processStart = hasAnchor ? userIdx + 1 : 0;
+                  for (let renderIdx = processStart; renderIdx < endIdx; renderIdx++) {
+                    const processMessage = messages[renderIdx];
+                    if (processMessage.role === "custom") {
+                      if (isHiddenCustomMessage(processMessage)) continue;
+                      liveMessageCount += 1;
+                      liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning }));
+                      continue;
+                    }
+                    if (processMessage.role !== "assistant") continue;
+                    const blocks = getDisplayableAssistantBlocks(processMessage as AssistantMessage);
+                    if (blocks.length === 0) {
+                      const notices = getTranscriptNotices(processMessage);
+                      if (notices.length > 0) liveProcessViews.push(<TranscriptNoticeLines key={`process-notices-${messageKeys[renderIdx]}`} notices={notices} />);
+                      continue;
+                    }
+                    liveProcessRefIdx ??= visibleRefIndexByMessage.get(renderIdx);
+                    liveToolCount += countToolCallBlocks(blocks);
+                    liveMessageCount += 1;
+                    liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning }));
+                  }
+                  // Same keys as the settled group's children, so nothing remounts
+                  // when the answer lands and the turn leaves the live tail.
+                  if (liveMessageCount === 0) {
+                    rendered.push(...liveProcessViews);
+                  } else if (liveProcessViews.length > 0) {
+                    const groupKey = messageKeys[groupStartIdx];
+                    const liveStep = agentRunning ? (phaseLabel(agentPhase, t, false) ?? undefined) : undefined;
+                    rendered.push(
+                      <div
+                        key={`process-group-${groupKey}`}
+                        ref={liveProcessRefIdx === undefined ? undefined : (el) => { messageRefs.current[liveProcessRefIdx] = el; }}
+                      >
+                        <ProcessDetailsGroup
+                          turnKey={groupKey}
+                          messageCount={liveMessageCount}
+                          toolCallCount={liveToolCount}
+                          liveStep={liveStep}
+                          defaultExpanded
+                          hasFinalAnswer={false}
+                          scrollContainerRef={scrollContainerRef}
+                          t={t}
+                        >
+                          {liveProcessViews}
+                        </ProcessDetailsGroup>
+                      </div>,
+                    );
                   }
                   idx = endIdx;
                   continue;
@@ -1512,7 +1686,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           >
             <button
               type="button"
-              className={`chat-scroll-to-bottom${showScrollToBottom && !pendingScrollRestore ? " is-visible" : ""}`}
+              className={`chat-scroll-to-bottom${active && showScrollToBottom && !pendingScrollRestore ? " is-visible" : ""}`}
               title={t("chat.scrollToLatest")}
               aria-label={t("chat.scrollToLatest")}
               onClick={() => scrollToLatest()}
