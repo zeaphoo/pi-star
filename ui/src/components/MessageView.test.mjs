@@ -521,6 +521,7 @@ test("a tool call waiting on a sub-agent says so while it runs", () => {
   };
   const runningAgent = renderMessage({ role: "assistant", provider: "anthropic", model: "claude-test", content: [agentBlock] }, {
     liveToolCalls: true,
+    runningToolCallIds: new Set([agentBlock.toolCallId]),
     toolResults: new Map([[agentBlock.toolCallId, {
       role: "toolResult",
       toolCallId: agentBlock.toolCallId,
@@ -594,10 +595,84 @@ test("a sub-agent card follows the child's live state, not the state it was call
   // The call's own description names the run, not its subagent_type.
   assert.ok(textOf(live).includes("Probe skia-rs buildability"));
 
-  // No live row (an old transcript): the start it recorded stays running.
+  // No live row (an old transcript): the returned call is done, and the pill
+  // names the child as the thing still running.
   const stale = renderMessage(message, { toolResults });
-  assert.ok(textOf(stale).includes("Running"));
-  assert.match(stale, /border:1px solid var\(--border\)/);
+  assert.ok(textOf(stale).includes("Sub-agent: Running"));
+  assert.match(stale, /data-tool-state="done"/);
+});
+
+test("a returned wait that timed out is marked as timed out, not as a running call", () => {
+  const timeoutResult = (toolCallId, toolName) => ({
+    role: "toolResult",
+    toolCallId,
+    toolName,
+    content: [{ type: "text", text: "Subagent child-bg is running." }],
+    durationMs: 1_800_000,
+    details: {
+      kind: "pi-star-subagent",
+      sessionId: "child-bg",
+      profile: "general-purpose",
+      description: "Implement P2-G02 GM geometry batch",
+      status: "running",
+      runInBackground: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  });
+
+  // The foreground Agent hit its 30-minute wait budget and returned while the
+  // child kept running: the card is a finished wait, not a running call.
+  const agentBlock = {
+    type: "toolCall",
+    toolCallId: "call-timeout-agent",
+    toolName: "Agent",
+    input: { subagent_type: "general-purpose", description: "Implement P2-G02 GM geometry batch", prompt: "..." },
+  };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [agentBlock] };
+  const timeout = renderMessage(message, {
+    toolResults: new Map([[agentBlock.toolCallId, timeoutResult(agentBlock.toolCallId, "Agent")]]),
+    onOpenSubagent() {},
+  });
+  assert.match(timeout, /data-tool-state="timeout"/);
+  assert.ok(textOf(timeout).includes("Wait timed out"));
+  assert.ok(!textOf(timeout).includes("Running"));
+  assert.match(timeout, />30m 0s</);
+  assert.match(timeout, /aria-label="View sub-agent transcript"/);
+  assert.doesNotMatch(timeout, /sidebar-spin/);
+
+  // A get_subagent_result with wait:true hit the same budget.
+  const waitBlock = {
+    type: "toolCall",
+    toolCallId: "call-timeout-wait",
+    toolName: "get_subagent_result",
+    input: { agent_id: "child-bg", wait: true },
+  };
+  const waitMessage = { role: "assistant", provider: "anthropic", model: "claude-test", content: [waitBlock] };
+  const waited = renderMessage(waitMessage, {
+    toolResults: new Map([[waitBlock.toolCallId, timeoutResult(waitBlock.toolCallId, "get_subagent_result")]]),
+  });
+  assert.match(waited, /data-tool-state="timeout"/);
+  assert.ok(textOf(waited).includes("Wait timed out"));
+  assert.ok(!textOf(waited).includes("Running"));
+
+  // The same call without wait is an immediate status poll: returned, child still running.
+  const pollBlock = { ...waitBlock, toolCallId: "call-poll", input: { agent_id: "child-bg" } };
+  const poll = renderMessage({ ...waitMessage, content: [pollBlock] }, {
+    toolResults: new Map([[pollBlock.toolCallId, timeoutResult(pollBlock.toolCallId, "get_subagent_result")]]),
+  });
+  assert.match(poll, /data-tool-state="done"/);
+  assert.ok(textOf(poll).includes("Sub-agent: Running"));
+  assert.ok(!textOf(poll).includes("Wait timed out"));
+
+  // Once the child has completed, the timed-out call still says its wait timed out.
+  const afterDone = renderMessage(message, {
+    toolResults: new Map([[agentBlock.toolCallId, timeoutResult(agentBlock.toolCallId, "Agent")]]),
+    subagentStatuses: { "child-bg": "completed" },
+    onOpenSubagent() {},
+  });
+  assert.match(afterDone, /data-tool-state="timeout"/);
+  assert.ok(textOf(afterDone).includes("Wait timed out"));
+  assert.ok(!textOf(afterDone).includes("Completed"));
 });
 
 test("a tool card shows the run time pi recorded, else the timestamps' difference, never a tiny one", () => {

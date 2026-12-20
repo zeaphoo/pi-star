@@ -930,6 +930,8 @@ export const koLocale = {
     "chat.runningToolsMore": "{names} 외 {count}개 실행 중...",
     "chat.waitingModel": "모델 응답 대기 중...",
     "chat.waitingSubagent": "서브 에이전트를 기다리는 중…",
+    "chat.subagentStatus": "서브 에이전트: {status}",
+    "chat.subagentWaitTimedOut": "대기 시간 초과",
     "chat.runningCommand": "명령 실행 중...",
     "chat.thinking": "생각 중...",
     "chat.processDetails": "작업 과정",

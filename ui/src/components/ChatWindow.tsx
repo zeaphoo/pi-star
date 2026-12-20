@@ -914,6 +914,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     }
     return map;
   }, [activeToolResults, messages]);
+  // The calls the session phase says are still executing. A live tool update
+  // can attach an early result to a running call, so the card cannot rely on
+  // "no result" alone to know whether the call itself is still under way.
+  // Keyed by ids, not the phase object: progress updates must not re-render
+  // every memoized message in the transcript.
+  const runningToolCallKey = agentPhase?.kind === "running_tools"
+    ? agentPhase.tools.map((tool) => tool.id).join("\u0000")
+    : "";
+  const runningToolCallIds = useMemo<ReadonlySet<string> | undefined>(() => (
+    runningToolCallKey === "" ? undefined : new Set(runningToolCallKey.split("\u0000"))
+  ), [runningToolCallKey]);
   // Same idea for the copies a grouped turn passes MessageView (see getFinalAnswerViews).
   const finalAnswerViewCache = useMemo(() => new WeakMap<AssistantMessage, FinalAnswerViews>(), []);
   const inputHistory = useMemo(() => {
@@ -1235,6 +1246,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     onOpenSubagent={onOpenSubagent}
                     subagentStatuses={subagentStatuses}
                     subagentChildren={subagentChildren}
+                    runningToolCallIds={runningToolCallIds}
                     entryId={entryIds[idx]}
                     forkEntryId={forkEntryId}
                     searchBlock={entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined}
@@ -1438,7 +1450,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               );
             })()}
             {isStreaming && hasStreamingContent && (
-              <StreamingReply store={streamingStore} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} />
+              <StreamingReply store={streamingStore} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} />
             )}
 
             {(agentRunning || isCompacting) && !hasStreamingContent && (agentPhase || isCompacting) && (
@@ -1581,7 +1593,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 }
 
 // The reply being streamed: the one part of the chat a chunk re-renders.
-const StreamingReply = memo(function StreamingReply({ store, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses, subagentChildren }: {
+const StreamingReply = memo(function StreamingReply({ store, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses, subagentChildren, runningToolCallIds }: {
   store: StreamingStore;
   toolResults: Map<string, ToolResultMessage>;
   modelNames: Record<string, string>;
@@ -1592,10 +1604,11 @@ const StreamingReply = memo(function StreamingReply({ store, toolResults, modelN
   onOpenSubagent?: (sessionId: string, label: string) => void;
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
   subagentChildren?: readonly SubagentChildSummary[];
+  runningToolCallIds?: ReadonlySet<string>;
 }) {
   const message = useStreamingSelector(store, selectStreamingMessage);
   if (!message) return null;
-  return <MessageView message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} />;
+  return <MessageView message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} />;
 });
 
 // A one-line notice is exactly as tall as its entrance animation pins it, and

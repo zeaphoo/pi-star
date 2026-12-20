@@ -930,6 +930,8 @@ export const zhTWLocale = {
     "chat.runningToolsMore": "正在執行 {names}（另有 {count} 個）...",
     "chat.waitingModel": "正在等待模型...",
     "chat.waitingSubagent": "正在等待子代理…",
+    "chat.subagentStatus": "子代理：{status}",
+    "chat.subagentWaitTimedOut": "等待逾時",
     "chat.runningCommand": "正在執行命令...",
     "chat.thinking": "正在思考...",
     "chat.processDetails": "處理詳細資料",

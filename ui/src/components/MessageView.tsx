@@ -37,6 +37,7 @@ export interface TurnCheckpointView extends CheckpointDiffSource {
 import { skillExpansionContent, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { matchRunningSubagent } from "@/lib/subagent-link";
+import { isActiveSubagentStatus } from "@/lib/session-family";
 import { isSubagentDetailsKind, parseSubagentNotification } from "@/lib/subagent-report";
 import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
 import { StatusIcon, statusColor } from "./AgentSessionPanel";
@@ -234,6 +235,8 @@ interface Props {
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
   /** The family's children, so a running tool call can link to its child before the result arrives. */
   subagentChildren?: readonly SubagentChildSummary[];
+  /** Calls still executing in the live phase, so one with an early result stays pending. */
+  runningToolCallIds?: ReadonlySet<string>;
   entryId?: string;
   /** The entry to fork before, when the live prompt has no file entry id yet. */
   forkEntryId?: string;
@@ -332,12 +335,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, liveToolCalls, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, subagentChildren, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, liveToolCalls, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, subagentChildren, runningToolCallIds, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} liveToolCalls={liveToolCalls} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} liveToolCalls={liveToolCalls} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -372,6 +375,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, liv
     && prev.onOpenSubagent === next.onOpenSubagent
     && prev.subagentStatuses === next.subagentStatuses
     && prev.subagentChildren === next.subagentChildren
+    && prev.runningToolCallIds === next.runningToolCallIds
     && prev.entryId === next.entryId
     && prev.forkEntryId === next.forkEntryId
     && prev.searchBlock === next.searchBlock
@@ -783,6 +787,7 @@ function AssistantMessageView({
   onOpenSubagent,
   subagentStatuses,
   subagentChildren,
+  runningToolCallIds,
   showTimestamp,
   prevTimestamp,
   sessionId,
@@ -811,6 +816,7 @@ function AssistantMessageView({
   onOpenSubagent?: (sessionId: string, label: string) => void;
   subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>;
   subagentChildren?: readonly SubagentChildSummary[];
+  runningToolCallIds?: ReadonlySet<string>;
   showTimestamp?: boolean;
   prevTimestamp?: number;
   sessionId?: string;
@@ -1020,7 +1026,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} liveToolCalls={liveToolCalls} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} liveToolCalls={liveToolCalls} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -1178,7 +1184,7 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, isStreaming, liveToolCalls, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, subagentStatuses, subagentChildren, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; liveToolCalls?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; subagentChildren?: readonly SubagentChildSummary[]; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, isStreaming, liveToolCalls, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSubagent, subagentStatuses, subagentChildren, runningToolCallIds, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; liveToolCalls?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; subagentStatuses?: Readonly<Record<string, SubagentSessionStatus>>; subagentChildren?: readonly SubagentChildSummary[]; runningToolCallIds?: ReadonlySet<string>; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
@@ -1194,7 +1200,10 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, liveToolCall
     // backend appends after a crash — was interrupted, never a success.
     const live = Boolean(isStreaming || liveToolCalls);
     const interrupted = result?.piStarInterrupted === true || (!live && !result);
-    return <ToolCallBlock block={tc} result={result} duration={duration} running={live && !result} interrupted={interrupted} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} />;
+    // A live tool update can carry an early result before the call ends, so the
+    // session's running phase is the authority on whether the call is still going.
+    const running = (live && !result) || runningToolCallIds?.has(tc.toolCallId) === true;
+    return <ToolCallBlock block={tc} result={result} duration={duration} running={running} interrupted={interrupted} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} />;
   }
   return null;
 }
@@ -1486,13 +1495,34 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
     : null;
   const childStatus: SubagentSessionStatus | null = linkedStatus
     ?? (subagentTool && running ? "running" : null);
-  const childActive = childStatus === "running" || childStatus === "queued" || childStatus === "starting";
   const childFailed = childStatus === "failed";
   const cardIsError = isError || childFailed || interrupted;
-  // Neutral until the call has its final result, as pi's TUI draws a call in
-  // `toolPendingBg` until then: a running card must not read as a finished one.
-  const pending = !cardIsError && (running || childActive);
-  const divider = cardIsError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
+  // A wait that ran out on an active child is a finished call, not a running
+  // one. Without this, several waits on the same child all read as "Running"
+  // and look like several sub-agents.
+  const waitRequested = subagentTool && (
+    block.toolName === "get_subagent_result"
+      ? (block.input as { wait?: unknown } | undefined)?.wait === true
+      : subagent !== null && subagent.runInBackground !== true
+  );
+  const waitTimedOut = Boolean(
+    subagent
+    && !running
+    && waitRequested
+    && isActiveSubagentStatus(subagent.status)
+    && !cardIsError,
+  );
+  // Neutral until the call itself has its final result, as pi's TUI draws a call
+  // in `toolPendingBg` until then: a running card must not read as a finished
+  // one, and a returned card must not keep reading as pending while its child runs.
+  const pending = !cardIsError && running;
+  const divider = cardIsError
+    ? "1px solid rgba(248,113,113,0.25)"
+    : pending
+      ? "1px solid var(--border)"
+      : waitTimedOut
+        ? "1px solid color-mix(in srgb, var(--warning) 35%, transparent)"
+        : "1px solid rgba(34,197,94,0.2)";
   // `get_subagent_result` is the call that waits for the child; a background
   // `Agent` has already returned while the child runs on. While the call's own
   // arguments still stream, or until the child appears in the catalog, there
@@ -1508,17 +1538,25 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
 
   return (
     <div
-      data-tool-state={cardIsError ? "error" : pending ? "pending" : "done"}
+      data-tool-state={cardIsError ? "error" : pending ? "pending" : waitTimedOut ? "timeout" : "done"}
       style={{
         borderRadius: 7,
         overflow: "hidden",
         fontSize: 12,
         border: cardIsError
           ? "1px solid rgba(248,113,113,0.45)"
-          : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
+          : pending
+            ? "1px solid var(--border)"
+            : waitTimedOut
+              ? "1px solid color-mix(in srgb, var(--warning) 45%, transparent)"
+              : "1px solid rgba(34,197,94,0.25)",
         background: cardIsError
           ? "rgba(248,113,113,0.05)"
-          : pending ? "var(--bg-panel)" : "rgba(34,197,94,0.04)",
+          : pending
+            ? "var(--bg-panel)"
+            : waitTimedOut
+              ? "color-mix(in srgb, var(--warning) 6%, transparent)"
+              : "rgba(34,197,94,0.04)",
         // A subagent card is marked down its edge in the run's own colour, so it
         // reads as a child run at a glance instead of as one more tool call.
         ...(childStatus ? { boxShadow: `inset 3px 0 0 ${statusColor(childStatus)}` } : {}),
@@ -1550,7 +1588,7 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
           )}
           <span
             title={mcpLabel ? block.toolName : undefined}
-            style={{ color: cardIsError ? "var(--danger)" : pending ? "var(--text-muted)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
+            style={{ color: cardIsError ? "var(--danger)" : pending ? "var(--text-muted)" : waitTimedOut ? "var(--warning)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
           >
             {mcpLabel ? (
               <>
@@ -1574,6 +1612,16 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
               <StatusIcon status="running" />
               {t("chat.waitingSubagent")}
             </span>
+          ) : waitTimedOut ? (
+            <span style={{
+              display: "inline-flex", alignItems: "center", flexShrink: 0, whiteSpace: "nowrap",
+              color: "var(--warning)", fontSize: 11, lineHeight: "16px",
+              padding: "1px 7px", borderRadius: 999,
+              background: "color-mix(in srgb, var(--warning) 12%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--warning) 38%, transparent)",
+            }}>
+              {t("chat.subagentWaitTimedOut")}
+            </span>
           ) : childStatus && (
             <span style={{
               display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, whiteSpace: "nowrap",
@@ -1583,7 +1631,9 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
               border: `1px solid color-mix(in srgb, ${statusColor(childStatus)} 38%, transparent)`,
             }}>
               <StatusIcon status={childStatus} />
-              {t(SUBAGENT_STATUS_KEYS[childStatus])}
+              {running || !isActiveSubagentStatus(childStatus)
+                ? t(SUBAGENT_STATUS_KEYS[childStatus])
+                : t("chat.subagentStatus", { status: t(SUBAGENT_STATUS_KEYS[childStatus]) })}
             </span>
           )}
           {codemodeCallCount > 0 && (

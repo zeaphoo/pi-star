@@ -92,6 +92,11 @@
   session from the family catalog, shows that child's running/queued status
   instead of an unclickable "Waiting for sub-agent…" pill, and offers the View
   session button before the tool result arrives.
+- **Timed-out sub-agent waits no longer look like running calls** — a returned
+  `Agent` or `get_subagent_result` wait that ran out its budget shows a warning
+  "Wait timed out" pill and settled card, while a returned card whose child is
+  still active labels its status as the child's; only the call actually
+  executing shows as running.
 - **Running sub-agent transcripts refresh on their own again** — the transcript
   and trace dialog now keeps polling while the sub-agent is active either in the
   server's running set or in the session's persisted `starting` / `queued` /
@@ -182,6 +187,10 @@
 - **运行中的 Agent 卡片可以直接打开子 Agent 对话**：前台 `Agent` 调用仍在等待时，
   卡片会从会话家族的实时目录匹配到正在运行的子会话，显示该子会话的正在启动/排队/运行状态，
   并在工具结果返回前就提供“查看会话”按钮，不再只能显示无法点击的“正在等待子代理…”。
+- **等待超时的子 Agent 调用不再看起来像仍在运行**：已返回的 `Agent` 或
+  `get_subagent_result` 等待调用若耗尽等待预算，卡片会显示警示色的“等待超时”标签并恢复为
+  已结束状态；已返回但子会话仍在运行时会注明这是子代理的状态，只有真正执行中的调用才显示
+  “运行中”。
 - **运行中的子 Agent 对话会自动刷新**：对话与 Trace 对话框在子 Agent 处于服务端运行集合
   中，或会话自身记录为正在启动、排队中、运行中时都会持续轮询内容，并同步刷新标题栏状态，
   标准 PI 引擎的子 Agent 不再需要手动点击刷新。

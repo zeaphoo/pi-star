@@ -930,6 +930,8 @@ export const ruLocale = {
     "chat.runningToolsMore": "Выполняются {names} (+{count})…",
     "chat.waitingModel": "Ожидание модели…",
     "chat.waitingSubagent": "Ожидание субагента…",
+    "chat.subagentStatus": "Субагент: {status}",
+    "chat.subagentWaitTimedOut": "Время ожидания истекло",
     "chat.runningCommand": "Выполнение команды…",
     "chat.thinking": "Размышляет…",
     "chat.processDetails": "Сведения о процессе",

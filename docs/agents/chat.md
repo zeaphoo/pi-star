@@ -73,7 +73,7 @@ history pages above it, the notices under a turn, and the composer that sends.
   open until its close button or Esc; it keeps the active turn in view.
 - The scroll position is saved per session and restored when it is opened again
   (`lib/chat-scroll-position.ts`). Loading history does not move the reader.
-- A tool call with no result while the message streams is drawn as running: a
+- A tool call still executing while the message streams is drawn as running: a
   spinner, a neutral card (not the finished green) and, for `Agent` and
   `get_subagent_result`, a "Waiting for sub-agent…" label. A card whose result
   names a child also carries that child's state (Running, Completed, Failed) as
@@ -93,6 +93,18 @@ history pages above it, the notices under a turn, and the composer that sends.
   card then reads that child's running state and opens its transcript without
   waiting for the catalog poll, and "Waiting for sub-agent…" stays only for the
   moment before any child is known (where there is no transcript to open yet).
+  The session's running-tool phase (`runningToolCallIds`, ChatWindow →
+  MessageView) says whether the call itself is still executing, because a live
+  update can give a running call an early result before the call ends.
+- A returned call is settled even while the child it names keeps running: its
+  card leaves the pending style, and the pill attributes the live state to the
+  child ("Sub-agent: Running") instead of repeating the call's own "Running".
+  A `wait: true` call or foreground `Agent` whose recorded result is still an
+  active status ran out its wait budget: the card keeps a warning "Wait timed
+  out" pill and timeout tone even after the child later completes, so three
+  repeated waits on one child no longer look like three running sub-agents. A
+  foreground `Agent` result with an active status but `runInBackground: true`
+  is a background launch, not a timeout.
 - A settled tool call with no result — or with a result marked
   `piStarInterrupted` by recovery — is an interrupted call, not a finished one:
   the card renders as an error with an "Interrupted" pill and the assistant
