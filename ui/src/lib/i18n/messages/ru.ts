@@ -2335,7 +2335,7 @@ export const ruLocale = {
     "trace.field.messageDuration": "Ответ занял",
     "trace.field.toolDuration": "Инструмент работал",
     "trace.field.finishedAt": "Окончание",
-    "trace.field.clock": "Отметка времени",
+    "trace.field.clock": "Местное время",
     "trace.status.ok": "готово",
     "trace.status.error": "ошибка",
     "trace.status.running": "выполняется",

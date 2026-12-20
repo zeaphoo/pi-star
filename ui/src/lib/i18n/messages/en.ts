@@ -2335,7 +2335,7 @@ export const enLocale = {
     "trace.field.messageDuration": "Reply took",
     "trace.field.toolDuration": "Tool ran",
     "trace.field.finishedAt": "Finished",
-    "trace.field.clock": "Timestamp",
+    "trace.field.clock": "Local time",
     "trace.status.ok": "done",
     "trace.status.error": "failed",
     "trace.status.running": "running",

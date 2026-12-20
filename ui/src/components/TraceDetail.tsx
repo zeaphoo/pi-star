@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useMemo, useState } from "react";
 import type { TraceEvent, TraceStatus } from "@/lib/trace-events";
-import { formatTraceClock, formatTraceDuration, traceText } from "@/lib/trace-events";
+import { formatTraceClock, formatTraceDuration, formatTraceLocalTimestamp, traceText } from "@/lib/trace-events";
 import type { ToolEntry } from "@/lib/tool-presets";
 import { TRACE_DETAIL_TABS, type TraceDetailTab } from "@/lib/trace-view-state";
 import { useI18n } from "@/hooks/useI18n";
@@ -322,7 +322,7 @@ export const TraceDetail = memo(function TraceDetail({
                   ? formatTraceClock(event.timestamp + event.durationMs)
                   : "—",
               ],
-              [t("trace.field.clock"), event.timestamp !== null ? new Date(event.timestamp).toISOString() : "—"],
+              [t("trace.field.clock"), formatTraceLocalTimestamp(event.timestamp) || "—"],
             ]}
           />
         )}

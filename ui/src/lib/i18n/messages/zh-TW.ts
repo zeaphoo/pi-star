@@ -2335,7 +2335,7 @@ export const zhTWLocale = {
     "trace.field.messageDuration": "回覆耗時",
     "trace.field.toolDuration": "工具耗時",
     "trace.field.finishedAt": "結束時間",
-    "trace.field.clock": "時間戳",
+    "trace.field.clock": "本地時間",
     "trace.status.ok": "已完成",
     "trace.status.error": "失敗",
     "trace.status.running": "執行中",

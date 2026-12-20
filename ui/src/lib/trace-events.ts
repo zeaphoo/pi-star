@@ -263,6 +263,25 @@ export function formatTraceClock(timestamp: number | null): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
 }
 
+/**
+ * `2026-10-31T14:55:26.345+08:00` — the exact instant written in local time with
+ * its offset, so a timestamp is neither shifted nor ambiguous about its zone.
+ */
+export function formatTraceLocalTimestamp(timestamp: number | null): string {
+  if (timestamp === null) return "";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value: number, width = 2): string => String(value).padStart(width, "0");
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+  );
+}
+
 export interface TraceBuildOptions {
   /** The session still has a live run: a call without a result is running, not missing. */
   running?: boolean;

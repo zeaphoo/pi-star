@@ -2335,7 +2335,7 @@ export const koLocale = {
     "trace.field.messageDuration": "응답 시간",
     "trace.field.toolDuration": "도구 실행",
     "trace.field.finishedAt": "완료",
-    "trace.field.clock": "타임스탬프",
+    "trace.field.clock": "현지 시간",
     "trace.status.ok": "완료",
     "trace.status.error": "실패",
     "trace.status.running": "실행 중",

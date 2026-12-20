@@ -157,6 +157,9 @@
 - **Running spinners are easier to see** — the inline running spinners in sidebar
   rows, group summaries, Agent rows and tool cards are larger and use the
   palette's stronger accent color, while keeping the same light ring and short arc.
+- **Trace timing shows local time** — the trace detail panel's timestamp row now
+  renders the event's local wall time with its UTC offset instead of a UTC string,
+  matching the started and finished clocks beside it.
 
 ### 中文
 
@@ -219,6 +222,8 @@
   残留在当前视图上，只有对话视图处于活动状态时才会出现。
 - **等待超时的 subagent 卡片状态一致**：等待超时后即使子会话后来完成，卡片左侧边条也保持警告色，
   与超时边框和“等待超时”标签一致，不再出现绿色边条配超时状态。
+- **轨迹计时显示本地时间**：轨迹详情面板的时间戳改为带时区偏移的本地时间，不再显示 UTC
+  字符串，与旁边的开始时间和结束时间一致。
 - **输入框重新与聊天内容对齐**：输入框和新建会话首屏不再为旧的历史轨浮层预留右侧额外空隙，
   聊天栏左右两侧恢复对称对齐。
 - **macOS 与 WebKit 下文件、图片可以拖入输入框**：从 Finder 或 WebKit 窗口拖入文件或文件夹

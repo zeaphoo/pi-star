@@ -9,6 +9,7 @@ const {
   filterTraceEvents,
   formatTraceClock,
   formatTraceDuration,
+  formatTraceLocalTimestamp,
   summarizeTraceEvents,
   traceArgs,
   traceFirstLine,
@@ -146,6 +147,20 @@ test("formatTraceClock renders millisecond precision and blanks bad input", () =
   assert.equal(formatTraceClock(stamp), "09:22:39.909");
   assert.equal(formatTraceClock(null), "");
   assert.equal(formatTraceClock(Number.NaN), "");
+});
+
+test("formatTraceLocalTimestamp keeps the instant in local time with its offset", () => {
+  const stamp = new Date(2026, 10, 5, 9, 22, 39, 909).getTime();
+  const offset = -new Date(stamp).getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  const pad = (value) => String(value).padStart(2, "0");
+  assert.equal(
+    formatTraceLocalTimestamp(stamp),
+    `2026-11-05T09:22:39.909${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`,
+  );
+  assert.equal(formatTraceLocalTimestamp(null), "");
+  assert.equal(formatTraceLocalTimestamp(Number.NaN), "");
 });
 
 // --- row building -----------------------------------------------------------
