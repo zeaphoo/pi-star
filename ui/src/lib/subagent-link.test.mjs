@@ -33,6 +33,18 @@ test("the newest matching active child wins, and a profile mismatch does not lin
   assert.equal(matchRunningSubagent("Agent", { subagent_type: "explore", description: "Other" }, [older, newer]), null);
 });
 
+test("a name that resolved to another profile still links by its unique description", () => {
+  const live = child("live", { description: "Same", profile: "general-purpose" });
+  assert.equal(
+    matchRunningSubagent("Agent", { subagent_type: "skpdf-helper", description: "Same" }, [live])?.sessionId,
+    "live",
+  );
+  assert.equal(
+    matchRunningSubagent("subagent", { description: "Same" }, [live])?.sessionId,
+    "live",
+  );
+});
+
 test("resume and get_subagent_result link only an active child they name", () => {
   const live = child("child-1", { description: "Inspect", profile: "explore" });
   const done = child("child-2", { status: "completed" });

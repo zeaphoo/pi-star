@@ -1981,7 +1981,7 @@ impl AgentTool for AgentToolRs {
         _tool_call_id: &str,
         params: Value,
         _signal: tokio_util::sync::CancellationToken,
-        _on_update: Arc<dyn Fn(pi_star_agent::types::ToolResultPartial) + Send + Sync>,
+        on_update: Arc<dyn Fn(pi_star_agent::types::ToolResultPartial) + Send + Sync>,
     ) -> Result<AgentToolResult, AgentError> {
         let prompt = params
             .get("prompt")
@@ -2025,9 +2025,23 @@ impl AgentTool for AgentToolRs {
                 .map(str::to_owned),
             wait_ms,
         };
+        let progress = on_update.clone();
+        let observer: crate::subagent_runtime::RunObserver = Arc::new(move |info| {
+            progress(AgentToolResult {
+                content: Vec::new(),
+                details: info.details(),
+                usage: None,
+                added_tool_names: Vec::new(),
+                terminate: false,
+            });
+        });
         let info = match resume {
-            Some(id) => controller.resume(parent, &id, request).await,
-            None => controller.start(parent, request).await,
+            Some(id) => controller
+                .resume_observing(parent, &id, request, Some(observer))
+                .await,
+            None => controller
+                .start_observing(parent, request, Some(observer))
+                .await,
         }
         .map_err(|error| AgentError::tool(error.to_string()))?;
         let text = info.final_text();
@@ -2113,7 +2127,7 @@ impl AgentTool for GetSubagentResultTool {
         _tool_call_id: &str,
         params: Value,
         _signal: tokio_util::sync::CancellationToken,
-        _on_update: Arc<dyn Fn(pi_star_agent::types::ToolResultPartial) + Send + Sync>,
+        on_update: Arc<dyn Fn(pi_star_agent::types::ToolResultPartial) + Send + Sync>,
     ) -> Result<AgentToolResult, AgentError> {
         let id = params
             .get("agent_id")
@@ -2132,8 +2146,19 @@ impl AgentTool for GetSubagentResultTool {
             .map(|seconds| (seconds * 1000.0) as u64)
             .unwrap_or(crate::subagent_runtime::DEFAULT_WAIT_MS);
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms.max(1));
+        let mut reported = false;
         let info = loop {
             if let Some(info) = controller.get(&id) {
+                if wait && !reported {
+                    reported = true;
+                    on_update(AgentToolResult {
+                        content: Vec::new(),
+                        details: info.details(),
+                        usage: None,
+                        added_tool_names: Vec::new(),
+                        terminate: false,
+                    });
+                }
                 if info.status.is_terminal() || !wait || std::time::Instant::now() >= deadline {
                     break Some(info);
                 }

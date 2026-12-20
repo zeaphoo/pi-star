@@ -1471,7 +1471,7 @@ function ToolCallBlock({ block, result, duration, running = false, interrupted =
   // keeps running after its background `Agent` call returned, and its card has
   // to say so (and then say the completion) or the transcript cannot tell the
   // two apart.
-  const subagentTool = block.toolName === "Agent" || block.toolName === "get_subagent_result";
+  const subagentTool = block.toolName === "Agent" || block.toolName === "subagent" || block.toolName === "get_subagent_result";
   // A foreground Agent call has no result (and no sessionId) until the child
   // finishes; link it to the already-running child in the family catalog so
   // its transcript can be opened while the call is still waiting.

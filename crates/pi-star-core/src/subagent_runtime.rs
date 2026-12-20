@@ -94,6 +94,10 @@ impl RunStatus {
     }
 }
 
+/// Receives a run's state as it changes, for a tool card that shows the child
+/// while a foreground call is still waiting for its result.
+pub type RunObserver = Arc<dyn Fn(&RunInfo) + Send + Sync>;
+
 /// What the model asked for when it started a run.
 #[derive(Debug, Clone)]
 pub struct StartRequest {
@@ -434,6 +438,17 @@ impl SubagentController {
         parent: Arc<SessionRuntime>,
         request: StartRequest,
     ) -> Result<RunInfo> {
+        self.start_observing(parent, request, None).await
+    }
+
+    /// Like [`Self::start`], reporting each status change (queued, starting,
+    /// running) to `observer` while a foreground call waits.
+    pub async fn start_observing(
+        self: &Arc<Self>,
+        parent: Arc<SessionRuntime>,
+        request: StartRequest,
+        observer: Option<RunObserver>,
+    ) -> Result<RunInfo> {
         let profile = resolve_profile(&self.config, &parent.cwd, &request.profile)?;
         let parent_id = parent.id.clone();
         let parent_path = parent.path.clone();
@@ -605,13 +620,26 @@ impl SubagentController {
         };
         if run_in_background {
             tokio::spawn(task);
+            if let Some(observe) = observer.as_ref() {
+                observe(&info);
+            }
             return Ok(info);
         }
         // Foreground: spawn the work and wait for this run's terminal state.
         tokio::spawn(task);
+        if let Some(observe) = observer.as_ref() {
+            observe(&info);
+        }
+        let mut last_status = info.status;
         let deadline = Instant::now() + Duration::from_millis(request.wait_ms.max(1));
         loop {
             if let Some(current) = this.get(&info.session_id) {
+                if current.status != last_status {
+                    last_status = current.status;
+                    if let Some(observe) = observer.as_ref() {
+                        observe(&current);
+                    }
+                }
                 if current.status.is_terminal() {
                     return Ok(current);
                 }
@@ -633,6 +661,17 @@ impl SubagentController {
         parent: Arc<SessionRuntime>,
         id: &str,
         request: StartRequest,
+    ) -> Result<RunInfo> {
+        self.resume_observing(parent, id, request, None).await
+    }
+
+    /// Like [`Self::resume`], reporting each status change to `observer`.
+    pub async fn resume_observing(
+        self: &Arc<Self>,
+        parent: Arc<SessionRuntime>,
+        id: &str,
+        request: StartRequest,
+        observer: Option<RunObserver>,
     ) -> Result<RunInfo> {
         let previous = self
             .get(id)
@@ -796,12 +835,25 @@ impl SubagentController {
         };
         if run_in_background {
             tokio::spawn(task);
+            if let Some(observe) = observer.as_ref() {
+                observe(&info);
+            }
             return Ok(info);
         }
         tokio::spawn(task);
+        if let Some(observe) = observer.as_ref() {
+            observe(&info);
+        }
+        let mut last_status = info.status;
         let deadline = Instant::now() + Duration::from_millis(request.wait_ms.max(1));
         loop {
             if let Some(current) = this.get(&info.session_id) {
+                if current.status != last_status {
+                    last_status = current.status;
+                    if let Some(observe) = observer.as_ref() {
+                        observe(&current);
+                    }
+                }
                 if current.status.is_terminal() {
                     return Ok(current);
                 }

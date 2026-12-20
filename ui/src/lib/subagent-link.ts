@@ -30,7 +30,7 @@ export function matchRunningSubagent(
   input: unknown,
   children: readonly SubagentChildSummary[] | undefined,
 ): SubagentTarget | null {
-  if (toolName !== "Agent" && toolName !== "get_subagent_result") return null;
+  if (toolName !== "Agent" && toolName !== "subagent" && toolName !== "get_subagent_result") return null;
   const fields = asRecord(input);
   const findActive = (id: string) => children?.find((child) => (
     child.id === id && isActiveSubagentStatus(child.status)
@@ -57,11 +57,25 @@ export function matchRunningSubagent(
   const description = trimmedString(fields.description);
   if (!description) return null;
   const profile = (trimmedString(fields.subagent_type) || "general-purpose").toLowerCase();
-  const matches = (children ?? []).filter((child) => (
+  const described = (children ?? []).filter((child) => (
     isActiveSubagentStatus(child.status)
     && child.description.trim() === description
-    && child.profile.trim().toLowerCase() === profile
   ));
+  if (described.length === 0) return null;
+  // Prefer the child started with the named profile. A profile name the model
+  // invented resolves to the default "general-purpose" profile when the child
+  // starts, so compare only against that default rather than hiding a running
+  // child the call just started.
+  const matchingProfile = described.filter((child) => (
+    child.profile.trim().toLowerCase() === profile
+  ));
+  const fallbackProfile = profile === "general-purpose"
+    ? []
+    : described.filter((child) => {
+      const childProfile = child.profile.trim().toLowerCase();
+      return childProfile === "" || childProfile === "general-purpose";
+    });
+  const matches = matchingProfile.length > 0 ? matchingProfile : fallbackProfile;
   if (matches.length === 0) return null;
   const chosen = [...matches].sort((a, b) => b.created.localeCompare(a.created))[0];
   return targetOf(chosen);

@@ -510,6 +510,38 @@ test("a tool call waiting on a sub-agent says so while it runs", () => {
   // Not a finished call: no success green, no result, neutral card.
   assert.match(running, /border:1px solid var\(--border\)/);
 
+  // A foreground Agent call carries its child's details in the live tool
+  // update before the result: the card shows the child's own Running state and
+  // its transcript button instead of the generic waiting label.
+  const agentBlock = {
+    type: "toolCall",
+    toolCallId: "call-agent-early",
+    toolName: "Agent",
+    input: { subagent_type: "general-purpose", description: "F07: SkStrikeCache", prompt: "..." },
+  };
+  const runningAgent = renderMessage({ role: "assistant", provider: "anthropic", model: "claude-test", content: [agentBlock] }, {
+    liveToolCalls: true,
+    toolResults: new Map([[agentBlock.toolCallId, {
+      role: "toolResult",
+      toolCallId: agentBlock.toolCallId,
+      toolName: "Agent",
+      content: [],
+      details: {
+        kind: "pi-star-subagent",
+        sessionId: "child-running",
+        profile: "general-purpose",
+        description: "F07: SkStrikeCache",
+        status: "running",
+        runInBackground: false,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    }]]),
+    onOpenSubagent() {},
+  });
+  assert.ok(textOf(runningAgent).includes("Running"));
+  assert.ok(!textOf(runningAgent).includes("Waiting for sub-agent"));
+  assert.match(runningAgent, /aria-label="View sub-agent transcript"/);
+
   const done = renderMessage(message, {
     toolResults: new Map([[block.toolCallId, {
       role: "toolResult",

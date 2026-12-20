@@ -372,6 +372,18 @@ function details(run) {
     };
 }
 
+/**
+ * Tell the parent's tool card about the child as soon as it starts. The card
+ * then shows the child's own status and can open its transcript while the
+ * foreground Agent call is still waiting for the result.
+ */
+function emitProgress(onUpdate, run) {
+    onUpdate?.({
+        content: [],
+        details: details(run),
+    });
+}
+
 function finalText(run) {
     if (!TERMINAL.has(run.status))
         return `Subagent ${run.id} is ${run.status}.`;
@@ -789,7 +801,7 @@ function abortRun(run, dispatch) {
  * "queued"; only its prompt waits for a slot. That survives a restart as
  * "interrupted" instead of vanishing.
  */
-function launchRun(pi, { run, profile, params, signal, queued, spawnOptions = {} }) {
+function launchRun(pi, { run, profile, params, signal, queued, spawnOptions = {}, onUpdate }) {
     const queue = parentQueue(run.parentSessionId);
     run.status = queued ? "queued" : "starting";
     run.proc = spawnChild(run, profile, params, queued, spawnOptions);
@@ -798,6 +810,7 @@ function launchRun(pi, { run, profile, params, signal, queued, spawnOptions = {}
         if (run.stopped || TERMINAL.has(run.status))
             return;
         run.status = "running";
+        emitProgress(onUpdate, run);
         const inherited = profile.inheritContext
             ? inheritContextText(run.parentSessionPath)
             : "";
@@ -813,6 +826,7 @@ function launchRun(pi, { run, profile, params, signal, queued, spawnOptions = {}
     run.abort = () => abortRun(run, dispatch);
     if (queued) {
         queue.items.push({ dispatch, cancelled: false });
+        emitProgress(onUpdate, run);
     }
     else {
         queue.active += 1;
@@ -849,7 +863,7 @@ function sessionCwd(path) {
  * the run is claimed in the live map before anything is spawned — the check and
  * the claim are one synchronous step.
  */
-async function resumeSubagent(pi, id, params, signal, ctx) {
+async function resumeSubagent(pi, id, params, signal, ctx, onUpdate) {
     const parent = parentIdentity(ctx);
     const previous = findRun(id);
     if (!previous)
@@ -896,7 +910,7 @@ async function resumeSubagent(pi, id, params, signal, ctx) {
     runs().set(run.id, run);
     try {
         launchRun(pi, {
-            run, profile, params, signal, queued,
+            run, profile, params, signal, queued, onUpdate,
             spawnOptions: { sessionPath: path, model: parentModelReference(ctx), thinking: ctx?.thinkingLevel },
         });
     }
@@ -976,10 +990,10 @@ export function registerSubagentTools(pi) {
             },
             required: ["prompt", "description"],
         },
-        async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+        async execute(_toolCallId, params, signal, onUpdate, ctx) {
             const resumeId = typeof params.resume === "string" ? params.resume.trim() : "";
             if (resumeId)
-                return resumeSubagent(pi, resumeId, params, signal, ctx);
+                return resumeSubagent(pi, resumeId, params, signal, ctx, onUpdate);
             const profile = resolveProfile(String(params.subagent_type || "general-purpose"));
             // A Read-only session may not hand its work to a child that can write.
             refuseWriteCapableChild(ctx, profile, pi);
@@ -1007,7 +1021,7 @@ export function registerSubagentTools(pi) {
             runs().set(run.id, run);
 
             try {
-                launchRun(pi, { run, profile, params, signal, queued: queuedFor(run), spawnOptions: { model: parentModelReference(ctx), thinking: ctx?.thinkingLevel } });
+                launchRun(pi, { run, profile, params, signal, queued: queuedFor(run), onUpdate, spawnOptions: { model: parentModelReference(ctx), thinking: ctx?.thinkingLevel } });
             }
             catch (error) {
                 // An unusable profile (a Code mode the engine cannot provide, an

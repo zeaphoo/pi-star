@@ -2270,9 +2270,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const name = event.toolName as string;
         const partialResult = event.partialResult as Partial<ToolResultMessage> | undefined;
         const content = partialResult?.content;
-        // Live output for shells; for codemode, the calls its script has made so far.
-        const liveResult = (name === "bash" || name === "powershell" || name === CODEMODE_TOOL_NAME)
-          && Array.isArray(content)
+        // Live output for shells; for codemode, the calls its script has made so
+        // far; for a subagent, its session details, so a foreground Agent card
+        // shows its child's running status and opens it before the result lands.
+        const liveResult = (
+          name === "bash"
+          || name === "powershell"
+          || name === CODEMODE_TOOL_NAME
+          || name === "Agent"
+          || name === "subagent"
+          || name === "get_subagent_result"
+        ) && Array.isArray(content)
           ? partialResult
           : undefined;
         const progress = name === CODEMODE_TOOL_NAME

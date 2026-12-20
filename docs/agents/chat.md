@@ -88,7 +88,11 @@ history pages above it, the notices under a turn, and the composer that sends.
   `subagentChildren` from the family catalog lets the card link to the active
   child by its description/profile (or a `resume` / `get_subagent_result` id),
   show that child's own status pill instead of "Waiting for sub-agent…", and
-  open its transcript before the result arrives.
+  open its transcript before the result arrives. The Agent tool also emits a live
+  tool update as soon as the child starts, carrying its session details: the
+  card then reads that child's running state and opens its transcript without
+  waiting for the catalog poll, and "Waiting for sub-agent…" stays only for the
+  moment before any child is known (where there is no transcript to open yet).
 - A settled tool call with no result — or with a result marked
   `piStarInterrupted` by recovery — is an interrupted call, not a finished one:
   the card renders as an error with an "Interrupted" pill and the assistant
