@@ -73,7 +73,7 @@
 
 - [x] 8.1 旧 SSE 路由标记 deprecated（响应头 + 日志计数），保留一个发布周期
 - [x] 8.2 增加客户端回滚开关（`?stream=legacy` / localStorage）与回滚说明
-- [ ] 8.3 删除旧 SSE 路由、`after` 参数、逐功能释放逻辑与相关测试（下个发布周期执行）
+- [x] 8.3 删除旧 SSE 路由、`after` 参数、逐功能释放逻辑与相关测试（下个发布周期执行）
 - [x] 8.4 更新 `docs/development*.md`、`docs/status*.md`、Debug 面板帮助与 `CHANGELOG.md`；
       旧端点弃用只写响应头/日志/`CHANGELOG.md`，不单独提供迁移文档
 - [x] 8.5 Vite 开发代理加 `ws: true`，验证桌面版 WebView 与浏览器模式的握手、认证与重连
