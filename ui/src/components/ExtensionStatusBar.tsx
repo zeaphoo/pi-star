@@ -92,7 +92,7 @@ export function ExtensionStatusBar({
       <span className="extension-status-text">
         {cells.map((cell, index) => cell.kind === "text" ? (
           <span key={index} className="extension-status-item">
-            <AnsiText text={cell.text} />
+            <AnsiText text={cell.text} cells />
           </span>
         ) : (
           <button

@@ -39,8 +39,9 @@
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "ansi_up": "^6.0.6",
+    "get-east-asian-width": "^1.7.0",
     "js-yaml": "^5.5.0",
-    "katex": "^0.16.47",
+    "katex": "^0.19.1",
     "lucide-react": "^1.93.0",
     "mermaid": "^12.2.0",
     "react": "^19.3.0",
@@ -76,5 +77,8 @@
     "typescript": "^5",
     "unified": "^11.0.5",
     "vite": "^8.3.5"
+  },
+  "overrides": {
+    "katex": "$katex"
   }
 }

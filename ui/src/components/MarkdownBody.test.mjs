@@ -295,12 +295,17 @@ test("previews completed Mermaid diagrams by default", () => {
   assert.doesNotMatch(html, /A --&gt; B/);
 });
 
-test("keeps Mermaid source visible while the response is streaming", () => {
-  const html = renderMarkdown("```mermaid\ngraph TD\n  A --> B\n```", { isStreaming: true });
+test("keeps an open Mermaid fence as source while streaming, and previews it once closed", () => {
+  const open = renderMarkdown("```mermaid\ngraph TD\n  A --> B", { isStreaming: true });
 
-  assert.doesNotMatch(html, /mermaid-block-loading/);
-  assert.match(html, />Preview</);
-  assert.match(html, /A --&gt; B/);
+  assert.doesNotMatch(open, /mermaid-block-loading/);
+  assert.match(open, />Preview</);
+  assert.match(open, /A --&gt; B/);
+
+  const closed = renderMarkdown("```mermaid\ngraph TD\n  A --> B\n```", { isStreaming: true });
+  assert.match(closed, /mermaid-block-loading/);
+  assert.match(closed, />Source</);
+  assert.doesNotMatch(closed, /A --&gt; B/);
 });
 
 test("opens markdown images in the shared image preview", () => {

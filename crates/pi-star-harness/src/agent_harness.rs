@@ -5092,14 +5092,22 @@ impl AgentLane for AgentHarness {
     async fn navigate_tree(
         &self,
         target_id: Option<&str>,
-        _summarize: bool,
-        _custom_instructions: Option<&str>,
-        _label: Option<&str>,
+        summarize: bool,
+        custom_instructions: Option<&str>,
+        label: Option<&str>,
     ) -> HarnessResult<NavigationResult> {
+        // The QuickPI lane moves the leaf directly; branch summarization is
+        // not wired here yet, so summarize/custom_instructions have no effect
+        // when no summary entry is generated. The label still belongs to the
+        // target entry, as in pi's navigateTree when not summarizing.
+        let _ = (summarize, custom_instructions);
         let run_id = self.session.id_generator().next();
         let target = target_id.filter(|id| !id.is_empty());
         match self.session.move_lane(&self.lane, target).await {
             Ok(()) => {
+                if let (Some(label), Some(target_id)) = (label, target) {
+                    self.set_label(target_id, Some(label)).await?;
+                }
                 let leaf = self
                     .session
                     .view(&self.lane)

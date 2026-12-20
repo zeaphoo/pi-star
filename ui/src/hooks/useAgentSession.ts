@@ -1777,7 +1777,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         ));
         break;
       case "setTitle":
-        if (request.title) document.title = stripAnsi(request.title);
+        // No effect in Pi Star: the AppShell owns the window title and its
+        // observer puts the project/session title back at once, as in pi-web.
         break;
       case "set_editor_text":
         opts.chatInputRef?.current?.insertText(stripAnsi(request.text));

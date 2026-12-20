@@ -26,7 +26,7 @@ import {
 } from "@/lib/file-fuzzy";
 import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
 import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
-import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
+import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { isBareMcpCommand, isBuiltinMcpCommand } from "@/lib/mcp-command";
 import { FileIcon, FolderIcon } from "./FileIcons";
@@ -220,6 +220,10 @@ function setTextareaRange(textarea: HTMLTextAreaElement, start: number, end: num
 // undo/redo history records them. With a collapsed caret inside the range the
 // typed prefix is deleted and the tail forward-deleted, so undo returns to
 // what the user had typed.
+function scrollTextareaCaretIntoView(ta: HTMLTextAreaElement): void {
+  if (ta.selectionEnd === ta.value.length) ta.scrollTop = ta.scrollHeight;
+}
+
 export function replaceTextareaRange(
   textarea: HTMLTextAreaElement,
   start: number,
@@ -1761,6 +1765,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         }
       }
 
+      // Tab nests the Markdown list items the selection touches; anywhere
+      // else the key keeps its native focus move. Shift+Tab moves them back
+      // out one level. The menus above have already taken their keys.
+      if (e.key === "Tab" && !isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const ta = e.currentTarget;
+        const indentEdit = getMarkdownListIndentEdit(
+          ta.value,
+          ta.selectionStart,
+          ta.selectionEnd,
+          e.shiftKey ? "outdent" : "indent",
+        );
+        if (indentEdit) {
+          e.preventDefault();
+          replaceTextareaRange(ta, indentEdit.start, indentEdit.end, indentEdit.text);
+          ta.setSelectionRange(indentEdit.selectionStart, indentEdit.selectionEnd);
+          scrollTextareaCaretIntoView(ta);
+        }
+        return;
+      }
+
       if (e.key === "ArrowUp" && !isComposing && !isStreaming && inputHistory.length > 0 && value.trim().length === 0) {
         e.preventDefault();
         setSlashMenuOpen(false);
@@ -2699,7 +2723,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               fontFamily: "inherit",
               minHeight: compact ? 96 : 24,
               maxHeight: COMPOSER_MAX_HEIGHT,
-              overflow: "auto",
+              overflowX: "hidden",
+              overflowY: "hidden",
             }}
           />
 

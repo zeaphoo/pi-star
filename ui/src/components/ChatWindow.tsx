@@ -2172,15 +2172,18 @@ function ExtensionCustomPanel({
   onInput: (request: ExtensionCustomRequest, data: string) => void;
 }) {
   const { t } = useI18n();
+  const isMobile = useIsMobile();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composingRef = useRef(false);
   const [collapsed, setCollapsed] = useState(false);
   const displayLines = normalizeCustomPanelLines(request.lines);
   const summary = displayLines.map(stripAnsi).find((line) => line.trim())?.trim();
 
+  // On a phone keep the soft keyboard closed when the panel opens; a tap on
+  // the panel still focuses the input for typing.
   useEffect(() => {
-    if (!collapsed) inputRef.current?.focus();
-  }, [collapsed]);
+    if (!collapsed && !isMobile) inputRef.current?.focus();
+  }, [collapsed, isMobile]);
 
   return (
     <div
@@ -2369,7 +2372,7 @@ function ExtensionCustomPanel({
             whiteSpace: "pre",
           }}
         >
-          <AnsiText text={displayLines.join("\n")} />
+          <AnsiText text={displayLines.join("\n")} cells />
         </pre>
       </div>
       )}

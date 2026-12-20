@@ -36,6 +36,7 @@ export interface NavigateTreeResult {
   editorText?: string;
   cancelled: boolean;
   aborted?: boolean;
+  summaryEntry?: unknown;
 }
 
 export interface SessionStatsInfo {
@@ -111,6 +112,7 @@ export interface ExtensionUiContextLike {
   setWidget(key: string, content: string[] | ((...args: never[]) => unknown) | undefined, options?: WidgetOptionsLike): void;
   setFooter(factory: unknown): void;
   setHeader(factory: unknown): void;
+  /** No effect in Pi Star: the app shell owns the window title. */
   setTitle(title: string): void;
   custom<T = unknown>(...args: unknown[]): Promise<T>;
   pasteToEditor(text: string): void;
@@ -193,7 +195,12 @@ export interface AgentSessionLike {
   /** An auto-retry waiting out its backoff; optional because test sessions leave it out. */
   readonly isRetrying?: boolean;
   setModel(model: ModelLike): Promise<void>;
-  navigateTree(targetId: string, options?: { summarize?: boolean }): Promise<NavigateTreeResult>;
+  navigateTree(targetId: string, options?: {
+    summarize?: boolean;
+    customInstructions?: string;
+    replaceInstructions?: boolean;
+    label?: string;
+  }): Promise<NavigateTreeResult>;
   setThinkingLevel(level: string): void;
   compact(customInstructions?: string): Promise<unknown>;
   setSessionName(name: string): void;

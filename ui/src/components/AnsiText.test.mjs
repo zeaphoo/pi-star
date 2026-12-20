@@ -68,12 +68,6 @@ test("OSC 8 hyperlinks open in a new tab", () => {
   );
 });
 
-test("the TUI's cursor marker is stripped, not shown", () => {
-  // pi's TUI marks the cursor cell with ESC_pi:c BEL; it means nothing outside
-  // a terminal, and would otherwise sit in the middle of a widget's text.
-  assert.equal(toHtml("a\x1b_pi:c\x07b"), "<span>ab</span>");
-});
-
 test("link-like text stays escaped", () => {
   const html = toHtml('<a href="https://example.com/">x</a>');
   assert.doesNotMatch(html, /<a /);
@@ -87,4 +81,28 @@ test("newlines inside text are preserved", () => {
 test("styles do not leak between complete widget snapshots", () => {
   assert.match(toHtml("\x1b[31mred"), /class="ansi-red-fg"/);
   assert.equal(toHtml("plain"), "<span>plain</span>");
+});
+
+test("draws pi-tui's fake cursor in reverse video and drops its markers", () => {
+  const html = toHtml("> \x1b_pi:c\x07\x1b_pi:fc\x07中\x1b_pi:/fc\x07");
+  assert.equal(html, '<span>&gt; <span class="ansi-reverse">中</span></span>');
+  assert.doesNotMatch(html, /_pi:/);
+  assert.doesNotMatch(html, /\x07/);
+});
+
+test("reverse video swaps the run's colours (an input's own cursor)", () => {
+  assert.equal(toHtml("hel\x1b[7ml\x1b[27mo"), '<span>hel<span class="ansi-reverse">l</span>o</span>');
+  assert.equal(
+    toHtml("\x1b[35mab\x1b[7m \x1b[27m\x1b[39m"),
+    '<span><span class="ansi-magenta-fg">ab</span><span class="ansi-reverse"><span class="ansi-magenta-bg"> </span></span></span>',
+  );
+  assert.equal(
+    toHtml("\x1b[31;44mA\x1b[7mB\x1b[27mC"),
+    '<span><span class="ansi-red-fg ansi-blue-bg">A</span><span class="ansi-reverse"><span class="ansi-blue-fg ansi-red-bg">B</span></span><span class="ansi-red-fg ansi-blue-bg">C</span></span>',
+  );
+});
+
+test("an unterminated pi-tui marker never swallows the following lines", () => {
+  const html = toHtml("cut\x1b_pi:fc\nnext line\x07 end");
+  assert.match(html, /next line/);
 });

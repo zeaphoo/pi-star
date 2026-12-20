@@ -1284,8 +1284,25 @@ impl HarnessBackend {
                     .get("targetId")
                     .and_then(Value::as_str)
                     .ok_or_else(|| anyhow!("targetId is required"))?;
+                let summarize = command
+                    .get("summarize")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let custom_instructions = command
+                    .get("customInstructions")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let label = command
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 self.lane
-                    .navigate_tree(Some(target), false, None, None)
+                    .navigate_tree(
+                        Some(target),
+                        summarize,
+                        custom_instructions.as_deref(),
+                        label.as_deref(),
+                    )
                     .await
                     .map_err(|error| anyhow!(error.to_string()))?;
                 Ok(json!({ "cancelled": false }))

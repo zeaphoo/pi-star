@@ -201,7 +201,10 @@ export function TerminalPanel({
       cursorStyle: settings.cursorStyle,
       minimumContrastRatio: settings.minimumContrastRatio,
       scrollback: settings.scrollback,
-      screenReaderMode: true,
+      // Off on purpose: xterm's screen-reader mode drops text an IME commits as
+      // `insertText` (xtermjs/xterm.js#3679), and that is how a Chinese IME types its
+      // punctuation; characters that go through a composition arrive either way.
+      screenReaderMode: false,
       disableStdin: true,
       theme: presetRef.current.xterm,
     });
