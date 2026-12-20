@@ -4417,6 +4417,15 @@ span.token.table {
   }
 }
 
+/* A sidebar that has finished closing (`.sidebar-settled`, set a moment after the
+   width transition ends) stops rendering its contents: the tree and toolbar stay
+   mounted and keep their scroll and state, but no style, layout or paint runs
+   for them while nobody can see them. The element's own box and its children's
+   fixed widths are unaffected, so reopening needs no remount. */
+.sidebar-container.sidebar-settled > * {
+  content-visibility: hidden;
+}
+
 /* Desktop sidebar: animate width */
 @media (min-width: 641px) {
   .sidebar-overlay-backdrop {

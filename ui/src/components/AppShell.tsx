@@ -6,6 +6,7 @@ import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { hasDraggedFiles } from "@/hooks/useDragDrop";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
 import { sessionRowTitle } from "./SessionTree";
+import { SIDEBAR_SETTLE_MS, sidebarSearchQuery } from "@/lib/sidebar-open";
 import { ChatWindow } from "./ChatWindow";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
@@ -439,6 +440,34 @@ export function AppShell() {
   const [projectTrustReloadCwd, setProjectTrustReloadCwd] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
   const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
+  // True once a closing sidebar has finished its slide: CSS stops rendering the
+  // panel's contents from then on (`sidebar-settled`), which takes the tree and
+  // toolbar out of style, layout and paint while their state stays mounted.
+  const [sidebarSettled, setSidebarSettled] = useState(false);
+  // A closing sidebar keeps drawing until its slide is over, then CSS stops
+  // rendering its contents. Cleared in a layout effect so the reopening commit
+  // already paints the panel.
+  useLayoutEffect(() => {
+    if (sidebarOpen) setSidebarSettled(false);
+  }, [sidebarOpen]);
+  useEffect(() => {
+    if (sidebarOpen) return;
+    const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [sidebarOpen]);
+  // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
+  // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
+  // another's, and nothing has to be restored after the first paint. Keyed on the
+  // query too — a session pick rebuilds it and would otherwise drop the parameter —
+  // and the desktop only: a phone's drawer closes on every pick, and that is not a
+  // choice to write into its address.
+  useEffect(() => {
+    if (isMobile) return;
+    const query = sidebarSearchQuery(searchParams.toString(), sidebarOpen);
+    if (query === null) return;
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [isMobile, router, searchParams, sidebarOpen]);
   // The right dock: a project-scoped workbench of independent views. Open and
   // expanded are the user's own preference; the layout and every leaf's state
   // are parked per project (see lib/dock-state.ts).
@@ -2150,6 +2179,7 @@ export function AppShell() {
         projectSettings={projectSettings}
         onPatchProjectSettings={patchProjectSettings}
         onOpenProjectSettings={setProjectSettingsTarget}
+        visible={sidebarOpen}
       />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
         {([
@@ -2437,6 +2467,34 @@ export function AppShell() {
           />
         ))}
       </div>
+    );
+  };
+
+  // The session's title in the bar's free space: with the sidebar hidden its row
+  // is off screen, so this is the only place the chat is named. Desktop only, and
+  // only while a session shows. It grows into what the cells after it would take.
+  const renderTopBarSessionTitle = () => {
+    if (isMobile || sidebarOpen || !selectedSession) return null;
+    const title = sessionRowTitle(selectedSession);
+    return (
+      <span style={{ flex: 1, minWidth: 0, alignSelf: "stretch", display: "flex", alignItems: "center", overflow: "hidden" }}>
+        <span
+          className="top-bar-session-title"
+          title={title}
+          style={{
+            minWidth: 0,
+            padding: "0 12px",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            fontSize: 12,
+            fontWeight: 500,
+            color: "var(--text)",
+          }}
+        >
+          {title}
+        </span>
+      </span>
     );
   };
 
@@ -2746,7 +2804,7 @@ export function AppShell() {
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
         inert={dockFullWidth}
-        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
+        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarSettled && !sidebarOpen ? " sidebar-settled" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
           "--sidebar-width": `${sidebarResizer.width}px`,
           background: "var(--bg-panel)",
@@ -2836,6 +2894,7 @@ export function AppShell() {
             </>
           )}
           </div>
+          {renderTopBarSessionTitle()}
           {!isMobile && (
             <div
               ref={tabSlotRef}

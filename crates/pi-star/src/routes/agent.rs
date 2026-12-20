@@ -309,6 +309,11 @@ pub(crate) async fn run_command(state: Arc<AppState>, id: String, body: Value) -
                 Ok(session) => session,
                 Err(_) => return not_found("Session not found"),
             };
+            let command_type = body.get("type").and_then(Value::as_str).unwrap_or("");
+            let session = match state.pi_rpc.fresh_for_write(session, command_type).await {
+                Ok(session) => session,
+                Err(error) => return internal(error),
+            };
             match session.send(&body).await {
                 Ok(data) => no_store(json!({
                     "success": true,

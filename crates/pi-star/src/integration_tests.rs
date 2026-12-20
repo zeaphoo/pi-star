@@ -4434,6 +4434,202 @@ for line in sys.stdin:
 }
 
 #[tokio::test]
+async fn pi_rpc_reloads_a_session_the_cli_moved_ahead_of() {
+    let temp = tempfile::tempdir().unwrap();
+    let agent_dir = temp.path().join("agent");
+    let cwd = temp.path().join("project");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let reload_log = temp.path().join("reloads.jsonl");
+    let script = temp.path().join("fake-pi-rpc.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import sys, json, os
+
+args = sys.argv[1:]
+path = None
+for i, arg in enumerate(args):
+    if arg == "--session" and i + 1 < len(args):
+        path = args[i + 1]
+
+def load():
+    entries = []
+    header_id = None
+    if path and os.path.exists(path):
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    value = json.loads(line)
+                except Exception:
+                    continue
+                if value.get("type") == "session":
+                    header_id = value.get("id")
+                else:
+                    entries.append(value)
+    return entries, header_id
+
+entries, header_id = load()
+pid = os.getpid()
+seq = 0
+
+def leaf():
+    return entries[-1].get("id") if entries else None
+
+for line in sys.stdin:
+    try:
+        command = json.loads(line)
+    except Exception:
+        continue
+    kind = command.get("type")
+    request_id = command.get("id")
+    if kind == "get_entries":
+        since = command.get("since")
+        if since is not None:
+            index = next((i for i, entry in enumerate(entries) if entry.get("id") == since), None)
+            if index is None:
+                print(json.dumps({
+                    "id": request_id, "type": "response", "command": "get_entries",
+                    "success": False, "error": f"Entry not found: {since}",
+                }), flush=True)
+                continue
+            out = entries[index + 1:]
+        else:
+            out = entries
+        print(json.dumps({
+            "id": request_id, "type": "response", "command": "get_entries",
+            "success": True, "data": {"entries": out, "leafId": leaf()},
+        }), flush=True)
+    elif kind == "switch_session":
+        path = command.get("sessionPath") or path
+        entries, header_id = load()
+        log = os.environ.get("FAKE_PI_RELOAD_LOG")
+        if log:
+            with open(log, "a") as log_file:
+                log_file.write(json.dumps({"path": path, "pid": pid}) + "\n")
+        print(json.dumps({
+            "id": request_id, "type": "response", "command": "switch_session",
+            "success": True, "data": {"cancelled": False},
+        }), flush=True)
+    elif kind == "get_state":
+        print(json.dumps({
+            "id": request_id, "type": "response", "command": "get_state",
+            "success": True,
+            "data": {
+                "sessionId": header_id or "missing-id", "sessionFile": path or "",
+                "model": {"provider": "fake", "id": "fake"}, "thinkingLevel": "off",
+                "isStreaming": False, "isCompacting": False,
+                "autoCompactionEnabled": True, "messageCount": len(entries),
+                "pendingMessageCount": 0, "processId": pid,
+            },
+        }), flush=True)
+    elif kind == "prompt":
+        seq += 1
+        entry = {
+            "type": "message", "id": f"u{seq}-{pid}", "parentId": leaf(),
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "message": {"role": "user", "content": [{"type": "text", "text": command.get("message", "")}]},
+        }
+        if path:
+            with open(path, "a") as session_file:
+                session_file.write(json.dumps(entry) + "\n")
+        entries.append(entry)
+        print(json.dumps({
+            "id": request_id, "type": "response", "command": "prompt",
+            "success": True, "data": {"disposition": "started"},
+        }), flush=True)
+    else:
+        print(json.dumps({
+            "id": request_id, "type": "response", "command": kind,
+            "success": True, "data": {},
+        }), flush=True)
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let config = pi_star_core::Config::new(Some(agent_dir), None).unwrap();
+    let registry = crate::pi_rpc::PiRpcRegistry::new_with_options(
+        config,
+        script.to_string_lossy(),
+        None,
+        vec![(
+            "FAKE_PI_RELOAD_LOG".into(),
+            reload_log.to_string_lossy().into(),
+        )],
+        8,
+    );
+    let session = registry
+        .create(&cwd, crate::pi_rpc::PiSpawnOptions::default())
+        .await
+        .unwrap();
+    let session = registry.fresh_for_write(session, "prompt").await.unwrap();
+    session
+        .send(&json!({"type": "prompt", "message": "first"}))
+        .await
+        .unwrap();
+    let path = session.path();
+    let first = pi_star_core::session::read_session(&path).unwrap();
+    let first_entry_id = first.leaf_id().unwrap();
+    let first_pid = session.state_json()["processId"].as_u64().unwrap();
+
+    // The pi CLI appends another turn while the RPC process still holds the old tree.
+    let external = json!({
+        "type": "message",
+        "id": "cli-entry",
+        "parentId": first_entry_id,
+        "timestamp": "2026-01-01T00:01:00.000Z",
+        "message": {"role": "user", "content": [{"type": "text", "text": "from cli"}]},
+    });
+    pi_star_core::session::append_lines(&path, &[external]).unwrap();
+
+    // Read-only commands keep the wrapper and do not reload.
+    let session = registry
+        .fresh_for_write(session, "get_state")
+        .await
+        .unwrap();
+    let state = session.send(&json!({"type": "get_state"})).await.unwrap();
+    assert_eq!(state["processId"].as_u64().unwrap(), first_pid);
+    assert!(
+        !reload_log.exists()
+            || std::fs::read_to_string(&reload_log)
+                .unwrap()
+                .trim()
+                .is_empty(),
+        "a read-only command must not reload the session"
+    );
+
+    // A mutating command reloads the same session from disk before sending.
+    let session = registry.fresh_for_write(session, "prompt").await.unwrap();
+    let state = session.send(&json!({"type": "get_state"})).await.unwrap();
+    assert_eq!(
+        state["processId"].as_u64().unwrap(),
+        first_pid,
+        "the in-place reload keeps the process"
+    );
+    let reloads = std::fs::read_to_string(&reload_log).unwrap();
+    assert_eq!(reloads.lines().count(), 1, "{reloads}");
+
+    session
+        .send(&json!({"type": "prompt", "message": "second"}))
+        .await
+        .unwrap();
+    let after = pi_star_core::session::read_session(&path).unwrap();
+    let last = after.entries.last().unwrap();
+    assert_eq!(
+        last["parentId"], "cli-entry",
+        "the new prompt must continue from the CLI's newest entry"
+    );
+    registry.shutdown();
+}
+
+#[tokio::test]
 async fn pi_rpc_shutdown_gracefully_aborts_a_running_session_before_killing() {
     let temp = tempfile::tempdir().unwrap();
     let agent_dir = temp.path().join("agent");

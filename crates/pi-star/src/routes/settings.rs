@@ -1500,6 +1500,11 @@ pub async fn subagent_action(
             }
             _ => return bad_request("action must be steer or abort"),
         };
+        let command_type = command.get("type").and_then(Value::as_str).unwrap_or("");
+        let session = match state.pi_rpc.fresh_for_write(session, command_type).await {
+            Ok(session) => session,
+            Err(error) => return internal(error),
+        };
         return match session.send(&command).await {
             Ok(_) => no_store(json!({"ok": true})),
             Err(error) => internal(error),

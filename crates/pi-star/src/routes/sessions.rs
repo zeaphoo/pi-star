@@ -312,6 +312,14 @@ pub async fn rename(
 ) -> Response {
     if state.route_backend_async(&id).await == BackendKind::Rpc {
         if let Some(active) = state.pi_rpc.get(&id) {
+            let active = match state
+                .pi_rpc
+                .fresh_for_write(active, "set_session_name")
+                .await
+            {
+                Ok(active) => active,
+                Err(error) => return internal(error),
+            };
             return match active
                 .send(&json!({"type": "set_session_name", "name": body.name.trim()}))
                 .await
@@ -665,6 +673,15 @@ async fn fork_session_inner(
             // before a *user* message and rejects a leaf that is the assistant's
             // reply, so forking any settled session failed with "Invalid entry ID
             // for forking".
+            let command_type = if entry_id.is_some_and(|entry| !entry.is_empty()) {
+                "fork"
+            } else {
+                "clone"
+            };
+            let active = match state.pi_rpc.fresh_for_write(active, command_type).await {
+                Ok(active) => active,
+                Err(error) => return internal(error),
+            };
             let result = match entry_id {
                 Some(entry) if !entry.is_empty() => {
                     match active.send(&json!({"type":"fork", "entryId": entry})).await {
@@ -1408,6 +1425,14 @@ pub async fn auto_name(
     }
     if state.route_backend_async(&id).await == BackendKind::Rpc {
         if let Some(active) = state.pi_rpc.get(&id) {
+            let active = match state
+                .pi_rpc
+                .fresh_for_write(active, "set_session_name")
+                .await
+            {
+                Ok(active) => active,
+                Err(error) => return internal(error),
+            };
             if let Err(error) = active
                 .send(&json!({"type": "set_session_name", "name": title}))
                 .await

@@ -168,6 +168,12 @@ interface Props {
     patch: { appearance?: ProjectAppearancePatch },
   ) => Promise<boolean>;
   onOpenProjectSettings?: (project: { key: string; root: string; name: string }) => void;
+  /**
+   * Whether the sidebar is on screen (`sidebarOpen` in AppShell). A closed one
+   * still mounts everything, but its trees stop their clocks and CSS stops
+   * rendering the panel once it has finished closing (`sidebar-settled`).
+   */
+  visible?: boolean;
 }
 
 /**
@@ -467,7 +473,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, projectSettings = {}, onPatchProjectSettings, onOpenProjectSettings }: Props) {
+export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, projectSettings = {}, onPatchProjectSettings, onOpenProjectSettings, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's row heights follow a finger, not only a phone's width:
@@ -2545,6 +2551,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     layout: treeLayout,
     loading: treeLoading,
     error,
+    visible,
     renamingRootId,
     renamingProjectKey,
     confirmDeleteRootId,

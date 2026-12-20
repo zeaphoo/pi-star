@@ -170,6 +170,30 @@ fn is_compaction_in_progress_error(error: &str) -> bool {
         .contains("compaction is in progress")
 }
 
+/// Commands that only read or answer the page: they append nothing to the
+/// session file and branch from nothing, so they never need the stale-wrapper
+/// check. Anything else is treated as a write and checked first.
+fn is_read_only_command(kind: &str) -> bool {
+    matches!(
+        kind,
+        "get_commands"
+            | "get_state"
+            | "get_session_stats"
+            | "get_last_assistant_text"
+            | "get_tools"
+            | "get_entries"
+            | "get_tree"
+            | "get_messages"
+            | "get_available_models"
+            | "get_available_thinking_levels"
+            | "get_fork_messages"
+            | "extension_ui_response"
+            | "extension_ui_input"
+            | "abort"
+            | "abort_bash"
+    )
+}
+
 fn prompt_message_text(command: &Value) -> String {
     match command.get("message") {
         Some(Value::String(text)) => text.clone(),
@@ -862,6 +886,55 @@ impl PiRpcSession {
         let _ = self.events.send(event);
     }
 
+    /// Whether the session file has an entry the long-lived pi process never
+    /// saw, as when the `pi` CLI appended to the same session while the page
+    /// was open. `get_entries` with `since` answers cheaply whether the newest
+    /// on-disk entry is already known in memory; a miss means the live process
+    /// is behind and a write from it would branch off a stale leaf.
+    async fn disk_ahead_of_memory(&self) -> bool {
+        if self.is_running() || self.is_awaiting_input() {
+            return false;
+        }
+        let path = self.path();
+        let latest = match crate::routes::blocking(move || latest_session_entry_id(&path)).await {
+            Ok(Some(id)) => id,
+            _ => return false,
+        };
+        match self
+            .request(
+                json!({"type": "get_entries", "since": latest}),
+                REQUEST_TIMEOUT,
+            )
+            .await
+        {
+            Ok(_) => false,
+            Err(error) if error.to_ascii_lowercase().contains("entry not found") => true,
+            Err(_) => false,
+        }
+    }
+
+    /// Reload the same session file in place, keeping the child process and its
+    /// event subscribers alive. Returns false when the switch was refused.
+    async fn reload_from_disk(&self) -> bool {
+        let path = self.path().to_string_lossy().to_string();
+        let result = self
+            .request(
+                json!({"type": "switch_session", "sessionPath": path}),
+                REQUEST_TIMEOUT,
+            )
+            .await;
+        let Ok(data) = result else {
+            return false;
+        };
+        if data.get("cancelled").and_then(Value::as_bool) == Some(true) {
+            return false;
+        }
+        let _ = self
+            .request(json!({"type": "get_state"}), REQUEST_TIMEOUT)
+            .await;
+        true
+    }
+
     pub async fn request(&self, mut command: Value, timeout: Duration) -> Result<Value, String> {
         self.touch();
         if command.get("id").is_none() {
@@ -1226,6 +1299,52 @@ fn append_tool_selection_at(path: &Path, tools: Option<&[String]>) {
     let _ = append_lines(path, &[entry]);
 }
 
+/// The id of the last entry in a session JSONL file, read from its tail so a
+/// large transcript is not materialized just to compare leaves. The session
+/// header has no entry semantics and returns `None`.
+fn latest_session_entry_id(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len == 0 {
+        return None;
+    }
+    const CHUNK: u64 = 64 * 1024;
+    let mut window: Vec<u8> = Vec::new();
+    let mut end = len;
+    loop {
+        let start = end.saturating_sub(CHUNK);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut chunk = vec![0u8; (end - start) as usize];
+        file.read_exact(&mut chunk).ok()?;
+        chunk.extend_from_slice(&window);
+        window = chunk;
+        let mut line_end = window.len();
+        while line_end > 0 && window[line_end - 1].is_ascii_whitespace() {
+            line_end -= 1;
+        }
+        let line = if line_end == 0 {
+            if start == 0 {
+                return None;
+            }
+            end = start;
+            continue;
+        } else if let Some(newline) = window[..line_end].iter().rposition(|&b| b == b'\n') {
+            &window[newline + 1..line_end]
+        } else if start == 0 {
+            &window[..line_end]
+        } else {
+            end = start;
+            continue;
+        };
+        let value: Value = serde_json::from_slice(line).ok()?;
+        if value.get("type").and_then(Value::as_str) == Some("session") {
+            return None;
+        }
+        return value.get("id").and_then(Value::as_str).map(str::to_owned);
+    }
+}
+
 /// The newest valid `pi-star:tool-selection` entry, or `None` when the session
 /// follows settings.json defaults (no entry, or a later cleared marker).
 fn persisted_tool_selection(path: &Path) -> Option<Vec<String>> {
@@ -1373,6 +1492,39 @@ impl PiRpcRegistry {
         if let Some(session) = self.sessions.lock().remove(id) {
             session.shutdown();
         }
+    }
+
+    /// Before a mutating command, reload a live RPC session whose process has
+    /// fallen behind the session file, or reopen it when an in-place reload is
+    /// refused. Read-only commands and a busy session keep their wrapper.
+    pub async fn fresh_for_write(
+        &self,
+        session: Arc<PiRpcSession>,
+        command_type: &str,
+    ) -> Result<Arc<PiRpcSession>> {
+        if is_read_only_command(command_type) || session.is_running() || session.is_awaiting_input()
+        {
+            return Ok(session);
+        }
+        if !session.disk_ahead_of_memory().await {
+            return Ok(session);
+        }
+        if session.reload_from_disk().await {
+            tracing::info!(
+                session = %session.id(),
+                command = command_type,
+                "reloaded stale pi rpc session from disk"
+            );
+            return Ok(session);
+        }
+        let id = session.id();
+        tracing::warn!(
+            session = %id,
+            command = command_type,
+            "could not reload stale pi rpc session in place; reopening process"
+        );
+        self.remove(&id);
+        self.open(&id, PiSpawnOptions::default()).await
     }
 
     #[allow(dead_code)] // exercised by integration tests; no production push caller now

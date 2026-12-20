@@ -97,6 +97,13 @@ export interface SessionTreeProps {
   /** Shows t("sidebar.loading") instead of rows. */
   loading: boolean;
   error: string | null;
+  /**
+   * Whether the tree is on screen. A closed sidebar's tree still renders (its
+   * rows and scroll are what the next open shows), but its clock stops so rows
+   * do not re-render for relative times nobody sees. Comes back ticking once,
+   * so the times are current at the first paint. Defaults to true.
+   */
+  visible?: boolean;
   renamingRootId: string | null;
   /** The project whose group header is a name field (its menu's Rename…). */
   renamingProjectKey: string | null;
@@ -175,6 +182,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     emptyLabel,
     loading,
     error,
+    visible = true,
     renamingRootId,
     renamingProjectKey,
     confirmDeleteRootId,
@@ -242,9 +250,13 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
+    // Shown again after a while closed: the times read as they were when it was
+    // last drawn, so tick once before the interval takes over.
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [visible]);
 
   // Focus is tracked by row key, so a focused row stays mounted while it is
   // scrolled away (an inline rename, a keyboard user on ⋯).
