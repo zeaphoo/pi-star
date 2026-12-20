@@ -45,6 +45,10 @@ test("peek is a bounded tail view under the two-state header chevron", () => {
   assert.match(source, /const PROCESS_FOLD_CHIP_STYLE = \{/);
   assert.match(source, /const peekIcon = fold === "peek"/);
   assert.match(source, /justifyContent: "center", marginTop: 6/);
+  // A faint border groups the header, steps and footer, and the pill control
+  // is quiet by default and strengthens on hover.
+  assert.match(source, /border: "1px solid color-mix\(in srgb, var\(--border\) 55%, transparent\)"/);
+  assert.equal((source.match(/className="process-fold-pill"/g) ?? []).length, 2);
 });
 
 test("the live step is prominent in the summary and the spinner marks it as running", () => {

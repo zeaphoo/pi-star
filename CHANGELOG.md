@@ -37,9 +37,9 @@
   tool name in the tooltip, so a timeout cannot read as a failed launch; the default wait budget is
   now two hours instead of 30 minutes.
 - **Long-running turns fold without losing the live step** — process details now offer a peek state
-  that caps the newest steps to a bounded height, with a clearly styled pill control in the header and a centred pill footer
-  attached to the steps, while the summary line leads with the step currently running even when the
-  turn is fully collapsed. The header chevron keeps its two-state collapse/expand toggle and
+  that caps the newest steps to a bounded height, grouped in a faint bordered block with quiet pill
+  controls in the header and footer that strengthen on hover, while the summary line leads with the
+  step currently running even when the turn is fully collapsed. The header chevron keeps its two-state collapse/expand toggle and
   reopening returns to the last open form, so completed turns still open as one line and a long run
   can be folded down without losing sight of what it is doing.
 - **Selected session row stands out** — the selected session row carries a soft accent wash and a
@@ -61,6 +61,12 @@
 
 ### Fixed
 
+- **Sidebar and model loading stop doing redundant work** — the session list no
+  longer re-reads every subagent transcript on each request (hundreds of sessions
+  and subagents load in milliseconds instead of seconds), the first-message
+  preview is capped so the catalogue stays small, and development StrictMode
+  re-runs reuse the initial session and model requests instead of duplicating
+  them or showing a cancelled `/api/models` request.
 - **Scroll-to-bottom button stays in the chat view** — switching to the terminal, Git, Code or
   other views no longer leaves the floating down-arrow button hovering over the active view; it
   only appears while the chat view is active.
@@ -165,8 +171,8 @@
   “等待子代理完成”，原始工具名保留在悬停提示里，超时不再像启动失败；默认等待上限从 30 分钟
   提高到 2 小时。
 - **长回合收起后仍能看到当前步骤**：处理详情新增“只看最近进度”的高度受限视图，只展示最新的若干
-  进度，并在标题栏和步骤区域底部提供统一的胶囊形切换控件；摘要行在运行中会优先显示当前正在执行的
-  步骤，完全收起也能看到进度。标题栏箭头仍是折叠／展开二态开关，再次展开会回到上次的展开形态
+  进度，并用一圈浅色边框把标题栏、步骤和底部控件收成一个整体；标题栏和底部的胶囊切换按钮默认
+  较淡、悬停时加深。摘要行在运行中会优先显示当前正在执行的步骤，完全收起也能看到进度。标题栏箭头仍是折叠／展开二态开关，再次展开会回到上次的展开形态
   （只看最近收起的回合重新展开仍是只看最近），已完成回合依旧默认一行展示。
 - **选中的会话行更醒目**：选中的会话行带有柔和的强调色底色和沿圆角左边缘贯穿整行的强调边，
   替代了此前容易忽略的短小标记。
@@ -182,6 +188,9 @@
 
 **修复**
 
+- **侧边栏和模型列表不再重复加载**：会话列表不再每次请求都重新解析每个子代理会话（数百个会话与
+  子代理时从数秒降到毫秒级），首条消息预览限制长度以控制响应体积；开发模式下 StrictMode 重复
+  执行 effect 时会复用首次会话与模型请求，不再重复请求或显示被取消的 `/api/models` 错误。
 - **回到底部按钮只在对话视图显示**：切换到终端、Git、代码等其他视图后，悬浮的向下箭头不再
   残留在当前视图上，只有对话视图处于活动状态时才会出现。
 - **等待超时的 subagent 卡片状态一致**：等待超时后即使子会话后来完成，卡片左侧边条也保持警告色，

@@ -305,6 +305,14 @@ impl SubagentController {
         self.read_persisted(id)
     }
 
+    /// The in-memory state of a run this process is driving, without the
+    /// persisted-session fallback `get` does. Listing the sidebar asks about
+    /// every subagent row, and `get` there would resolve and parse each child
+    /// session file just to learn a status the row already carries.
+    pub fn live_run(&self, id: &str) -> Option<RunInfo> {
+        self.runs.lock().get(id).map(|run| run.info.clone())
+    }
+
     fn read_persisted(&self, id: &str) -> Option<RunInfo> {
         let path = crate::session::resolve_session_path(&self.config, id)?;
         let session = read_session(&path).ok()?;
@@ -1892,6 +1900,10 @@ mod tests {
             Arc::new(crate::file_access::AllowedRoots::new()),
         ));
         let controller = SubagentController::new(registry, config, 4);
+        assert!(
+            controller.live_run(&id).is_none(),
+            "a persisted-only run is not live"
+        );
         let info = controller.get(&id).expect("persisted run");
         assert_eq!(info.status, RunStatus::Completed);
         assert_eq!(info.result.as_deref(), Some("done"));

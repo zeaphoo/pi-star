@@ -197,8 +197,10 @@ impl SessionIndex {
             // took from the in-flight `pi-web:subagent-status` only. v6 writes the
             // relation's fields camelCase, as the UI reads them. v7 re-reads rows
             // cached while a session had no user message yet (the "(no messages)"
-            // placeholder that later overwrote the live title).
-            version: 7,
+            // placeholder that later overwrote the live title). v8 re-reads rows
+            // whose firstMessage was cached unbounded before the list preview was
+            // capped.
+            version: 8,
             entries: self.entries.lock().clone(),
         };
         if let Ok(bytes) = serde_json::to_vec(&file) {
@@ -227,7 +229,7 @@ fn load_index(path: &Path) -> HashMap<String, CachedInfo> {
     let Ok(file) = serde_json::from_str::<IndexFile>(&text) else {
         return HashMap::new();
     };
-    if file.version != 7 {
+    if file.version != 8 {
         return HashMap::new();
     }
     file.entries
@@ -292,7 +294,7 @@ mod tests {
         assert!(load_index(&path).is_empty());
 
         let mut current = entry.clone();
-        current["version"] = json!(7);
+        current["version"] = json!(8);
         std::fs::write(&path, current.to_string()).unwrap();
         assert_eq!(load_index(&path).len(), 1);
     }
@@ -333,6 +335,28 @@ mod tests {
         assert_eq!(sessions[0].first_message, "the real title");
         assert_eq!(sessions[0].message_count, 1);
         assert_eq!(sessions[0].details_pending, None);
+    }
+
+    #[test]
+    fn a_long_first_message_is_capped_in_the_row() {
+        let temp = tempfile::tempdir().unwrap();
+        let agent = temp.path().join("agent");
+        let config =
+            Config::with_data_dir(Some(agent.clone()), Some(temp.path().join("data")), None)
+                .unwrap();
+        let cwd = temp.path().join("project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let dir = config.sessions_dir.join(crate::config::encode_cwd(&cwd));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("2026-01-01T00-00-00.000Z_test.jsonl");
+        let header = json!({"type":"session","version":3,"id":"test","timestamp":"2026-01-01T00:00:00.000Z","cwd":cwd.to_string_lossy()});
+        let long = "腾".repeat(500);
+        let first = json!({"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":long}});
+        std::fs::write(&path, format!("{}\n{}\n", header, first)).unwrap();
+        let index = SessionIndex::new(&config);
+        let sessions = index.scan(&config, false);
+        assert_eq!(sessions[0].first_message.chars().count(), 201);
+        assert!(sessions[0].first_message.ends_with('…'));
     }
 
     #[test]

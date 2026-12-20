@@ -287,10 +287,7 @@ const PROCESS_FOLD_CHIP_STYLE = {
   flexShrink: 0,
   minHeight: 26,
   padding: "2px 12px",
-  border: "1px solid var(--border)",
   borderRadius: 999,
-  background: "var(--bg-panel)",
-  color: "var(--text)",
   cursor: "pointer",
   fontSize: 12,
   fontWeight: 500,
@@ -400,7 +397,17 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
     );
 
   return (
-    <div ref={rootRef} data-fold-state={fold} style={{ marginBottom: 14 }}>
+    <div
+      ref={rootRef}
+      data-fold-state={fold}
+      style={{
+        marginBottom: 14,
+        padding: "6px 10px 8px",
+        border: "1px solid color-mix(in srgb, var(--border) 55%, transparent)",
+        borderRadius: 10,
+        background: "color-mix(in srgb, var(--bg-panel) 35%, transparent)",
+      }}
+    >
       <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
         <button
           type="button"
@@ -444,6 +451,7 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
         {visible && (
           <button
             type="button"
+            className="process-fold-pill"
             onClick={togglePeek}
             aria-pressed={fold === "peek"}
             title={peekLabel}
@@ -472,6 +480,7 @@ function ProcessDetailsGroup({ turnKey, messageCount, toolCallCount, durationMs,
           <div style={{ display: "flex", justifyContent: "center", marginTop: 6 }}>
             <button
               type="button"
+              className="process-fold-pill"
               onClick={togglePeek}
               aria-pressed={fold === "peek"}
               title={peekLabel}

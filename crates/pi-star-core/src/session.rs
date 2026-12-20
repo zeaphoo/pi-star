@@ -377,7 +377,7 @@ impl SessionFile {
             first_message: if first.is_empty() {
                 "(no messages)".to_string()
             } else {
-                first
+                first_message_preview(&first)
             },
             details_pending: if has_user_entry { None } else { Some(true) },
             parent_session_id,
@@ -600,14 +600,46 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
         let Ok(line) = line else {
             break;
         };
-        if line.trim().is_empty() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
             continue;
         }
-        let value: Value = match serde_json::from_str(&line) {
-            Ok(value) => value,
-            Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
-                continue;
+        // pi writes every entry with `"type"` first. Reading a transcript to
+        // learn its row used to parse every message line — including huge tool
+        // outputs — into a JSON tree just to count it. Count message lines by
+        // their prefix, parse only a line that can set the first user text,
+        // and keep full parsing for session_info/custom rows and any line that
+        // does not use the compact prefix.
+        let value: Value = if let Some(rest) = trimmed.strip_prefix("{\"type\":\"") {
+            let kind = rest.split('"').next().unwrap_or_default();
+            match kind {
+                "message" => {
+                    message_count += 1;
+                    if first_message.is_none()
+                        && trimmed.contains("\"role\":\"user\"")
+                        && let Ok(value) = serde_json::from_str::<Value>(trimmed)
+                        && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
+                    {
+                        first_message = Some(message_text(&value));
+                    }
+                    continue;
+                }
+                "session_info" | "custom" => match serde_json::from_str::<Value>(trimmed) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
+                        continue;
+                    }
+                },
+                _ => continue,
+            }
+        } else {
+            match serde_json::from_str::<Value>(trimmed) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
+                    continue;
+                }
             }
         };
         if entry_type(&value) == Some("session") {
@@ -715,7 +747,7 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
         first_message: if first.is_empty() {
             "(no messages)".to_string()
         } else {
-            first
+            first_message_preview(&first)
         },
         details_pending: if has_user_entry { None } else { Some(true) },
         parent_session_id,
@@ -1179,6 +1211,18 @@ pub fn entry_parent_id(entry: &Value) -> Option<String> {
 
 pub fn entry_type(entry: &Value) -> Option<&str> {
     entry.get("type").and_then(Value::as_str)
+}
+
+/// The longest first user message the sidebar rows carry. The UI only shows a
+/// short title and a preview; an unbounded message (a pasted file, a long
+/// prompt) bloated every list response by megabytes.
+const FIRST_MESSAGE_PREVIEW_CHARS: usize = 200;
+
+fn first_message_preview(text: &str) -> String {
+    let Some((index, _)) = text.char_indices().nth(FIRST_MESSAGE_PREVIEW_CHARS) else {
+        return text.to_string();
+    };
+    format!("{}…", &text[..index])
 }
 
 pub fn message_text(entry: &Value) -> String {

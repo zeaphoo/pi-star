@@ -278,3 +278,12 @@ test("the session list's touch layout follows the same query as the file tree's 
   assert.match(source, /const touchRows = useTouchRows\(\)/);
   assert.match(source, /const treeLayout = touchRows \? "mobile" : "desktop"/);
 });
+
+test("StrictMode's second effect run reuses the first summary load instead of firing details beside it", () => {
+  const effect = between("const initialLoadRef = useRef<{", "}, [loadSessions, refreshKey]);");
+  assert.ok(effect.includes("promise: loadSessions(true, true)"));
+  assert.ok(effect.includes("else if (entry.refreshKey !== refreshKey)"));
+  assert.ok(effect.includes("if (!active || current.hydrated) return;"));
+  // The initial promise schedules the details hydration once, not once per effect run.
+  assert.equal((effect.match(/SESSION_DETAILS_HYDRATION_DELAY_MS/g) ?? []).length, 1);
+});

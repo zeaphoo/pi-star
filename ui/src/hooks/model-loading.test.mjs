@@ -186,3 +186,10 @@ test("a picked model the folder offers keeps its pinned reasoning level; one it 
   await started.run();
   assert.deepEqual(started.context.newSessionModelOverrideRef.current, { provider: "other", modelId: "gone" });
 });
+
+test("StrictMode's effect re-run reuses the same in-flight model load", () => {
+  const effectText = effect.getText(source);
+  assert.match(effectText, /previous\.load === loadModels && previous\.refreshKey === modelsRefreshKey/);
+  assert.match(effectText, /previous\.controller\.abort\(\)/);
+  assert.match(effectText, /setTimeout\(\(\) => \{/);
+});

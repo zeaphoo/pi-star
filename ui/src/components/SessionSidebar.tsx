@@ -773,29 +773,42 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     }
   }, [noteUiRevision, requestSessionListReload]);
 
-  const initialLoadDone = useRef(false);
+  // The first load is one shared promise: React StrictMode runs this effect
+  // twice on mount, and the second run used to see the "first load done" ref
+  // and fire a full details request beside the still-in-flight summary one.
+  const initialLoadRef = useRef<{
+    refreshKey: number | undefined;
+    promise: Promise<void>;
+    hydrated: boolean;
+  } | null>(null);
   useEffect(() => {
-    const isFirst = !initialLoadDone.current;
-    initialLoadDone.current = true;
     let active = true;
-
-    if (isFirst) {
+    let entry = initialLoadRef.current;
+    if (!entry) {
       // Header/stat metadata is enough to select the URL session and paint the
       // sidebar. Hydrate exact counts, names, and first messages once the
       // selected chat has had a chance to start loading.
-      void loadSessions(true, true).then(() => {
-        if (!active) return;
-        detailsHydrationTimerRef.current = setTimeout(() => {
-          detailsHydrationTimerRef.current = null;
-          if (active) void loadSessions();
-        }, SESSION_DETAILS_HYDRATION_DELAY_MS);
-      });
-    } else {
+      entry = { refreshKey, promise: loadSessions(true, true), hydrated: false };
+      initialLoadRef.current = entry;
+    } else if (entry.refreshKey !== refreshKey) {
       // Every refreshKey bump follows a change the server already invalidated
       // the list for (a run's agent_end, a fork, a delete, a name, a new
       // session). The details read is incremental: unchanged transcripts reuse
       // the index, so this does not re-parse their contents.
+      entry.refreshKey = refreshKey;
+      entry.hydrated = true;
       void loadSessions();
+    }
+    if (!entry.hydrated) {
+      const current = entry;
+      void current.promise.then(() => {
+        if (!active || current.hydrated) return;
+        detailsHydrationTimerRef.current = setTimeout(() => {
+          detailsHydrationTimerRef.current = null;
+          current.hydrated = true;
+          if (active) void loadSessions();
+        }, SESSION_DETAILS_HYDRATION_DELAY_MS);
+      });
     }
 
     return () => {

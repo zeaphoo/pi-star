@@ -57,8 +57,10 @@ history pages above it, the notices under a turn, and the composer that sends.
   family) and reopening returns to the last open form, so collapsing from peek
   and reopening stays in peek. Its summary line carries the step currently
   running while the turn is live, first and in the accent colour with a spinner,
-  so a collapsed run still says what is happening. The peek control sits as a
-  styled pill in the header and a centred pill footer under the steps and toggles `peek`
+  so a collapsed run still says what is happening. The whole group sits in a faint bordered
+  container so its header, steps and footer read as one block. The peek control
+  sits as a quiet pill (it strengthens on hover/focus) in the header and a
+  centred pill footer under the steps and toggles `peek`
   (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; peek is an
   inner scroll pinned to its tail, so clipped steps stay reachable and focusable
   rather than hidden from the keyboard. The live turn's process steps render in the same fold group the

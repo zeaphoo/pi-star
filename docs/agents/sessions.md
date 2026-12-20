@@ -27,6 +27,15 @@ that open one session from another.
 - Unread markers and the favicon badge derive from the same counts
   (`lib/favicon-badge.ts`); a session that finished while the tab was hidden stays
   badged until the tab is opened.
+- Listing sessions must stay incremental: the route reads live child state from
+  the in-memory subagent controller (`live_run`), never `get`, whose persisted
+  fallback resolves and parses each child transcript on every poll (hundreds of
+  subagent rows made `/api/sessions` take seconds). `SessionInfo.firstMessage` is
+  capped to a short preview, and the index version is bumped when that row shape
+  changes so cached rows reload. The sidebar shares its first summary load across
+  StrictMode's effect re-run and schedules one details hydration; the model-list
+  effect likewise reuses its in-flight request instead of aborting it on the
+  simulated unmount.
 
 ## Forks, branches, worktrees
 

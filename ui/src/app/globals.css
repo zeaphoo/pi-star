@@ -2909,6 +2909,22 @@ pre, code {
   }
 }
 
+/* The process details' peek/expand pill: quiet until hovered, so the group's
+   header and footer controls read as secondary to the steps. */
+.process-fold-pill {
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: transparent;
+  color: var(--text-dim);
+  transition: color 0.12s, background 0.12s, border-color 0.12s;
+}
+
+.process-fold-pill:hover,
+.process-fold-pill:focus-visible {
+  color: var(--text);
+  background: var(--bg-panel);
+  border-color: var(--border);
+}
+
 .chat-scroll-to-bottom {
   display: inline-flex;
   align-items: center;

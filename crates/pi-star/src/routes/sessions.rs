@@ -75,7 +75,7 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
             if !running.contains(&id) {
                 running.push(id.clone());
             }
-            if let Some(info) = controller.get(&id)
+            if let Some(info) = controller.live_run(&id)
                 && !info.parent_session_id.is_empty()
                 && !subagents_active.contains(&info.parent_session_id)
             {
@@ -111,7 +111,7 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
         else {
             continue;
         };
-        if let Some(info) = controller.and_then(|controller| controller.get(&session.id)) {
+        if let Some(info) = controller.and_then(|controller| controller.live_run(&session.id)) {
             if !info.status.is_terminal() {
                 *status = info.status.as_str().to_string();
             }
@@ -268,7 +268,7 @@ pub async fn get_session(
         if let Some(live) = state
             .agents
             .subagent_controller()
-            .and_then(|controller| controller.get(&info.id))
+            .and_then(|controller| controller.live_run(&info.id))
         {
             if !live.status.is_terminal() {
                 *status = live.status.as_str().to_string();

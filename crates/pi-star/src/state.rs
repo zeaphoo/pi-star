@@ -297,7 +297,7 @@ impl AppState {
                 if running_set.insert(id.clone()) {
                     running.push(id.clone());
                 }
-                if let Some(info) = controller.get(&id)
+                if let Some(info) = controller.live_run(&id)
                     && !info.parent_session_id.is_empty()
                     && !subagents_active.contains(&info.parent_session_id)
                 {

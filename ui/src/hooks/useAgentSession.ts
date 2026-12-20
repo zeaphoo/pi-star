@@ -3816,8 +3816,43 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [messages, agentRunning, scrollToBottom]);
 
   // Load the model list with bounded retries; loadModels exposes each failure.
+  // The request is shared across StrictMode's immediate effect re-run: aborting
+  // in the simulated unmount showed a cancelled /api/models request in dev,
+  // and a real unmount or a dependency change still aborts.
+  const modelsEffectRef = useRef<{
+    load: typeof loadModels;
+    refreshKey: number | undefined;
+    controller: AbortController;
+    abortTimer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
   useEffect(() => {
+    const previous = modelsEffectRef.current;
+    const scheduleAbort = (entry: { controller: AbortController; abortTimer: ReturnType<typeof setTimeout> | null }) => () => {
+      if (entry.abortTimer !== null) clearTimeout(entry.abortTimer);
+      entry.abortTimer = setTimeout(() => {
+        entry.abortTimer = null;
+        if (modelsEffectRef.current === entry) modelsEffectRef.current = null;
+        entry.controller.abort();
+      }, 0);
+    };
+    if (previous && previous.load === loadModels && previous.refreshKey === modelsRefreshKey) {
+      if (previous.abortTimer !== null) {
+        clearTimeout(previous.abortTimer);
+        previous.abortTimer = null;
+      }
+      return scheduleAbort(previous);
+    }
+    if (previous) {
+      if (previous.abortTimer !== null) clearTimeout(previous.abortTimer);
+      previous.controller.abort();
+    }
     const controller = new AbortController();
+    const entry = {
+      load: loadModels,
+      refreshKey: modelsRefreshKey,
+      controller,
+      abortTimer: null as ReturnType<typeof setTimeout> | null,
+    };
     (async () => {
       for (let attempt = 0; ; attempt++) {
         try {
@@ -3832,7 +3867,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
       }
     })();
-    return () => controller.abort();
+    modelsEffectRef.current = entry;
+    return scheduleAbort(entry);
   }, [loadModels, modelsRefreshKey]);
 
   useEffect(() => {
