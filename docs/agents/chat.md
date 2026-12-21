@@ -60,19 +60,29 @@ history pages above it, the notices under a turn, and the composer that sends.
   container so its header, steps and footer read as one block. The peek control
   sits as a quiet pill (it strengthens on hover/focus) in the header and a
   centred pill footer under the steps and toggles `peek`
-  (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; peek is an
+  (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; turns with
+  three or fewer displayed blocks omit both pills (and a stored peek renders as
+  expanded), since the whole run already fits. Peek is an
   inner scroll that follows new steps while the reader is at its tail (scrolling
   up pauses the pin), so clipped steps stay reachable and focusable rather than
   hidden from the keyboard. The live turn's process steps render in the same fold group the
   settled turn uses, expanded by default, and the group stays mounted when the
   answer lands instead of collapsing the steps the reader just watched. Completed
   turns loaded later still start collapsed, and only an explicit choice is
-  remembered (`lib/process-fold.ts`, keyed by the turn's message key). Toggling
-  a fold adjusts `scrollTop` so the visible final answer stays put when it is in
-  view, otherwise the header does; collapsing from expanded to peek anchors the
+  remembered (`lib/process-fold.ts`). The canonical key is the session-scoped user
+  entry id: a live turn starts on a temporary key and migrates its choice as soon
+  as the entry id arrives, and legacy unscoped keys are adopted on first mount.
+  Choices are persisted in `localStorage` (`pi-star:process-fold:v1`) as the most
+  recent 2000 turns, so a page reload restores the folds this browser has seen;
+  storage read or write failures fall back to the in-memory store. Toggling
+  a fold adjusts `scrollTop` so the header stays put (collapsing never anchors
+  the final answer below, which would push the clicked header down on short
+  turns whose answer is in view); collapsing from expanded to peek anchors the
   pill the reader clicked, so a footer click at the bottom of a long turn keeps
   the shrunken box in place, while expanding keeps the header fixed
-  (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`). A turn's changed-file
+  (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`). When the reader is
+  already following the tail, the fold keeps the bottom anchored instead (the
+  browser clamps a collapse and an expansion scrolls to the new bottom). A turn's changed-file
   chips render only under its final answer, never inside the process blocks
   split out of the same assistant entry.
 - The chat renders the last `visibleCount` rows and pages older ones in with a
@@ -165,10 +175,12 @@ is checked by `lib/stream-outlets.test.mjs`; the
   message. A start-up failure therefore returns `prompt_rejected` so the composer
   restores the text, and a new-session remount cannot lose a prompt while the run
   is still starting.
-- A turn's process fold is remembered the same way (`lib/process-fold.ts`), keyed
-  by the turn's message key: a choice the reader made stays (`collapsed`,
-  `peek` or `expanded`) after the switch, and a turn that gains its answer keeps
-  its mounted fold instead of returning to the default.
+- A turn's process fold is remembered the same way (`lib/process-fold.ts`),
+  keyed by the session-scoped user entry id (temporary live keys migrate when the
+  entry id arrives): a choice the reader made stays (`collapsed`, `peek` or
+  `expanded`) after the switch, a live-to-persisted rename, and a page reload
+  (`localStorage`, up to 2000 recent turns), and a turn that gains its answer
+  keeps its mounted fold instead of returning to the default.
 - `ChatWindow` keeps a phase label (`chat-phase-label.ts`) and a retry banner
   (`retry-banner`, `send-recovery`) for a run that failed or was cut.
 

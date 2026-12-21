@@ -75,3 +75,33 @@ test("peek follows new steps only while the reader is at its tail", () => {
   assert.match(source, /peekAtTailRef\.current = isScrollAtTail\(body\.scrollTop, body\.clientHeight, body\.scrollHeight\)/);
   assert.match(source, /else if \(peekAtTailRef\.current\) \{\s*body\.scrollTop = body\.scrollHeight;/);
 });
+
+test("process folds persist under session-scoped entry keys and survive live renames", () => {
+  assert.match(source, /const foldKey = processFoldKey\(foldSessionId, foldTurnId\);/);
+  assert.match(source, /turnKey=\{foldKey\}/);
+  assert.match(source, /legacyTurnKey=\{groupKey\}/);
+  assert.match(source, /migrateProcessFold\(previousKey, turnKey\)/);
+  assert.match(source, /persistedGroupEntryId \|\| anchorLiveEntryId \|\| groupKey/);
+  assert.match(source, /liveTurnKeysRef\.current\.has\(foldKey\)/);
+});
+
+test("collapsing anchors the clicked header rather than the final answer", () => {
+  assert.doesNotMatch(source, /hasFinalAnswer/);
+  assert.match(source, /pendingAnchorRef\.current = \{ element: anchorElement, top: anchorTop \};/);
+});
+
+test("a fold made while following the tail keeps the bottom anchored", () => {
+  assert.match(source, /pendingAnchorRef = useRef<\{ element: HTMLElement; top: number \} \| \{ bottom: true \} \| null>\(null\)/);
+  assert.match(source, /if \(isScrollAtTail\(container\.scrollTop, container\.clientHeight, container\.scrollHeight\)\) \{\s*\/\/ Scheme A/);
+  assert.match(source, /pendingAnchorRef\.current = \{ bottom: true \};/);
+  assert.match(source, /if \("bottom" in anchor\) \{/);
+});
+
+test("turns with three or fewer steps do not offer the peek control", () => {
+  assert.match(source, /const PROCESS_PEEK_MIN_STEPS = 4;/);
+  assert.match(source, /const showPeek = stepCount >= PROCESS_PEEK_MIN_STEPS;/);
+  assert.match(source, /\{visible && showPeek && \(/);
+  assert.match(source, /\{showPeek && \(/);
+  assert.match(source, /liveStepCount \+= blocks\.length;/);
+  assert.match(source, /processStepCount \+= blocks\.length;/);
+});

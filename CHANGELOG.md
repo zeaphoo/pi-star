@@ -55,6 +55,15 @@
   step currently running even when the turn is fully collapsed. The header chevron keeps its two-state collapse/expand toggle and
   reopening returns to the last open form, so completed turns still open as one line and a long run
   can be folded down without losing sight of what it is doing.
+- **Process fold choices survive a page reload** — a turn's collapsed, expanded or peek state is
+  kept in the browser per session for up to the 2000 most recent turns, survives a live turn
+  gaining its persisted id without resetting, and is restored before the first paint instead of
+  flashing expanded and then collapsing. Folding while following the tail keeps the bottom
+  anchored.
+- **Short process runs hide the peek control** — turns with three or fewer visible steps no
+  longer show the "Recent steps only" pills, since every step already fits on screen.
+- **Collapsing a turn keeps its header in place** — clicking a process header no longer jumps it
+  down to the answer on short turns whose final answer was also on screen.
 - **Selected session row stands out** — the selected session row carries a soft accent wash and a
   full-height left accent edge that follows its rounded corners, replacing the short detached
   mark that was easy to miss.
@@ -219,6 +228,13 @@
   进度，并用一圈浅色边框把标题栏、步骤和底部控件收成一个整体；标题栏和底部的胶囊切换按钮默认
   较淡、悬停时加深。摘要行在运行中会优先显示当前正在执行的步骤，完全收起也能看到进度。标题栏箭头仍是折叠／展开二态开关，再次展开会回到上次的展开形态
   （只看最近收起的回合重新展开仍是只看最近），已完成回合依旧默认一行展示。
+- **处理步骤的收起状态在刷新后保留**：每个回合的收起、展开或“只看最近”形态会按会话保存在浏览器中，
+  覆盖最近 2000 个回合；运行中的回合落盘获得正式 id 时不会丢失选择，刷新后也会直接以最终状态渲染，
+  不再先展开再折叠；在底部跟随状态下折叠会保持底部锚定。
+- **步骤较少的回合不再显示“只看最近”按钮**：三个步骤及以内的回合全部内容本来就能完整显示，
+  因此不再展示标题栏和底部的“只看最近几步”按钮。
+- **折叠回合时标题保持原位**：点击处理详情标题栏收起时，不再因为最终回答也在视野内而把标题
+  向下推到回答上方。
 - **选中的会话行更醒目**：选中的会话行带有柔和的强调色底色和沿圆角左边缘贯穿整行的强调边，
   替代了此前容易忽略的短小标记。
 - **轮次目录改为按需展开**：聊天历史轨不再在鼠标掠过时弹出宽面板。目录改由轨道顶部的按钮
