@@ -55,4 +55,4 @@ Files: `ui/src/lib/shortcuts/`, `ui/src/hooks/shortcuts-context.tsx`,
 `ui/src/components/ShortcutHelp.tsx`, `ui/src/components/ShortcutsSettings.tsx`,
 `ui/src/components/QuickOpen.tsx`, `ui/src/components/FindBar.tsx`, `app/src/menu.rs`,
 `docs/keyboard-shortcuts.md`, `docs/keyboard-shortcuts.zh-CN.md`,
-`openspec/changes/keyboard-shortcuts/`.
+`openspec/specs/keyboard-shortcuts/`.

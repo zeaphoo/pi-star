@@ -12,7 +12,7 @@ const root = new URL("../../../../", import.meta.url);
 const docs = {
   en: readFileSync(new URL("docs/keyboard-shortcuts.md", root), "utf8"),
   zh: readFileSync(new URL("docs/keyboard-shortcuts.zh-CN.md", root), "utf8"),
-  reference: readFileSync(new URL("openspec/changes/keyboard-shortcuts/shortcuts-reference.md", root), "utf8"),
+  reference: readFileSync(new URL("openspec/changes/archive/2026-12-21-keyboard-shortcuts/shortcuts-reference.md", root), "utf8"),
 };
 
 function bindingStrings(commandId, platform) {
