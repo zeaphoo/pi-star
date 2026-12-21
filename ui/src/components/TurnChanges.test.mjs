@@ -51,3 +51,67 @@ test("an embedded empty file list is authoritative over the written-file fallbac
   });
   assert.doesNotMatch(html, /written\.ts/);
 });
+
+test("renders added, modified, deleted and renamed checkpoint files", () => {
+  const html = render({
+    sessionId: "s1",
+    oid: "turn-2",
+    files: [
+      { filePath: "/repo/added.ts", status: "added" },
+      { filePath: "/repo/modified.ts", status: "modified" },
+      { filePath: "/repo/deleted.ts", status: "deleted" },
+      { filePath: "/repo/renamed.ts", originalPath: "/repo/original.ts", status: "renamed" },
+    ],
+    onOpenTurnFile() {},
+  });
+  assert.match(html, /added\.ts/);
+  assert.match(html, /modified\.ts/);
+  assert.match(html, /deleted\.ts/);
+  assert.match(html, /renamed\.ts/);
+  // Rename chips explain both sides in their tooltip.
+  assert.match(html, /title="\/repo\/original\.ts → \/repo\/renamed\.ts"/);
+  assert.match(html, /Added/);
+  assert.match(html, /Modified/);
+  assert.match(html, /Deleted/);
+  assert.match(html, /Renamed/);
+});
+
+test("a long changed-file list starts folded and can be folded again", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("./TurnChanges.tsx", import.meta.url), "utf8");
+  assert.match(source, /const MAX_CHIPS = 12;/);
+  assert.match(source, /aria-expanded={expanded}/);
+  assert.match(source, /t\("i18n\.collapse"\)/);
+  const files = Array.from({ length: 14 }, (_, index) => ({
+    filePath: `/repo/file-${index + 1}.ts`,
+    status: "modified",
+  }));
+  const html = render({ sessionId: "s1", oid: "turn-1", files });
+  assert.match(html, /file-12\.ts/);
+  assert.doesNotMatch(html, /file-13\.ts/);
+  assert.doesNotMatch(html, /file-14\.ts/);
+  assert.match(html, /\+2 more/);
+});
+
+test("the turn UI is keyed by oid and never offers restore or discard", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const changes = await readFile(new URL("./TurnChanges.tsx", import.meta.url), "utf8");
+  const files = await readFile(new URL("./TurnFiles.tsx", import.meta.url), "utf8");
+  const appShell = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
+  const chatWindow = await readFile(new URL("./ChatWindow.tsx", import.meta.url), "utf8");
+  const viewer = await readFile(new URL("./FileViewer.tsx", import.meta.url), "utf8");
+  // Same file in two turns keeps two cache/request keys and two tab ids.
+  assert.match(changes, /const key = `\$\{sessionId\}:\$\{oid\}`;/);
+  assert.match(changes, /prefetchCheckpointDiff\(sessionId, oid, file\.filePath\)/);
+  assert.match(appShell, /const tabId = `turn:\$\{source\.oid\}:\$\{filePathInTreeForm\}`;/);
+  assert.match(appShell, /diffSource: source/);
+  assert.match(chatWindow, /turnCheckpoints\.get\(entryIds\[idx\]\)/);
+  // Checkpoint reads use the checkpoint routes, not Git's.
+  assert.match(viewer, /\/checkpoints\/diff\?/);
+  assert.match(viewer, /\/checkpoints\/blob\?/);
+  assert.match(viewer, /\/checkpoints\/status\?/);
+  // No restore/discard/rollback affordance in the turn change UI.
+  for (const source of [changes, files]) {
+    assert.doesNotMatch(source, /\b(restore|rollback|discard)\b/i);
+  }
+});

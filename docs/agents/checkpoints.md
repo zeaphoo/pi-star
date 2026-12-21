@@ -96,4 +96,36 @@ cwd; pi-star only commits and reads it.
   presence comes from the server response instead of one metadata request per
   artifact row.
 
+
+## Packaging and runtime
+
+- The bundled fodelta version is pinned in `packaging/pi-runtime.json` (currently
+  0.4.0) with a SHA256 per target. `scripts/prepare-pi-runtime.mjs` verifies the
+  archive before staging `pi-runtime/bin/fodelta`, writes `FODELTA-LICENSE`
+  and `tool-licenses/fodelta`, and records the version/source/license in
+  `TOOLS-NOTICE.txt`; `scripts/probe-fodelta.mjs` downloads and probes
+  `--version` and `init --help` for CI on Linux, Windows and macOS.
+- The Linux/macOS/Windows package scripts require fodelta in the staged runtime
+  and assert it is present in the produced installers. On macOS,
+  `scripts/package-mac.sh` includes `Contents/Resources/pi-runtime/bin/fodelta`
+  in the nested Mach-O signing list before signing and verifying the outer app.
+- Initialization uses fodelta's default `init` (creating `.fodelta/` and, in a
+  Git worktree, adding `.fodelta/` once to `.git/info/exclude`); repeated init
+  never duplicates the exclude line, and an exclude write failure still leaves a
+  working `.fodelta/` store that pi-star's own filters hide from the UI.
+
+## Performance
+
+Measured on this checkout's Linux x86_64 release binary (fodelta 0.4.0,
+`--jobs 2`, 3 runs; P50/observed max):
+
+| Tree | init | baseline commit | turn diff + commit | peak RSS (baseline commit) |
+| --- | --- | --- | --- | --- |
+| 4k files | ~2 ms | ~1.24 s / 1.26 s | ~160 ms / 170 ms | ~6.5–6.8 MB |
+| 20k files | ~2 ms | ~6.16 s / 6.24 s | ~728 ms / 730 ms | ~21 MB |
+
+The work runs in the blocking pool (not the async runtime), so a large baseline
+commit does not block the HTTP event loop; a status/diff read is a fraction of
+the baseline cost.
+
 Files: `crates/pi-star-core/src/checkpoints/fodelta.rs`, `crates/pi-star-core/src/checkpoints/store.rs`, `crates/pi-star-core/src/checkpoints/manager.rs`, `crates/pi-star-core/src/checkpoints/status.rs`, `crates/pi-star-core/src/checkpoints/turns.rs`, `crates/pi-star-core/src/artifacts.rs`, `crates/pi-star/src/routes/checkpoints.rs`, `crates/pi-star/src/routes/sessions.rs`, `ui/src/components/TurnChanges.tsx`, `ui/src/components/TurnFiles.tsx`, `ui/src/components/TurnWrittenFiles.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/ChatWindow.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/lib/session-artifacts.ts`

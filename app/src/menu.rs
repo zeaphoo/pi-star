@@ -54,7 +54,15 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let sep3 = Pre::separator(app)?;
     let quit = Pre::quit(app, None)?;
     let app_items: [&dyn tauri::menu::IsMenuItem<R>; 9] = [
-        &about, &sep1, &settings, &sep2, &hide, &hide_others, &show_all, &sep3, &quit,
+        &about,
+        &sep1,
+        &settings,
+        &sep2,
+        &hide,
+        &hide_others,
+        &show_all,
+        &sep3,
+        &quit,
     ];
     let app_menu = Submenu::with_id_and_items(app, "app", "Pi Star", true, &app_items)?;
 
@@ -66,9 +74,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let copy = Pre::copy(app, None)?;
     let paste = Pre::paste(app, None)?;
     let select_all = Pre::select_all(app, None)?;
-    let edit_items: [&dyn tauri::menu::IsMenuItem<R>; 7] = [
-        &undo, &redo, &edit_sep1, &cut, &copy, &paste, &select_all,
-    ];
+    let edit_items: [&dyn tauri::menu::IsMenuItem<R>; 7] =
+        [&undo, &redo, &edit_sep1, &cut, &copy, &paste, &select_all];
     let edit_menu = Submenu::with_id_and_items(app, "edit", "Edit", true, &edit_items)?;
 
     // View menu: main views, panels, full screen.
@@ -82,10 +89,20 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let new_session = item(app, "session.new", "New Session", Some("CmdOrCtrl+N"))?;
     let open_project = item(app, "project.open", "Open Project…", Some("CmdOrCtrl+O"))?;
     let sep_views = Pre::separator(app)?;
-    let command_palette = item(app, "command.palette", "Command Palette…", Some("CmdOrCtrl+Shift+P"))?;
+    let command_palette = item(
+        app,
+        "command.palette",
+        "Command Palette…",
+        Some("CmdOrCtrl+Shift+P"),
+    )?;
     let view_sep2 = Pre::separator(app)?;
     let sidebar = item(app, "sidebar.toggle", "Toggle Sidebar", Some("CmdOrCtrl+B"))?;
-    let dock = item(app, "dock.toggle", "Toggle Right Dock", Some("CmdOrCtrl+Shift+B"))?;
+    let dock = item(
+        app,
+        "dock.toggle",
+        "Toggle Right Dock",
+        Some("CmdOrCtrl+Shift+B"),
+    )?;
     let view_sep3 = Pre::separator(app)?;
     let fullscreen = Pre::fullscreen(app, None)?;
     let view_items: [&dyn tauri::menu::IsMenuItem<R>; 16] = [
@@ -113,16 +130,31 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let minimize = Pre::minimize(app, None)?;
     let maximize = Pre::maximize(app, None)?;
     let window_sep = Pre::separator(app)?;
-    let close_window = item(app, "window.close", "Close Window", Some("CmdOrCtrl+Shift+W"))?;
+    let close_window = item(
+        app,
+        "window.close",
+        "Close Window",
+        Some("CmdOrCtrl+Shift+W"),
+    )?;
     let window_sep2 = Pre::separator(app)?;
     let bring_all = Pre::bring_all_to_front(app, None)?;
     let window_items: [&dyn tauri::menu::IsMenuItem<R>; 6] = [
-        &minimize, &maximize, &window_sep, &close_window, &window_sep2, &bring_all,
+        &minimize,
+        &maximize,
+        &window_sep,
+        &close_window,
+        &window_sep2,
+        &bring_all,
     ];
     let window_menu = Submenu::with_id_and_items(app, "window", "Window", true, &window_items)?;
 
     // Help menu: keyboard shortcuts.
-    let shortcuts = item(app, "help.shortcuts", "Keyboard Shortcuts", Some("CmdOrCtrl+/"))?;
+    let shortcuts = item(
+        app,
+        "help.shortcuts",
+        "Keyboard Shortcuts",
+        Some("CmdOrCtrl+/"),
+    )?;
     let help_items: [&dyn tauri::menu::IsMenuItem<R>; 1] = [&shortcuts];
     let help_menu = Submenu::with_id_and_items(app, "help", "Help", true, &help_items)?;
 

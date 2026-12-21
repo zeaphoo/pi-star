@@ -324,6 +324,67 @@ mod tests {
     }
 
     #[test]
+    fn worktree_files_survive_status_diff_and_commit() {
+        let dir = tempdir();
+        std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+        std::fs::write(dir.path().join("stable.txt"), "keep me\n").unwrap();
+        let Ok(OpenStore::Ready(store)) = CheckpointStore::ensure(dir.path()) else {
+            return;
+        };
+        let baseline = store.ensure_baseline().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
+        let stable_before = std::fs::read(dir.path().join("stable.txt")).unwrap();
+        let a_before = std::fs::read(dir.path().join("a.txt")).unwrap();
+
+        let status = store.diff_name_status("HEAD", None).unwrap();
+        assert!(status.success());
+        let patch = store
+            .diff_patch("HEAD", None, &[Path::new("a.txt")], 3, None)
+            .unwrap();
+        assert!(patch.success());
+        let commit = store
+            .commit_turn("pi-star: test turn")
+            .unwrap()
+            .expect("changed worktree must commit");
+        assert_eq!(commit.parent, baseline);
+        // `status`/`diff`/`commit` never rewrite worktree files.
+        assert_eq!(
+            std::fs::read(dir.path().join("stable.txt")).unwrap(),
+            stable_before
+        );
+        assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), a_before);
+    }
+
+    #[test]
+    fn init_adds_the_git_exclude_once_and_survives_exclude_failure() {
+        let dir = tempdir();
+        std::fs::create_dir_all(dir.path().join(".git/info")).unwrap();
+        std::fs::write(dir.path().join(".git/info/exclude"), "# local exclusions\n").unwrap();
+        let Ok(OpenStore::Ready(store)) = CheckpointStore::ensure(dir.path()) else {
+            return;
+        };
+        let _ = store.fodelta().init().unwrap();
+        let exclude = std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
+        assert_eq!(
+            exclude
+                .lines()
+                .filter(|line| line.trim() == ".fodelta/")
+                .count(),
+            1,
+            "{exclude}"
+        );
+
+        let broken = tempdir();
+        std::fs::create_dir_all(broken.path().join(".git")).unwrap();
+        // `.git/info` as a file makes the exclude append fail; init must still
+        // create the store and leave the worktree usable.
+        std::fs::write(broken.path().join(".git/info"), "not a directory").unwrap();
+        let opened = CheckpointStore::ensure(broken.path()).unwrap();
+        assert!(matches!(opened, OpenStore::Ready(_)), "{opened:?}");
+        assert!(broken.path().join(".fodelta/pi-star.json").is_file());
+    }
+
+    #[test]
     fn a_wrong_marker_is_foreign() {
         let dir = tempdir();
         let dot = dir.path().join(DOT_DIR);

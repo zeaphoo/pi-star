@@ -285,6 +285,57 @@ mod tests {
     use crate::session::create_session_file;
 
     #[test]
+    fn no_change_turn_skips_commit_and_foreign_marker_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().join("project");
+        std::fs::create_dir(&cwd).unwrap();
+        std::fs::write(cwd.join("a.txt"), "one\n").unwrap();
+        let agent = dir.path().join("agent");
+        let config = Config::new(Some(agent), None).unwrap();
+        let session = create_session_file(&config, &cwd).unwrap();
+        let manager = CheckpointManager::new();
+        if !matches!(
+            manager.inspect(&cwd),
+            Ok(CheckpointAvailability::NotInitialized)
+        ) {
+            return;
+        }
+        let _baseline = match manager.ensure_baseline(&session, &cwd, None) {
+            Ok(oid) => oid,
+            Err(_) => return,
+        };
+        assert!(
+            manager
+                .commit_turn(&session, &cwd, "session-1", Some("a1".to_string()))
+                .unwrap()
+                .is_none(),
+            "an unchanged worktree must not create a turn commit"
+        );
+        assert_eq!(manager.records(&session).unwrap().len(), 1);
+
+        // Removing the marker turns a previously managed store foreign.
+        std::fs::remove_file(cwd.join(".fodelta/pi-star.json")).unwrap();
+        assert_eq!(
+            manager.inspect(&cwd).unwrap(),
+            CheckpointAvailability::ForeignRepository
+        );
+    }
+
+    #[test]
+    fn ancestor_store_and_marker_removal_are_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("parent");
+        let child = parent.join("child");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::create_dir(parent.join(".fodelta")).unwrap();
+        let manager = CheckpointManager::new();
+        assert_eq!(
+            manager.inspect(&child).unwrap(),
+            CheckpointAvailability::AncestorRepository
+        );
+    }
+
+    #[test]
     fn inspect_reports_missing_and_foreign_stores() {
         let dir = tempfile::tempdir().unwrap();
         let manager = CheckpointManager::new();

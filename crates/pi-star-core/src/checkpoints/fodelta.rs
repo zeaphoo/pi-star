@@ -501,6 +501,167 @@ mod tests {
         assert_eq!(std::fs::read(&rlib).unwrap(), b"rebuilt");
     }
 
+    #[cfg(unix)]
+    fn fake_binary(dir: &Path, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&path, permissions).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    fn fake_fodelta(bin: PathBuf, cwd: &Path, version: &str) -> Fodelta {
+        Fodelta {
+            bin,
+            cwd: cwd.to_path_buf(),
+            version: version.to_string(),
+        }
+    }
+
+    #[test]
+    fn version_probe_reads_the_cli_token_and_rejects_a_failed_probe() {
+        #[cfg(unix)]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let old = fake_binary(
+                dir.path(),
+                "fodelta",
+                "if [ \"$1\" = \"--version\" ]; then echo 'fodelta 0.3.2'; else echo ok; fi",
+            );
+            let parsed = Fodelta::from_bin(dir.path(), old).unwrap();
+            assert_eq!(parsed.version(), "0.3.2");
+            assert!(!supports_filter_ignored(parsed.version()));
+            let broken = fake_binary(dir.path(), "fodelta-broke", "echo 'boom' >&2; exit 3");
+            let error = Fodelta::from_bin(dir.path(), broken).unwrap_err();
+            assert!(error.to_string().contains("--version failed"), "{error}");
+        }
+    }
+
+    #[test]
+    fn filter_flag_follows_the_probed_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = fake_fodelta(PathBuf::from("fodelta"), dir.path(), "0.3.2");
+        let old_args: Vec<String> = old
+            .command()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !old_args.iter().any(|arg| arg == "--filter-ignored"),
+            "{old_args:?}"
+        );
+        let new = fake_fodelta(PathBuf::from("fodelta"), dir.path(), "0.4.0");
+        let new_args: Vec<String> = new
+            .command()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            new_args.iter().any(|arg| arg == "--filter-ignored"),
+            "{new_args:?}"
+        );
+        assert!(new_args.iter().any(|arg| arg == "--color"));
+        assert!(new_args.iter().any(|arg| arg == "never"));
+        assert!(new_args.iter().any(|arg| arg == "--jobs"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn capped_runner_times_out_and_reports_the_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_binary(dir.path(), "fodelta", "exec sleep 5");
+        let fodelta = fake_fodelta(bin, dir.path(), "0.4.0");
+        let mut command = fodelta.command();
+        command.arg("status");
+        let started = std::time::Instant::now();
+        let error = fodelta
+            .run(command, Duration::from_millis(80), 1024)
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("timed out"), "{error:#}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn capped_runner_truncates_stdout_and_marks_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_binary(dir.path(), "fodelta", "head -c 100000 /dev/zero");
+        let fodelta = fake_fodelta(bin, dir.path(), "0.4.0");
+        let mut command = fodelta.command();
+        command.arg("status");
+        let output = fodelta.run(command, Duration::from_secs(5), 256).unwrap();
+        assert!(output.truncated);
+        assert_eq!(output.stdout.len(), 256);
+        assert!(output.stdout.iter().all(|byte| *byte == 0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runner_reports_nonzero_and_keeps_a_stderr_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_binary(
+            dir.path(),
+            "fodelta",
+            "printf 'first\\nlast line\\n' >&2; exit 7",
+        );
+        let fodelta = fake_fodelta(bin, dir.path(), "0.4.0");
+        let mut command = fodelta.command();
+        command.arg("diff");
+        let output = fodelta.run(command, Duration::from_secs(5), 1024).unwrap();
+        assert!(!output.success());
+        assert_eq!(output.status.code(), Some(7));
+        assert!(output.stderr.contains("last line"), "{}", output.stderr);
+        let error = output.ensure_success("diff").unwrap_err();
+        assert!(error.to_string().contains("last line"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runner_keeps_binary_stdout_and_survives_invalid_utf8_stderr() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_binary(
+            dir.path(),
+            "fodelta",
+            "printf 'A\\000B\\377'; printf '\\377\\376oops' >&2",
+        );
+        let fodelta = fake_fodelta(bin, dir.path(), "0.4.0");
+        let mut command = fodelta.command();
+        command.arg("show");
+        let output = fodelta.run(command, Duration::from_secs(5), 1024).unwrap();
+        assert!(output.success());
+        assert_eq!(output.stdout, b"A\0B\xff");
+        assert!(output.stderr.contains("oops"), "{:?}", output.stderr);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn old_fodelta_without_the_filter_flag_still_works_on_a_real_store() {
+        let Some(bin) = [
+            "app/pi-runtime/bin/fodelta",
+            "target/pi-runtime/bin/fodelta",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file()) else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+        // Simulate an older version by probing the real binary but hiding the
+        // filter capability; init/commit still use the normal command path.
+        let fodelta = fake_fodelta(bin, dir.path(), "0.3.2");
+        fodelta.init().unwrap().ensure_success("init").unwrap();
+        fodelta
+            .commit("baseline", true)
+            .unwrap()
+            .ensure_success("commit")
+            .unwrap();
+        assert!(fodelta.head_oid().unwrap().is_some());
+    }
+
     #[test]
     fn version_parser_accepts_the_cli_line() {
         // The parser is exercised through the real probe in integration tests;

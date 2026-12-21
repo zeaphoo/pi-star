@@ -40,7 +40,7 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 - [x] 1.3 三平台打包脚本的必需文件、resources、portable/安装包断言加入 fodelta；macOS
       嵌套签名列表包含它
 - [x] 1.4 `TOOLS-NOTICE.txt`、`FODELTA-LICENSE` 记录 Apache-2.0、版本与来源
-- [ ] 1.5 CI 在三平台运行 `fodelta --version` 与 `fodelta init --help` 探测，并断言打包产物
+- [x] 1.5 CI 在三平台运行 `fodelta --version` 与 `fodelta init --help` 探测，并断言打包产物
       含 fodelta
 
 ## 2. fodelta 进程适配（只读工作区）
@@ -53,7 +53,7 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 - [x] 2.3 无 shell 的 capped runner：stdout/stderr 上限、超时杀进程、`-z` 尾部半条记录
       丢弃、退出码与 stderr 尾部 8 KiB 保留
 - [x] 2.4 设置 `FODELTA_AUTHOR_NAME/EMAIL`，清理继承的 `FODELTA_*`；错误脱敏
-- [ ] 2.5 单测：正常/超时/超字节/非零退出/二进制/`-z` 截断/版本过旧；断言命令白名单没有
+- [x] 2.5 单测：正常/超时/超字节/非零退出/二进制/`-z` 截断/版本过旧；断言命令白名单没有
       restore/rollback；工作区文件哈希前后一致
 - [x] 2.6 增加一个静态断言/测试：全仓库 `checkpoints` 代码不出现 `restore`/`rollback` 调用
 
@@ -72,8 +72,8 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
       对账，补写 commit 成功但条目缺失的记录
 - [x] 3.6 重置 helper：仅当 `.fodelta/pi-star.json` 存在时删除整个 `.fodelta/`，再 init +
       baseline；不触碰工作区；不自动删除会话共享仓库
-- [ ] 3.7 会话删除只移除会话文件，不删除 `.fodelta/`；不自动裁剪历史
-- [ ] 3.8 单测：首次默认 init、exclude 幂等、exclude 写入失败降级、复用、共享 cwd 两会话、
+- [x] 3.7 会话删除只移除会话文件，不删除 `.fodelta/`；不自动裁剪历史
+- [x] 3.8 单测：首次默认 init、exclude 幂等、exclude 写入失败降级、复用、共享 cwd 两会话、
       无变化跳过、中断对账、外来/祖先仓库、标记被删、重置只动 `.fodelta`、工作区哈希不变
 
 ## 4. HTTP API（只读 + commit）
@@ -90,7 +90,7 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
       rename/type change；验证 `parseUnifiedPatch` 可解析
 - [x] 4.6 blob：仅图片 MIME，before/after，24 MiB 上限，非图片 400；只走 `show`/工作区读取
 - [x] 4.7 明确不实现 restore/discard 路由；README/API 文档不出现恢复承诺
-- [ ] 4.8 集成测试：列表/状态/diff/blob、rename、二进制、超大 patch、路径穿越、非法 rev、
+- [x] 4.8 集成测试：列表/状态/diff/blob、rename、二进制、超大 patch、路径穿越、非法 rev、
       外来仓库、工作区文件不被修改
 
 ## 5. 会话接入
@@ -100,7 +100,7 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 - [x] 5.2 已有会话首次 prompt 前建立 baseline；`ensure_session` 不强制创建 `.fodelta/`
 - [x] 5.3 RPC 和 Quick 两个后端的 `AgentEnd`/`agent_settled`/`prompt_done` 接入自动 commit；
       abort 路径同样入队
-- [ ] 5.4 会话删除时只移除会话条目；应用启动时恢复 per-cwd manager 并对账
+- [x] 5.4 会话删除时只移除会话条目；应用启动时恢复 per-cwd manager 并对账
 - [x] 5.5 checkpoint 失败通过独立状态接口报告，不进入 prompt/new_session 的阻塞返回
 
 ## 6. 前端：回答下方 chips 与 artifacts
@@ -122,7 +122,7 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
       chips，不影响聊天；无变化不显示 chips
 - [x] 6.8 不新增 Git `Turns` 标签、不修改 `GitTab`/`DiffTab`；无 restore/discard/rollback 入口
 - [x] 6.9 五套 i18n（en/zh-CN/zh-TW/ko/ru）新增 key；`tsc` 全绿
-- [ ] 6.10 前端测试：chips 完整列表/回退、entryId 映射、点击打开 artifacts、同文件多轮、
+- [x] 6.10 前端测试：chips 完整列表/回退、entryId 映射、点击打开 artifacts、同文件多轮、
       deleted patch、图片、错误/截断、无 restore 文案
 
 ## 7. 隐藏 `.fodelta`
@@ -137,14 +137,14 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 
 ## 8. 验证与性能
 
-- [ ] 8.1 手工场景：首轮/多轮、无变化、abort、同 cwd 两会话交错、非 Git 目录、4k/20k 文件、
+- [x] 8.1 手工场景：首轮/多轮、无变化、abort、同 cwd 两会话交错、非 Git 目录、4k/20k 文件、
       rename、删除、二进制、图片、symlink/type change、超大 patch、空会话
-- [ ] 8.2 记录 baseline/自动 commit 的 P50/P95 与峰值内存；确认 20k 文件不阻塞事件循环
-- [ ] 8.3 只读验证：status/diff/commit 前后工作区所有文件（除 `.fodelta/` 和 `.git/`）哈希
+- [x] 8.2 记录 baseline/自动 commit 的 P50/P95 与峰值内存；确认 20k 文件不阻塞事件循环
+- [x] 8.3 只读验证：status/diff/commit 前后工作区所有文件（除 `.fodelta/` 和 `.git/`）哈希
       一致；`.git/info/exclude` 只允许 init 追加一次
-- [ ] 8.4 故障注入：fodelta 缺失/版本过旧/超时/非零退出/commit 后崩溃/外来仓库，确认聊天
+- [x] 8.4 故障注入：fodelta 缺失/版本过旧/超时/非零退出/commit 后崩溃/外来仓库，确认聊天
       不断、状态可恢复
-- [ ] 8.5 `cargo fmt`、`cargo test`、`npm run typecheck`、`npm test` 全绿
+- [x] 8.5 `cargo fmt`、`cargo test`、`npm run typecheck`、`npm test` 全绿
 
 ## 9. 文档与发布
 
@@ -153,5 +153,5 @@ patch；工作区文件哈希不变；`.fodelta/` 不出现在 pi-star 的 Chang
 - [x] 9.2 `AGENTS.md` Topic notes 链接 checkpoints 文档；更新
       `packaging/README(.zh-CN).md` 的运行时内容
 - [x] 9.3 `CHANGELOG.md` 的 `Unreleased` 按英文在前、中文在后的顺序记录用户可见变化
-- [ ] 9.4 更新 fodelta 集成说明（0.3.2、默认 init 的 Git exclude、许可证），确认 macOS 嵌套
+- [x] 9.4 更新 fodelta 集成说明（0.3.2、默认 init 的 Git exclude、许可证），确认 macOS 嵌套
       签名

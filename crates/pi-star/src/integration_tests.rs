@@ -6675,3 +6675,287 @@ async fn session_artifacts_merge_explicit_writes_with_checkpoint_turns() {
     assert_eq!(turn_checkpoints[0]["oid"], "turn1");
     assert_eq!(turn_checkpoints[0]["files"].as_array().unwrap().len(), 2);
 }
+
+async fn fixture_bytes(app: axum::Router, uri: &str) -> (StatusCode, Vec<u8>) {
+    let response = app
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes()
+        .to_vec();
+    (status, bytes)
+}
+
+#[tokio::test]
+async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
+    let fixture = write_fixture();
+    trust_fixture_project(&fixture);
+    if pi_star_core::checkpoints::Fodelta::discover(&fixture.cwd).is_err() {
+        return;
+    }
+    let session_path = fixture_session_path(&fixture);
+    let manager = pi_star_core::checkpoints::CheckpointManager::new();
+    let baseline = manager
+        .ensure_baseline(&session_path, &fixture.cwd, None)
+        .unwrap();
+    assert!(!baseline.is_empty());
+
+    std::fs::write(
+        fixture.cwd.join("hello.txt"),
+        "hello from the fixture\nupdated\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(fixture.cwd.join("assets")).unwrap();
+    std::fs::write(fixture.cwd.join("assets/logo.png"), b"PNG-one").unwrap();
+    std::fs::write(fixture.cwd.join("rename.txt"), "rename me\n").unwrap();
+    // Commit a turn after each change; the second turn covers the image and
+    // rename, the first the modified text file.
+    let turn1 = manager
+        .commit_turn(
+            &session_path,
+            &fixture.cwd,
+            &fixture.session_id,
+            Some("a1".to_string()),
+        )
+        .unwrap()
+        .expect("modified worktree must commit");
+    std::fs::remove_file(fixture.cwd.join("rename.txt")).unwrap();
+    std::fs::write(fixture.cwd.join("renamed.txt"), "rename me\n").unwrap();
+    std::fs::write(fixture.cwd.join("assets/logo.png"), b"PNG-two").unwrap();
+    let turn2 = manager
+        .commit_turn(
+            &session_path,
+            &fixture.cwd,
+            &fixture.session_id,
+            Some("a1".to_string()),
+        )
+        .unwrap()
+        .expect("second change must commit");
+
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/sessions/{}/checkpoints", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["enabled"], true, "{body}");
+    assert_eq!(body["state"], "ready", "{body}");
+    assert_eq!(body["baseline"], baseline, "{body}");
+    let turns = body["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 2, "{body}");
+    assert_eq!(turns[0]["oid"], turn2.oid, "{body}");
+    assert_eq!(turns[1]["oid"], turn1.oid, "{body}");
+    assert!(turns[0]["files"].is_array(), "{body}");
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sessions/{}/checkpoints/status?rev={}",
+                fixture.session_id, turn1.oid
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["source"], "checkpoint", "{body}");
+    let files = body["files"].as_array().unwrap();
+    let hello = fixture.cwd.join("hello.txt");
+    let hello_change = files
+        .iter()
+        .find(|file| file["filePath"] == hello.to_string_lossy().as_ref())
+        .expect("hello.txt change");
+    assert_eq!(hello_change["status"], "modified", "{body}");
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sessions/{}/checkpoints/status?rev={}",
+                fixture.session_id, turn2.oid
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let files = body["files"].as_array().unwrap();
+    let renamed = files
+        .iter()
+        .find(|file| {
+            file["filePath"]
+                .as_str()
+                .is_some_and(|path| path.ends_with("renamed.txt"))
+        })
+        .expect("renamed.txt change");
+    assert_eq!(renamed["status"], "renamed", "{body}");
+    assert!(
+        renamed["originalPath"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("rename.txt")),
+        "{body}"
+    );
+
+    let hello_uri = format!(
+        "/api/sessions/{}/checkpoints/diff?rev={}&path={}",
+        fixture.session_id,
+        turn1.oid,
+        hello.to_string_lossy()
+    );
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(&hello_uri)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["source"], "checkpoint", "{body}");
+    assert_eq!(body["supported"], true, "{body}");
+    assert!(
+        body["patch"]
+            .as_str()
+            .is_some_and(|patch| patch.contains("+updated")),
+        "{body}"
+    );
+
+    // Invalid revision, relative path and outside-cwd path are rejected.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sessions/{}/checkpoints/diff?rev=missing&path={}",
+                fixture.session_id,
+                hello.to_string_lossy()
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sessions/{}/checkpoints/diff?rev=worktree&path=hello.txt",
+                fixture.session_id
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let outside = fixture.cwd.parent().unwrap().join("outside.txt");
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sessions/{}/checkpoints/diff?rev=worktree&path={}",
+                fixture.session_id,
+                outside.to_string_lossy()
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Image blob after/before and non-image rejection.
+    let image = fixture.cwd.join("assets/logo.png");
+    let (status, bytes) = fixture_bytes(
+        app.clone(),
+        &format!(
+            "/api/sessions/{}/checkpoints/blob?rev={}&path={}&side=after",
+            fixture.session_id,
+            turn2.oid,
+            image.to_string_lossy()
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes.as_slice(), b"PNG-two");
+    let (status, bytes) = fixture_bytes(
+        app.clone(),
+        &format!(
+            "/api/sessions/{}/checkpoints/blob?rev={}&path={}&side=before",
+            fixture.session_id,
+            turn2.oid,
+            image.to_string_lossy()
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes.as_slice(), b"PNG-one");
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sessions/{}/checkpoints/blob?rev=worktree&path={}",
+                fixture.session_id,
+                hello.to_string_lossy()
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Reads/commits did not rewrite the worktree.
+    assert_eq!(
+        std::fs::read_to_string(fixture.cwd.join("hello.txt")).unwrap(),
+        "hello from the fixture\nupdated\n"
+    );
+    assert_eq!(std::fs::read(image).unwrap(), b"PNG-two");
+
+    // Deleting the session removes the session file but keeps the shared store.
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/sessions/{}", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(fixture.cwd.join(".fodelta").is_dir());
+    assert!(fixture.cwd.join(".fodelta/pi-star.json").is_file());
+}
+
+#[tokio::test]
+async fn checkpoint_list_reports_foreign_store_without_writing_it() {
+    let fixture = write_fixture();
+    trust_fixture_project(&fixture);
+    std::fs::create_dir_all(fixture.cwd.join(".fodelta")).unwrap();
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri(format!("/api/sessions/{}/checkpoints", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "foreign-repository", "{body}");
+    assert_eq!(body["enabled"], false, "{body}");
+    assert_eq!(
+        std::fs::read_dir(fixture.cwd.join(".fodelta"))
+            .unwrap()
+            .count(),
+        0,
+        "a foreign store must be left untouched"
+    );
+}

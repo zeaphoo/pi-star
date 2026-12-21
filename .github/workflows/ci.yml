@@ -86,6 +86,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -93,6 +96,13 @@ jobs:
           workspaces: |
             . -> target
             app -> target
+      - name: Probe fodelta (version + init)
+        shell: bash
+        run: |
+          export FODELTA_BIN="$(node scripts/probe-fodelta.mjs)"
+          echo "FODELTA_BIN=$FODELTA_BIN" >> "$GITHUB_ENV"
+          test -x "$FODELTA_BIN" && "$FODELTA_BIN" --version
+          "$FODELTA_BIN" init --help > /dev/null
       - name: Install Tauri system dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -109,6 +119,11 @@ jobs:
           cargo check -p pi-star
           cd app
           cargo test
+      - name: Checkpoint tests with the bundled fodelta
+        shell: bash
+        run: |
+          cargo test -p pi-star-core checkpoints
+          cargo test -p pi-star checkpoint
       - name: Windows-only unit tests
         # `#[cfg(windows)]` tests never run on the Linux workspace job.
         if: runner.os == 'Windows'
