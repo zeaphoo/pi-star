@@ -54,9 +54,9 @@ export function previewDevice(id: PreviewDeviceId): PreviewDevice {
 }
 
 /** What a preview tab is looking at. One kind per tab, never a mix. */
-export type PreviewTabKind = "web" | "sqlite" | "http" | "report";
+export type PreviewTabKind = "web" | "sqlite" | "http" | "report" | "dataset";
 
-export const PREVIEW_TAB_KINDS: readonly PreviewTabKind[] = ["web", "sqlite", "http", "report"];
+export const PREVIEW_TAB_KINDS: readonly PreviewTabKind[] = ["web", "sqlite", "http", "report", "dataset"];
 
 interface PreviewTabBase {
   id: string;
@@ -97,7 +97,21 @@ export interface ReportPreviewTab extends PreviewTabBase {
   path: string;
 }
 
-export type PreviewTab = WebPreviewTab | HttpPreviewTab | SqlitePreviewTab | ReportPreviewTab;
+/** One read-only data file (CSV/TSV/JSON/JSONL/JSONC/JSON5). */
+export interface DatasetPreviewTab extends PreviewTabBase {
+  kind: "dataset";
+  source: string;
+  header?: boolean;
+  view?: "table" | "tree";
+  path?: string;
+}
+
+export type PreviewTab =
+  | WebPreviewTab
+  | HttpPreviewTab
+  | SqlitePreviewTab
+  | ReportPreviewTab
+  | DatasetPreviewTab;
 
 /** What `POST /api/previews` reports about one target. */
 export interface PreviewTargetInfo {
@@ -250,6 +264,20 @@ export function newSqlitePreviewTab(state: PreviewWorkspaceState): PreviewWorksp
   return { ...state, tabs: [...state.tabs, tab], activeTabId: tab.id };
 }
 
+/** A data file tab with no file yet: its body is the picker. */
+export function newDatasetPreviewTab(state: PreviewWorkspaceState): PreviewWorkspaceState {
+  if (state.tabs.length >= MAX_PREVIEW_TABS) return state;
+  const tab: DatasetPreviewTab = {
+    id: uniqueTabId(state.tabs, "dataset:new"),
+    kind: "dataset",
+    title: "",
+    source: "",
+    header: true,
+    view: "table",
+  };
+  return { ...state, tabs: [...state.tabs, tab], activeTabId: tab.id };
+}
+
 export function updatePreviewTab(
   state: PreviewWorkspaceState,
   id: string,
@@ -367,6 +395,19 @@ function sanitizeTab(value: unknown): PreviewTab | null {
       const path = typeof value.path === "string" ? value.path : "";
       if (!path) return null;
       return { id, kind: "report", title: title || path, path };
+    }
+    case "dataset": {
+      const source = typeof value.source === "string" ? value.source : "";
+      const tab: DatasetPreviewTab = {
+        id,
+        kind: "dataset",
+        title: title || source,
+        source,
+        header: value.header !== false,
+        view: value.view === "tree" ? "tree" : "table",
+      };
+      if (typeof value.path === "string" && value.path) tab.path = value.path;
+      return tab;
     }
     default:
       return null;

@@ -10,6 +10,7 @@
 
 ### Added
 
+- **Read-only data file previews** — CSV, TSV, JSON, JSONL/NDJSON, JSONC and JSON5 files can now be browsed in a Preview workspace data tab and from the file browser with page-by-page tables, sorting, search, column filters, column hiding and current-page copy/JSON/CSV export. JSON documents also get a lazy structure tree and object-array table view. Large files stay on the server, which returns only bounded pages/nodes; missing fields, nulls, empty strings, truncated values and malformed JSONL lines are shown distinctly.
 - **Unpushed commits at a glance** — History marks every commit that has not reached the remote
   origin yet with an accented “Unpushed” pill, including a branch that has never been pushed.
 - **Independent pi-star data directory** — pi-star's own sidebars, workspace layouts and session
@@ -188,6 +189,7 @@
 
 **新增**
 
+- **只读数据文件预览**：CSV、TSV、JSON、JSONL/NDJSON、JSONC 与 JSON5 文件现在可以在 Preview 工作区的数据标签以及文件浏览器中查看，支持分页表格、排序、搜索、列筛选、列隐藏和当前页复制/CSV/JSON 导出；JSON 文档还提供按需加载的结构树和对象数组表格视图。大文件始终留在服务端，只返回有界分页/节点，缺失字段、null、空字符串、截断值与畸形 JSONL 行都有清晰区分。
 - **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“未推送”
   标记，包括从未推送过的新分支。
 - **pi-star 独立数据目录**：pi-star 自己的侧边栏状态、工作区布局和会话索引缓存改放到独立

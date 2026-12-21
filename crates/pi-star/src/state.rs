@@ -91,6 +91,8 @@ pub struct AppState {
     pub previews: Arc<crate::preview::PreviewRegistry>,
     /// Read-only database connections the preview workspace has opened.
     pub sqlite: Arc<crate::sqlite::SqliteRegistry>,
+    /// Read-only data file handles the preview/file viewer have opened.
+    pub datasets: Arc<crate::dataset::registry::DatasetRegistry>,
     pub password: Option<String>,
     pub auth_token: String,
     pub allowed_hosts: Vec<String>,
@@ -213,6 +215,7 @@ impl AppState {
             hub,
             previews,
             sqlite: Arc::new(crate::sqlite::SqliteRegistry::new()),
+            datasets: Arc::new(crate::dataset::registry::DatasetRegistry::new()),
             password,
             auth_token,
             allowed_hosts,

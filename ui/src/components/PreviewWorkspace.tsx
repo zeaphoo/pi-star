@@ -16,6 +16,7 @@ import {
   MAX_PREVIEW_HISTORY,
   MAX_PREVIEW_TABS,
   closePreviewTab,
+  newDatasetPreviewTab,
   newSqlitePreviewTab,
   newWebPreviewTab,
   setActivePreviewTab,
@@ -25,6 +26,7 @@ import {
   type PreviewWorkspaceState,
   type WebPreviewTab,
 } from "@/lib/preview-workspace";
+import { DatasetPreviewTabView } from "./DatasetPreviewTabView";
 import { SqlitePreviewTabView } from "./SqlitePreviewTabView";
 import { PreviewKindIcon, PreviewTabStrip } from "./PreviewTabStrip";
 import { WebPreviewTabView } from "./WebPreviewTabView";
@@ -156,10 +158,9 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
           <p className="preview-empty-title">{t("preview.empty.title")}</p>
           <p className="preview-empty-hint">{t("preview.empty.hint")}</p>
           <ShortcutContextHint commandIds={["help.shortcuts", "focus.next"]} />
-          {/* Two parallel ways in, named after the `+` menu's kinds, and each
-              card is the button: a web tab opens empty and offers the detected
-              addresses, a SQLite tab opens its own file picker. No typing is
-              needed to start either. */}
+          {/* Parallel ways in, named after the `+` menu's kinds, and each
+              card is the button: web/SQLite/data tabs open their own picker or
+              detected addresses. No typing is needed to start any of them. */}
           <div className="preview-empty-cards">
             <button
               type="button"
@@ -183,6 +184,17 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
               </span>
               <span className="preview-empty-card-hint">{t("preview.empty.sqliteHint")}</span>
             </button>
+            <button
+              type="button"
+              className="preview-empty-card"
+              onClick={() => onChange(newDatasetPreviewTab(state))}
+            >
+              <span className="preview-empty-card-title">
+                <PreviewKindIcon kind="dataset" size={14} />
+                {t("preview.newDatasetTab")}
+              </span>
+              <span className="preview-empty-card-hint">{t("preview.empty.datasetHint")}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -197,7 +209,12 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
         canAdd={state.tabs.length < MAX_PREVIEW_TABS}
         onSelect={(id) => onChange(setActivePreviewTab(state, id))}
         onClose={(id) => onChange(closePreviewTab(state, id))}
-        onNew={(kind) => onChange(kind === "sqlite" ? newSqlitePreviewTab(state) : newWebPreviewTab(state))}
+        onNew={(kind) => onChange(
+          kind === "sqlite"
+            ? newSqlitePreviewTab(state)
+            : kind === "dataset"
+              ? newDatasetPreviewTab(state)
+              : newWebPreviewTab(state))}
       />
       {state.tabs.map((tab: PreviewTab) => {
         const selected = tab.id === state.activeTabId;
@@ -222,6 +239,13 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
                 root={state.root}
                 tab={tab}
                 isMobile={isMobile}
+                active={selected}
+                onChange={(next) => onChange(updatePreviewTab(state, next.id, () => next))}
+              />
+            ) : tab.kind === "dataset" ? (
+              <DatasetPreviewTabView
+                root={state.root}
+                tab={tab}
                 active={selected}
                 onChange={(next) => onChange(updatePreviewTab(state, next.id, () => next))}
               />

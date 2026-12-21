@@ -9,6 +9,7 @@ const {
   closePreviewTab,
   emptyPreviewWorkspace,
   makePreviewWorkspaceKey,
+  newDatasetPreviewTab,
   newSqlitePreviewTab,
   newWebPreviewTab,
   openWebPreviewTab,
@@ -224,4 +225,54 @@ test("updating a tab keeps the others untouched", () => {
 test("device presets are the four the bar offers", () => {
   assert.equal(previewDevice("fit").width, null);
   assert.equal(previewDevice("phone").width, 390);
+});
+
+test("a dataset tab keeps its file, header and view state", () => {
+  let state = emptyPreviewWorkspace("p", "/p");
+  state = newDatasetPreviewTab(state);
+  const tab = activePreviewTab(state);
+  assert.equal(tab.kind, "dataset");
+  assert.equal(tab.source, "");
+  assert.equal(tab.header, true);
+  assert.equal(tab.view, "table");
+
+  const restoredBeforePick = sanitizePreviewWorkspace({
+    projectKey: "p",
+    root: "/p",
+    tabs: [activePreviewTab(state)],
+  });
+  assert.equal(restoredBeforePick.tabs[0].kind, "dataset");
+  assert.equal(restoredBeforePick.tabs[0].source, "");
+
+  state = updatePreviewTab(state, tab.id, (current) => ({
+    ...current,
+    source: "data/orders.csv",
+    title: "orders.csv",
+    header: false,
+    view: "tree",
+  }));
+  const restored = sanitizePreviewWorkspace({
+    projectKey: "p",
+    root: "/p",
+    tabs: [activePreviewTab(state)],
+  });
+  assert.equal(restored.tabs[0].kind, "dataset");
+  assert.equal(restored.tabs[0].source, "data/orders.csv");
+  assert.equal(restored.tabs[0].header, false);
+  assert.equal(restored.tabs[0].view, "tree");
+});
+
+test("dataset tabs coexist with old data-to-sqlite migration and unknown kinds", () => {
+  const stored = sanitizePreviewWorkspace({
+    projectKey: "p",
+    root: "/p",
+    tabs: [
+      { id: "dataset:new", kind: "dataset", source: "config/app.json5", header: true, view: "tree" },
+      { id: "data:db", kind: "data", source: "/p/dev.db", view: "data" },
+      { id: "mystery", kind: "hologram" },
+    ],
+  });
+  assert.deepEqual(stored.tabs.map((tab) => tab.kind), ["dataset", "sqlite"]);
+  assert.equal(stored.tabs[0].source, "config/app.json5");
+  assert.equal(stored.tabs[1].source, "/p/dev.db");
 });

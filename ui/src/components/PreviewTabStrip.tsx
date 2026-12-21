@@ -5,7 +5,7 @@ import { useI18n } from "@/hooks/useI18n";
 import type { PreviewTab, PreviewTabKind } from "@/lib/preview-workspace";
 
 /** The kinds the `+` offers today; HTTP and report join it with their bodies. */
-export type NewPreviewKind = "web" | "sqlite";
+export type NewPreviewKind = "web" | "sqlite" | "dataset";
 
 interface Props {
   tabs: PreviewTab[];
@@ -59,6 +59,15 @@ export function PreviewKindIcon({ kind, size = 13 }: { kind: PreviewTabKind; siz
           <path d="M9 3h6l4 4v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
           <path d="M9 13h6" />
           <path d="M9 17h6" />
+        </svg>
+      );
+    case "dataset":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M3 10h18" />
+          <path d="M3 15h18" />
+          <path d="M9 4v16" />
         </svg>
       );
   }
@@ -129,7 +138,13 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
 
   // A newly added tab with no name yet still says what it will be.
   const label = (tab: PreviewTab) =>
-    tab.title || t(tab.kind === "sqlite" ? "preview.sqlite.untitled" : "preview.tabUntitled");
+    tab.title || t(
+      tab.kind === "sqlite"
+        ? "preview.sqlite.untitled"
+        : tab.kind === "dataset"
+          ? "preview.dataset.untitled"
+          : "preview.tabUntitled",
+    );
 
   return (
     <div className="preview-tabs">
@@ -231,6 +246,15 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
             >
               <PreviewKindIcon kind="sqlite" />
               {t("preview.newSqliteTab")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="preview-new-menu-item"
+              onClick={() => { setMenuOpen(false); onNew("dataset"); }}
+            >
+              <PreviewKindIcon kind="dataset" />
+              {t("preview.newDatasetTab")}
             </button>
           </div>
         )}

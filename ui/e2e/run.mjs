@@ -12,6 +12,7 @@ import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } fr
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkFileEditor, checkFileEditorFallback, checkTouchFileEditor } from "./file-editor.mjs";
+import { checkDatasetPreview } from "./dataset.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
@@ -33,6 +34,9 @@ const sessionDir = join(agentDir, "sessions", "e2e");
 mkdirSync(project);
 mkdirSync(sessionDir, { recursive: true });
 writeFileSync(join(project, "edit.ts"), "export const answer = 41;\n");
+writeFileSync(join(project, "orders.csv"), "id,name,total\n1,Ada,10\n2,Bob,20\n3,Cy,30\n");
+writeFileSync(join(project, "config.json5"), "{ // demo\n  name: 'demo',\n  items: [{ id: 1, label: 'one' }, { id: 2, label: 'two' }],\n}\n");
+writeFileSync(join(project, "events.jsonl"), "{\"id\":1,\"name\":\"a\"}\nnot json\n{\"id\":2,\"extra\":true}\n");
 writeFileSync(join(project, "large.txt"), "large line\n".repeat(110_000));
 const timestamp = "2026-08-23T00:00:00.000Z";
 const LONG = "e2e-long-session";
@@ -576,6 +580,7 @@ try {
     page = undefined;
   }
   await checkKeyboardShortcuts({ browser, base, artifacts, sessionId: RICH });
+  await checkDatasetPreview({ browser, base, sessionId: RICH, artifacts });
   // Last, in its own context and tabs, so the checks above run as before. It
   // restores the sidebar state (pins, archive) and deletes the fork it makes.
   await checkSessionNavigation({

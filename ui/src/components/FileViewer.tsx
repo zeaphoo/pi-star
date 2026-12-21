@@ -42,8 +42,8 @@ import { parsePdfPageFragment, resolveLocalFileHref, resolveLocalFileLink, shoul
 import { splitMarkdownMetadata } from "@/lib/frontmatter";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownPreviewRehypePlugins, markdownPreviewRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
 import { CodeBlock, MermaidBlock } from "./MermaidBlock";
-import { DelimitedTable } from "./DelimitedTable";
-import { isDelimitedTablePath } from "@/lib/delimited-table";
+import { DatasetViewer } from "./DatasetViewer";
+import { isDatasetPath } from "@/lib/dataset-types";
 import { FrontmatterCard } from "./FrontmatterCard";
 import {
   DIFF_CONTEXT_MAX,
@@ -1783,7 +1783,7 @@ function TextFileViewer({
   }, [fetchGitDiff, filePath, gitRefreshKey]);
 
   const isBinary = data?.binary === true;
-  const isDelimitedTable = !isBinary && isDelimitedTablePath(filePath);
+  const isDataset = !isBinary && isDatasetPath(filePath);
 
   useEffect(() => {
     // HTML gets the same rendered-first treatment as markdown: a generated page
@@ -1796,7 +1796,7 @@ function TextFileViewer({
       && data
       && !data.binary
       && (
-        isDelimitedTable
+        isDataset
         || (data.language === "markdown" && !data.truncated)
         || (data.language === "html" && (!data.truncated || data.size <= HTML_PREVIEW_MAX_BYTES))
       )
@@ -1804,7 +1804,7 @@ function TextFileViewer({
       defaultPreviewEligibleRef.current = false;
       updateDisplayMode("preview");
     }
-  }, [data, isDelimitedTable, updateDisplayMode]);
+  }, [data, isDataset, updateDisplayMode]);
 
   // Large HTML: the source view loads 256 KB chunks, but a half document cannot
   // render, so the preview fetches the whole file once. A new `data` (watch
@@ -1927,7 +1927,7 @@ function TextFileViewer({
   const isMarkdown = !isBinary && language === "markdown";
   // A table shows a loaded prefix too, without its cut last record; an HTML
   // preview fetches the whole file up to HTML_PREVIEW_MAX_BYTES.
-  const hasPreview = isDelimitedTable || (isHtml
+  const hasPreview = isDataset || (isHtml
     ? !!data && (!data.truncated || data.size <= HTML_PREVIEW_MAX_BYTES)
     : isMarkdown && !data?.truncated);
   const effectiveDisplayMode = isDeletedDiff ? "diff" : displayMode;
@@ -1939,7 +1939,9 @@ function TextFileViewer({
     [isHtml, effectiveDisplayMode, rawHtml, data?.previewBase],
   );
   // A partly loaded HTML file previews whole, so Load more belongs to its source view.
-  const showLoadMore = !!data?.truncated && !(isHtml && effectiveDisplayMode === "preview");
+  const showLoadMore = !!data?.truncated
+    && !(isHtml && effectiveDisplayMode === "preview")
+    && !(isDataset && effectiveDisplayMode === "preview");
 
   const canHighlightSource = !isBinary
     && language !== "text"
@@ -2350,7 +2352,7 @@ function TextFileViewer({
           viewerStateRef.current.scrollTop = event.currentTarget.scrollTop;
           viewerStateRef.current.scrollLeft = event.currentTarget.scrollLeft;
         }}
-        style={editing
+        style={editing || (isDataset && effectiveDisplayMode === "preview")
           ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--bg)" }
           : { flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
       >
@@ -2481,12 +2483,12 @@ function TextFileViewer({
               {markdownPreview}
             </ReactMarkdown>
           </div>
-        ) : isDelimitedTable && effectiveDisplayMode === "preview" ? (
-          <DelimitedTable
-            content={content}
-            filePath={filePath}
-            complete={!data?.truncated}
-            scrollRef={contentRef}
+        ) : isDataset && effectiveDisplayMode === "preview" ? (
+          <DatasetViewer
+            root={cwd ?? getFileDirectory(filePath)}
+            path={filePath}
+            active={watchEnabled}
+            refreshToken={data}
           />
         ) : isBinary ? (
           // Decoded bytes are noise; opening a file never downloads it on its own (#1401).

@@ -51,7 +51,7 @@ test("the dock offers a Preview view with its own workspace", () => {
   const html = render({ state, active: true });
   assert.match(html, /data-dock-view="preview"/);
   assert.match(html, /class="dock-leaf-title"[^>]*>Preview</);
-  // The preview leaf opens on the same two-card empty state as the main view.
+  // The preview leaf opens on the same three-card empty state as the main view.
   assert.match(html, /class="preview-empty-cards"/);
-  assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 2);
+  assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 3);
 });

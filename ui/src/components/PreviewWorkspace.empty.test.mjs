@@ -27,21 +27,24 @@ function card(html, title) {
   return found;
 }
 
-test("the empty state offers web and SQLite as two parallel clickable cards", () => {
+test("the empty state offers web, SQLite and data files as parallel clickable cards", () => {
   const html = render();
-  assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 2);
-  // The whole empty state is just those two buttons: no URL field to fill and
-  // no third button hiding under it.
-  assert.equal((html.match(/<button/g) ?? []).length, 2);
+  assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 3);
+  // The whole empty state is just those three buttons: no URL field to fill
+  // and no hidden form under them.
+  assert.equal((html.match(/<button/g) ?? []).length, 3);
   assert.doesNotMatch(html, /preview-url/);
   assert.doesNotMatch(html, /preview-suggestions/);
   // Both cards are the `+` menu's kinds, named the same way.
   const web = card(html, "Web preview");
   const sqlite = card(html, "SQLite database");
+  const data = card(html, "Data file");
   assert.match(web, /class="preview-empty-card-hint"/);
   assert.doesNotMatch(web, /SQLite/);
   assert.match(sqlite, /class="preview-empty-card-hint"/);
   assert.doesNotMatch(sqlite, /preview-url/);
+  assert.match(data, /class="preview-empty-card-hint"/);
+  assert.doesNotMatch(data, /preview-url/);
   // The old stacked globe icon is gone: the cards carry the kind icons.
   assert.doesNotMatch(html, /preview-empty-icon/);
 });

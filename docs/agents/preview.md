@@ -152,4 +152,27 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
 - A visible tab polls `/stat` and shows a reload banner when the file changed on
   disk (another process or the previewed app wrote to it).
 
-Files: `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`
+## Dataset tab: bounded read-only data files
+
+- A `dataset` tab is another preview kind beside web/SQLite; the file viewer's
+  preview mode uses the same shared `DatasetViewer`. Supported files are CSV,
+  TSV, JSON, JSONL/NDJSON, JSONC and JSON5. Discovery/pruning uses the same
+  allowed-root rules and skips dependencies/build output.
+- The server only ever returns one bounded page (500 rows max, 1 MiB response,
+  64 KiB per cell) or one JSON tree page; sorting/filtering/search stream the
+  file within an independent server scan budget. Frontend limits are not a cap
+  on the server's readable file total: large files can keep paging, while the
+  browser keeps only the current page (AbortController cancels stale requests,
+  old pages are dropped) and never stores rows in localStorage.
+- CSV/TSV use the lenient RFC 4180 rules (quoted delimiters/newlines, BOM,
+  CRLF, delimiter sniffing, header toggle); JSONL marks malformed lines per
+  line while keeping the rest readable; JSON documents offer a lazy JSON
+  Pointer tree and an object-array table view. Missing keys, null and empty
+  strings are drawn distinctly. Export/copy is current-page only; no route
+  edits, executes or writes the file.
+- Handles are in-memory metadata only (no rows), capped and evicted by idle
+  TTL; closing the tab releases the handle. A visible JSONL/CSV tab can reload
+  on demand; file changes in the file viewer refresh the shared viewer.
+
+
+Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`

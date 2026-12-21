@@ -134,4 +134,20 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   resolved by `pi_star_core::resources::install_path`.
 - The directory picker treats `~\` (Windows) as a home path like `~/`.
 
-Files: `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/local-file-drop.ts`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`, `crates/pi-star/src/routes/git.rs`
+## Data files in the viewer (CSV/TSV/JSON family)
+
+- `FileViewer` treats `.csv`, `.tsv`, `.json`, `.jsonl`, `.ndjson`, `.jsonc` and
+  `.json5` as dataset previews: the existing `preview` mode opens the shared
+  `DatasetViewer`, and a first open defaults to preview unless a restored
+  display mode says otherwise. `source` stays one click away and remains the
+  only editing path; the data view has no cell edit/save controls.
+- The view reads through `/api/datasets/*` rather than the 256 KiB source
+  prefix, so large files page/sort/filter/search server-side with bounded
+  responses. The browser holds only the current page or loaded JSON tree nodes,
+  cancels stale requests, and never persists rows.
+- File watching still comes from the existing `file:<path>` stream channel; a
+  changed file refreshes the data view (or the viewer's reload action) without
+  writing the file. Markdown/HTML/images/PDF/DOCX and the diff tab are unchanged.
+
+
+Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/lib/dataset-types.ts`, `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/local-file-drop.ts`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`, `crates/pi-star/src/routes/git.rs`

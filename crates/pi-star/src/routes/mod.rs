@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod auth;
 pub mod checkpoints;
+pub mod datasets;
 pub mod desktop;
 pub mod files;
 pub mod git;

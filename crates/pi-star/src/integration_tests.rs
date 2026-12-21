@@ -6538,6 +6538,191 @@ async fn sqlite_browsing_is_read_only_and_project_scoped() {
 }
 
 #[tokio::test]
+async fn dataset_routes_read_pages_and_respect_project_scope() {
+    let fixture = write_fixture();
+    std::fs::write(
+        fixture.cwd.join("orders.csv"),
+        "id,name,total\n1,Ada,10\n2,Bob,20\n3,Cy,30\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.cwd.join("items.json5"),
+        "{// config\n  name: 'demo',\n  items: [{ id: 1, label: 'a' }, { id: 2, label: 'b' }],\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.cwd.join("events.jsonl"),
+        "{\"id\":1,\"name\":\"a\"}\nnot json\n{\"id\":2,\"extra\":true}\n",
+    )
+    .unwrap();
+    let outside = fixture.agent_dir.join("outside.csv");
+    std::fs::write(&outside, "x\n1\n").unwrap();
+
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/datasets/files?cwd={}",
+                urlencoding(&fixture.cwd)
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let paths: Vec<&str> = body["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|file| file["path"].as_str())
+        .collect();
+    assert!(paths.contains(&"orders.csv"));
+    assert!(paths.contains(&"items.json5"));
+    assert!(paths.contains(&"events.jsonl"));
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/datasets/open")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "cwd": fixture.cwd.to_string_lossy(), "path": "orders.csv" }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["dataset"]["format"], "csv");
+    assert_eq!(body["dataset"]["kind"], "table");
+    let csv_id = body["dataset"]["id"].as_str().unwrap().to_string();
+
+    let filters = urlencoding(Path::new(
+        &json!([{ "column": "total", "op": "gte", "value": "20" }]).to_string(),
+    ));
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/datasets/{csv_id}/table?sort=total&dir=desc&limit=1&filters={filters}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(body["result"]["rows"][0]["name"], "Cy");
+    assert_eq!(body["result"]["hasMore"], true);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/datasets/open")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "cwd": fixture.cwd.to_string_lossy(), "path": "items.json5" }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["dataset"]["kind"], "json");
+    assert_eq!(body["dataset"]["root"]["kind"], "object");
+    let json_id = body["dataset"]["id"].as_str().unwrap().to_string();
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/datasets/{json_id}/tree?path=/items&limit=1"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["node"]["kind"], "array");
+    assert_eq!(body["node"]["hasMore"], true);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/datasets/{json_id}/table?path=/items&sort=id&dir=desc"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"][0]["label"], "b");
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/datasets/open")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "cwd": fixture.cwd.to_string_lossy(), "path": "events.jsonl" }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let jsonl_id = body["dataset"]["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/datasets/{jsonl_id}/table"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(body["result"]["errors"][0]["line"], 2);
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/datasets/open")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "cwd": fixture.cwd.to_string_lossy(), "path": "../agent/outside.csv" })
+                    .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri("/api/datasets/does-not-exist/table")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/datasets/{csv_id}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["removed"], true);
+}
+
+#[tokio::test]
 async fn session_artifacts_merge_explicit_writes_with_checkpoint_turns() {
     let fixture = write_fixture();
     let session_dir = std::fs::read_dir(fixture.agent_dir.join("sessions"))

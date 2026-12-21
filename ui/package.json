@@ -17,7 +17,8 @@
     "test:terminal": "node e2e/terminal.mjs",
     "test:tasks": "node e2e/tasks.mjs",
     "test:bus": "node e2e/stream-bus.mjs",
-    "test:dock": "node e2e/dock.mjs"
+    "test:dock": "node e2e/dock.mjs",
+    "test:dataset": "node e2e/dataset-run.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

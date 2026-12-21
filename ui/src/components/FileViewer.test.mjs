@@ -12,7 +12,7 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
   const viewer = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "TextFileViewer");
   const calculations = viewer.body.statements.filter((node) =>
     ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>
-      ["isBinary", "isDelimitedTable", "viewerContent", "sourceLines", "language", "canHighlightSource", "isHtml", "isMarkdown", "hasPreview", "effectiveDisplayMode", "useLightweightSource"].includes(declaration.name.getText(file)),
+      ["isBinary", "isDataset", "viewerContent", "sourceLines", "language", "canHighlightSource", "isHtml", "isMarkdown", "hasPreview", "effectiveDisplayMode", "useLightweightSource"].includes(declaration.name.getText(file)),
     ),
   ).map((node) => node.getText(file)).join("\n");
   const sourceRows = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "sourceRows");
@@ -21,7 +21,7 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
   assert.ok(sourceLineClassName, "sourceLineClassName is declared");
   const { outputText } = ts.transpileModule(`
     return (data, displayMode, hasGitDiff = false, isDeletedDiff = false, wrapLines = false, filePath = "/tmp/file.txt") => {
-      const isDelimitedTablePath = (path) => /\\.(csv|tsv)$/i.test(path);
+      const isDatasetPath = (path) => /\\.(csv|tsv|json|jsonl|ndjson|jsonc|json5)$/i.test(path);
       const SOURCE_HIGHLIGHT_MAX_LINES = 10_000;
       const SOURCE_PINNED_MAX_LINES = 1_000;
       const HTML_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
@@ -132,7 +132,7 @@ test("the file viewer's diff is the Git panel's diff, with the runs its rows ope
 test("partly loaded HTML previews up to the HTML cap; partly loaded markdown does not", () => {
   const start = source.indexOf("  const hasPreview = ");
   const statement = source.slice(start, source.indexOf(";\n", start) + 1);
-  const hasPreview = new Function("data", "isHtml", "isMarkdown", "isDelimitedTable", "HTML_PREVIEW_MAX_BYTES", `${statement}\nreturn hasPreview;`);
+  const hasPreview = new Function("data", "isHtml", "isMarkdown", "isDataset", "HTML_PREVIEW_MAX_BYTES", `${statement}\nreturn hasPreview;`);
   const cap = 10 * 1024 * 1024;
   const partial = { truncated: true, size: 900 * 1024 };
 
