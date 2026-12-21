@@ -37,6 +37,15 @@ what a route answered, and a route is the only place that reads or writes a file
 - A model is picked per session (the composer's selector) and a default per
   project; the reasoning level follows the same scoping. Changing either while a
   run is active applies at the next request.
+- When `/api/models` returns an empty `modelList` with no `modelError` or missing
+  folder, an empty new-session page keeps the brand and context bar but replaces
+  the composer with a model setup prompt and a single button that opens
+  Settings › Models; the no-project placeholder shows the same prompt. While the
+  list loads the empty new-session page hides the composer, and model errors or
+  a missing folder keep their own banners. Closing Settings bumps
+  `modelsRefreshKey`, so the first available model restores the composer or the
+  select-project prompt. Models disabled through `enabledModels` count as no
+  available model here.
 - The engine is per session and selected in the composer's engine menu:
   **native PI** (the `pi` CLI over Node RPC, full extension/MCP support) or
   **QuickPI** (the Rust runtime, no extensions and no Code mode). The choice is
@@ -136,4 +145,4 @@ what a route answered, and a route is the only place that reads or writes a file
   `ProjectTrustDialog` load on demand in `AppShell`, with `SettingsSectionIcon` and
   `DebugPanelBoundary` in their own modules.
 
-Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star/src/routes/settings.rs`, `crates/pi-star-core/src/project_settings.rs`, `crates/pi-star/src/routes/project_settings.rs`, `ui/src/lib/project-settings.ts`, `ui/src/hooks/useProjectSettings.ts`, `ui/src/components/ProjectSettingsDialog.tsx`
+Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/ModelOnboarding.tsx`, `ui/src/lib/model-onboarding.ts`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star/src/routes/settings.rs`, `crates/pi-star-core/src/project_settings.rs`, `crates/pi-star/src/routes/project_settings.rs`, `ui/src/lib/project-settings.ts`, `ui/src/hooks/useProjectSettings.ts`, `ui/src/components/ProjectSettingsDialog.tsx`

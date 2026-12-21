@@ -47,7 +47,7 @@ function setup(fetchImpl) {
     MODELS_RETRY_DELAYS_MS: script(schedule.initializer.getText(source)).runInNewContext(),
     delay: async (ms) => { delays.push(ms); },
   };
-  for (const name of ["ModelError", "ModelsMissingCwd", "ModelNames", "ModelScopeWarnings", "IsModelScopeActive", "AllModelList", "ModelThinkingLevels", "ModelThinkingLevelMaps", "ModelList", "NewSessionDefaultModel", "NewSessionDefaultThinkingLevel", "SavedDefaultThinkingLevel", "NewSessionModel"]) {
+  for (const name of ["ModelsListed", "ModelError", "ModelsMissingCwd", "ModelNames", "ModelScopeWarnings", "IsModelScopeActive", "AllModelList", "ModelThinkingLevels", "ModelThinkingLevelMaps", "ModelList", "NewSessionDefaultModel", "NewSessionDefaultThinkingLevel", "SavedDefaultThinkingLevel", "NewSessionModel"]) {
     context[`set${name}`] = (value) => writes.push([name, value]);
   }
   context.newSessionDefaultThinkingLevelRef = { current: null };
@@ -87,6 +87,10 @@ test("model-load failures stay visible through bounded retries and clear on reco
   assert.equal(attempts, 2);
   assert.deepEqual(recovered.delays, [2_000]);
   assert.deepEqual(recovered.writes.filter(([name]) => name === "ModelError"), [["ModelError", "Failed to fetch"], ["ModelError", null]]);
+  const recoveredListed = recovered.writes.filter(([name]) => name === "ModelsListed");
+  assert.ok(recoveredListed.length >= 2);
+  assert.deepEqual(recoveredListed[0], ["ModelsListed", false]);
+  assert.deepEqual(recoveredListed.at(-1), ["ModelsListed", true]);
   assert.ok(recovered.writes.some(([name, value]) => name === "ModelList" && value[0].id === "test"));
   assert.ok(recovered.writes.some(([name, value]) => name === "NewSessionDefaultModel" && value.modelId === "test"));
   assert.ok(recovered.writes.some(([name, value]) => name === "NewSessionDefaultThinkingLevel" && value === "high"));
@@ -126,7 +130,7 @@ test("cancelling model loads prevents state writes and further retries", async (
     await reading.promise;
     state.context.controller.abort();
     await completed;
-    assert.deepEqual(state.writes, []);
+    assert.deepEqual(state.writes.filter(([name]) => name !== "ModelsListed"), []);
     assert.deepEqual(state.delays, []);
   }
 
@@ -139,7 +143,7 @@ test("cancelling model loads prevents state writes and further retries", async (
     },
   }));
   await late.run();
-  assert.deepEqual(late.writes, []);
+  assert.deepEqual(late.writes.filter(([name]) => name !== "ModelsListed"), []);
 
   let attempts = 0;
   const waiting = setup(async () => { attempts++; throw new TypeError("Failed to fetch"); });
@@ -185,6 +189,21 @@ test("a picked model the folder offers keeps its pinned reasoning level; one it 
   started.context.newSessionModelOverrideRef.current = { provider: "other", modelId: "gone" };
   await started.run();
   assert.deepEqual(started.context.newSessionModelOverrideRef.current, { provider: "other", modelId: "gone" });
+});
+
+test("a successful empty model response is listed, while failure and reload reset it", async () => {
+  const empty = setup(async () => Response.json({ models: {}, modelList: [] }));
+  await empty.run();
+  assert.deepEqual(empty.writes.filter(([name]) => name === "ModelsListed"), [["ModelsListed", false], ["ModelsListed", true]]);
+  assert.ok(empty.writes.some(([name, value]) => name === "ModelList" && value.length === 0));
+
+  const failed = setup(async () => Response.json({ error: "Access denied" }, { status: 403 }));
+  await failed.run();
+  assert.deepEqual(failed.writes.filter(([name]) => name === "ModelsListed"), Array.from({ length: 4 }, () => ["ModelsListed", false]));
+
+  const withResponseError = setup(async () => Response.json({ models: {}, modelList: [], modelError: "Invalid models.json" }));
+  await withResponseError.run();
+  assert.deepEqual(withResponseError.writes.filter(([name]) => name === "ModelsListed"), [["ModelsListed", false], ["ModelsListed", true]]);
 });
 
 test("StrictMode's effect re-run reuses the same in-flight model load", () => {

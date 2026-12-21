@@ -8,6 +8,7 @@ import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl }
 import { sessionRowTitle } from "./SessionTree";
 import { SIDEBAR_SETTLE_MS, sidebarSearchQuery } from "@/lib/sidebar-open";
 import { ChatWindow } from "./ChatWindow";
+import { ModelOnboarding, useNoModelsAvailable } from "./ModelOnboarding";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { moveFileDraft } from "@/lib/file-edit-drafts";
@@ -2047,6 +2048,7 @@ export function AppShell() {
   );
   // While restoring initial session from URL, don't show the placeholder
   const showPlaceholder = initialSessionRestored && !showChat;
+  const noModelsAvailable = useNoModelsAvailable(showPlaceholder && !activeCwd, modelsRefreshKey);
 
   // The Debug button shows with a chat only: without one, its panel would have nothing to close it.
   useEffect(() => {
@@ -3464,6 +3466,10 @@ export function AppShell() {
               <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 15 }}>
                  {translate("workspace.selectSession")}
               </div>
+            ) : noModelsAvailable ? (
+              <div className="model-onboarding-page">
+                <ModelOnboarding onOpenModels={() => openSettingsSection("models")} />
+              </div>
             ) : (
               <div style={{ position: "absolute", top: 12, left: 12, display: "flex", alignItems: "flex-start", gap: 8, userSelect: "none", pointerEvents: "none" }}>
                 <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.7, flexShrink: 0 }}>
@@ -3472,8 +3478,7 @@ export function AppShell() {
                 <div>
                    <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>{translate("workspace.getStarted")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.8 }}>
-                     <span style={{ color: "var(--text-dim)", marginRight: 6 }}>1.</span>{translate("workspace.selectProject")}<br />
-                     <span style={{ color: "var(--text-dim)", marginRight: 6 }}>2.</span>{translate("workspace.addModels")}
+                     {translate("workspace.selectProject")}
                   </div>
                 </div>
               </div>

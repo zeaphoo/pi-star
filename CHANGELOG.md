@@ -160,6 +160,12 @@
 - **Trace timing shows local time** — the trace detail panel's timestamp row now
   renders the event's local wall time with its UTC offset instead of a UTC string,
   matching the started and finished clocks beside it.
+- **No model now leads straight to Models** — when no model is available, an empty
+  new session hides its composer until the model list answers and then shows a
+  model setup prompt with one button that opens Settings › Models; the no-project
+  page shows the same prompt. Closing Settings refreshes the list, and the first
+  available model restores the composer or the select-project prompt. Loading,
+  model errors and a missing project folder are never mistaken for having no model.
 
 ### 中文
 
@@ -181,6 +187,10 @@
   编辑显示名称与颜色。项目名称从侧栏会话状态迁到独立的 `state/project-settings.json`
   （`GET`/`PATCH /api/project-settings`），首次启动自动迁移；调色板在所有主题上满足 WCAG AA
   对比度。
+- **没有模型时直接引导到模型设置**：没有可用模型时，空新会话页会在模型列表返回前隐藏
+  输入框，确认无模型后显示配置提示和「配置模型」按钮，点击打开 Settings › Models；无项目页
+  显示同一提示。关闭 Settings 会刷新模型列表，出现可用模型后恢复输入框或选择项目提示。
+  加载中、模型错误和项目目录缺失不会被误判为没有模型。
 
 **变更**
 

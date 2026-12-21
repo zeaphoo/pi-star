@@ -30,7 +30,9 @@ import { MessageView } from "./MessageView";
 import { SpinnerIcon } from "./SidebarIcons";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle, type SessionChoice } from "./ChatInput";
+import { ModelOnboarding } from "./ModelOnboarding";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { newSessionModelView } from "@/lib/model-onboarding";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
@@ -574,7 +576,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const {
     loading, error, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
     turnCheckpoints,
-    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
+    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId, forkIntoCwd,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
@@ -1096,6 +1098,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [messages.length]);
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
+  const modelView = newSessionModelView({
+    isEmptyNew,
+    canOpenSettings: Boolean(onOpenSettings),
+    modelsListed,
+    modelCount: modelList.length,
+    modelError,
+    missingCwd,
+  });
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
   // stable), so its column centres in a box that much narrower than the
@@ -1161,7 +1171,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
-  const chatInputElement = (
+  const chatInputElement = modelView === "onboarding" ? (
+    <div className="model-onboarding-empty">
+      <ModelOnboarding onOpenModels={() => onOpenSettings?.("models")} />
+    </div>
+  ) : modelView === "checking" ? null : (
     <ChatInput
       ref={chatInputRef}
       sessionChoices={sessionChoices}
