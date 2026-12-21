@@ -20,13 +20,14 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { tags } from "@lezer/highlight";
 import { languageForPath } from "@/lib/file-language";
 import { detectIndentUnit } from "@/lib/text-editor";
 import type { FileEditDraft } from "@/lib/file-edit-drafts";
 import { useTheme } from "@/hooks/useTheme";
+import { useShortcuts } from "@/hooks/shortcuts-context";
 
 export interface FileCodeEditorProps {
   filePath: string;
@@ -143,6 +144,9 @@ export function FileCodeEditor({ filePath, draft, label, wrapLines, onChange, on
   const languageCompartment = useRef(new Compartment()).current;
   const wrapCompartment = useRef(new Compartment()).current;
   const themeCompartment = useRef(new Compartment()).current;
+  const shortcuts = useShortcuts();
+  const shortcutsRef = useRef(shortcuts);
+  shortcutsRef.current = shortcuts;
   const languageExtensionRef = useRef<Extension>([]);
   const language = languageForPath(filePath);
   const indent = detectIndentUnit(draft.savedText);
@@ -165,8 +169,19 @@ export function FileCodeEditor({ filePath, draft, label, wrapLines, onChange, on
         closeBrackets(),
         highlightActiveLine(),
         highlightSelectionMatches(),
+        // The save chord (Mod-s by default) comes from the shortcut registry,
+        // so a user override works here as well as in the textarea fallback.
+        EditorView.domEventHandlers({
+          keydown(event) {
+            if (shortcutsRef.current.matches("editor.save", event)) {
+              event.preventDefault();
+              onSaveRef.current();
+              return true;
+            }
+            return false;
+          },
+        }),
         keymap.of([
-          { key: "Mod-s", preventDefault: true, run: () => { onSaveRef.current(); return true; } },
           ...closeBracketsKeymap,
           ...defaultKeymap,
           ...historyKeymap,
@@ -231,6 +246,18 @@ export function FileCodeEditor({ filePath, draft, label, wrapLines, onChange, on
     });
     return () => { cancelled = true; };
   }, [draft.revision, language, large, languageCompartment]);
+
+  useEffect(() => {
+    const onFindInView = (event: Event) => {
+      const detail = (event as CustomEvent<{ handled?: boolean }>).detail;
+      const view = viewRef.current;
+      if (!view) return;
+      if (detail && typeof detail === "object") detail.handled = true;
+      openSearchPanel(view);
+    };
+    window.addEventListener("pi-star:find-in-view", onFindInView);
+    return () => window.removeEventListener("pi-star:find-in-view", onFindInView);
+  }, []);
 
   return <div ref={hostRef} className="file-code-editor" />;
 }

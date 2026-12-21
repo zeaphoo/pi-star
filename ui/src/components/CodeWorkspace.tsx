@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useShortcutCommand } from "@/hooks/shortcuts-context";
+import { ShortcutContextHint } from "./ShortcutHint";
 import type { ReactNode } from "react";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
 import { FileViewer } from "./FileViewer";
@@ -168,6 +170,7 @@ function CodeEmptyState({ projectName }: { projectName: string | null }) {
         {projectName ? t("code.noFileOpen") : t("code.selectProject")}
       </div>
       {projectName && <div style={{ fontSize: 12 }}>{t("code.noFileHint")}</div>}
+      {projectName && <ShortcutContextHint commandIds={["quick.open", "help.shortcuts"]} />}
     </div>
   );
 }
@@ -258,7 +261,7 @@ export function CodeWorkspace({
   const mountedFileTabs = useMemo(() => {
     const kept = new Set(effectiveKeptTabIds);
     // In the tab bar's order, so showing or hiding one never reorders the DOM.
-    return (state?.tabs ?? []).filter((tab) => Boolean(tab.filePath) && kept.has(tab.id));
+  return (state?.tabs ?? []).filter((tab) => Boolean(tab.filePath) && kept.has(tab.id));
   }, [effectiveKeptTabIds, state]);
 
   // An empty browser is unusable while the tree is hidden: there is nothing to
@@ -276,6 +279,7 @@ export function CodeWorkspace({
   // the tab explicitly, so a cleanup for a closed tab changes nothing.
   const stateRef = useRef(state);
   stateRef.current = state;
+  const lastClosedTabRef = useRef<CodeWorkspaceState["tabs"][number] | null>(null);
 
   const handleStateChange = useCallback((tabId: string, viewerRevision: number, viewerState: FileViewerState) => {
     const current = stateRef.current;
@@ -287,7 +291,25 @@ export function CodeWorkspace({
   const handleCloseTab = useCallback((tabId: string) => {
     const current = stateRef.current;
     if (!current) return;
+    lastClosedTabRef.current = current.tabs.find((tab) => tab.id === tabId) ?? null;
     onChange(closeCodeTab(current, tabId));
+  }, [onChange]);
+
+  const moveCodeTab = useCallback((delta: 1 | -1) => {
+    const current = stateRef.current;
+    if (!current || current.tabs.length === 0) return;
+    const index = Math.max(0, current.tabs.findIndex((tab) => tab.id === current.activeTabId));
+    const next = current.tabs[(index + delta + current.tabs.length) % current.tabs.length];
+    if (next) onChange({ ...current, activeTabId: next.id });
+  }, [onChange]);
+
+  const reopenCodeTab = useCallback(() => {
+    const current = stateRef.current;
+    const closed = lastClosedTabRef.current;
+    if (!current || !closed) return;
+    lastClosedTabRef.current = null;
+    const reopened = { ...closed, id: current.tabs.some((tab) => tab.id === closed.id) ? `${closed.id}~reopen` : closed.id };
+    onChange({ ...current, tabs: [...current.tabs, reopened], activeTabId: reopened.id });
   }, [onChange]);
 
   useEffect(() => () => {
@@ -552,6 +574,14 @@ export function CodeWorkspace({
       </div>
     </div>
   ) : null;
+
+  useShortcutCommand("tab.close", () => {
+    const activeId = stateRef.current?.activeTabId;
+    if (activeId) handleCloseTab(activeId);
+  }, active && Boolean(state?.activeTabId));
+  useShortcutCommand("tabs.next", () => moveCodeTab(1), active && (state?.tabs.length ?? 0) > 1);
+  useShortcutCommand("tabs.prev", () => moveCodeTab(-1), active && (state?.tabs.length ?? 0) > 1);
+  useShortcutCommand("tab.reopen", reopenCodeTab, active && Boolean(lastClosedTabRef.current));
 
   return (
     <div

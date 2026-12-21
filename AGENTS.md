@@ -58,6 +58,8 @@ its area, not here.
   providers, MCP reads and writes, skills, plugins, agents and project trust.
 - [i18n.md](docs/agents/i18n.md): typed message keys, the five locales,
   placeholders and run-time key maps.
+- [shortcuts.md](docs/agents/shortcuts.md): the command registry, single keydown dispatcher,
+  platform presets, terminal/editor/IME boundaries, overrides and the macOS native menu bridge.
 
 The notes' `Files:` lines are checked: `ui/src/app/agent-docs.test.mjs` fails when a
 note names a file that no longer exists, or a note exists that this list does not

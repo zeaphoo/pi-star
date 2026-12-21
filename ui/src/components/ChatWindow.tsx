@@ -1177,6 +1177,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     </div>
   ) : modelView === "checking" ? null : (
     <ChatInput
+      extensionUiOpen={Boolean(extensionDialog || extensionCustomUi)}
+      extensionUiWaiting={Boolean(extensionDialog || extensionCustomUi)}
       ref={chatInputRef}
       sessionChoices={sessionChoices}
       onSend={handleSend}

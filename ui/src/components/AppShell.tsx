@@ -2,7 +2,12 @@
 
 import { Suspense, lazy, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { fireAbortHandler, hasAbortHandler, subscribeAbortHandler } from "@/hooks/useKeyboardShortcuts";
+import { useShortcutCommand, useShortcuts, shortcutTitle } from "@/hooks/shortcuts-context";
+import { ShortcutBadge } from "./ShortcutHint";
+import { isDesktop } from "@/lib/desktop";
+import { QuickOpen } from "./QuickOpen";
+import { FindBar } from "./FindBar";
 import { hasDraggedFiles } from "@/hooks/useDragDrop";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
 import { sessionRowTitle } from "./SessionTree";
@@ -278,6 +283,7 @@ export function AppShell() {
   // only while Settings is open; index.html restores it before first paint.
   useCodeThemePreference();
   const { locale, t: translate } = useI18n();
+  const shortcuts = useShortcuts();
   const isMobile = useIsMobile();
   const isNarrowMobile = useIsNarrowMobile();
   useViewportHeight();
@@ -1365,12 +1371,6 @@ export function AppShell() {
     }
   }, [activeCwd, invalidateWorkspaceRestore, isMobile, mainView, newSessionCwd, router, selectedSession]);
 
-  // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N etc.)
-  useGlobalKeyboardShortcuts({
-    onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
-    activeCwd,
-  });
-
   // Client-built transient SessionInfo (new session / fork) lacks the
   // server-computed projectKey, which the same-project check in
   // handleCwdChange relies on. Hydrate it from the session list so switching
@@ -2213,12 +2213,15 @@ export function AppShell() {
         })}
         <button
           type="button"
-          onClick={() => {
+          onClick={(event) => {
+            if (event.detail > 0) shortcuts.showShortcutTip("settings.open");
             setSettingsOpenAtHome(true);
             setSettingsSection("general");
           }}
-          title={translate("common.settings")}
+          title={shortcutTitle(translate("common.settings"), shortcuts.keycap("settings.open"))}
           aria-label={translate("common.settings")}
+          aria-keyshortcuts={shortcuts.ariaKeyShortcuts("settings.open") || undefined}
+          className="shortcut-badge-host"
           style={{
             flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
             height: 32, padding: 0, background: "none", border: "none",
@@ -2230,6 +2233,7 @@ export function AppShell() {
         >
           <SettingsSectionIcon section="general" size={14} strokeWidth={2} />
           <span>{translate("common.settings")}</span>
+          <ShortcutBadge commandId="settings.open" />
         </button>
       </div>
     </>
@@ -2732,12 +2736,17 @@ export function AppShell() {
     return (
       <button
         type="button"
-        onClick={handleDockToggle}
+        onClick={(event) => {
+          if (event.detail > 0) shortcuts.showShortcutTip("dock.toggle");
+          handleDockToggle();
+        }}
         aria-controls="right-dock"
         aria-expanded={dockVisible}
         aria-label={translate(dockVisible ? "dock.hide" : "dock.show")}
-        title={translate(dockVisible ? "dock.hide" : "dock.show")}
+        title={shortcutTitle(translate(dockVisible ? "dock.hide" : "dock.show"), shortcuts.keycap("dock.toggle"))}
+        aria-keyshortcuts={shortcuts.ariaKeyShortcuts("dock.toggle") || undefined}
         data-dock-toggle="true"
+        className="shortcut-badge-host"
         style={{
           marginLeft: !showChat ? "auto" : 0,
           display: "flex", alignItems: "center", justifyContent: "center",
@@ -2751,9 +2760,80 @@ export function AppShell() {
         onMouseLeave={(event) => { event.currentTarget.style.color = dockVisible ? "var(--text)" : "var(--text-muted)"; }}
       >
         <DockPanelIcon size={16} />
+        <ShortcutBadge commandId="dock.toggle" />
       </button>
     );
   };
+
+  // ── Keyboard shortcut handlers (single registry + dispatcher) ────────────
+  const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [abortAvailable, setAbortAvailable] = useState(() => hasAbortHandler());
+  useEffect(() => subscribeAbortHandler(() => setAbortAvailable(hasAbortHandler())), []);
+
+  const handleShortcutNewSession = useCallback(() => {
+    if (!activeCwd) return;
+    handleNewSession(`kb-${Date.now()}`, activeCwd);
+  }, [activeCwd, handleNewSession]);
+  useShortcutCommand("session.new", handleShortcutNewSession, Boolean(activeCwd));
+
+  const handleShortcutOpenProject = useCallback(() => {
+    sidebarControlRef.current?.openFolderForNewSession((target) => {
+      sidebarControlRef.current?.startNewSessionIn(target);
+    }, null);
+  }, []);
+  useShortcutCommand("project.open", handleShortcutOpenProject, true);
+
+  const handleShortcutQuickOpenSelectSession = useCallback((session: SessionInfo) => {
+    handleSelectSession(session);
+  }, [handleSelectSession]);
+  const handleShortcutQuickOpenSelectFile = useCallback((relativePath: string) => {
+    if (!codeRoot) return;
+    const root = normalizeFilePathSlashes(codeRoot).replace(/\/+$/, "");
+    const absolute = normalizeFilePathSlashes(relativePath.startsWith("/") ? relativePath : `${root}/${relativePath}`);
+    openCodeFile(absolute, getFileName(absolute));
+  }, [codeRoot, openCodeFile]);
+  useShortcutCommand("quick.open", () => setQuickOpenOpen(true), true);
+
+  useShortcutCommand("settings.open", () => openSettingsSection("general"), true);
+
+  useShortcutCommand("view.chat", () => handleMainViewChange("chat"), true);
+  useShortcutCommand("view.trace", () => handleMainViewChange("trace"), true);
+  useShortcutCommand("view.code", () => handleMainViewChange("code"), true);
+  useShortcutCommand("view.git", () => handleMainViewChange("git"), true);
+  useShortcutCommand("view.terminal", () => handleMainViewChange("terminal"), true);
+  useShortcutCommand("view.preview", () => handleMainViewChange("preview"), true);
+
+  useShortcutCommand("sidebar.toggle", handleSidebarToggle, true);
+  useShortcutCommand("dock.toggle", handleDockToggle, canDock);
+
+  const cycleFocusRegion = useCallback((direction: 1 | -1) => {
+    const regions = Array.from(document.querySelectorAll<HTMLElement>("[data-focus-region]"))
+      .filter((element) => element.getClientRects().length > 0);
+    if (regions.length === 0) return;
+    const active = document.activeElement as HTMLElement | null;
+    let index = regions.findIndex((region) => Boolean(active && region.contains(active)));
+    if (index === -1) index = direction === 1 ? -1 : 0;
+    const next = regions[(index + direction + regions.length) % regions.length];
+    const focusable = next.querySelector<HTMLElement>(
+      "[data-focus-target], button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
+    );
+    (focusable ?? next).focus?.();
+  }, []);
+  useShortcutCommand("focus.next", () => cycleFocusRegion(1), true);
+  useShortcutCommand("focus.prev", () => cycleFocusRegion(-1), true);
+
+  useShortcutCommand("chat.abort", () => { fireAbortHandler(); }, abortAvailable);
+
+  const handleFindInView = useCallback(() => {
+    if (mainView === "chat" || mainView === "terminal") return;
+    const detail = { handled: false };
+    window.dispatchEvent(new CustomEvent("pi-star:find-in-view", { detail }));
+    if (!detail.handled) setFindOpen(true);
+  }, [mainView]);
+  useShortcutCommand("find.inView", handleFindInView, mainView !== "chat" && mainView !== "terminal");
+
+  useShortcutCommand("window.close", () => { window.close(); }, isDesktop());
 
   return (
     <BarMenuProvider value={barMenu}>
@@ -2805,6 +2885,8 @@ export function AppShell() {
       <div
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
+        data-focus-region="sidebar"
+        tabIndex={-1}
         inert={dockFullWidth}
         className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarSettled && !sidebarOpen ? " sidebar-settled" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
@@ -2853,9 +2935,14 @@ export function AppShell() {
             }}
           >
           <button
-            onClick={handleSidebarToggle}
-             title={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
+            onClick={(event) => {
+              if (event.detail > 0) shortcuts.showShortcutTip("sidebar.toggle");
+              handleSidebarToggle();
+            }}
+             title={shortcutTitle(sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show"), shortcuts.keycap("sidebar.toggle"))}
              aria-label={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
+             aria-keyshortcuts={shortcuts.ariaKeyShortcuts("sidebar.toggle") || undefined}
+            className="shortcut-badge-host"
             style={{
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
@@ -2874,6 +2961,7 @@ export function AppShell() {
                 <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
               </svg>
             )}
+            <ShortcutBadge commandId="sidebar.toggle" />
           </button>
           {!isMobile && (
             <>
@@ -3321,7 +3409,7 @@ export function AppShell() {
         </div>
 
         {/* Chat content */}
-        <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        <div data-focus-region="content" tabIndex={-1} style={{ flex: 1, overflow: "hidden", position: "relative" }}>
           {/* The chat stays laid out while another main view covers it: `display: none`
               collapses the transcript's skipped rows, and re-laying them out on the
               way back moved the reader's scroll position. `visibility` keeps the
@@ -3614,6 +3702,16 @@ export function AppShell() {
       />
       );
     })()}
+    <QuickOpen
+      open={quickOpenOpen}
+      onClose={() => setQuickOpenOpen(false)}
+      sessions={sessionsWithSelection}
+      cwd={codeRoot}
+      preferFiles={mainView !== "chat"}
+      onSelectSession={handleShortcutQuickOpenSelectSession}
+      onSelectFile={handleShortcutQuickOpenSelectFile}
+    />
+    <FindBar open={findOpen} onClose={() => setFindOpen(false)} />
     {settingsSection && (
       <Suspense fallback={null}>
       <SettingsPanel

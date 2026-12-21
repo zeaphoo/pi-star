@@ -7,6 +7,7 @@ import { useEffect } from "react";
 // the global Esc listener in AppShell can call it without prop-drilling.
 // ---------------------------------------------------------------------------
 let globalAbortHandler: (() => void) | null = null;
+const abortListeners = new Set<() => void>();
 
 /**
  * Register (or clear) the abort handler for the global Esc shortcut.
@@ -14,6 +15,24 @@ let globalAbortHandler: (() => void) | null = null;
  */
 export function registerAbortHandler(handler: (() => void) | null): void {
   globalAbortHandler = handler;
+  for (const listener of abortListeners) listener();
+}
+
+/** Subscribe to abort-handler availability changes (used by the shortcut dispatcher). */
+export function subscribeAbortHandler(listener: () => void): () => void {
+  abortListeners.add(listener);
+  return () => abortListeners.delete(listener);
+}
+
+export function hasAbortHandler(): boolean {
+  return globalAbortHandler !== null;
+}
+
+/** Run the registered abort handler; returns whether one was available. */
+export function fireAbortHandler(): boolean {
+  if (!globalAbortHandler) return false;
+  globalAbortHandler();
+  return true;
 }
 
 /**

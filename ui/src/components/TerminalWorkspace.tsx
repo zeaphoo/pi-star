@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { openStackedDialog } from "@/lib/stacked-dialog";
+import { useShortcutCommand } from "@/hooks/shortcuts-context";
 import { rememberRecentTask, type ProjectTask } from "@/lib/project-tasks";
 import {
   closeTerminalPane,
@@ -33,6 +34,8 @@ import {
 } from "@/lib/terminal-workspace";
 import { TaskMenu, type RunTaskOptions } from "./TaskMenu";
 import { TerminalPanel, type TerminalStatus } from "./TerminalPanel";
+import { ShortcutContextHint, ShortcutBadge } from "./ShortcutHint";
+import { useShortcuts, shortcutTitle } from "@/hooks/shortcuts-context";
 
 interface Props {
   projectRoot: string | null;
@@ -137,6 +140,7 @@ function EmptyTerminal({ hasProject, onOpen, t }: { hasProject: boolean; onOpen:
           {t("terminal.open")}
         </button>
       )}
+      {hasProject && <ShortcutContextHint commandIds={["command.palette", "help.shortcuts", "focus.next"]} />}
     </div>
   );
 }
@@ -459,12 +463,15 @@ export function TerminalWorkspace({
   onRememberTask,
 }: Props) {
   const { t } = useI18n();
+  const shortcuts = useShortcuts();
   const terminalTheme = useTerminalTheme();
   const autoCreatedForRef = useRef<Set<string>>(new Set());
   const [closingTabId, setClosingTabId] = useState<string | null>(null);
   const [paneStatuses, setPaneStatuses] = useState<Record<string, TerminalStatus>>({});
   const [taskNotice, setTaskNotice] = useState<string | null>(null);
   const closeDialogRef = useRef<HTMLDivElement>(null);
+  const lastClosedTabCwdRef = useRef<string | null>(null);
+  const tabElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const workspace = state ?? emptyTerminalWorkspace(projectRoot ?? "");
   const activeTab = workspace.tabs.find((tab) => tab.id === workspace.activeTabId) ?? null;
   // Two panes can recover from a lost PTY in the same tick. Each callback used
@@ -524,6 +531,7 @@ export function TerminalWorkspace({
     const tab = current.tabs.find((item) => item.id === tabId);
     if (!tab) return;
     for (const id of collectTerminalIds(tab.root)) killTerminal(id);
+    lastClosedTabCwdRef.current = tab.cwd;
     const index = current.tabs.findIndex((item) => item.id === tabId);
     const tabs = current.tabs.filter((item) => item.id !== tabId);
     const nextActive = current.activeTabId === tabId
@@ -687,6 +695,33 @@ export function TerminalWorkspace({
     : null;
   const chrome = terminalTheme.chrome;
 
+  const moveTerminalTab = (delta: 1 | -1) => {
+    const current = workspaceRef.current;
+    if (current.tabs.length === 0) return;
+    const index = Math.max(0, current.tabs.findIndex((tab) => tab.id === current.activeTabId));
+    const next = current.tabs[(index + delta + current.tabs.length) % current.tabs.length];
+    if (!next) return;
+    selectTab(next.id);
+    requestAnimationFrame(() => tabElementsRef.current.get(next.id)?.focus());
+  };
+  const reopenClosedTab = () => {
+    const current = workspaceRef.current;
+    const cwd = lastClosedTabCwdRef.current ?? defaultCwd;
+    if (!cwd || current.tabs.length >= maxTerminalTabs()) return;
+    const tab = newTerminalWorkspaceTab(cwd);
+    lastClosedTabCwdRef.current = null;
+    commit({ ...current, tabs: [...current.tabs, tab], activeTabId: tab.id });
+  };
+  useShortcutCommand("tab.new", () => openTab(), active && Boolean(defaultCwd) && workspace.tabs.length < maxTerminalTabs());
+  useShortcutCommand("tab.close", () => {
+    const current = workspaceRef.current;
+    const tab = current.tabs.find((item) => item.id === current.activeTabId);
+    if (tab) requestCloseTab(tab.id);
+  }, active && Boolean(activeTab));
+  useShortcutCommand("tabs.next", () => moveTerminalTab(1), active && workspace.tabs.length > 1);
+  useShortcutCommand("tabs.prev", () => moveTerminalTab(-1), active && workspace.tabs.length > 1);
+  useShortcutCommand("tab.reopen", reopenClosedTab, active && Boolean(lastClosedTabCwdRef.current ?? defaultCwd));
+
   return (
     <div
       style={{
@@ -734,12 +769,34 @@ export function TerminalWorkspace({
             return (
               <div
                 key={tab.id}
+                ref={(node) => {
+                  if (node) tabElementsRef.current.set(tab.id, node);
+                  else tabElementsRef.current.delete(tab.id);
+                }}
                 role="tab"
                 aria-selected={selected}
                 tabIndex={selected ? 0 : -1}
+                data-terminal-tab-id={tab.id}
                 title={tab.cwd}
                 onClick={() => selectTab(tab.id)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                  const currentTabs = workspace.tabs;
+                  const index = currentTabs.findIndex((item) => item.id === tab.id);
+                  let nextIndex: number | null = null;
+                  if (event.key === "ArrowRight") nextIndex = (index + 1) % currentTabs.length;
+                  else if (event.key === "ArrowLeft") nextIndex = (index - 1 + currentTabs.length) % currentTabs.length;
+                  else if (event.key === "Home") nextIndex = 0;
+                  else if (event.key === "End") nextIndex = currentTabs.length - 1;
+                  if (nextIndex !== null) {
+                    event.preventDefault();
+                    const nextTab = currentTabs[nextIndex];
+                    if (nextTab) {
+                      selectTab(nextTab.id);
+                      requestAnimationFrame(() => tabElementsRef.current.get(nextTab.id)?.focus());
+                    }
+                    return;
+                  }
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
                     selectTab(tab.id);
@@ -786,15 +843,21 @@ export function TerminalWorkspace({
           })}
           <button
             type="button"
-            onClick={openTab}
+            onClick={(event) => {
+              if (event.detail > 0) shortcuts.showShortcutTip("tab.new");
+              openTab();
+            }}
             disabled={!hasProject || workspace.tabs.length >= maxTerminalTabs()}
-            title={t("terminal.newTab")}
+            title={shortcutTitle(t("terminal.newTab"), shortcuts.platform === "macos" ? shortcuts.keycap("tab.new") : "")}
             aria-label={t("terminal.newTab")}
+            aria-keyshortcuts={shortcuts.platform === "macos" ? (shortcuts.ariaKeyShortcuts("tab.new") || undefined) : undefined}
+            className="shortcut-badge-host"
             style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, minWidth: 30, border: "none", background: "transparent", color: chrome.muted, cursor: hasProject && workspace.tabs.length < maxTerminalTabs() ? "pointer" : "not-allowed", opacity: hasProject && workspace.tabs.length < maxTerminalTabs() ? 1 : 0.45, flexShrink: 0 }}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
             </svg>
+            {shortcuts.platform === "macos" && <ShortcutBadge commandId="tab.new" />}
           </button>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "0 6px", flexShrink: 0 }}>

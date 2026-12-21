@@ -2,8 +2,9 @@
 
 ## 0. 评审与范围确认
 
-- [ ] 0.1 评审 `design.md` 的 Open Questions：确认 `Mod+T` 在 Chat 视图不绑定、`Mod+W` 仅关标签、
-      快捷键帮助用 `Mod+/` 还是 `?`、Windows/Linux 是否加原生菜单栏、首版覆盖是否只做本地；
+- [x] 0.1 评审 `design.md` 的 Open Questions：确认 `Mod+T` 在 Chat 视图不绑定、`Mod+W` 仅关标签
+      且无标签时 no-op、快捷键帮助用 `Mod+/` 且在编辑器/输入框内不抢、Windows/Linux 不加原生
+      菜单栏、首版覆盖只做本地、终端采用 allow/mod-only/block 三档、缩放/全屏/最小化交给壳；
       验证：结论记录到 `design.md` 并更新 `shortcuts-reference.md`
 - [ ] 0.2 确认桌面 P0 键位表与 `shortcuts-reference.md` 无冲突，确认 pi-web 共享层与 pi-star
       桌面扩展层的边界；验证：评审通过
@@ -17,8 +18,8 @@
 - [ ] 1.3 新建 `keycap.ts` 与单测：平台键帽显示（`⌘N` / `Ctrl+N`）、`aria-keyshortcuts` 格式化、
       chord 解析/规范化；验证：往返与显示用例通过
 - [ ] 1.4 新建 `registry.ts` 与 `defaults.ts`：声明全部现有与新增命令的 ID、i18n key、分类、
-      搜索别名、平台键位、作用域/`allowInTerminal`/原生锁定标记；验证：默认注册表冲突检查单测
-      通过
+      搜索别名、平台键位、作用域/终端策略（allow/mod-only/block）/`allowInInput`/`allowInEditor`/
+      原生锁定标记；验证：默认注册表冲突检查单测通过
 - [ ] 1.5 新建 `resolver.ts` 与单测：作用域优先级、`defaultPrevented`、终端/输入框/编辑器排除与
       跳过原因、disabled 原因；验证：纯函数测试通过
 - [ ] 1.6 新建 `overrides.ts` 与单测：本地覆盖读写、规范化、冲突检测、重置、损坏/未知数据回退；
@@ -57,11 +58,11 @@
       设置 `Mod+,`；验证：命令执行单测/Playwright 通过
 - [ ] 4.2 实现主视图切换 `Mod+1…6`、侧栏 `Mod+B`、右侧 Dock `Mod+Shift+B`、F6/Shift+F6 焦点
       区域切换；验证：桌面端 e2e 与浏览器端不触发桌面保留键
-- [ ] 4.3 实现标签命令：`Ctrl+Tab`/`Ctrl+Shift+Tab`、`Mod+W` 关闭当前工作区可关闭标签、
-      `Mod+T` 上下文新建标签（Chat 不绑定）、`Mod+Shift+T` 重开；验证：文件/Diff/终端/预览标签
-      流程 e2e
-- [ ] 4.4 实现当前视图查找 `Mod+F`（编辑器/文件/Diff/预览；终端另行处理）与快捷键帮助入口
-      `Mod+/`；验证：输入框/终端不抢键，错误作用域有跳过原因
+- [ ] 4.3 实现标签命令：`Ctrl+Tab`/`Ctrl+Shift+Tab`、`Mod+W`（Windows/Linux 另支持 `Ctrl+F4`）
+      关闭当前工作区可关闭标签、`Mod+T` 上下文新建标签（Chat 不绑定）、`Mod+Shift+T` 重开；
+      验证：文件/Diff/终端/预览标签流程 e2e，终端焦点下 Windows/Linux `Ctrl+T/W` 透传 PTY
+- [ ] 4.4 实现当前视图查找 `Mod+F`（编辑器/文件/Diff/预览；Chat no-op；终端透传）与快捷键帮助
+      入口 `Mod+/`（输入框/编辑器不抢键）；验证：输入框/编辑器/终端不抢键，错误作用域有跳过原因
 - [ ] 4.5 注册现有上下文命令（保存、行引用、引用等）到命令表用于帮助/设置展示，但保持其组件
       内作用域与默认行为；验证：帮助/设置显示与实际一致
 
@@ -78,6 +79,8 @@
 - [ ] 5.4 Windows/Linux：保持自定义顶栏，快捷键由页面 dispatcher 拥有；验证：`Alt+F4`/关闭
       按钮仍走确认流程，核心键位在 WebView2/WebKitGTK 可用（若决定加原生菜单栏，另建任务并
       遵守单一 owner）
+- [ ] 5.5 验证 macOS 原生 Edit 菜单的 Copy/Paste role 不吞掉 xterm 的选区复制/粘贴；若被
+      拦截，改走有限命令桥或调整 role，并补测试/记录验证结果
 
 ## 6. 可发现性与快速查找
 

@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { useI18n } from "@/hooks/useI18n";
+import { useShortcutCommand } from "@/hooks/shortcuts-context";
+import { ShortcutContextHint } from "./ShortcutHint";
 import {
   extractPreviewUrls,
   previewCandidates,
@@ -51,6 +53,7 @@ interface Props {
 export function PreviewWorkspace({ root, projectKey, state, active, isMobile, onChange }: Props) {
   const { t } = useI18n();
   const [candidates, setCandidates] = useState<PreviewCandidate[]>(() => previewCandidates());
+  const lastClosedTabRef = useRef<PreviewTab | null>(null);
 
   useEffect(() => {
     setCandidates(previewCandidates());
@@ -107,6 +110,41 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
     return [...new Set([...found, ...recent])].slice(0, MAX_PREVIEW_HISTORY);
   }, [candidates, state?.history]);
 
+  const closeActivePreviewTab = useCallback(() => {
+    if (!state?.activeTabId) return;
+    const tab = state.tabs.find((item) => item.id === state.activeTabId);
+    if (!tab) return;
+    lastClosedTabRef.current = tab;
+    onChange(closePreviewTab(state, tab.id));
+  }, [onChange, state]);
+
+  const movePreviewTab = useCallback((delta: 1 | -1) => {
+    if (!state || state.tabs.length === 0) return;
+    const index = Math.max(0, state.tabs.findIndex((tab) => tab.id === state.activeTabId));
+    const next = state.tabs[(index + delta + state.tabs.length) % state.tabs.length];
+    if (next) onChange(setActivePreviewTab(state, next.id));
+  }, [onChange, state]);
+
+  const reopenPreviewTab = useCallback(() => {
+    const closed = lastClosedTabRef.current;
+    if (!state || !closed || state.tabs.length >= MAX_PREVIEW_TABS) return;
+    lastClosedTabRef.current = null;
+    const baseId = closed.id;
+    let id = baseId;
+    let suffix = 1;
+    while (state.tabs.some((tab) => tab.id === id)) id = `${baseId}~${suffix++}`;
+    const reopened = { ...closed, id };
+    onChange({ ...state, tabs: [...state.tabs, reopened], activeTabId: id });
+  }, [onChange, state]);
+
+  useShortcutCommand("tab.new", () => {
+    if (state) onChange(newWebPreviewTab(state));
+  }, active && Boolean(state) && (state?.tabs.length ?? MAX_PREVIEW_TABS) < MAX_PREVIEW_TABS);
+  useShortcutCommand("tab.close", closeActivePreviewTab, active && Boolean(state?.activeTabId));
+  useShortcutCommand("tabs.next", () => movePreviewTab(1), active && (state?.tabs.length ?? 0) > 1);
+  useShortcutCommand("tabs.prev", () => movePreviewTab(-1), active && (state?.tabs.length ?? 0) > 1);
+  useShortcutCommand("tab.reopen", reopenPreviewTab, active && Boolean(lastClosedTabRef.current));
+
   if (!projectKey || !state) {
     return <div className="preview-empty">{t("workspace.selectProject")}</div>;
   }
@@ -117,6 +155,7 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
         <div className="preview-empty">
           <p className="preview-empty-title">{t("preview.empty.title")}</p>
           <p className="preview-empty-hint">{t("preview.empty.hint")}</p>
+          <ShortcutContextHint commandIds={["help.shortcuts", "focus.next"]} />
           {/* Two parallel ways in, named after the `+` menu's kinds, and each
               card is the button: a web tab opens empty and offers the detected
               addresses, a SQLite tab opens its own file picker. No typing is

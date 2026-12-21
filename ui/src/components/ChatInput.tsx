@@ -35,6 +35,9 @@ import { formatShortRelativeTime } from "@/lib/i18n/format";
 import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useShortcuts, shortcutTitle } from "@/hooks/shortcuts-context";
+import { formatAriaKeyshortcuts, formatKeycap } from "@/lib/shortcuts";
+import { composerKeyAction, COMPOSITION_END_ENTER_GRACE_MS } from "@/lib/composer-keys";
 import { useEnterSendMode } from "@/hooks/useEnterSendMode";
 import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
@@ -90,6 +93,10 @@ interface Props {
   onFollowUp?: (message: string, images?: AttachedImage[]) => void;
   onPromptWithStreamingBehavior?: (message: string, behavior: "steer" | "followUp", images?: AttachedImage[]) => void;
   isStreaming: boolean;
+  /** An extension dialog is open: composer menus must not take keys. */
+  extensionUiOpen?: boolean;
+  /** An extension waits on the person: Esc belongs to it, not the run. */
+  extensionUiWaiting?: boolean;
   /** Text-only composer without the session controls or outer spacing. */
   compact?: boolean;
   model?: { provider: string; modelId: string } | null;
@@ -196,7 +203,6 @@ const TOOL_PRESET_LABEL_KEYS: Record<ToolPresetLabel, MessageKey> = {
   default: "chat.toolPresetDefault",
   full: "chat.toolPresetFull",
 };
-const COMPOSITION_END_ENTER_GRACE_MS = 100;
 const TEXT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const ANCHORED_MENU_GAP = 8;
 
@@ -812,7 +818,7 @@ function MenuHelp({ title, body }: { title: string; body: string }) {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onFollowUp, isStreaming, extensionUiOpen = false, extensionUiWaiting = false, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   backend, backendOptions, backendLocked = false, onBackendChange,
@@ -838,6 +844,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const { fontSize } = useChatAppearance();
   const { ui: uiFontFamily, uiWeight } = useFontPreferences();
   const isMobile = useIsMobile();
+  const shortcuts = useShortcuts();
   // The controls row under the composer: a finger's 44px on a phone.
   const controlSize = isMobile ? 44 : 32;
   const enterSendMode = useEnterSendMode();
@@ -1625,144 +1632,132 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       const nativeEvent = e.nativeEvent;
-      const enterKey = e.key === "Enter" && !e.shiftKey;
-      const sendShortcut = enterSendMode === "ctrlEnter"
-        ? enterKey && (e.ctrlKey || e.metaKey)
-        : enterKey;
-      // Popup menus and the IME guard take plain Enter in either send mode on a
-      // desktop keyboard. On a phone they take the send shortcut: plain Enter
-      // breaks the line there unless Enter is the one that sends.
-      const acceptShortcut = isMobile ? sendShortcut : enterKey;
-      const recentlyComposed = Date.now() - lastCompositionEndAtRef.current < COMPOSITION_END_ENTER_GRACE_MS;
       const isComposing =
         isComposingRef.current ||
         nativeEvent.isComposing ||
         nativeEvent.keyCode === 229;
+      const action = composerKeyAction(
+        {
+          key: e.key,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          isComposing,
+        },
+        {
+          now: Date.now(),
+          lastCompositionEndAt: lastCompositionEndAtRef.current,
+          isMobile,
+          enterSendMode,
+          isStreaming,
+          extensionUiOpen,
+          extensionUiWaiting,
+          canSteer: Boolean(onSteer),
+          canFollowUp: Boolean(onFollowUp),
+          canAbort: Boolean(onAbort),
+          argumentCompletionOwnsEscape: () => false,
+          argumentCompletions: { open: false, index: 0, items: [] },
+          history: { open: historyMenuOpen, index: historyActiveIndex, items: inputHistory },
+          slash: {
+            open: slashMenuOpen && slashQuery !== null,
+            selected: displayedSlashCommands[slashActiveIndex],
+          },
+          at: { open: atMenuOpen && atQuery !== null, index: atActiveIndex, items: atMatches },
+          hash: { open: hashMenuOpen && hashQuery !== null, index: hashActiveIndex, items: hashMatches },
+          value,
+        },
+      );
 
-      if (acceptShortcut && (isComposing || recentlyComposed)) {
-        if (recentlyComposed) e.preventDefault();
-        return;
-      }
-
-      if (historyMenuOpen && !isComposing) {
-        if (e.key === "ArrowDown") {
+      switch (action.type) {
+        case "native":
+          break;
+        case "prevent":
           e.preventDefault();
-          setHistoryActiveIndex((i) => Math.min(Math.max(0, inputHistory.length - 1), i + 1));
           return;
-        }
-        if (e.key === "ArrowUp") {
+        case "dismissArgumentCompletion":
+        case "selectArgumentCompletion":
+        case "applyArgumentCompletion":
           e.preventDefault();
-          setHistoryActiveIndex((i) => Math.max(0, i - 1));
           return;
-        }
-        if (e.key === "Escape") {
+        case "selectHistory":
+          e.preventDefault();
+          setHistoryActiveIndex(action.index);
+          return;
+        case "closeHistory":
           e.preventDefault();
           setHistoryMenuOpen(false);
           return;
-        }
-        if ((e.key === "Tab" || acceptShortcut) && inputHistory[historyActiveIndex]) {
+        case "applyHistory":
           e.preventDefault();
-          applyHistoryInput(inputHistory[historyActiveIndex]);
+          if (inputHistory[action.index]) applyHistoryInput(inputHistory[action.index]);
           return;
-        }
-      }
-
-      if (slashMenuOpen && slashQuery !== null) {
-        // A menu without rows can be dismissed but never takes the caret keys:
-        // a path or phrase after `/` is ordinary draft text.
-        if (displayedSlashCommands.length > 0) {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setSlashActiveIndex(getNextSlashIndex("down"));
-            return;
-          }
-          if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setSlashActiveIndex(getNextSlashIndex("up"));
-            return;
-          }
-          if (e.key === "ArrowRight") {
-            e.preventDefault();
-            setSlashActiveIndex(getNextSlashIndex("right"));
-            return;
-          }
-          if (e.key === "ArrowLeft") {
-            e.preventDefault();
-            setSlashActiveIndex(getNextSlashIndex("left"));
-            return;
-          }
-        }
-        if (e.key === "Escape") {
+        case "openHistory":
+          e.preventDefault();
+          setSlashMenuOpen(false);
+          setAtMenuOpen(false);
+          setHistoryActiveIndex(inputHistory.length - 1);
+          setHistoryMenuOpen(true);
+          return;
+        case "moveSlash":
+          e.preventDefault();
+          setSlashActiveIndex(getNextSlashIndex(action.direction));
+          return;
+        case "closeSlash":
           e.preventDefault();
           setSlashMenuOpen(false);
           return;
-        }
-        const selectedCommand = displayedSlashCommands[slashActiveIndex];
-        if (e.key === "Tab" && selectedCommand) {
+        case "applySlash": {
           e.preventDefault();
-          applySlashCommand(selectedCommand);
+          const selectedCommand = displayedSlashCommands[slashActiveIndex];
+          if (selectedCommand) applySlashCommand(selectedCommand);
           return;
         }
-        if (acceptShortcut && selectedCommand) {
+        case "sendSlash":
           e.preventDefault();
-          if (sendShortcut && submitsSlashCommandOnEnter(value, selectedCommand, isStreaming)) {
-            setSlashMenuOpen(false);
-            void handleSend();
-          } else {
-            applySlashCommand(selectedCommand);
-          }
+          setSlashMenuOpen(false);
+          void handleSend();
           return;
-        }
-      }
-
-      // @ file menu — skip while composing so IME candidate navigation
-      // (arrows/Enter/Tab) is never intercepted.
-      if (hashMenuOpen && hashQuery !== null && !isComposing) {
-        if (e.key === "Escape") {
+        case "selectAt":
           e.preventDefault();
-          setHashMenuOpen(false);
+          setAtActiveIndex(action.index);
           return;
-        }
-        if (hashMatches.length > 0) {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, 1));
-            return;
-          }
-          if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, -1));
-            return;
-          }
-        }
-        if ((e.key === "Tab" || acceptShortcut) && hashMatches[hashActiveIndex]) {
-          e.preventDefault();
-          applyHashCompletion(hashMatches[hashActiveIndex]);
-          return;
-        }
-      }
-
-      if (atMenuOpen && atQuery !== null && !isComposing) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          setAtActiveIndex((i) => cycleListIndex(i, atMatches.length, 1));
-          return;
-        }
-        if (e.key === "ArrowUp") {
-          e.preventDefault();
-          setAtActiveIndex((i) => cycleListIndex(i, atMatches.length, -1));
-          return;
-        }
-        if (e.key === "Escape") {
+        case "closeAt":
           e.preventDefault();
           setAtMenuOpen(false);
           return;
-        }
-        if ((e.key === "Tab" || acceptShortcut) && atMatches[atActiveIndex]) {
+        case "applyAt": {
           e.preventDefault();
-          applyAtCompletion(atMatches[atActiveIndex]);
+          const entry = atMatches[action.index];
+          if (entry) applyAtCompletion(entry);
           return;
         }
+        case "selectHash":
+          e.preventDefault();
+          setHashActiveIndex(action.index);
+          return;
+        case "closeHash":
+          e.preventDefault();
+          setHashMenuOpen(false);
+          return;
+        case "applyHash": {
+          e.preventDefault();
+          const choice = hashMatches[action.index];
+          if (choice) applyHashCompletion(choice);
+          return;
+        }
+        case "abort":
+          e.preventDefault();
+          onAbort?.();
+          return;
+        case "send":
+          e.preventDefault();
+          handleSend();
+          return;
+        case "queue":
+          e.preventDefault();
+          sendQueued(action.mode);
+          return;
       }
 
       // Tab nests the Markdown list items the selection touches; anywhere
@@ -1784,33 +1779,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         }
         return;
       }
-
-      if (e.key === "ArrowUp" && !isComposing && !isStreaming && inputHistory.length > 0 && value.trim().length === 0) {
-        e.preventDefault();
-        setSlashMenuOpen(false);
-        setAtMenuOpen(false);
-        setHistoryActiveIndex(inputHistory.length - 1);
-        setHistoryMenuOpen(true);
-        return;
-      }
-
-      // Esc stops the agent when no slash/@/history menu or IME composition is active.
-      if (e.key === "Escape" && !isComposing && isStreaming && onAbort) {
-        e.preventDefault();
-        onAbort();
-        return;
-      }
-
-      if (sendShortcut) {
-        e.preventDefault();
-        if (isStreaming && (onSteer || onFollowUp)) {
-          sendQueued((e.altKey && onFollowUp) || !onSteer ? "followup" : "steer");
-        } else {
-          handleSend();
-        }
-      }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [
+      isMobile, enterSendMode, isStreaming, extensionUiOpen, extensionUiWaiting,
+      onSteer, onFollowUp, onAbort, slashMenuOpen, slashQuery, displayedSlashCommands,
+      slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex,
+      atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion,
+      hashMenuOpen, hashMatches, hashActiveIndex, applyHashCompletion,
+      historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value,
+    ]
   );
 
   const handleInput = useCallback(() => {
@@ -2785,8 +2762,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             <button
               onClick={handleSend}
               disabled={!value.trim() && !attachedImages.length}
-              title={t("chat.send")}
+              title={shortcutTitle(
+                t("chat.send"),
+                formatKeycap(enterSendMode === "ctrlEnter" ? "Mod+Enter" : "Enter", shortcuts.platform, { preset: shortcuts.preset }),
+              )}
               aria-label={t("chat.send")}
+              aria-keyshortcuts={formatAriaKeyshortcuts(enterSendMode === "ctrlEnter" ? "Mod+Enter" : "Enter", shortcuts.platform)}
               style={{
                 flexShrink: 0,
                 alignSelf: "flex-end",
@@ -3200,7 +3181,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             {isStreaming && (
               <button
                 onClick={onAbort}
-                 title={t("chat.stopAgent")}
+                 title={shortcutTitle(t("chat.stopAgent"), shortcuts.keycap("chat.abort"))}
+                 aria-keyshortcuts={shortcuts.ariaKeyShortcuts("chat.abort") || undefined}
                 style={{
                   display: "flex", alignItems: "center", gap: 6,
                   padding: "8px 14px",

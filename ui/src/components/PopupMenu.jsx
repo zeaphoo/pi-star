@@ -88,6 +88,7 @@ export function PopupMenu({
       close("outside");
     };
     const onKeyDown = (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close("escape");
@@ -192,8 +193,11 @@ function MenuButton({ item, onClose, root }) {
       aria-checked={item.checked === undefined ? undefined : Boolean(item.checked)}
       className={`sidebar-menu-item${item.danger ? " is-danger" : ""}`}
       title={item.disabled ? item.disabledReason : item.title}
+      data-shortcut={item.shortcut || undefined}
+      aria-keyshortcuts={item.shortcut && !item.disabled ? item.shortcut.toUpperCase() : undefined}
       onClick={activate}
       onKeyDown={(event) => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
           event.preventDefault();
           moveFocus(event.currentTarget, event.key);
@@ -203,8 +207,16 @@ function MenuButton({ item, onClose, root }) {
         } else if (event.key === "Tab") {
           event.preventDefault();
           onClose?.("outside");
-        } else if (event.key.length === 1) {
-          jumpByLetter(event.currentTarget, event.key);
+        } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          // The displayed shortcut letter activates the item (like SidebarMenu);
+          // only fall back to typeahead when no item owns that letter.
+          const match = findShortcutItem(event.currentTarget, event.key);
+          if (match) {
+            event.preventDefault();
+            match.click();
+          } else {
+            jumpByLetter(event.currentTarget, event.key);
+          }
         }
       }}
     >
@@ -269,6 +281,7 @@ function Submenu({ item, onClose }) {
         onMouseEnter={show}
         onClick={show}
         onKeyDown={(event) => {
+          if (event.isComposing || event.keyCode === 229) return;
           if (event.key === "ArrowRight" || event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             show();
@@ -325,6 +338,16 @@ function moveFocus(current, key) {
   else if (key === "ArrowUp") next = (index - 1 + items.length) % items.length;
   else if (key === "End") next = items.length - 1;
   items[next]?.focus();
+}
+
+function findShortcutItem(current, letter) {
+  const container = current.closest("[role='menu']");
+  if (!container) return null;
+  const wanted = letter.toLowerCase();
+  return [...container.querySelectorAll("[data-popup-menu-item]")].find((item) => (
+    item.getAttribute("aria-disabled") !== "true"
+    && item.getAttribute("data-shortcut")?.toLowerCase() === wanted
+  )) ?? null;
 }
 
 function jumpByLetter(current, letter) {

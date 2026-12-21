@@ -30,6 +30,14 @@
   session UI state into `state/project-settings.json` (`GET`/`PATCH /api/project-settings`) and are
   migrated on first start; the palette meets WCAG AA contrast on every theme.
 
+- **Unified keyboard shortcuts and discoverability** — Pi Star now has one command registry,
+  native desktop defaults (`⌘N`/`Ctrl+N` new session, `⌘P` quick open, `⇧⌘P` command palette,
+  `⌘,` settings, `⌘1…6` main views, `F6` focus regions, `⌘W` close tab and more), a macOS native
+  menu, command palette, searchable shortcut help on `⌘/`, Settings › Shortcuts with rebinding
+  and conflict checks, and responsive keycap hints across menus and tooltips. Terminal/input/IME
+  boundaries are preserved, Windows/Linux readline keys pass through to the terminal, and the
+  composer key decisions now match pi-web's pure logic.
+
 ### Changed
 
 - **Live updates use only the stream bus** — the deprecated per-feature SSE endpoints
@@ -191,6 +199,12 @@
   输入框，确认无模型后显示配置提示和「配置模型」按钮，点击打开 Settings › Models；无项目页
   显示同一提示。关闭 Settings 会刷新模型列表，出现可用模型后恢复输入框或选择项目提示。
   加载中、模型错误和项目目录缺失不会被误判为没有模型。
+
+- **统一的快捷键系统与查找入口**：新增统一命令注册表、桌面原生键位（`⌘N`/`Ctrl+N` 新建会话、
+  `⌘P` 快速打开、`⇧⌘P` 命令面板、`⌘,` 设置、`⌘1…6` 主视图、`F6` 焦点区域、`⌘W` 关闭标签等）、
+  macOS 原生菜单、命令面板、`⌘/` 快捷键帮助、可在 Settings › Shortcuts 中修改并检测冲突的
+  键位设置，以及菜单/tooltip 的平台键帽提示。保持终端/输入框/输入法边界，Windows/Linux 的
+  shell/readline 常用键在终端内透传，Composer 按键决策与 pi-web 的纯函数规则一致。
 
 **变更**
 

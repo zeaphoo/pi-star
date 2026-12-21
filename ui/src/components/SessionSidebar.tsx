@@ -82,6 +82,8 @@ import { noteRunningPoll } from "@/lib/page-debug";
 import { subscribe as subscribeBus } from "@/lib/stream-bus";
 import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
+import { useShortcuts, shortcutTitle } from "@/hooks/shortcuts-context";
+import { ShortcutBadge } from "./ShortcutHint";
 import { useIsMobile, useTouchRows } from "@/hooks/useIsMobile";
 import { useSessionUiState } from "@/hooks/useSessionUiState";
 import { archiveViewState, useSidebarMotion } from "@/hooks/useSidebarMotion";
@@ -475,6 +477,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 
 export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, projectSettings = {}, onPatchProjectSettings, onOpenProjectSettings, visible = true }: Props) {
   const { t } = useI18n();
+  const shortcuts = useShortcuts();
   const isMobile = useIsMobile();
   // The session list's row heights follow a finger, not only a phone's width:
   // the CSS row-size switch, so a tablet's two lists never mix sizes.
@@ -2639,16 +2642,23 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           <button
             type="button"
             className="sidebar-new-button"
+            style={{ position: "relative" }}
             onClick={(event) => {
+              if (event.detail > 0) shortcuts.showShortcutTip(selectedCwd ? "session.new" : "project.open");
               // Without a project there is no session to start: the button that
               // would be dead opens one instead.
               if (selectedCwd) handleNewSession();
               else handleOpenOtherProject(event.currentTarget);
             }}
-            title={selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.openProjectTitle")}
+            title={shortcutTitle(
+              selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.openProjectTitle"),
+              shortcuts.keycap(selectedCwd ? "session.new" : "project.open"),
+            )}
+            aria-keyshortcuts={shortcuts.ariaKeyShortcuts(selectedCwd ? "session.new" : "project.open") || undefined}
           >
             {selectedCwd ? <PlusIcon size={12} /> : <FolderPlusIcon size={12} />}
             <span className="sidebar-new-label">{selectedCwd ? t("sidebar.new") : t("sidebar.openProject")}</span>
+            <ShortcutBadge commandId={selectedCwd ? "session.new" : "project.open"} />
           </button>
           <button
             type="button"

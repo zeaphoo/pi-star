@@ -54,8 +54,18 @@ App SHALL 通过单一的键盘事件入口解析全局与工作区快捷键，�
 #### Scenario: 终端焦点下按保留键
 
 - **WHEN** 焦点在终端且用户按下 shell 常用键（如 Windows/Linux 的 `Ctrl+C`、`Ctrl+K`、
-  `Ctrl+W`、`Ctrl+L`、`Ctrl+F`）
-- **THEN** 按键交给 PTY，不触发未声明 `allowInTerminal` 的应用命令
+  `Ctrl+W`、`Ctrl+L`、`Ctrl+F`、`Ctrl+T`、`Ctrl+R`）
+- **THEN** 按键交给 PTY，不触发未声明允许终端触发的应用命令
+
+#### Scenario: 终端内仍可用命令面板
+
+- **WHEN** 焦点在终端且用户按下 `Mod+Shift+P` 或 `F6`
+- **THEN** 命令面板打开 / 焦点区域切换，不被终端吞掉
+
+#### Scenario: 编辑器内按 Mod+/
+
+- **WHEN** 焦点在文件编辑器且用户按下 `Mod+/`
+- **THEN** 文本编辑器保留该键（不被全局快捷键帮助拦截）
 
 ### Requirement: 平台与键盘布局匹配
 
@@ -63,7 +73,8 @@ App MUST 将 `Mod` 映射为 macOS 的 `Command` 与 Windows/Linux 的 `Control`
 `event.key` 匹配以跟随用户键盘布局；仅在 dead key（如 macOS `Option+N` 报 `key === "Dead"`）时
 MAY 回退到物理 `code`。当 Windows/Linux 上 `Ctrl+Alt` 实际是 AltGr 且产生可打印字符时，匹配器
 MUST 将其视为用户输入而不是快捷键。App MUST NOT 在 Windows/Linux 新增 `Ctrl+Alt+字母` 作为
-默认快捷键。
+默认快捷键。`Ctrl+Tab` 等显式 `Ctrl` 绑定 MUST 在所有平台按物理 `Control` 匹配，不得在 macOS
+被映射为 `Command`。
 
 #### Scenario: macOS dead key
 
@@ -125,29 +136,65 @@ MUST 将其视为用户输入而不是快捷键。App MUST NOT 在 Windows/Linux
 主视图切换 `Mod+1…6`、开关左侧栏 `Mod+B`、开关右侧 Dock `Mod+Shift+B`、下一/上一标签
 `Ctrl+Tab` / `Ctrl+Shift+Tab`、关闭当前标签 `Mod+W`、关闭窗口 `Mod+Shift+W`、上下文新建标签
 `Mod+T`、重新打开标签 `Mod+Shift+T`、当前视图查找 `Mod+F`、下一/上一焦点区域 `F6` /
-`Shift+F6`、停止 Agent `Esc`、快捷键帮助 `Mod+/`。`Mod+W` MUST 仅关闭当前工作区可关闭的标签，
-不绕过窗口关闭确认；`Mod+T` 在 Chat 视图 MUST NOT 绑定。
+`Shift+F6`、停止 Agent `Esc`、快捷键帮助 `Mod+/`。
 
 #### Scenario: 切换终端主视图
 
 - **WHEN** 用户在桌面端按 `⌘5`（或 `Ctrl+5`）
 - **THEN** 主视图切换到 Terminal
 
+#### Scenario: 快捷键帮助
+
+- **WHEN** 用户在非输入、非编辑器区域按 `⌘/`（或 `Ctrl+/`）
+- **THEN** 打开快捷键帮助浮层；在输入框与编辑器内该键不抢输入
+
+### Requirement: 桌面标签与查找键位边界
+
+`Mod+W` MUST 仅关闭当前工作区可关闭的标签，不绕过窗口关闭确认，且在没有可关闭标签时 MUST 为空
+操作（不回退关窗）；Windows/Linux 另支持 `Ctrl+F4` 关闭标签。`Mod+T` 在 Chat 视图 MUST NOT
+绑定。`Mod+F` 在 Chat 视图 MUST 为空操作，终端焦点下 MUST 透传。缩放、全屏、最小化由
+WebView/操作系统或 macOS 原生菜单提供，不占用页面快捷键。
+
 #### Scenario: 无标签时按关闭标签
 
 - **WHEN** Chat 视图没有可关闭的工作区标签，用户按 `Mod+W`
 - **THEN** 不执行关闭窗口，也不产生错误
 
-#### Scenario: 快捷键帮助
+#### Scenario: Chat 视图内查找
 
-- **WHEN** 用户在非输入区域按 `⌘/`（或 `Ctrl+/`）
-- **THEN** 打开快捷键帮助浮层；在输入框内该键不抢输入
+- **WHEN** 用户在 Chat 视图按 `Mod+F`
+- **THEN** 不触发页面查找、不阻止浏览器/WebView 默认行为，也不产生错误提示
 
-### Requirement: 终端、编辑器与输入区域边界
+### Requirement: 终端按键策略
 
-终端焦点下应用 MUST 默认透传按键，只有注册表中显式声明 `allowInTerminal: true` 的命令可以拦截；
-现有终端复制/粘贴例外 MUST 保持。编辑器与输入区域 MUST 优先获得编辑键（如 `Mod+S`、`Mod+F`、
-`Tab`/`Shift+Tab`、撤销、剪贴板、发送）。解析器 MUST 为被作用域排除的命令返回可测试的跳过原因。
+终端焦点下应用 MUST 默认透传按键；注册表 MUST 为每条命令声明终端策略：`allow`（终端可触发）、
+`mod-only`（仅 macOS `Command` 可触发，Windows/Linux `Ctrl` 透传）或 `block`（始终透传）。现有
+终端复制/粘贴例外 MUST 保持。解析器 MUST 为被作用域排除的命令返回可测试的跳过原因（如
+`blocked-by-terminal`、`blocked-by-terminal-ctrl`）。策略清单与 Windows/Linux 保留键见
+`design.md` 第 5 节与 `shortcuts-reference.md`。
+
+#### Scenario: 终端保留键透传
+
+- **WHEN** 焦点在终端且用户按下 shell 常用键（如 Windows/Linux 的 `Ctrl+C`、`Ctrl+K`、
+  `Ctrl+W`、`Ctrl+L`、`Ctrl+F`、`Ctrl+T`、`Ctrl+R`）
+- **THEN** 按键交给 PTY，不触发未声明允许终端触发的应用命令
+
+#### Scenario: 终端内仍可用命令面板
+
+- **WHEN** 焦点在终端且用户按下 `Mod+Shift+P` 或 `F6`
+- **THEN** 命令面板打开 / 焦点区域切换，不被终端吞掉
+
+### Requirement: 编辑器与输入区域边界
+
+编辑器与输入区域 MUST 优先获得编辑键（如 `Mod+S`、`Mod+F`、`Tab`/`Shift+Tab`、撤销、剪贴板、
+发送）；单字母全局命令 MUST NOT 在输入框或编辑器内触发；`Mod+/` 在输入框与编辑器内 MUST NOT
+抢键。解析器 MUST 为被作用域排除的命令返回可测试的跳过原因（如 `blocked-by-input`、
+`blocked-by-editor`）。
+
+#### Scenario: 编辑器内按 Mod+/
+
+- **WHEN** 焦点在文件编辑器且用户按下 `Mod+/`
+- **THEN** 文本编辑器保留该键（不被全局快捷键帮助拦截）
 
 #### Scenario: 终端内 Ctrl+C
 
@@ -177,6 +224,11 @@ MUST 继续由现有壳逻辑处理。
 
 - **WHEN** 用户点击 macOS 菜单中的“新建会话”
 - **THEN** 页面 dispatcher 收到同一个 `session.new` 命令并执行一次，不出现两次新建
+
+#### Scenario: macOS Edit 菜单不破坏终端复制粘贴
+
+- **WHEN** macOS 终端有文本选区，用户按 `⌘C`；或按 `⌘V`
+- **THEN** 选区被复制 / 剪贴板被粘贴到 xterm，原生 Edit 菜单 accelerator 不吞掉终端处理
 
 #### Scenario: 主窗口权限不扩大
 
@@ -245,7 +297,8 @@ App MUST 统一现有菜单与列表的键盘语义：
 App SHALL 允许用户按命令覆盖页面拥有的键位，并持久化本地覆盖。保存前 MUST 规范化 chord、校验
 合法性并检测同作用域/重叠作用域冲突；冲突 MUST 拒绝保存并说明冲突命令。App MUST 提供单条
 与全部重置；损坏/未知的覆盖数据 MUST 被忽略并回退默认。首版原生菜单拥有的系统/应用级键位
-MUST 标记为“原生锁定”，在设置中显示原因，MUST NOT 允许覆盖。
+MUST 标记为“原生锁定”，在设置中显示原因，MUST NOT 允许覆盖；该锁定 MUST 只在 macOS 桌面 preset
+生效，Windows/Linux 页面拥有的同名命令仍可按页面命令覆盖。
 
 #### Scenario: 修改键位冲突
 

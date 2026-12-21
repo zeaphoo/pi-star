@@ -11,6 +11,7 @@ import "@/app/globals.css";
 import "@/app/settings.css";
 import "@/app/sidebar.css";
 import "@/app/sidebar-menu.css";
+import "@/app/shortcuts.css";
 import "@/app/trace.css";
 
 // Every ordinary request gets a timeout, even one whose call site forgot:

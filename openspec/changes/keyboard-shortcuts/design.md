@@ -154,6 +154,9 @@ React 接入层：
   `Ctrl+Alt+字母` 组合**；现有 `Ctrl+Alt+N` 只作为 Web 模式/过渡别名。
 - **IME 保护**：所有全局与菜单按键匹配都检查 `isComposing`、`keyCode === 229`；Composer 继续
   保留 `compositionend` 后 100ms 的 Enter 宽限。`PopupMenu` 等菜单的 Esc 必须补上 IME 检查。
+- **`Mod+/` 的上下文排除**：快捷键帮助在输入框与编辑器（`textarea`、`input`、`contenteditable`、
+  CodeMirror、`FileTextEditor`）中都不抢键，避免与编辑器注释切换习惯冲突；采用 `Mod+/` 而非
+  裸 `?`。
 - **Shift/重复键**：`event.repeat` 默认不重复触发一次性命令（列表导航类命令可显式声明允许）。
 - 匹配与格式化逻辑全部纯函数化，单测覆盖 mac / windows / linux / web 四组平台与特殊布局用例。
 
@@ -172,11 +175,20 @@ React 接入层：
 ### 5. 终端、编辑器与输入框的边界
 
 - **终端**：xterm 默认透传所有按键；现有 `attachCustomKeyEventHandler` 只保留复制/粘贴例外
-  （`Ctrl/Cmd+V`；有选区时 `Ctrl/Cmd+C`）。应用命令只有在注册表显式声明
-  `allowInTerminal: true` 时才可在终端焦点下触发。
-- Windows/Linux 下终端焦点时不得抢占 shell/readline 高频键：`Ctrl+C`、`Ctrl+K`、`Ctrl+W`、
-  `Ctrl+L`、`Ctrl+F`、`Ctrl+B`、`Ctrl+J` 等；需要跨终端通用的应用命令优先使用 `Ctrl+Shift+...`
-  或只在非终端作用域生效。macOS 的 `⌘` 组合通常可以与终端共存。
+  （`Ctrl/Cmd+V`；有选区时 `Ctrl/Cmd+C`）。应用命令由注册表的终端策略控制：
+  - `allow`：终端焦点下仍可触发（`Mod+Shift+P` 命令面板、`F6`/`Shift+F6` 焦点区域、
+    `Mod+1…6` 主视图、`Ctrl+Tab`/`Ctrl+Shift+Tab`、`Mod+Shift+T` 重开标签）；
+  - `mod-only`：仅当主修饰键是 macOS 的 `⌘` 时触发，Windows/Linux 的 `Ctrl` 组合透传给 PTY
+    （`Mod+/` 帮助、`Mod+W` 关闭标签、`Mod+T` 新建标签、`Mod+F` 视图查找）；
+  - `block`：终端焦点下总是透传（`Mod+N`、`Mod+O`、`Mod+P`、`Mod+B`、`Mod+Shift+B`、
+    `Mod+,`、`Esc` 等）。
+- Windows/Linux 下终端焦点时不得抢占 shell/readline 高频键：`Ctrl+A/E/N/P/O/T/U/W/K/L/F/B/J/R/D`
+  等（都在上述 `block`/`mod-only` 中，`Ctrl+T`/`Ctrl+W` 不得作为终端新建/关闭标签的唯一键）。
+- Windows/Linux 增加 `Ctrl+F4` 关闭当前工作区标签（VS Code/浏览器习惯），`Mod+T` 新建终端标签
+  在终端焦点下仅在 macOS 生效；Windows/Linux 终端内通过菜单、命令面板或标签栏 `+` 新建。
+- 需要跨终端通用的应用命令优先使用 `Ctrl+Shift+...` 或只在非终端作用域生效。macOS 的 `⌘`
+  组合通常可以与终端共存。
+- resolver 对终端下被排除的命令返回明确的跳过原因（`blocked-by-terminal` / `blocked-by-terminal-ctrl`）。
 - **编辑器**：`Mod+S` 保存、`Mod+F` 查找、Tab/Shift+Tab 缩进、Esc 释放等由编辑器上下文优先；
   单字母快捷键不能在编辑区触发全局命令。
 - **输入框**：编辑键、撤销、剪贴板、发送快捷键归输入框；全局单字母快捷键仅在菜单打开时存在，
@@ -200,27 +212,32 @@ React 接入层：
 | 开关左侧栏 | `⌘B` | `Ctrl+B` | 非终端、非输入框 |
 | 开关右侧 Dock | `⇧⌘B` | `Ctrl+Shift+B` | 非终端、非输入框 |
 | 下一个/上一个标签 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | 同左 | 有标签的当前工作区；终端可保留该习惯 |
-| 关闭当前标签 | `⌘W` | `Ctrl+W` | 当前工作区有可关闭标签时；无标签时不生效 |
+| 关闭当前标签 | `⌘W` | `Ctrl+W` / `Ctrl+F4` | 当前工作区有可关闭标签时；无标签时不生效（不做关窗回退） |
 | 关闭窗口 | `⇧⌘W` | `Ctrl+Shift+W` | 原生菜单/系统级；仍走现有退出确认 |
 | 新建标签 | `⌘T` | `Ctrl+T` | 上下文：终端/预览/Diff 工作区；Chat 下不绑定 |
 | 重开关闭的标签 | `⇧⌘T` | `Ctrl+Shift+T` | 工作区 |
-| 当前视图内查找 | `⌘F` | `Ctrl+F` | 编辑器/文件/Diff/预览；终端单独处理 |
+| 当前视图内查找 | `⌘F` | `Ctrl+F` | 编辑器/文件/Diff/预览；Chat 视图不绑定（no-op）；终端透传 |
 | 下一/上一焦点区域 | `F6` / `Shift+F6` | 同左 | 侧边栏 → Chat → 代码/终端 → Dock；终端安全 |
 | 停止运行中的 Agent | `Esc` | `Esc` | 保持现有分层：菜单/弹窗/输入框优先 |
 | 保存文件 | `⌘S` | `Ctrl+S` | 编辑器（现有行为纳入注册表） |
 | 选中行加入聊天 | `⌘I` | `Ctrl+I` | 文件查看器（现有行为，保持局部） |
 | 引用选中文本 | `Q` | `Q` | 仅选中文本弹层内，局部单键 |
-| 快捷键帮助 | `⌘/` | `Ctrl+/` | 全局，输入框内不抢；若未来编辑器加入注释切换可改 `?`/菜单入口 |
+| 快捷键帮助 | `⌘/` | `Ctrl+/` | 全局，输入框与编辑器内不抢（避免与注释键冲突）；不采用裸 `?` |
 | 退出应用 | `⌘Q` | 菜单 / `Alt+F4` | 交给原生壳与现有 `quit.rs` |
 
 补充约定：
 
 - `Mod+W` 与 `Mod+Shift+W` 的分工遵循常见桌面编辑器习惯：前者关工作区标签，后者关窗口；
-  macOS 原生菜单的“关闭窗口”使用 `Shift+Cmd+W`，不占用页面 `Cmd+W`。
+  macOS 原生菜单的“关闭窗口”使用 `Shift+Cmd+W`，不占用页面 `Cmd+W`。没有可关闭标签时
+  `Mod+W` 为空操作，不回退到关窗（避免在 Chat 视图误关窗）。
+- `Mod+T` 仅在终端/预览/Diff 工作区生效，Chat 视图不绑定；Windows/Linux 的
+  `Ctrl+T`/`Ctrl+W` 在终端焦点下透传给 shell，终端标签使用标签栏、菜单/命令面板或
+  `Ctrl+F4`（关闭）。
 - 不绑定 `F5` / `Mod+R` 刷新；调试构建的开发工具快捷键不入发布键位表。
-- 浏览器/PWA 模式不使用 `Mod+N` 等浏览器保留键，继续使用 Web preset。
-- 上表是评审起点；实现前由产品确认 `Mod+T` / `Mod+W` 在 Chat 视图的语义与
-  `快捷键帮助` 用 `Mod+/` 还是 `?`。
+- 缩放（`Mod+=`/`Mod+-`/`Mod+0`）、全屏、最小化由 WebView/操作系统或 macOS 原生菜单提供，
+  不进入页面快捷键表（原生菜单使用标准 role）。
+- 浏览器/PWA 模式不使用 `Mod+N` 等浏览器保留键，继续使用 Web preset（仅 `Ctrl+Alt+N` 与
+  `Esc` 等安全键位）；帮助/设置中说明 Web 模式不保证完整快捷键集。
 
 ### 7. 原生菜单与桌面壳协作
 
@@ -238,6 +255,10 @@ React 接入层：
 - **命令派发桥**：原生菜单事件由 Rust 侧调用主 WebView 的 `eval` 派发一个只携带命令 ID 的
   自定义事件（例如 `pi-star:command`），前端 `ShortcutProvider` 监听后走同一 dispatcher；
   不新增或扩大主窗口 Tauri IPC/ACL，不暴露任意 invoke 能力。
+- **macOS Edit 菜单与终端复制粘贴**：Edit 菜单使用标准 role 时，`Cmd+C/V` accelerator 可能在
+  webview keydown 之前被 NSMenu 消费，影响 xterm 选区复制/粘贴。实现必须在 macOS 实机验证
+  “终端有选区 `Cmd+C` 复制”和“终端 `Cmd+V` 粘贴到 xterm”；若 role 拦截页面事件，则改用命令桥
+  交给页面处理（不走任意 invoke），测试覆盖后再合并。
 - **弹窗窗口**（`window.open` 创建的同源窗口）不注册全局快捷键；`SessionChatPanel` 等复用
   `ChatWindow` 的嵌入面板不抢全局快捷键（沿用 pi-web 的“面板模式不抢全局键”语义）。
 - **退出/关窗**：`Cmd+Q` / 关闭窗口的会话运行确认继续由现有壳逻辑处理，快捷键系统只负责把命令
@@ -272,7 +293,9 @@ React 接入层：
 - 支持单条重置与全部恢复默认；未知/损坏的覆盖数据忽略并回退默认；平台不匹配的默认键位回退到
   该平台定义。
 - 原生菜单拥有的系统/应用级命令在首版标记为“原生锁定，不可改”（设置页显示原因）；页面拥有的
-  上下文/工作区命令可覆盖。后续如需连原生菜单键位也可改，再扩展窄接口同步壳菜单，不在本变更内。
+  上下文/工作区命令可覆盖。该锁定只在 macOS 桌面 preset 生效（Windows/Linux 由页面拥有，仍可
+  覆盖），设置页必须明确标注锁定范围，避免“可定制”与实际落差。后续如需连原生菜单键位也可改，
+  再扩展窄接口同步壳菜单，不在本变更内。
 
 ### 10. 现有行为的对齐与修复
 
@@ -336,10 +359,13 @@ React 接入层：
 - **手工矩阵**：macOS / Windows / Linux 桌面壳 + 浏览器页面各走一遍核心键位；验证原生菜单显示、
   键帽符号、终端、输入法、关闭窗口确认。
 
-## Open Questions（实现前需评审确认）
+## 评审结论（实现前已确认）
 
-1. `Mod+T` 在 Chat 视图不绑定（只作用于终端/预览/Diff 工作区）是否可接受？
-2. `Mod+W` 仅在当前工作区有可关闭标签时生效，还是无标签时映射为关闭窗口？
-3. 快捷键帮助使用 `Mod+/` 还是 `?`（考虑未来编辑器注释切换键）？
-4. Windows/Linux 是否需要原生菜单栏，还是只保留页面快捷键 + 命令面板？
-5. 首版用户覆盖是否需要导入/导出，还是只做本地覆盖 + 重置？
+1. **`Mod+T` 在 Chat 视图不绑定**：确认，不绑定；新建会话使用 `Mod+N`。
+2. **`Mod+W` 无标签时**：确认保持 no-op，不回退关窗；关窗使用 `Mod+Shift+W` 或系统关闭按钮。
+3. **快捷键帮助键**：采用 `Mod+/`（Slack/Discord 习惯），不采用裸 `?`；在输入框与编辑器中不抢键。
+4. **Windows/Linux 原生菜单栏**：不新增原生菜单栏，保留自定义顶栏 + 命令面板/快捷键帮助。
+5. **首版覆盖导入/导出**：不做，仅本地覆盖 + 重置；原生锁定只在 macOS 桌面 preset 生效。
+6. **终端策略**：显式 `allow` / `mod-only` / `block` 三档，白名单与保留键见第 5 节。
+7. **Zoom/全屏/最小化**：由 WebView/操作系统或 macOS 原生菜单提供，不占用页面快捷键。
+8. **Chat 的 `Mod+F`**：不绑定（no-op），查找只作用于编辑器/文件/Diff/预览；终端透传。

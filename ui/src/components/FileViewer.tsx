@@ -58,6 +58,7 @@ import {
 } from "@/lib/patch";
 import type { CheckpointDiffSource, GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
+import { useShortcuts } from "@/hooks/shortcuts-context";
 import {
   resolveInitialFileDisplayMode,
   resolveInitialWrapLines,
@@ -1345,6 +1346,7 @@ function TextFileViewer({
   watchEnabled = true,
 }: Props) {
   const { t } = useI18n();
+  const shortcuts = useShortcuts();
   const diffOptions = useDiffOptions();
   const [initialCache] = useState(() => {
     const data = readFileDataCache(filePath, sourceSessionId);
@@ -2028,7 +2030,7 @@ function TextFileViewer({
     if (!onMentionLines || displayMode !== "source") return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.key.toLowerCase() !== "i" || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.repeat || !shortcuts.matches("editor.mentionLines", event)) return;
 
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, [contenteditable='true']")) return;
@@ -2043,7 +2045,7 @@ function TextFileViewer({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [displayMode, mentionLineRange, onMentionLines]);
+  }, [displayMode, mentionLineRange, onMentionLines, shortcuts]);
 
   useEffect(() => {
     if (!scrollRestorePendingRef.current || loading) return;

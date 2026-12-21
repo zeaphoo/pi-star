@@ -163,6 +163,8 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
     <div
       ref={ref}
       id="right-dock"
+      data-focus-region="dock"
+      tabIndex={-1}
       className={`dock-panel${expanded ? " is-expanded" : ""}`}
       style={style}
       role="complementary"

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useI18n } from "@/hooks/useI18n";
+import { useShortcutCommand } from "@/hooks/shortcuts-context";
 import { FileStatusIcon } from "./FileStatusIcon";
 import { apiFetch } from "@/lib/api-fetch";
 import type {
@@ -1755,10 +1756,12 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     if (tab) selectTab(tab, !tab.preview);
   }, [selectTab]);
 
+  const lastClosedTabRef = useRef<DiffTab | null>(null);
   const closeTab = useCallback((key: string) => {
     const open = tabsRef.current;
     const closing = open.find((tab) => tab.key === key);
     if (!closing) return;
+    lastClosedTabRef.current = closing;
     const next = neighbourTab(open, key);
     setTabs(closeDiffTab(open, key));
     if (activeKeyRef.current !== key) return;
@@ -2529,6 +2532,31 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   );
 
   const noRepos = repos.length === 0 && !reposLoading;
+
+  useShortcutCommand("tab.close", () => {
+    const key = activeKeyRef.current;
+    if (key) closeTab(key);
+  }, active && Boolean(activeKey));
+  useShortcutCommand("tabs.next", () => {
+    const open = tabsRef.current.filter((tab) => tab.kind === stateRef.current.tab);
+    if (open.length === 0) return;
+    const index = Math.max(0, open.findIndex((tab) => tab.key === activeKeyRef.current));
+    const next = open[(index + 1) % open.length];
+    if (next) selectTab(next, !next.preview);
+  }, active && paneTabs.length > 1);
+  useShortcutCommand("tabs.prev", () => {
+    const open = tabsRef.current.filter((tab) => tab.kind === stateRef.current.tab);
+    if (open.length === 0) return;
+    const index = Math.max(0, open.findIndex((tab) => tab.key === activeKeyRef.current));
+    const next = open[(index - 1 + open.length) % open.length];
+    if (next) selectTab(next, !next.preview);
+  }, active && paneTabs.length > 1);
+  useShortcutCommand("tab.reopen", () => {
+    const closed = lastClosedTabRef.current;
+    if (!closed) return;
+    lastClosedTabRef.current = null;
+    selectTab(closed, true);
+  }, active && Boolean(lastClosedTabRef.current));
 
   return (
     <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, flex: 1, display: "flex", flexDirection: "column", background: "var(--bg)" }}>

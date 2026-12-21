@@ -3,6 +3,7 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import type { FileEditDraft } from "@/lib/file-edit-drafts";
 import { detectIndentUnit } from "@/lib/text-editor";
+import { useShortcuts } from "@/hooks/shortcuts-context";
 
 interface Props {
   draft: FileEditDraft;
@@ -20,6 +21,7 @@ interface Props {
 export function FileTextEditor({ draft, label, wrapLines, focusOnMount, onChange, onSave }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tabReleasedRef = useRef(false);
+  const shortcuts = useShortcuts();
   const indentUnit = detectIndentUnit(draft.savedText);
 
   useEffect(() => {
@@ -33,7 +35,7 @@ export function FileTextEditor({ draft, label, wrapLines, focusOnMount, onChange
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
     const textarea = event.currentTarget;
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+    if (shortcuts.matches("editor.save", event.nativeEvent)) {
       event.preventDefault();
       onSave();
       return;

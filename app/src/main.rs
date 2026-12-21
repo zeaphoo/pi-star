@@ -10,6 +10,8 @@ mod config;
 mod desktop;
 mod http;
 mod i18n;
+#[cfg(target_os = "macos")]
+mod menu;
 mod prefs;
 mod quit;
 mod supervisor;
@@ -40,7 +42,7 @@ fn main() {
 
     supervisor::install_signal_handlers();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // 单实例必须最先注册：第二个实例在派生 pi-star 之前退出。
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(supervisor) = app.try_state::<Arc<Supervisor>>() {
@@ -53,7 +55,15 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![commands::desktop_action])
+        .invoke_handler(tauri::generate_handler![commands::desktop_action]);
+
+    // macOS 原生菜单：accelerator 由菜单独占，应用命令经只读命令桥进入页面。
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(|handle| menu::build(handle))
+        .on_menu_event(|app, event| menu::on_menu_event(app, event));
+
+    builder
         .setup(|app| {
             let handle = app.handle().clone();
             let lang = Lang::detect();

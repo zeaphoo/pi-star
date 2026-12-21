@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { buildQuotedSelection, isQuoteKey } from "@/lib/quoted-selection";
+import { buildQuotedSelection } from "@/lib/quoted-selection";
 import { useI18n } from "@/hooks/useI18n";
+import { useShortcuts } from "@/hooks/shortcuts-context";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 
 interface Props {
@@ -34,6 +35,9 @@ export function QuoteSelectionPopover({
   unlockAudio,
 }: Props) {
   const { t } = useI18n();
+  const shortcuts = useShortcuts();
+  const shortcutsRef = useRef(shortcuts);
+  shortcutsRef.current = shortcuts;
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
     top: number;
@@ -141,8 +145,10 @@ export function QuoteSelectionPopover({
       if (!quoteInputOpen && !quotePopoverRef.current?.contains(event.target as Node)) closeQuotedSelection();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
-      if (isQuoteKey(event)) {
+      if (event.isComposing || event.keyCode === 229) return;
+      const target = event.target as { closest?: (selector: string) => unknown } | null;
+      const editable = target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+      if (!editable && !event.repeat && shortcutsRef.current.matches("quote.selection", event)) {
         if (quoteInputOpen) return;
         event.preventDefault();
         askSelectionHere();

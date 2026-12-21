@@ -15,6 +15,7 @@ import { checkFileEditor, checkFileEditorFallback, checkTouchFileEditor } from "
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
+import { checkKeyboardShortcuts } from "./keyboard-shortcuts.mjs";
 import { checkTrace } from "./trace.mjs";
 import { showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
@@ -574,6 +575,7 @@ try {
     context = undefined;
     page = undefined;
   }
+  await checkKeyboardShortcuts({ browser, base, artifacts, sessionId: RICH });
   // Last, in its own context and tabs, so the checks above run as before. It
   // restores the sidebar state (pins, archive) and deletes the fork it makes.
   await checkSessionNavigation({

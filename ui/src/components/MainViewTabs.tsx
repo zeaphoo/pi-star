@@ -1,8 +1,11 @@
 "use client";
 
 import { useI18n } from "@/hooks/useI18n";
-import type { ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { MainView } from "@/lib/code-workspace";
+import { useShortcuts, shortcutTitle } from "@/hooks/shortcuts-context";
+import { ShortcutBadge } from "./ShortcutHint";
+import type { CommandId } from "@/lib/shortcuts";
 import { TOOLBAR_ICON_SIZE } from "@/lib/toolbar-layout";
 
 interface Props {
@@ -82,9 +85,20 @@ function PreviewIcon({ size }: { size: number }) {
   );
 }
 
+const VIEW_COMMAND_IDS: Record<MainView, CommandId> = {
+  chat: "view.chat",
+  trace: "view.trace",
+  code: "view.code",
+  git: "view.git",
+  terminal: "view.terminal",
+  preview: "view.preview",
+};
+
 /** The chat/code switch that sits in the centre of the chat toolbar. */
 export function MainViewTabs({ value, onChange, compact = false, iconSize = TOOLBAR_ICON_SIZE }: Props) {
   const { t } = useI18n();
+  const shortcuts = useShortcuts();
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const tabs: Array<{ id: MainView; label: string; icon: ReactNode }> = [
     { id: "chat", label: t("mainView.chat"), icon: <ChatIcon size={iconSize} /> },
     // The trace is bound to the session, so it sits next to the conversation it
@@ -96,24 +110,53 @@ export function MainViewTabs({ value, onChange, compact = false, iconSize = TOOL
     { id: "preview", label: t("mainView.preview"), icon: <PreviewIcon size={iconSize} /> },
   ];
 
+  const move = (index: number) => {
+    const next = tabs[index];
+    if (!next) return;
+    onChange(next.id);
+    buttonRefs.current[index]?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    move(next);
+  };
+
   return (
     <div role="tablist" aria-label={t("mainView.label")} className="main-view-tabs">
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const selected = tab.id === value;
+        const commandId = VIEW_COMMAND_IDS[tab.id];
+        const keycap = shortcuts.keycap(commandId);
         return (
           <button
             key={tab.id}
+            ref={(node) => { buttonRefs.current[index] = node; }}
             type="button"
             role="tab"
             aria-selected={selected}
-            title={compact ? tab.label : undefined}
+            tabIndex={selected ? 0 : -1}
+            aria-keyshortcuts={shortcuts.ariaKeyShortcuts(commandId) || undefined}
+            title={shortcutTitle(tab.label, keycap)}
             aria-label={compact ? tab.label : undefined}
             data-compact={compact ? "true" : undefined}
-            className="main-view-tab"
-            onClick={() => onChange(tab.id)}
+            className="main-view-tab shortcut-badge-host"
+            onClick={(event) => {
+              if (event.detail > 0) shortcuts.showShortcutTip(commandId);
+              onChange(tab.id);
+            }}
+            onKeyDown={(event) => onKeyDown(event, index)}
           >
             {tab.icon}
             {!compact && <span>{tab.label}</span>}
+            <ShortcutBadge commandId={commandId} />
           </button>
         );
       })}

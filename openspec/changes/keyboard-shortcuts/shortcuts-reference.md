@@ -25,10 +25,10 @@
 | 快速打开（文件/会话） | `⌘P` | `Ctrl+P` | 新增 | 非终端；按当前视图决定排序优先级 |
 | 命令面板 | `⇧⌘P` | `Ctrl+Shift+P` | 新增 | 全局，模态框除外 |
 | 设置 | `⌘,` | `Ctrl+,` | 新增 | 全局，模态框除外 |
-| 快捷键帮助 | `⌘/` | `Ctrl+/` | 新增 | 全局，输入框内不抢；待评审确认是否用 `?` |
+| 快捷键帮助 | `⌘/` | `Ctrl+/` | 新增 | 全局，输入框与编辑器内不抢；不采用裸 `?` |
 | 退出应用 | `⌘Q` | 菜单 / `Alt+F4` | 现状（壳） | 由原生壳与 `quit.rs` 处理，不经页面快捷键 |
 | 关闭窗口 | `⇧⌘W` | `Ctrl+Shift+W` | 新增（壳） | 原生菜单/系统级；仍走关窗确认 |
-| 关闭当前标签 | `⌘W` | `Ctrl+W` | 新增 | 仅当前工作区存在可关闭标签时生效 |
+| 关闭当前标签 | `⌘W` | `Ctrl+W` / `Ctrl+F4` | 新增 | 仅当前工作区有可关闭标签时；无标签时 no-op，不回退关窗 |
 | 重新打开关闭的标签 | `⇧⌘T` | `Ctrl+Shift+T` | 新增 | 工作区 |
 | 新建标签 | `⌘T` | `Ctrl+T` | 新增 | 上下文：终端/预览/Diff 工作区；Chat 下不绑定 |
 
@@ -46,7 +46,7 @@
 | 开关右侧 Dock | `⇧⌘B` | `Ctrl+Shift+B` | 新增 | 非终端、非输入框 |
 | 下一个焦点区域 | `F6` | `F6` | 新增 | 侧边栏 → Chat → 代码/终端 → Dock，终端安全 |
 | 上一个焦点区域 | `⇧F6` | `Shift+F6` | 新增 | 反向循环 |
-| 当前视图内查找 | `⌘F` | `Ctrl+F` | 新增 | 编辑器/文件/Diff/预览；终端另行处理 |
+| 当前视图内查找 | `⌘F` | `Ctrl+F` | 新增 | 编辑器/文件/Diff/预览；Chat 视图 no-op；终端透传 |
 | 下一个标签 | `Ctrl+Tab` | `Ctrl+Tab` | 新增 | 当前有标签的工作区 |
 | 上一个标签 | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` | 新增 | 当前有标签的工作区 |
 
@@ -82,8 +82,17 @@
 | 终端粘贴 | `Mod+V` | 现状 | 由应用粘贴到 xterm |
 | 其余终端按键 | 透传给 PTY | 现状/原则 | 终端焦点下不触发未声明 `allowInTerminal` 的应用命令 |
 
-**终端保留/慎用键（Windows/Linux）**：`Ctrl+C`、`Ctrl+K`、`Ctrl+W`、`Ctrl+L`、`Ctrl+F`、
-`Ctrl+B`、`Ctrl+J` 等 shell/readline 常用键不得被全局快捷键抢占；跨终端可用的应用命令优先使用
+**终端策略**（实现基线）：
+
+- **始终可用（`allow`）**：命令面板 `Mod+Shift+P`、`F6`/`Shift+F6`、主视图 `Mod+1…6`、
+  `Ctrl+Tab`/`Ctrl+Shift+Tab`、`Mod+Shift+T`。
+- **仅 macOS `⌘` 可用（`mod-only`）**：帮助 `Mod+/`、关闭标签 `Mod+W`、新建标签 `Mod+T`、
+  视图查找 `Mod+F`；Windows/Linux 的 `Ctrl` 组合透传给 PTY。
+- **始终透传（`block`）**：`Mod+N`、`Mod+O`、`Mod+P`、`Mod+B`、`Mod+Shift+B`、`Mod+,`、`Esc` 等。
+
+**终端保留/慎用键（Windows/Linux）**：`Ctrl+A/E/N/P/O/T/U/W/K/L/F/B/J/R/D` 等 shell/readline
+常用键不得被全局快捷键抢占；`Ctrl+T`/`Ctrl+W` 不作为终端焦点下新建/关闭标签的唯一键，关闭标签
+另提供 `Ctrl+F4`（终端内新建标签用标签栏 `+`、菜单或命令面板）；跨终端可用的应用命令优先使用
 `Ctrl+Shift+...` 或仅在非终端作用域生效。
 
 ### 列表、标签与弹窗中的上下文键
@@ -97,6 +106,15 @@
 | MainViewTabs | 补充 `←/→`、`Home/End` roving tabindex | 调整（待实现） |
 | 终端工作区标签 | 补充 `←/→`、`Home/End` 切换 | 调整（待实现） |
 | 模型列表 | `Alt+↑/↓` 移动条目 | 现状 |
+
+**补充约定**
+
+- 缩放（`Mod+=`/`Mod+-`/`Mod+0`）、全屏、最小化由 WebView/操作系统或 macOS 原生菜单提供，
+  不进入页面快捷键表。
+- `Mod+W` 无标签时为空操作，不回退关闭窗口；关窗使用 `Mod+Shift+W` 或系统关闭按钮。
+- `Mod+F` 在 Chat 视图不绑定（no-op）。
+- `Mod+/` 在输入框与编辑器内不抢键。
+- Web 模式（浏览器/PWA）只保留 `Ctrl+Alt+N`、`Esc` 等安全键位，不保证完整快捷键集。
 
 ## 二、现状专用（Web / 旧别名）
 
@@ -115,14 +133,14 @@
 | `⌘P` / `Ctrl+P` | 快速打开（文件/会话） |
 | `⇧⌘P` / `Ctrl+Shift+P` | 命令面板 |
 | `⌘,` / `Ctrl+,` | 设置 |
-| `⌘/` / `Ctrl+/` | 快捷键帮助 |
+| `⌘/` / `Ctrl+/` | 快捷键帮助（输入框/编辑器内不抢） |
 | `⌘1…⌘6` / `Ctrl+1…6` | 切换主视图（Chat / Trace / Code / Diff / Terminal / Preview） |
 | `⌘B` / `Ctrl+B` | 开关左侧栏 |
 | `⇧⌘B` / `Ctrl+Shift+B` | 开关右侧 Dock |
 | `⌘F` / `Ctrl+F` | 当前视图内查找 |
 | `⌘S` / `Ctrl+S` | 保存文件（编辑器内） |
 | `⌘I` / `Ctrl+I` | 将选中行加入聊天（文件查看器） |
-| `⌘W` / `Ctrl+W` | 关闭当前工作区标签 |
+| `⌘W` / `Ctrl+W` / `Ctrl+F4` | 关闭当前工作区标签（无标签时 no-op） |
 | `⇧⌘W` / `Ctrl+Shift+W` | 关闭窗口 |
 | `⌘T` / `Ctrl+T` | 新建当前工作区标签（终端/预览/Diff；Chat 不绑定） |
 | `⇧⌘T` / `Ctrl+Shift+T` | 重开关闭的标签 |
@@ -150,3 +168,13 @@
 > 文档生成/同步规则：实现后 `docs/keyboard-shortcuts*.md` 与本文件的规划键位必须与
 > `ui/src/lib/shortcuts/defaults.ts` 保持一致；允许脚本生成为主，测试校验 `shortcuts-reference.md`
 > 中的规划表与注册表一致。
+
+## 五、评审结论（已确认）
+
+1. `Mod+T` 在 Chat 视图不绑定。
+2. `Mod+W` 无标签时 no-op，不回退关窗。
+3. 快捷键帮助用 `Mod+/`，不用裸 `?`；输入框与编辑器内不抢。
+4. Windows/Linux 不新增原生菜单栏，保留自定义顶栏 + 命令面板/帮助。
+5. 首版覆盖只做本地存储 + 重置，不做导入/导出；macOS 原生锁定只在 macOS 桌面 preset 生效。
+6. 终端采用 `allow` / `mod-only` / `block` 三档策略；Windows/Linux 增加 `Ctrl+F4` 关闭标签。
+7. 缩放/全屏/最小化交给 WebView/OS/原生菜单，不占页面快捷键；Chat 的 `Mod+F` 为 no-op。
