@@ -8,7 +8,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { TurnChanges } = await jiti.import("./TurnChanges.tsx");
+const { TurnChanges, TurnArtifacts } = await jiti.import("./TurnChanges.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 function render(props) {
@@ -16,6 +16,30 @@ function render(props) {
     React.createElement(I18nProvider, null, React.createElement(TurnChanges, props)),
   );
 }
+
+function renderArtifacts(props) {
+  return renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(TurnArtifacts, props)),
+  );
+}
+
+test("renders turn artifacts without a final answer", () => {
+  const withCheckpoint = renderArtifacts({
+    checkpoint: {
+      sessionId: "s1",
+      oid: "turn-1",
+      files: [{ filePath: "/repo/generated.ts", status: "modified" }],
+    },
+  });
+  assert.match(withCheckpoint, /generated\.ts/);
+  assert.match(withCheckpoint, /Files changed|改动的文件/);
+
+  const withFallback = renderArtifacts({
+    writtenFiles: [{ filePath: "/repo/written.ts" }],
+  });
+  assert.match(withFallback, /written\.ts/);
+  assert.equal(renderArtifacts({ writtenFiles: [] }), "");
+});
 
 test("shows the written-file fallback while the turn status is unresolved", () => {
   const html = render({

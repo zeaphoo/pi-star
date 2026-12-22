@@ -71,13 +71,21 @@ history pages above it, the notices under a turn, and the composer that sends.
   and its still-streaming reply render in the same fold group the settled turn
   uses, expanded by default, so peeking or collapsing the run keeps newly
   streamed thinking and text inside its border (a live turn with no process
-  steps yet still streams below its user message without a group). The group
+  steps yet still streams below its user message without a group). Before its
+  first step or streamed token, the live phase (waiting for the model,
+  compaction, queued messages) shows as a spinner status row under the prompt
+  inside the transcript, not as a separate row above the composer, so a slow
+  model never looks like a silent prompt and the composer never shifts. The group
   stays mounted when the answer lands instead of collapsing the steps the reader
   just watched. Completed
   turns loaded later still start collapsed, and only an explicit choice is
   remembered (`lib/process-fold.ts`). The canonical key is the session-scoped user
-  entry id: a live turn starts on a temporary key and migrates its choice as soon
-  as the entry id arrives, and legacy unscoped keys are adopted on first mount.
+  entry id, or the server context's `leadingTurnAnchorEntryId` when a page starts
+  mid-turn and its anchor is not loaded yet, so prepending older pages of the same
+  turn keeps both the fold state and the process group's React key stable
+  (`turnGroupEntryId()`): a live turn starts on a temporary key and migrates its
+  choice as soon as the entry id arrives, and legacy unscoped keys are adopted on
+  first mount.
   Choices are persisted in `localStorage` (`pi-star:process-fold:v1`) as the most
   recent 2000 turns, so a page reload restores the folds this browser has seen;
   storage read or write failures fall back to the in-memory store. Toggling
@@ -91,13 +99,20 @@ history pages above it, the notices under a turn, and the composer that sends.
   `isScrollAtTail`); once it settles—or when the reader has scrolled away—it
   uses the same header/clicked anchor as every completed turn. A turn's
   changed-file chips render only under its final answer, never inside the
-  process blocks split out of the same assistant entry.
+  process blocks split out of the same assistant entry; a turn with no final
+  answer renders them under its process group instead, so artifacts never
+  depend on an answer existing. A finalized message's process copy drops
+  `stopReason` and `errorMessage` whenever an answer copy exists, so an error
+  or truncation notice is said once, under the answer, not again in the steps.
 - The chat renders the last `visibleCount` rows and pages older ones in with a
   sentinel above them (`lib/chat-lazy-load.ts`, `ChatWindow.tsx`). The cursor is
   held until another one renders, so a page is never requested twice; a failed or
   cursor-changed page can be asked for again.
 - Older pages keep the reader's position: growth and scroll restoration run in
-  layout effects, before paint.
+  layout effects, before paint. A prepend inside an existing process group (the
+  leading partial turn) changes the loaded head entry even though the first
+  top-level row stays the same, so the restore waits only when the new head is
+  not rendered yet (`waitForHistoryPrepend()` in `lib/chat-lazy-load.ts`).
 - A transcript shorter than its scroll viewport packs against the composer
   (the inner column is a flex column with `min-height: 100%` and
   `justify-content: flex-end`), so a new session, a short conversation, or a
@@ -161,9 +176,12 @@ history pages above it, the notices under a turn, and the composer that sends.
   by a later turn is left on disk — appending its results at the leaf would
   place them after later turns — and the chat still flags it as interrupted.
 - A thinking block folds and unfolds from a click anywhere on the card, not only
-  from its bulb (`ThinkingBlock` in `MessageView.tsx`). A drag that selects text
-  keeps the block open, and a fold waits 300ms so a double-click selects a word
-  without the text disappearing first.
+  from its bulb (`ThinkingBlock` in `MessageView.tsx`). A collapsed card always
+  opens, even when a selection elsewhere on the page remains or the click is a
+  double-click; only collapsing guards against a drag selecting text inside the
+  block (a selection outside it does not block) and waits 300ms so a
+  double-click selects a word without the text disappearing first
+  (`thinking-block-click.ts`).
 - A user message can carry the image notes pi appends after its text for the
   model (a resized image's coordinate mapping, or a conversion). The transcript
   strips those trailing notes, and the editor and copy actions strip them too,
@@ -306,4 +324,4 @@ is checked by `lib/stream-outlets.test.mjs`; the
   final; an extension's custom panel Close sends Esc (the key extensions close
   on), not Ctrl+C.
 
-Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `crates/pi-star-core/src/session.rs`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/thinking-block-click.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`

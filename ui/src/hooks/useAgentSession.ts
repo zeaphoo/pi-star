@@ -89,6 +89,7 @@ export interface SessionData {
     messages: AgentMessage[];
     entryIds: string[];
     oldestEntryId: string | null;
+    leadingTurnAnchorEntryId?: string | null;
     hasMore: boolean;
     turnsBefore: number;
     thinkingLevel: string;
@@ -1068,6 +1069,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         && cached.entryIds.length >= (d.context.entryIds ?? []).length,
       );
       const persistedMessages = revisionUnchanged ? messagesRef.current : d.context.messages;
+      const leadingTurnAnchorEntryId = revisionUnchanged
+        ? (dataRef.current?.context.leadingTurnAnchorEntryId ?? null)
+        : (d.context.leadingTurnAnchorEntryId ?? null);
       setData(revisionUnchanged
         ? {
             ...d,
@@ -1076,6 +1080,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
               messages: messagesRef.current,
               entryIds: entryIdsRef.current,
               oldestEntryId: historyCursorRef.current,
+              leadingTurnAnchorEntryId,
               hasMore: hasEarlierMessagesRef.current,
               turnsBefore: earlierTurnCountRef.current,
             },
@@ -1092,6 +1097,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           entryIds: entryIdsRef.current,
           leafId: d.leafId,
           oldestEntryId: historyCursorRef.current,
+          leadingTurnAnchorEntryId,
           hasMore: hasEarlierMessagesRef.current,
           turnsBefore: earlierTurnCountRef.current,
           summaryTree: d.tree,
@@ -1126,6 +1132,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           entryIds: d.context.entryIds ?? [],
           leafId: d.leafId,
           oldestEntryId: d.context.oldestEntryId,
+          leadingTurnAnchorEntryId: revisionUnchanged
+            ? leadingTurnAnchorEntryId
+            : (d.context.leadingTurnAnchorEntryId ?? null),
           hasMore: d.context.hasMore,
           turnsBefore: d.context.turnsBefore ?? 0,
           summaryTree: d.tree,
@@ -1225,6 +1234,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           messages: [...d.context.messages, ...prev.context.messages],
           entryIds: [...d.context.entryIds, ...prev.context.entryIds],
           oldestEntryId: d.context.oldestEntryId,
+          leadingTurnAnchorEntryId: d.context.leadingTurnAnchorEntryId ?? null,
           hasMore: d.context.hasMore,
           turnsBefore: d.context.turnsBefore,
         } : d.context;
@@ -3355,6 +3365,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             messages: cached.messages,
             entryIds: cached.entryIds,
             oldestEntryId: cached.oldestEntryId,
+            leadingTurnAnchorEntryId: cached.leadingTurnAnchorEntryId ?? null,
             hasMore: cached.hasMore,
             turnsBefore: cached.turnsBefore,
             thinkingLevel: cached.thinkingLevel,
@@ -3401,6 +3412,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             entryIds: entryIdsRef.current,
             leafId: activeLeafIdRef.current,
             oldestEntryId: historyCursorRef.current,
+            leadingTurnAnchorEntryId: currentData.context.leadingTurnAnchorEntryId ?? null,
             hasMore: hasEarlierMessagesRef.current,
             turnsBefore: earlierTurnCountRef.current,
             summaryTree: currentData.tree,
@@ -3732,7 +3744,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   return {
     // State
-    data, loading, error, activeLeafId, turnCheckpoints, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
+    data, loading, error, activeLeafId, turnCheckpoints, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, leadingTurnAnchorEntryId: data?.context.leadingTurnAnchorEntryId ?? null, hasEarlierMessages, earlierTurnCount, streamingStore,
     agentRunning, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,

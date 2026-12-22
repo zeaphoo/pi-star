@@ -399,6 +399,9 @@ pub struct SessionContext {
     pub messages: Vec<Value>,
     pub entry_ids: Vec<String>,
     pub oldest_entry_id: Option<String>,
+    /// The anchor entry that starts the turn containing the first loaded
+    /// message, even when that anchor itself is older than this window.
+    pub leading_turn_anchor_entry_id: Option<String>,
     pub has_more: bool,
     pub turns_before: usize,
     pub thinking_level: String,
@@ -1647,32 +1650,43 @@ pub fn build_context(
             sliced = slice_active_branch_refs(entries, Some(&fallback), tail, false);
         }
     }
+    let by_id: HashMap<&str, &Value> = entries
+        .iter()
+        .filter_map(|entry| entry.get("id").and_then(Value::as_str).map(|id| (id, entry)))
+        .collect();
     let has_more = sliced.first().copied().and_then(entry_parent_id).is_some();
     let turns_before = if has_more {
         sliced
             .first()
             .copied()
             .and_then(entry_parent_id)
-            .map(|parent| count_turns_before(entries, &parent))
+            .map(|parent| count_turns_before(&by_id, &parent))
             .unwrap_or(0)
     } else {
         0
     };
     let mut messages = Vec::new();
     let mut entry_ids = Vec::new();
+    let mut leading_message_entry = None;
     for entry in sliced.iter().copied() {
         if let Some(message) = entry_to_ui_message(entry, session_id, defer_thinking, defer_media) {
+            if leading_message_entry.is_none() {
+                leading_message_entry = Some(entry);
+            }
             messages.push(message);
             if let Some(id) = entry_id(entry) {
                 entry_ids.push(id);
             }
         }
     }
+    let leading_turn_anchor_entry_id = leading_message_entry
+        .and_then(|entry| turn_anchor_entry_id(&by_id, entry));
     let (thinking_level, model) = session_settings(entries, branch_leaf.as_deref());
     SessionContext {
         messages,
         entry_ids,
         oldest_entry_id: sliced.first().copied().and_then(entry_id),
+        leading_turn_anchor_entry_id,
         has_more,
         turns_before,
         thinking_level,
@@ -1849,46 +1863,51 @@ fn urlencoding(value: &str) -> String {
         .collect()
 }
 
-fn count_turns_before(entries: &[Value], oldest_parent: &str) -> usize {
-    let by_id: HashMap<&str, &Value> = entries
-        .iter()
-        .filter_map(|entry| {
-            entry
-                .get("id")
-                .and_then(Value::as_str)
-                .map(|id| (id, entry))
-        })
-        .collect();
+fn is_turn_anchor_entry(entry: &Value) -> bool {
+    // The anchors the chat groups turns by (pi-web's isMessageGroupAnchor):
+    // a user message, a compaction, a displayed subagent notification, or a
+    // branch summary. An assistant reply belongs to the same turn.
+    match entry_type(entry) {
+        Some("message") => entry.pointer("/message/role").and_then(Value::as_str) == Some("user"),
+        Some("compaction") => true,
+        Some("branch_summary") => entry
+            .get("summary")
+            .and_then(Value::as_str)
+            .is_some_and(|summary| !summary.is_empty()),
+        Some("custom_message") => {
+            let display = entry.get("display").and_then(Value::as_bool) != Some(false);
+            let custom_type = entry.get("customType").and_then(Value::as_str);
+            display
+                && (custom_type == Some("compaction")
+                    || is_subagent_notification_type(custom_type))
+        }
+        _ => false,
+    }
+}
+
+fn count_turns_before(by_id: &HashMap<&str, &Value>, oldest_parent: &str) -> usize {
     let mut turns = 0;
     let mut current = by_id.get(oldest_parent).copied();
     while let Some(entry) = current {
-        // The anchors the chat groups turns by (pi-web's isMessageGroupAnchor):
-        // a user message, a compaction, a displayed subagent notification, or a
-        // branch summary. An assistant reply belongs to the same turn.
-        let anchor = match entry_type(entry) {
-            Some("message") => {
-                entry.pointer("/message/role").and_then(Value::as_str) == Some("user")
-            }
-            Some("compaction") => true,
-            Some("branch_summary") => entry
-                .get("summary")
-                .and_then(Value::as_str)
-                .is_some_and(|summary| !summary.is_empty()),
-            Some("custom_message") => {
-                let display = entry.get("display").and_then(Value::as_bool) != Some(false);
-                let custom_type = entry.get("customType").and_then(Value::as_str);
-                display
-                    && (custom_type == Some("compaction")
-                        || is_subagent_notification_type(custom_type))
-            }
-            _ => false,
-        };
-        if anchor {
+        if is_turn_anchor_entry(entry) {
             turns += 1;
         }
         current = entry_parent_id(entry).and_then(|id| by_id.get(id.as_str()).copied());
     }
     turns
+}
+
+/// The anchor entry of the turn `start` belongs to: itself when it is an anchor,
+/// otherwise the nearest anchor on its parent chain.
+fn turn_anchor_entry_id(by_id: &HashMap<&str, &Value>, start: &Value) -> Option<String> {
+    let mut current = Some(start);
+    while let Some(entry) = current {
+        if is_turn_anchor_entry(entry) {
+            return entry_id(entry);
+        }
+        current = entry_parent_id(entry).and_then(|id| by_id.get(id.as_str()).copied());
+    }
+    None
 }
 
 pub fn session_settings(
@@ -2692,7 +2711,32 @@ mod tests {
         }
         let context = build_context("s", &entries, Some("a9"), 2, None, false, false);
         assert_eq!(context.entry_ids, vec!["u9", "a9"]);
+        assert_eq!(context.leading_turn_anchor_entry_id.as_deref(), Some("u9"));
         assert_eq!(context.turns_before, 9);
+    }
+
+    #[test]
+    fn a_page_starting_mid_turn_reports_that_turn_anchor() {
+        let entries = vec![
+            json!({"type":"message","id":"u0","parentId":null,"message":{"role":"user","content":"first"}}),
+            json!({"type":"message","id":"a1","parentId":"u0","message":{"role":"assistant","content":"one"}}),
+            json!({"type":"message","id":"a2","parentId":"a1","message":{"role":"assistant","content":"two"}}),
+            json!({"type":"message","id":"a3","parentId":"a2","message":{"role":"assistant","content":"three"}}),
+            json!({"type":"message","id":"u1","parentId":"a3","message":{"role":"user","content":"second"}}),
+            json!({"type":"message","id":"a4","parentId":"u1","message":{"role":"assistant","content":"four"}}),
+        ];
+        let tail = build_context("s", &entries, Some("a4"), 4, None, false, false);
+        assert_eq!(tail.entry_ids, vec!["a2", "a3", "u1", "a4"]);
+        assert_eq!(tail.leading_turn_anchor_entry_id.as_deref(), Some("u0"));
+
+        // Paging upward within the same turn keeps the same anchor id even
+        // though the anchor entry itself is not in either page.
+        let older = build_context("s", &entries, Some("a4"), 4, Some("a2"), false, false);
+        assert_eq!(older.entry_ids, vec!["u0", "a1"]);
+        assert_eq!(older.leading_turn_anchor_entry_id.as_deref(), Some("u0"));
+
+        let full = build_context("s", &entries, Some("a4"), 50, None, false, false);
+        assert_eq!(full.leading_turn_anchor_entry_id.as_deref(), Some("u0"));
     }
 
     #[test]

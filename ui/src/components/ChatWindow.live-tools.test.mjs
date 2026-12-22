@@ -64,8 +64,19 @@ test("peek is a bounded tail view under the two-state header chevron", () => {
   assert.equal((source.match(/className="process-fold-pill"/g) ?? []).length, 2);
 });
 
-test("the live phase status lives only in the process group header, not in a jumping row above the composer", () => {
-  assert.match(source, /const liveStep = agentRunning \? \(phaseLabel\(agentPhase, t, false\) \?\? undefined\) : undefined;/);
+test("the live phase lives in the process group header, or in the transcript before the first step", () => {
+  assert.match(source, /const livePhase = agentRunning \|\| isCompacting/);
+  assert.match(source, /phaseLabel\(agentPhase, t, isCompacting, queuedCount\)/);
+  assert.match(source, /const liveStep = livePhase;/);
+  assert.match(source, /key=\{`live-phase-\$\{processGroupKey\}`\}/);
+  assert.match(source, /role="status"/);
+  // It is pushed into the rendered transcript rows, not a separate row above
+  // the composer that would shift the composer as phases change.
+  const liveTail = source.slice(
+    source.indexOf("const isLiveTail ="),
+    source.indexOf("const finalViews ="),
+  );
+  assert.match(liveTail, /if \(liveMessageCount === 0\) \{\s*rendered\.push\(\.\.\.liveProcessViews\);[\s\S]*?if \(livePhase && !streamingReply\)/);
   assert.doesNotMatch(source, /\{\(agentRunning \|\| isCompacting\) && !hasStreamingContent/);
   assert.doesNotMatch(source, /animate-\[pulse_1\.5s_infinite\]\}>\{phaseLabel/);
 });
@@ -82,6 +93,24 @@ test("the live step is prominent in the summary and the spinner marks it as runn
 test("turn artifacts render under the final answer, not inside the process blocks", () => {
   assert.match(source, /const checkpoint = options\.showTurnChanges === false/);
   assert.equal((source.match(/showTurnChanges: false/g) ?? []).length, 4);
+});
+
+test("turn artifacts render even when the turn has no final answer", () => {
+  const writtenFilesAt = source.indexOf("const writtenFiles = keepWrittenFiles");
+  const answerAt = source.indexOf("if (finalAnswerMessage)");
+  assert.ok(writtenFilesAt > 0 && answerAt > writtenFilesAt, "written files are computed before the answer branch");
+  const noAnswerBranch = source.slice(
+    answerAt,
+    source.indexOf("for (let renderIdx = finalAssistantIdx + 1;", answerAt),
+  );
+  // Outside `if (finalAnswerMessage)` and before the trailing-message loop.
+  const elseAt = noAnswerBranch.indexOf("} else {");
+  assert.ok(elseAt > 0);
+  const standalone = noAnswerBranch.slice(elseAt);
+  assert.match(standalone, /turnCheckpoints\.get\(finalEntryId\)/);
+  assert.match(standalone, /<TurnArtifacts/);
+  assert.match(standalone, /checkpoint=\{turnCheckpoint\}/);
+  assert.match(standalone, /writtenFiles=\{writtenFiles\}/);
 });
 
 test("collapsing to peek anchors the control the reader clicked", () => {
@@ -106,6 +135,13 @@ test("process folds persist under session-scoped entry keys and survive live ren
   assert.match(source, /migrateProcessFold\(previousKey, turnKey\)/);
   assert.match(source, /persistedGroupEntryId \|\| anchorLiveEntryId \|\| groupKey/);
   assert.match(source, /liveTurnKeysRef\.current\.has\(foldKey\)/);
+});
+
+test("a leading partial turn uses the server's turn anchor so prepending keeps its group key", () => {
+  assert.match(source, /leadingTurnAnchorEntryId,/);
+  assert.match(source, /turnGroupEntryId\(\s*hasAnchor,\s*entryIds\[userIdx\],\s*leadingTurnAnchorEntryId,\s*entryIds\[groupStartIdx\],\s*\)/);
+  assert.match(source, /const processGroupKey = persistedGroupEntryId \|\| groupKey;/);
+  assert.match(source, /key=\{`process-group-\$\{processGroupKey\}`\}/);
 });
 
 test("collapsing anchors the clicked header rather than the final answer", () => {

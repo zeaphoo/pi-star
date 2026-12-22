@@ -22,6 +22,8 @@ export interface SessionViewSnapshot {
 	leafId: string | null;
 	/** Oldest entry id currently loaded — the pagination cursor. */
 	oldestEntryId: string | null;
+	/** Anchor entry starting the leading turn, even when outside the loaded window. */
+	leadingTurnAnchorEntryId?: string | null;
 	hasMore: boolean;
 	/** Turns before `oldestEntryId` (the server's `turnsBefore`). */
 	turnsBefore: number;

@@ -13,7 +13,7 @@ import { collectSessionArtifacts, type SessionArtifact } from "@/lib/session-art
 import type { CheckpointDiffSource } from "@/lib/git-types";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
-import { migrateProcessFold, processFoldKey, recallProcessFold, recallProcessFoldOpenForm, rememberProcessFold, type ProcessFoldOpenForm, type ProcessFoldState } from "@/lib/process-fold";
+import { migrateProcessFold, processFoldKey, recallProcessFold, recallProcessFoldOpenForm, rememberProcessFold, turnGroupEntryId, type ProcessFoldOpenForm, type ProcessFoldState } from "@/lib/process-fold";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { isHiddenRelation } from "@/lib/session-family";
 import {
@@ -27,6 +27,7 @@ import {
   type DroppedItem,
 } from "@/lib/file-upload-client";
 import { MessageView } from "./MessageView";
+import { TurnArtifacts } from "./TurnChanges";
 import { SpinnerIcon } from "./SidebarIcons";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle, type SessionChoice } from "./ChatInput";
@@ -66,6 +67,7 @@ import {
   resolveFoldAnchorScroll,
   resolveHistoryAnchorScroll,
   restoreScrollTop,
+  waitForHistoryPrepend,
   VISIBLE_PAGE_SIZE,
   type HistoryScrollAnchor,
 } from "@/lib/chat-lazy-load";
@@ -244,6 +246,11 @@ function findRenderedEntryRow(content: HTMLElement, entryId: string): HTMLElemen
     if (child instanceof HTMLElement && child.dataset.entryId === entryId) return child;
   }
   return null;
+}
+
+function hasRenderedEntry(content: HTMLElement, entryId: string): boolean {
+  return Array.from(content.querySelectorAll<HTMLElement>("[data-entry-id]"))
+    .some((element) => element.dataset.entryId === entryId);
 }
 
 function hasFinalAssistantAnswer(message: AgentMessage): boolean {
@@ -632,7 +639,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, []);
 
   const {
-    loading, error, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
+    loading, error, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, leadingTurnAnchorEntryId, hasEarlierMessages, earlierTurnCount, streamingStore,
     turnCheckpoints,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId, forkIntoCwd,
@@ -709,6 +716,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const skipOffscreenRows = useSkipOffscreenRows(messageContentRef);
   const prevScrollDistanceRef = useRef<number | null>(null);
   const prevScrollAnchorRef = useRef<HistoryScrollAnchor | null>(null);
+  const prevScrollHeadRef = useRef<string | null>(null);
   const loadingOlderRef = useRef(false);
   const restoreStartedRef = useRef(false);
   const pendingScrollRestoreRef = useRef(pendingScrollRestore);
@@ -852,6 +860,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         if (container) {
           prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
           prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
+          prevScrollHeadRef.current = searchHistoryRef.current.entryIds[0] ?? null;
         }
         // ponytail: one extra page of 200 entries; deeper or other-branch hits just open the session.
         const context = await loadOlderPage(searchTarget.sessionId, history.historyCursor, { tail: 200, signal: controller.signal });
@@ -862,6 +871,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       if (found) {
         prevScrollDistanceRef.current = null;
         prevScrollAnchorRef.current = null;
+        prevScrollHeadRef.current = null;
         setVisibleCount((current) => Math.max(current, (searchHistoryRef.current.entryIds.length + 200) * 2));
         setPendingSearchScroll(searchTarget);
       } else {
@@ -905,6 +915,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           // the sentinel stays in view.
           prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
           prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
+          prevScrollHeadRef.current = searchHistoryRef.current.entryIds[0] ?? null;
           setVisibleCount((current) => getNextVisibleCount(current));
           return;
         }
@@ -918,10 +929,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         loadingOlderRef.current = true;
         prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
         prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
+        prevScrollHeadRef.current = searchHistoryRef.current.entryIds[0] ?? null;
         void loadOlderPage(sid, oldestId).then((context) => {
           if (context) return;
           prevScrollDistanceRef.current = null;
           prevScrollAnchorRef.current = null;
+          prevScrollHeadRef.current = null;
         }).finally(() => {
           loadingOlderRef.current = false;
         });
@@ -957,9 +970,16 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const content = messageContentRef.current;
     if (anchor && content) {
       const firstRowId = firstRenderedEntryId(content);
-      // Only a row inserted above the current window changes the first row;
-      // streaming output appended below leaves it and the anchor untouched.
-      if (firstRowId === null || firstRowId === anchor.firstRowId) return;
+      const headEntryId = entryIds[0] ?? null;
+      const headChanged = headEntryId !== prevScrollHeadRef.current;
+      const firstRowChanged = firstRowId !== null && firstRowId !== anchor.firstRowId;
+      const headRendered = headChanged && headEntryId !== null && hasRenderedEntry(content, headEntryId);
+      // Bottom appends leave both the first top-level row and the loaded head
+      // alone. A prepended page can sit inside an existing process group (the
+      // leading partial turn), changing the head entry without changing the
+      // first top-level row, and can render in a later commit once
+      // visibleCount grows.
+      if (firstRowId === null || waitForHistoryPrepend({ firstRowChanged, headChanged, headRendered })) return;
       const row = findRenderedEntryRow(content, anchor.entryId);
       if (row) {
         const currentOffset = row.getBoundingClientRect().top - container.getBoundingClientRect().top;
@@ -972,6 +992,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         }
         prevScrollAnchorRef.current = null;
         prevScrollDistanceRef.current = null;
+        prevScrollHeadRef.current = null;
         return;
       }
     }
@@ -980,6 +1001,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     }
     prevScrollAnchorRef.current = null;
     prevScrollDistanceRef.current = null;
+    prevScrollHeadRef.current = null;
   }, [active, visibleCount, messages.length, entryIds, scrollContainerRef]);
 
   // While a page is in flight, follow the reader's own scrolling: re-capture
@@ -1573,12 +1595,22 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   ? liveUserEntryIds.get(`m:${userMessageKey(anchorMessage)}`)
                     ?? (anchorMessage.timestamp !== undefined ? liveUserEntryIds.get(`ts:${String(anchorMessage.timestamp)}`) : undefined)
                   : undefined;
-                const persistedGroupEntryId = hasAnchor ? entryIds[userIdx] : entryIds[groupStartIdx];
+                const persistedGroupEntryId = turnGroupEntryId(
+                  hasAnchor,
+                  entryIds[userIdx],
+                  leadingTurnAnchorEntryId,
+                  entryIds[groupStartIdx],
+                );
                 const foldTurnId = persistedGroupEntryId || anchorLiveEntryId || groupKey || "unknown";
                 const foldKey = processFoldKey(foldSessionId, foldTurnId);
+                const processGroupKey = persistedGroupEntryId || groupKey;
 
                 const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
                 if (isLiveTail) {
+                  const queuedCount = (queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0);
+                  const livePhase = agentRunning || isCompacting
+                    ? (phaseLabel(agentPhase, t, isCompacting, queuedCount) ?? (agentRunning ? t("chat.waitingModel") : undefined))
+                    : undefined;
                   const liveKeys = liveTurnKeysRef.current;
                   liveKeys.delete(foldKey);
                   liveKeys.add(foldKey);
@@ -1625,12 +1657,28 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   // when the answer lands and the turn leaves the live tail.
                   if (liveMessageCount === 0) {
                     rendered.push(...liveProcessViews);
+                    // Before the first step or streamed token there is no group
+                    // header yet: show the live phase in the transcript so a
+                    // slow model never looks like a silent, dropped prompt.
+                    if (livePhase && !streamingReply) {
+                      rendered.push(
+                        <div
+                          key={`live-phase-${processGroupKey}`}
+                          role="status"
+                          aria-live="polite"
+                          className="flex items-center gap-2 py-2 text-[13px] text-text-muted"
+                        >
+                          <SpinnerIcon size={14} />
+                          <span>{livePhase}</span>
+                        </div>,
+                      );
+                    }
                   } else if (liveProcessViews.length > 0) {
-                    const liveStep = agentRunning ? (phaseLabel(agentPhase, t, false) ?? undefined) : undefined;
+                    const liveStep = livePhase;
                     if (streamingReply) streamingInsideProcessGroup = true;
                     rendered.push(
                       <div
-                        key={`process-group-${groupKey}`}
+                        key={`process-group-${processGroupKey}`}
                         ref={liveProcessRefIdx === undefined ? undefined : (el) => { messageRefs.current[liveProcessRefIdx] = el; }}
                       >
                         <ProcessDetailsGroup
@@ -1664,6 +1712,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
                 const finalViews = getFinalAnswerViews(finalAnswerViewCache, messages[finalAssistantIdx] as AssistantMessage);
                 const finalAnswerMessage = finalViews.answer;
+                // Each tool call is stored as its own assistant entry, so the
+                // final answer alone carries no record of what the turn wrote.
+                // Gather the turn's assistant blocks and derive the file list
+                // from the write/edit calls among them. Artifacts belong to the
+                // turn, not to whether it produced a final answer.
+                const turnContent: AssistantContentBlock[] = [];
+                for (let i = userIdx + 1; i <= finalAssistantIdx; i++) {
+                  const m = messages[i];
+                  if (m?.role === "assistant") {
+                    for (const b of (m as AssistantMessage).content ?? []) turnContent.push(b);
+                  }
+                }
+                const writtenFiles = keepWrittenFiles(finalViews, extractTurnWrittenFiles(turnContent, toolResultsMap, messageCwd));
 
                 const processViews: ReactNode[] = [];
                 // processViews also holds the notice lines of steps that show nothing else.
@@ -1717,7 +1778,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   const wasLive = liveTurnKeysRef.current.has(foldKey);
                   rendered.push(
                     <div
-                      key={`process-group-${groupKey}`}
+                      key={`process-group-${processGroupKey}`}
                       ref={processRefIdx === undefined ? undefined : (el) => { messageRefs.current[processRefIdx] = el; }}
                     >
                       <ProcessDetailsGroup
@@ -1740,18 +1801,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 }
 
                 if (finalAnswerMessage) {
-                  // Each tool call is stored as its own assistant entry, so the
-                  // final answer alone carries no record of what the turn wrote.
-                  // Gather the turn's assistant blocks and derive the file list
-                  // from the write/edit calls among them.
-                  const turnContent: AssistantContentBlock[] = [];
-                  for (let i = userIdx + 1; i <= finalAssistantIdx; i++) {
-                    const m = messages[i];
-                    if (m?.role === "assistant") {
-                      for (const b of (m as AssistantMessage).content ?? []) turnContent.push(b);
-                    }
-                  }
-                  const writtenFiles = keepWrittenFiles(finalViews, extractTurnWrittenFiles(turnContent, toolResultsMap, messageCwd));
                   rendered.push(renderMessage(finalAssistantIdx, {
                     messageOverride: finalAnswerMessage,
                     writtenFiles,
@@ -1759,6 +1808,29 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     turnDurationMs: processViews.length === 0 ? turnDurationMs : undefined,
                     recoverTruncation: endIdx === messages.length && !isStreaming && !hasAssistantAnswer(finalAnswerMessage),
                   }));
+                } else {
+                  // A missing answer still has a turn's artifacts: show them
+                  // under the process group when there is no answer slot of
+                  // their own.
+                  const finalEntryId = entryIds[finalAssistantIdx];
+                  const checkpoint = finalEntryId ? turnCheckpoints.get(finalEntryId) : undefined;
+                  const turnCheckpoint = checkpoint && turnSessionId
+                    ? { sessionId: turnSessionId, oid: checkpoint.oid, files: checkpoint.files }
+                    : undefined;
+                  if (turnCheckpoint || writtenFiles.length > 0) {
+                    rendered.push(
+                      <div key={`turn-artifacts-${processGroupKey}`} style={{ marginBottom: 16 }}>
+                        <TurnArtifacts
+                          checkpoint={turnCheckpoint}
+                          writtenFiles={writtenFiles}
+                          missingPaths={missingWrittenPaths}
+                          onOpenFile={onOpenFile}
+                          onOpenTurnFile={onOpenTurnFile}
+                          onOpenArtifacts={onOpenArtifacts}
+                        />
+                      </div>,
+                    );
+                  }
                 }
                 for (let renderIdx = finalAssistantIdx + 1; renderIdx < endIdx; renderIdx++) {
                   rendered.push(renderMessage(renderIdx));

@@ -33,6 +33,22 @@ export function processFoldKey(sessionId: string | null | undefined, turnId: str
   return `${sessionId && sessionId.length > 0 ? sessionId : "pending"}:${turnId}`;
 }
 
+/**
+ * Stable id of a turn's process group. An anchored turn uses its anchor entry
+ * id; a leading segment whose anchor is outside the loaded window uses the
+ * server's `leadingTurnAnchorEntryId` so prepending more of the same turn keeps
+ * the group's identity (fold state and React key) intact.
+ */
+export function turnGroupEntryId(
+  hasAnchor: boolean,
+  userEntryId: string | undefined,
+  leadingTurnAnchorEntryId: string | null | undefined,
+  firstLoadedEntryId: string | undefined,
+): string | undefined {
+  if (hasAnchor) return userEntryId;
+  return leadingTurnAnchorEntryId ?? firstLoadedEntryId;
+}
+
 export type ProcessFoldState = "collapsed" | "expanded" | "peek";
 export type ProcessFoldOpenForm = "expanded" | "peek";
 

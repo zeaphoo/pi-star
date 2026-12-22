@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MAX_PROCESS_FOLDS, PROCESS_FOLD_STORAGE_KEY, migrateProcessFold, processFoldKey, recallProcessFold, recallProcessFoldOpenForm, rememberProcessFold } from "./process-fold.ts";
+import { MAX_PROCESS_FOLDS, PROCESS_FOLD_STORAGE_KEY, migrateProcessFold, processFoldKey, recallProcessFold, recallProcessFoldOpenForm, rememberProcessFold, turnGroupEntryId } from "./process-fold.ts";
 
 test("a fold the reader chose comes back after the chat is mounted again", () => {
   rememberProcessFold("turn-1", "collapsed");
@@ -87,6 +87,15 @@ test("malformed or blocked storage falls back to memory", async () => {
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test("a leading partial turn keeps the server anchor id while older pages prepend", () => {
+  assert.equal(turnGroupEntryId(false, undefined, "user-anchor", "first-loaded"), "user-anchor");
+  assert.equal(turnGroupEntryId(false, undefined, "user-anchor", "newer-first-loaded"), "user-anchor");
+  // Older backends without the field keep the previous fallback.
+  assert.equal(turnGroupEntryId(false, undefined, null, "first-loaded"), "first-loaded");
+  // Once the anchor itself is loaded, its entry id is the same stable id.
+  assert.equal(turnGroupEntryId(true, "user-anchor", "other", "first-loaded"), "user-anchor");
 });
 
 test("fold keys are scoped by session", () => {

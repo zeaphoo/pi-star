@@ -1,7 +1,8 @@
 # Checkpoints: per-turn changes from fodelta
 
-The files a conversation turn changed, shown under its final answer and opened
-in the artifacts pane. The store is fodelta's own `.fodelta/` in the session
+The files a conversation turn changed, shown under its final answer (or under
+its process group when the turn has no final answer) and opened in the
+artifacts pane. The store is fodelta's own `.fodelta/` in the session
 cwd; pi-star only commits and reads it.
 
 ## A directory, not a session
@@ -68,6 +69,9 @@ cwd; pi-star only commits and reads it.
 - Both render through `TurnFilesBlock`: a line closes the answer, then a
   `Files changed` heading with the total and, where the transcript can reach it,
   an `Artifacts` shortcut that opens the session pane without toggling it shut.
+  A turn with no final answer still renders its artifacts under the process
+  group through `TurnArtifacts`, so a changed-file list never depends on the
+  turn producing an answer.
   A long change list starts folded at `MAX_CHIPS` (12) and the "+N more" control
   toggles: expanded it reads Collapse, so the list can be folded again.
 - A chip opens a tab with `diffSource = { sessionId, oid }`. `FileViewer` then

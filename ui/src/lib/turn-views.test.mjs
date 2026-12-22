@@ -43,6 +43,51 @@ test("hands every render the same copies of an unchanged message, so MessageView
   assert.notEqual(getFinalAnswerViews(cache, { ...message }).answer, first.answer);
 });
 
+test("keeps an error or truncation notice only on the answer copy, never in process details", () => {
+  const errored = {
+    role: "assistant",
+    provider: "test",
+    model: "test-model",
+    stopReason: "error",
+    errorMessage: "Connection closed",
+    content: [
+      { type: "thinking", thinking: "Plan" },
+      { type: "text", text: "Partial answer" },
+    ],
+  };
+  const errorViews = getFinalAnswerViews(new WeakMap(), errored);
+  assert.equal(errorViews.answer.content.length, 1);
+  assert.equal(errorViews.answer.stopReason, "error");
+  assert.equal(errorViews.answer.errorMessage, "Connection closed");
+  assert.deepEqual(errorViews.process.content, [errored.content[0]]);
+  assert.equal(errorViews.process.stopReason, undefined);
+  assert.equal(errorViews.process.errorMessage, undefined);
+
+  const errorOnly = {
+    ...errored,
+    content: [{ type: "thinking", thinking: "Plan" }],
+  };
+  const onlyViews = getFinalAnswerViews(new WeakMap(), errorOnly);
+  assert.deepEqual(onlyViews.answer.content, []);
+  assert.equal(onlyViews.answer.errorMessage, "Connection closed");
+  assert.deepEqual(onlyViews.process.content, errorOnly.content);
+  assert.equal(onlyViews.process.stopReason, undefined);
+  assert.equal(onlyViews.process.errorMessage, undefined);
+
+  const truncated = {
+    ...errored,
+    stopReason: "length",
+    errorMessage: undefined,
+    content: [
+      { type: "thinking", thinking: "Plan" },
+      { type: "text", text: "Partial answer" },
+    ],
+  };
+  const truncationViews = getFinalAnswerViews(new WeakMap(), truncated);
+  assert.equal(truncationViews.answer.stopReason, "length");
+  assert.equal(truncationViews.process.stopReason, undefined);
+});
+
 test("keeps the written-files list while the turn wrote the same files", () => {
   const views = getFinalAnswerViews(new WeakMap(), finalAssistant());
   const first = keepWrittenFiles(views, [{ filePath: "/p/a.txt" }]);

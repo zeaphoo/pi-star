@@ -14,10 +14,15 @@ export interface FinalAnswerViews {
 function withAssistantBlocks(
   message: AssistantMessage,
   content: AssistantContentBlock[],
-  options: { omitUsage?: boolean } = {},
+  options: { omitUsage?: boolean; omitStop?: boolean } = {},
 ): AssistantMessage {
   const next = { ...message, content };
   if (options.omitUsage) next.usage = undefined;
+  // How the message ended is said once, under the answer.
+  if (options.omitStop) {
+    next.stopReason = undefined;
+    next.errorMessage = undefined;
+  }
   return next;
 }
 
@@ -46,7 +51,7 @@ export function getFinalAnswerViews(
     process: withAssistantBlocks(
       message,
       message.content.slice(0, processEnd < 0 ? undefined : processEnd),
-      { omitUsage: Boolean(answer) },
+      { omitUsage: Boolean(answer), omitStop: Boolean(answer) },
     ),
   };
   cache.set(message, views);

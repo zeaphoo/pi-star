@@ -558,6 +558,7 @@ async fn sessions_list_read_and_pagination() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["info"]["name"], "Fixture session");
     assert_eq!(body["context"]["messages"].as_array().unwrap().len(), 3);
+    assert_eq!(body["context"]["leadingTurnAnchorEntryId"], "u1");
     assert_eq!(body["context"]["thinkingLevel"], "off");
     assert!(body["tree"].as_array().is_some());
 

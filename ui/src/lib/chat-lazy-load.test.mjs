@@ -113,6 +113,21 @@ test("any upward scroll detaches live follow even inside the tail tolerance", as
   assert.equal(getLiveFollowAttached(true, 400, 400, 600, 1000), true);
 });
 
+test("waits for a prepend still hidden above the rendered window, not for an append or a nested prepend", async () => {
+  const { waitForHistoryPrepend } = await loadSubject();
+  // Appended output below leaves the first row and loaded head unchanged.
+  assert.equal(waitForHistoryPrepend({ firstRowChanged: false, headChanged: false, headRendered: true }), true);
+  // Older entries landed in state but visibleCount has not revealed them yet.
+  assert.equal(waitForHistoryPrepend({ firstRowChanged: false, headChanged: true, headRendered: false }), true);
+  // A top-level page changed the first row.
+  assert.equal(waitForHistoryPrepend({ firstRowChanged: true, headChanged: true, headRendered: true }), false);
+  // Prepending inside an existing process group changes the head entry, whose
+  // DOM node is already rendered inside the group.
+  assert.equal(waitForHistoryPrepend({ firstRowChanged: false, headChanged: true, headRendered: true }), false);
+  // Widening the rendered window reveals older top-level rows without a new head.
+  assert.equal(waitForHistoryPrepend({ firstRowChanged: true, headChanged: false, headRendered: false }), false);
+});
+
 test("history loading anchors the reading row instead of the bottom distance", async () => {
   const { captureHistoryAnchor, resolveHistoryAnchorScroll } = await loadSubject();
   const rows = [

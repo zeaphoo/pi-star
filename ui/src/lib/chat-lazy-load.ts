@@ -97,6 +97,23 @@ export function resolveHistoryAnchorScroll(
 }
 
 /**
+ * Whether a pending history anchor should wait for the next render instead of
+ * restoring yet. Appended bottom output leaves both the first row and the head
+ * entry alone; a prepended page whose head entry is not rendered yet is waiting
+ * for `visibleCount` to grow. A prepend inside an existing group (for example a
+ * long leading turn) changes the loaded head without changing the top-level
+ * first row, and its new entry is already in the DOM.
+ */
+export function waitForHistoryPrepend(options: {
+  firstRowChanged: boolean;
+  headChanged: boolean;
+  headRendered: boolean;
+}): boolean {
+  if (!options.firstRowChanged && !options.headChanged) return true;
+  return options.headChanged && !options.firstRowChanged && !options.headRendered;
+}
+
+/**
  * Keep an anchored element at its viewport offset when a disclosure toggles.
  * Collapsing content above it moves it up, so the scroll container scrolls up
  * by the same distance (and clamps at the top); expanding content moves it

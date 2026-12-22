@@ -15,6 +15,57 @@ import { TurnWrittenFiles } from "./TurnWrittenFiles";
 const cache = new Map<string, readonly CheckpointFileChange[]>();
 const MAX_CHIPS = 12;
 
+export interface TurnCheckpointView extends CheckpointDiffSource {
+  /** Changed files embedded in this turn's checkpoint record, when present. */
+  files?: readonly CheckpointFileChange[] | null;
+}
+
+/**
+ * A turn's changed files: the checkpoint's list when already recorded, or the
+ * written-file fallback while it is unknown. Rendered independently of a final
+ * answer so a turn that ends without one still shows its artifacts.
+ */
+export function TurnArtifacts({
+  checkpoint,
+  writtenFiles,
+  missingPaths,
+  onOpenFile,
+  onOpenTurnFile,
+  onOpenArtifacts,
+}: {
+  checkpoint?: TurnCheckpointView;
+  writtenFiles?: WrittenFile[];
+  missingPaths?: ReadonlySet<string>;
+  onOpenFile?: (filePath: string) => void;
+  onOpenTurnFile?: (filePath: string, source: CheckpointDiffSource) => void;
+  onOpenArtifacts?: () => void;
+}) {
+  if (checkpoint) {
+    return (
+      <TurnChanges
+        sessionId={checkpoint.sessionId}
+        oid={checkpoint.oid}
+        files={checkpoint.files}
+        fallbackFiles={writtenFiles}
+        missingPaths={missingPaths}
+        onOpenTurnFile={onOpenTurnFile}
+        onOpenArtifacts={onOpenArtifacts}
+      />
+    );
+  }
+  if (writtenFiles && writtenFiles.length > 0) {
+    return (
+      <TurnWrittenFiles
+        files={writtenFiles}
+        missingPaths={missingPaths}
+        onOpenFile={onOpenFile}
+        onOpenArtifacts={onOpenArtifacts}
+      />
+    );
+  }
+  return null;
+}
+
 /**
  * The files a turn changed, from fodelta. Newer checkpoint records carry their
  * changed-file list, so the committed turn renders immediately; older records

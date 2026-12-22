@@ -409,6 +409,8 @@ export interface SessionContext {
   messages: AgentMessage[];
   entryIds: string[]; // parallel to messages — the session entry id for each message
   oldestEntryId: string | null;
+  /** Anchor entry that starts the turn of `messages[0]`, even when it is outside the loaded window. */
+  leadingTurnAnchorEntryId?: string | null;
   hasMore: boolean;
   /** Turns on the branch before `oldestEntryId`, not loaded (the minimap numbers from it). */
   turnsBefore: number;

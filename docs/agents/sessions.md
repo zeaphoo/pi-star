@@ -89,6 +89,10 @@ that open one session from another.
   `build_context`/`slice_active_branch` avoid cloning the raw branch before
   projecting the latest window. A `GET /api/sessions/{id}?tree=summary`
   no longer pays for megabyte message bodies the branch panel never reads.
+  `SessionContext` carries `leadingTurnAnchorEntryId`: the anchor entry that
+  starts the turn containing the first loaded message, even when the anchor
+  itself is older than the window, so a page starting mid-turn keeps a stable
+  turn identity across prepends.
 - Sub-agent metadata, status and result custom entries stay on the child's
   message branch (`parentId` chains from the current leaf). When an older file
   has them as detached roots, `/context` falls back to the newest message-bearing

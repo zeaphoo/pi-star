@@ -25,15 +25,10 @@ import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatc
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "@/lib/tool-names";
 import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
 import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
-import { TurnChanges } from "./TurnChanges";
-import { TurnWrittenFiles } from "./TurnWrittenFiles";
+import { selectionInsideElement, thinkingBlockClickAction } from "@/lib/thinking-block-click";
+import { TurnArtifacts, type TurnCheckpointView } from "./TurnChanges";
 import type { WrittenFile } from "@/lib/turn-written-files";
-import type { CheckpointDiffSource, CheckpointFileChange } from "@/lib/git-types";
-
-export interface TurnCheckpointView extends CheckpointDiffSource {
-  /** Changed files embedded in this turn's checkpoint record, when present. */
-  files?: readonly CheckpointFileChange[] | null;
-}
+import type { CheckpointDiffSource } from "@/lib/git-types";
 import { skillExpansionContent, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { matchRunningSubagent } from "@/lib/subagent-link";
@@ -1117,19 +1112,14 @@ function AssistantMessageView({
         </div>
       )}
 
-      {turnCheckpoint ? (
-        <TurnChanges
-          sessionId={turnCheckpoint.sessionId}
-          oid={turnCheckpoint.oid}
-          files={turnCheckpoint.files}
-          fallbackFiles={writtenFiles}
-          missingPaths={missingWrittenPaths}
-          onOpenTurnFile={onOpenTurnFile}
-          onOpenArtifacts={onOpenArtifacts}
-        />
-      ) : writtenFiles && writtenFiles.length > 0 ? (
-        <TurnWrittenFiles files={writtenFiles} missingPaths={missingWrittenPaths} onOpenFile={onOpenFile} onOpenArtifacts={onOpenArtifacts} />
-      ) : null}
+      <TurnArtifacts
+        checkpoint={turnCheckpoint}
+        writtenFiles={writtenFiles}
+        missingPaths={missingWrittenPaths}
+        onOpenFile={onOpenFile}
+        onOpenTurnFile={onOpenTurnFile}
+        onOpenArtifacts={onOpenArtifacts}
+      />
 
       <div style={{
         display: "flex", alignItems: "center", gap: 8, marginTop: 4,
@@ -1269,15 +1259,21 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   };
   useEffect(() => cancelPendingCollapse, []);
   const toggleFromBlock = (event: ReactMouseEvent<HTMLDivElement>) => {
-    // A second click is a word (or paragraph) selection, not a fold.
-    if (event.detail > 1) {
-      cancelPendingCollapse();
+    const action = thinkingBlockClickAction({
+      expanded,
+      clickCount: event.detail,
+      selectionInside: selectionInsideElement(window.getSelection(), event.currentTarget),
+    });
+    if (action === "expand") {
+      // A collapsed card has no text to select yet: any click opens it, even
+      // when the page still carries a selection from elsewhere.
+      setExpanded(true);
       return;
     }
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed && selection.toString().trim() !== "") return;
-    if (!expanded) {
-      setExpanded(true);
+    if (action === "ignore") {
+      // A second click is a word (or paragraph) selection, not a fold, and the
+      // expanded text keeps a selection inside it.
+      cancelPendingCollapse();
       return;
     }
     cancelPendingCollapse();

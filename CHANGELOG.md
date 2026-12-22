@@ -116,6 +116,22 @@
 
 ### Fixed
 
+- **Immediate waiting feedback after sending** — a live turn with no steps or streamed text yet
+  now shows a spinner and its current phase (waiting for the model, compaction or queued messages)
+  under the prompt in the transcript, instead of leaving a silent gap while the model is slow to
+  start responding.
+- **A collapsed thinking block opens on any click** — a lingering text selection elsewhere on the
+  page or a double-click no longer keeps a collapsed thinking card from expanding; only an expanded
+  card preserves a selection inside its text when collapsing.
+- **A long turn keeps its fold while older history loads** — a page starting inside a long turn
+  now keeps that turn's stable anchor identity, so prepending earlier steps no longer remounts
+  the process group or re-expands a turn the reader had collapsed or peeked into “recent steps”;
+  scroll anchoring also holds the reading row when older steps land inside an existing process
+  group.
+- **Turn artifacts show without an answer, and errors show once** — a turn's changed files now
+  render even when the turn ended without a final answer, instead of disappearing with the
+  answer slot; a finalized reply that carries a provider error or truncation notice no longer
+  repeats that notice inside its process details as well as under it.
 - **Fold anchoring is consistent after a turn settles** — only a live turn the
   reader is actively following keeps the tail anchored while streaming; a
   completed last turn now expands/peeks with the same header or clicked-control
@@ -324,6 +340,15 @@
 
 **修复**
 
+- **发送后立即显示等待反馈**：还没有步骤或流式文本的进行中回合会在对话记录里的提示下方显示 spinner
+  和当前阶段（等待模型、压缩上下文或排队消息），模型迟迟不开始响应时不再像消息被静默丢弃。
+- **收起状态的思考过程点击即可展开**：页面其他位置残留的文本选区或双击不再阻止收起的思考卡片展开；
+  只有展开后的卡片在折叠时会保留卡片内文本选区。
+- **长回合加载更早历史时保持折叠状态**：从长回合中间开始的分页现在使用该回合稳定的锚点身份，
+  加载更早步骤时不再重建过程组，也不会把读者已折叠或“只看最近”的回合重新展开；更早步骤插入
+  已有过程组时，滚动锚点也会保持当前阅读位置。
+- **无回答时也显示改动文件，错误提示不再重复**：即使回合没有最终回答，该轮改动的文件也会显示，
+  不再随回答位置一起消失；带服务商错误或截断提示的回复及其处理详情也不再重复显示同一条提示。
 - **只看最近视图随新进度滚动**：读者停留在尾部时，新增步骤会让受限视图继续贴住最新内容；
   读者在视图内向上滚动后则暂停自动跟随。
 - **轮次产出物只显示在回答下方**：同一回答条目拆分到处理详情里的过程块不再重复显示改动文件
