@@ -287,7 +287,7 @@ function getUserInputText(message: AgentMessage): string | null {
 /** Height budget of the peek state: the newest steps fill it, older ones scroll above. */
 const PROCESS_PEEK_MAX_HEIGHT = "min(35vh, 280px)";
 /** A turn with this few steps already fits on screen, so offering peek would just add noise. */
-const PROCESS_PEEK_MIN_STEPS = 4;
+const PROCESS_PEEK_MIN_MESSAGES = 4;
 
 /** The peek control sits at both ends of the steps, styled as a real button so it is easy to find. */
 const PROCESS_FOLD_CHIP_STYLE = {
@@ -305,7 +305,23 @@ const PROCESS_FOLD_CHIP_STYLE = {
   whiteSpace: "nowrap",
 } as const;
 
-function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCount, stepCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, live = false, liveStep, scrollContainerRef, children, t }: { turnKey: string; legacyTurnKey?: string; messageCount: number; toolCallCount: number; stepCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; live?: boolean; liveStep?: string; scrollContainerRef: RefObject<HTMLDivElement | null>; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
+/** Ticking elapsed time for a live turn, kept in its own component so only the number re-renders. */
+function LiveElapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const elapsed = Math.max(0, now - since);
+  if (elapsed < 1000) return null;
+  return (
+    <span style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>
+      {formatTurnDuration(elapsed)}
+    </span>
+  );
+}
+
+function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, live = false, liveStep, liveSince, hasBody = true, scrollContainerRef, children, t }: { turnKey: string; legacyTurnKey?: string; messageCount: number; toolCallCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; live?: boolean; liveStep?: string; liveSince?: number; hasBody?: boolean; scrollContainerRef: RefObject<HTMLDivElement | null>; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
   // The reader's choice survives the session switch that remounts the chat. A
   // live turn keeps its mount when its answer lands, so its default expansion
   // is not re-applied at the moment the answer appears.
@@ -346,7 +362,7 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
     if (remembered !== undefined) setFold(remembered);
     lastOpenRef.current = recallProcessFoldOpenForm(turnKey);
   }, [turnKey]);
-  const showPeek = stepCount >= PROCESS_PEEK_MIN_STEPS;
+  const showPeek = messageCount >= PROCESS_PEEK_MIN_MESSAGES;
   // A stored peek on a turn that now fits on screen just reads as expanded.
   const displayFold: ProcessFoldState = fold === "peek" && !showPeek ? "expanded" : fold;
   const visible = displayFold !== "collapsed" || reveal;
@@ -452,7 +468,8 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
   const toggleExpanded = () => applyFold(fold === "collapsed" ? lastOpenRef.current : "collapsed");
   const togglePeek = (clicked?: HTMLElement | null) => applyFold(fold === "peek" ? "expanded" : "peek", clicked);
   // The chevron already says this folds; the words stay in the accessible name.
-  const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
+  const parts: string[] = [];
+  if (messageCount > 0) parts.push(`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`);
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
   if (durationMs !== undefined) parts.push(t("chat.turnDuration", { time: formatTurnDuration(durationMs) }));
   // Folded, the cache misses inside are added up here (#1265); open, each shows under its step.
@@ -520,10 +537,13 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
                 {liveStep}
               </span>
             )}
-            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-muted)" }}>
-              {liveStep ? ` · ${parts.join(" · ")}` : parts.join(" · ")}
-            </span>
-            {cacheMissText && <span style={{ flexShrink: 0, color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{` · ${cacheMissText}`}</span>}
+            {parts.length > 0 && (
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-muted)" }}>
+                {liveStep ? ` · ${parts.join(" · ")}` : parts.join(" · ")}
+              </span>
+            )}
+            {live && liveSince !== undefined && <LiveElapsed since={liveSince} />}
+            {cacheMissText && <span style={{ flexShrink: 0, color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{`· ${cacheMissText}`}</span>}
           </span>
         </button>
         {visible && showPeek && (
@@ -542,7 +562,7 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
           </button>
         )}
       </div>
-      {visible && (
+      {visible && hasBody && (
         <div style={{ marginTop: 8 }}>
           <div
             ref={bodyRef}
@@ -1577,14 +1597,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
                 const finalAssistantIdx = findFinalAssistantIndex(messages, userIdx, endIdx);
 
-                if (finalAssistantIdx === -1) {
-                  for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
-                    rendered.push(renderMessage(renderIdx));
-                  }
-                  idx = endIdx;
-                  continue;
-                }
-
                 // A turn's fold belongs to the persisted user entry, scoped by
                 // session. The message render key can change while a live run
                 // persists (long runs) and cannot be relied on for storage.
@@ -1603,14 +1615,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 );
                 const foldTurnId = persistedGroupEntryId || anchorLiveEntryId || groupKey || "unknown";
                 const foldKey = processFoldKey(foldSessionId, foldTurnId);
-                const processGroupKey = persistedGroupEntryId || groupKey;
+                // Anchored turns keep their message key (including a live turn's
+                // alias, so the group stays mounted when it settles); a leading
+                // partial turn needs the stable server anchor across prepends.
+                const processGroupKey = hasAnchor ? groupKey : (persistedGroupEntryId || groupKey);
 
                 const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
                 if (isLiveTail) {
                   const queuedCount = (queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0);
-                  const livePhase = agentRunning || isCompacting
-                    ? (phaseLabel(agentPhase, t, isCompacting, queuedCount) ?? (agentRunning ? t("chat.waitingModel") : undefined))
+                  const livePhase = agentRunning || isCompacting || isStreaming
+                    ? (phaseLabel(agentPhase, t, isCompacting, queuedCount)
+                      ?? t(streamingReply ? "chat.responding" : "chat.waitingModel"))
                     : undefined;
+                  const liveSince = typeof anchorMessage?.timestamp === "number" ? anchorMessage.timestamp : undefined;
                   const liveKeys = liveTurnKeysRef.current;
                   liveKeys.delete(foldKey);
                   liveKeys.add(foldKey);
@@ -1628,7 +1645,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   const liveProcessViews: ReactNode[] = [];
                   let liveMessageCount = 0;
                   let liveToolCount = 0;
-                  let liveStepCount = 0;
                   let liveProcessRefIdx: number | undefined;
                   const processStart = hasAnchor ? userIdx + 1 : 0;
                   for (let renderIdx = processStart; renderIdx < endIdx; renderIdx++) {
@@ -1636,7 +1652,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     if (processMessage.role === "custom") {
                       if (isHiddenCustomMessage(processMessage)) continue;
                       liveMessageCount += 1;
-                      liveStepCount += 1;
                       liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning, showTurnChanges: false }));
                       continue;
                     }
@@ -1650,31 +1665,16 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     liveProcessRefIdx ??= visibleRefIndexByMessage.get(renderIdx);
                     liveToolCount += countToolCallBlocks(blocks);
                     liveMessageCount += 1;
-                    liveStepCount += blocks.length;
                     liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning, showTurnChanges: false }));
                   }
-                  // Same keys as the settled group's children, so nothing remounts
-                  // when the answer lands and the turn leaves the live tail.
-                  if (liveMessageCount === 0) {
-                    rendered.push(...liveProcessViews);
-                    // Before the first step or streamed token there is no group
-                    // header yet: show the live phase in the transcript so a
-                    // slow model never looks like a silent, dropped prompt.
-                    if (livePhase && !streamingReply) {
-                      rendered.push(
-                        <div
-                          key={`live-phase-${processGroupKey}`}
-                          role="status"
-                          aria-live="polite"
-                          className="flex items-center gap-2 py-2 text-[13px] text-text-muted"
-                        >
-                          <SpinnerIcon size={14} />
-                          <span>{livePhase}</span>
-                        </div>,
-                      );
-                    }
-                  } else if (liveProcessViews.length > 0) {
-                    const liveStep = livePhase;
+                  // The live turn's bordered process group exists from the
+                  // waiting state onward: waiting feedback, streaming reply and
+                  // steps all render inside the same border instead of a bare
+                  // status row that later gets wrapped when the first step lands.
+                  // Same key as the settled group, so nothing remounts when the
+                  // answer lands and the turn leaves the live tail.
+                  const hasLiveBody = liveProcessViews.length > 0 || Boolean(streamingReply);
+                  if (livePhase || hasLiveBody) {
                     if (streamingReply) streamingInsideProcessGroup = true;
                     rendered.push(
                       <div
@@ -1686,9 +1686,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                           legacyTurnKey={groupKey}
                           messageCount={liveMessageCount}
                           toolCallCount={liveToolCount}
-                          stepCount={liveStepCount}
                           live
-                          liveStep={liveStep}
+                          liveStep={livePhase}
+                          liveSince={liveSince}
+                          hasBody={hasLiveBody}
                           defaultExpanded
                           scrollContainerRef={scrollContainerRef}
                           t={t}
@@ -1698,6 +1699,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                         </ProcessDetailsGroup>
                       </div>,
                     );
+                  }
+                  idx = endIdx;
+                  continue;
+                }
+
+                if (finalAssistantIdx === -1) {
+                  for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
+                    rendered.push(renderMessage(renderIdx));
                   }
                   idx = endIdx;
                   continue;
@@ -1730,7 +1739,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 // processViews also holds the notice lines of steps that show nothing else.
                 let processMessageCount = 0;
                 let processToolCount = 0;
-                let processStepCount = 0;
                 let processRefIdx: number | undefined;
                 let revealProcess = false;
 
@@ -1741,7 +1749,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     if (isHiddenCustomMessage(processMessage)) continue;
                     revealProcess ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[processIdx]);
                     processMessageCount += 1;
-                    processStepCount += 1;
                     processViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process", showTurnChanges: false }));
                     continue;
                   }
@@ -1758,7 +1765,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   processRefIdx ??= visibleRefIndexByMessage.get(processIdx);
                   processToolCount += countToolCallBlocks(blocks);
                   processMessageCount += 1;
-                  processStepCount += blocks.length;
                   revealProcess ||= Boolean(pendingSearchScroll && entryIds[processIdx] === pendingSearchScroll.entryId && (!searchBlock || blocks.includes(searchBlock)));
                   processViews.push(renderMessage(processIdx, {
                     attachRef: false,
@@ -1786,7 +1792,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                         legacyTurnKey={groupKey}
                         messageCount={processMessageCount}
                         toolCallCount={processToolCount}
-                        stepCount={processStepCount}
                         durationMs={turnDurationMs}
                         cacheMisses={processCacheMisses}
                         defaultExpanded={!answered || wasLive}

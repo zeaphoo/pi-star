@@ -93,7 +93,7 @@
   gaining its persisted id without resetting, and is restored before the first paint instead of
   flashing expanded and then collapsing. Folding while following the tail keeps the bottom
   anchored.
-- **Short process runs hide the peek control** — turns with three or fewer visible steps no
+- **Short process runs hide the peek control** — turns with three or fewer message steps no
   longer show the "Recent steps only" pills, since every step already fits on screen.
 - **Collapsing a turn keeps its header in place** — clicking a process header no longer jumps it
   down to the answer on short turns whose final answer was also on screen.
@@ -116,10 +116,11 @@
 
 ### Fixed
 
-- **Immediate waiting feedback after sending** — a live turn with no steps or streamed text yet
-  now shows a spinner and its current phase (waiting for the model, compaction or queued messages)
-  under the prompt in the transcript, instead of leaving a silent gap while the model is slow to
-  start responding.
+- **Immediate waiting feedback inside the turn box** — a live turn's bordered process group is now
+  present from the waiting state onward, with a spinner, its current phase (waiting for the model,
+  responding, compaction or queued messages) and a ticking elapsed time in the header; steps and
+  streamed text then stay inside the same border instead of appearing bare and later being wrapped
+  by a suddenly appearing box.
 - **A collapsed thinking block opens on any click** — a lingering text selection elsewhere on the
   page or a double-click no longer keeps a collapsed thinking card from expanding; only an expanded
   card preserves a selection inside its text when collapsing.
@@ -322,7 +323,7 @@
 - **处理步骤的收起状态在刷新后保留**：每个回合的收起、展开或“只看最近”形态会按会话保存在浏览器中，
   覆盖最近 2000 个回合；运行中的回合落盘获得正式 id 时不会丢失选择，刷新后也会直接以最终状态渲染，
   不再先展开再折叠；在底部跟随状态下折叠会保持底部锚定。
-- **步骤较少的回合不再显示“只看最近”按钮**：三个步骤及以内的回合全部内容本来就能完整显示，
+- **步骤较少的回合不再显示“只看最近”按钮**：三条消息及以内的回合全部内容本来就能完整显示，
   因此不再展示标题栏和底部的“只看最近几步”按钮。
 - **折叠回合时标题保持原位**：点击处理详情标题栏收起时，不再因为最终回答也在视野内而把标题
   向下推到回答上方。
@@ -340,8 +341,9 @@
 
 **修复**
 
-- **发送后立即显示等待反馈**：还没有步骤或流式文本的进行中回合会在对话记录里的提示下方显示 spinner
-  和当前阶段（等待模型、压缩上下文或排队消息），模型迟迟不开始响应时不再像消息被静默丢弃。
+- **发送后立即在回合框内显示等待反馈**：进行中回合的带边框处理过程组从等待阶段起就一直存在，
+  标题栏显示 spinner、当前阶段（等待模型、正在响应、压缩上下文或排队消息）和持续走动的耗时；
+  后续步骤和流式文本都在同一个边框内出现，不再先裸显示、等第一步到达后才突然套上外边框。
 - **收起状态的思考过程点击即可展开**：页面其他位置残留的文本选区或双击不再阻止收起的思考卡片展开；
   只有展开后的卡片在折叠时会保留卡片内文本选区。
 - **长回合加载更早历史时保持折叠状态**：从长回合中间开始的分页现在使用该回合稳定的锚点身份，

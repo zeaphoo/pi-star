@@ -936,6 +936,7 @@ export const enLocale = {
     "chat.runningTools": "Running {names}...",
     "chat.runningToolsMore": "Running {names} (+{count})...",
     "chat.waitingModel": "Waiting for model...",
+    "chat.responding": "Responding...",
     "chat.waitingSubagent": "Waiting for sub-agent…",
     "chat.subagentStatus": "Sub-agent: {status}",
     "chat.subagentWaitTimedOut": "Wait timed out",

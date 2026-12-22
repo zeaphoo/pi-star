@@ -63,19 +63,20 @@ history pages above it, the notices under a turn, and the composer that sends.
   sits as a quiet pill (it strengthens on hover/focus) in the header and a
   centred pill footer under the steps and toggles `peek`
   (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; turns with
-  three or fewer displayed blocks omit both pills (and a stored peek renders as
+  three or fewer message steps omit both pills (and a stored peek renders as
   expanded), since the whole run already fits. Peek is an
   inner scroll that follows new steps and streaming text while the reader is at
   its tail (scrolling up pauses the pin), so clipped steps stay reachable and
   focusable rather than hidden from the keyboard. The live turn's process steps
   and its still-streaming reply render in the same fold group the settled turn
   uses, expanded by default, so peeking or collapsing the run keeps newly
-  streamed thinking and text inside its border (a live turn with no process
-  steps yet still streams below its user message without a group). Before its
-  first step or streamed token, the live phase (waiting for the model,
-  compaction, queued messages) shows as a spinner status row under the prompt
-  inside the transcript, not as a separate row above the composer, so a slow
-  model never looks like a silent prompt and the composer never shifts. The group
+  streamed thinking and text inside its border. The bordered group exists from
+  the waiting state onward: before its first step or streamed token its header
+  shows the live phase (waiting for the model, responding, compaction, queued
+  messages) with a spinner and a ticking elapsed time, and its body appears only
+  once there are steps or a streaming reply. The same border then holds the
+  steps and reply, so waiting feedback is never a separate row that a newly
+  appearing border wraps later, and the composer never shifts. The group
   stays mounted when the answer lands instead of collapsing the steps the reader
   just watched. Completed
   turns loaded later still start collapsed, and only an explicit choice is

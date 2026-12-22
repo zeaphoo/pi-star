@@ -29,7 +29,7 @@ test("the live turn renders its process steps in the collapsible group, expanded
   );
   assert.match(liveTail, /<ProcessDetailsGroup/);
   assert.match(liveTail, /\bdefaultExpanded\b/);
-  assert.match(liveTail, /liveStep=\{liveStep\}/);
+  assert.match(liveTail, /liveStep=\{livePhase\}/);
   assert.match(liveTail, /keyPrefix: "process"/);
 });
 
@@ -64,21 +64,36 @@ test("peek is a bounded tail view under the two-state header chevron", () => {
   assert.equal((source.match(/className="process-fold-pill"/g) ?? []).length, 2);
 });
 
-test("the live phase lives in the process group header, or in the transcript before the first step", () => {
-  assert.match(source, /const livePhase = agentRunning \|\| isCompacting/);
+test("the live turn keeps its bordered process group from the waiting state onward", () => {
+  assert.match(source, /const livePhase = agentRunning \|\| isCompacting \|\| isStreaming/);
   assert.match(source, /phaseLabel\(agentPhase, t, isCompacting, queuedCount\)/);
-  assert.match(source, /const liveStep = livePhase;/);
-  assert.match(source, /key=\{`live-phase-\$\{processGroupKey\}`\}/);
-  assert.match(source, /role="status"/);
-  // It is pushed into the rendered transcript rows, not a separate row above
-  // the composer that would shift the composer as phases change.
+  assert.match(source, /t\(streamingReply \? "chat\.responding" : "chat\.waitingModel"\)/);
+  assert.match(source, /const hasLiveBody = liveProcessViews\.length > 0 \|\| Boolean\(streamingReply\);/);
+  assert.match(source, /if \(livePhase \|\| hasLiveBody\)/);
+  assert.match(source, /hasBody=\{hasLiveBody\}/);
+  assert.match(source, /liveSince=\{liveSince\}/);
+  assert.match(source, /liveStep=\{livePhase\}/);
+  // Waiting feedback lives inside the group header, not in a separate row that
+  // later gets wrapped by a newly appearing border.
   const liveTail = source.slice(
     source.indexOf("const isLiveTail ="),
     source.indexOf("const finalViews ="),
   );
-  assert.match(liveTail, /if \(liveMessageCount === 0\) \{\s*rendered\.push\(\.\.\.liveProcessViews\);[\s\S]*?if \(livePhase && !streamingReply\)/);
+  assert.doesNotMatch(liveTail, /live-phase-/);
+  assert.doesNotMatch(liveTail, /if \(liveMessageCount === 0\)/);
   assert.doesNotMatch(source, /\{\(agentRunning \|\| isCompacting\) && !hasStreamingContent/);
   assert.doesNotMatch(source, /animate-\[pulse_1\.5s_infinite\]\}>\{phaseLabel/);
+});
+
+test("the live process header hides zero counts and ticks elapsed time", () => {
+  const group = source.slice(
+    source.indexOf("function ProcessDetailsGroup("),
+    source.indexOf("/** Whether this page has already put the caret in the main composer once"),
+  );
+  assert.match(group, /if \(messageCount > 0\) parts\.push/);
+  assert.match(group, /\{parts\.length > 0 && \(/);
+  assert.match(group, /live && liveSince !== undefined && <LiveElapsed since=\{liveSince\} \/>/);
+  assert.match(group, /\{visible && hasBody && \(/);
 });
 
 test("the live step is prominent in the summary and the spinner marks it as running", () => {
@@ -140,7 +155,7 @@ test("process folds persist under session-scoped entry keys and survive live ren
 test("a leading partial turn uses the server's turn anchor so prepending keeps its group key", () => {
   assert.match(source, /leadingTurnAnchorEntryId,/);
   assert.match(source, /turnGroupEntryId\(\s*hasAnchor,\s*entryIds\[userIdx\],\s*leadingTurnAnchorEntryId,\s*entryIds\[groupStartIdx\],\s*\)/);
-  assert.match(source, /const processGroupKey = persistedGroupEntryId \|\| groupKey;/);
+  assert.match(source, /const processGroupKey = hasAnchor \? groupKey : \(persistedGroupEntryId \|\| groupKey\);/);
   assert.match(source, /key=\{`process-group-\$\{processGroupKey\}`\}/);
 });
 
@@ -168,11 +183,22 @@ test("only a live followed turn anchors the tail; settled turns use the same hea
   assert.match(source, /pendingAnchorRef\.current = \{ element: anchorElement, top: anchorTop \};/);
 });
 
-test("turns with three or fewer steps do not offer the peek control", () => {
-  assert.match(source, /const PROCESS_PEEK_MIN_STEPS = 4;/);
-  assert.match(source, /const showPeek = stepCount >= PROCESS_PEEK_MIN_STEPS;/);
+test("turns with three or fewer messages do not offer the peek control", () => {
+  assert.match(source, /const PROCESS_PEEK_MIN_MESSAGES = 4;/);
+  assert.match(source, /const showPeek = messageCount >= PROCESS_PEEK_MIN_MESSAGES;/);
   assert.match(source, /\{visible && showPeek && \(/);
   assert.match(source, /\{showPeek && \(/);
-  assert.match(source, /liveStepCount \+= blocks\.length;/);
-  assert.match(source, /processStepCount \+= blocks\.length;/);
+  assert.doesNotMatch(source, /stepCount/);
+});
+
+test("a live turn shows its process group while waiting for the first assistant entry", () => {
+  const loop = source.slice(
+    source.indexOf("const rendered: ReactNode[] = [];"),
+    source.indexOf("const { startIndex } ="),
+  );
+  // The empty-assistant fallback must come after the live-tail branch, or a
+  // just-sent prompt with no assistant message yet renders no waiting box.
+  const liveAt = loop.indexOf("if (isLiveTail)");
+  const fallbackAt = loop.indexOf("if (finalAssistantIdx === -1)");
+  assert.ok(liveAt > 0 && fallbackAt > liveAt, "live-turn handling runs before the no-assistant fallback");
 });
