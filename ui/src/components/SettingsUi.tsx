@@ -132,8 +132,8 @@ export function ConfigSplitView({ children }: { children: ReactNode }) {
   );
 }
 
-export function ConfigSidebar({ children }: { children: ReactNode }) {
-  return <aside className="config-sidebar">{children}</aside>;
+export function ConfigSidebar({ children, className }: { children: ReactNode; className?: string }) {
+  return <aside className={["config-sidebar", className].filter(Boolean).join(" ")}>{children}</aside>;
 }
 
 export function ConfigSidebarList({ children }: { children: ReactNode }) {

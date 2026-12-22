@@ -73,6 +73,12 @@ test("Terminal sits under General › Appearance in the sidebar", () => {
   assert.doesNotMatch(terminalSource, /settings\.typography/);
 });
 
+test("Settings closes from its close button or Escape, not an outside click", () => {
+  assert.doesNotMatch(panelSource, /onClick=\{\(event\) => \{ if \(event\.target === event\.currentTarget\) onClose\(\); \}\}/);
+  assert.match(panelSource, /className="config-close-button settings-dialog-close"/);
+  assert.match(panelSource, /listenForPanelEscape\(document, onClose\)/);
+});
+
 test("General is a split view too: Appearance, Terminal, Code and Chat", () => {
   assert.match(panelSource, /<ConfigSplitView>/);
   assert.match(panelSource, /<TerminalSettings \/>/);
@@ -81,6 +87,17 @@ test("General is a split view too: Appearance, Terminal, Code and Chat", () => {
   assert.match(panelSource, /generalView === "code" \? code : conversation/);
   assert.match(panelSource, /setGeneralView\("code"\)/);
   assert.match(panelSource, /active=\{generalView === "code"\}/);
+
+  // General's destinations are rounded icon cards with a one-line summary,
+  // like the Models overview cards, rather than bare text rows.
+  assert.match(panelSource, /<ConfigSidebar className="settings-general-sidebar">/);
+  assert.match(panelSource, /className="settings-general-nav-item"/);
+  assert.match(panelSource, /settings\.appearanceNavDescription/);
+  assert.match(panelSource, /settings\.terminalNavDescription/);
+  assert.match(panelSource, /settings\.codeNavDescription/);
+  assert.match(panelSource, /settings\.chatNavDescription/);
+  assert.match(cssSource, /\.settings-general-sidebar \.settings-general-nav-item \{[^}]*border-radius: 10px/);
+  assert.match(cssSource, /\.settings-general-nav-description \{[^}]*font-size: 12px/);
 
   const appearance = panelSource.slice(panelSource.indexOf("const appearance = ("), panelSource.indexOf("const conversation = ("));
   const conversation = panelSource.slice(panelSource.indexOf("const conversation = ("), panelSource.indexOf("const account = ("));

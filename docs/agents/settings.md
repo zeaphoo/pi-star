@@ -24,8 +24,10 @@ what a route answered, and a route is the only place that reads or writes a file
   connected-services overview. Model onboarding itself never requests
   `/api/auth/providers` or renders auth controls; closing Settings still bumps
   `modelsRefreshKey` to restore the composer or project prompt.
-- Escape closes the sheet; a dialog above it takes Escape first (capture phase,
-  marked handled), so one Escape closes one thing. Models' add view captures
+- Escape and the close button close the sheet. Clicking the backdrop does not:
+  an accidental outside click must not drop the open section or a draft. A dialog
+  above Settings takes Escape first (capture phase, marked handled), so one
+  Escape closes one thing. Models' add view captures
   Escape in the capture phase to step back one state (auth/connecting/error →
   choose, all-services → recommended, choose → overview), leaving the empty
   overview root and detail/advanced views to let Settings handle it.

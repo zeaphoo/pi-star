@@ -781,32 +781,36 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   return (
     <div className="settings-general-root">
       <ConfigSplitView>
-        <ConfigSidebar>
+        <ConfigSidebar className="settings-general-sidebar">
           <ConfigSidebarList>
-            <ConfigSidebarItem
+            <GeneralNavItem
+              view="appearance"
+              label={t("settings.appearance")}
+              description={t("settings.appearanceNavDescription")}
               active={generalView === "appearance"}
               onClick={() => setGeneralView("appearance")}
-            >
-              <ConfigSidebarText className="is-grow">{t("settings.appearance")}</ConfigSidebarText>
-            </ConfigSidebarItem>
-            <ConfigSidebarItem
+            />
+            <GeneralNavItem
+              view="terminal"
+              label={t("settings.terminal")}
+              description={t("settings.terminalNavDescription")}
               active={generalView === "terminal"}
               onClick={() => setGeneralView("terminal")}
-            >
-              <ConfigSidebarText className="is-grow">{t("settings.terminal")}</ConfigSidebarText>
-            </ConfigSidebarItem>
-            <ConfigSidebarItem
+            />
+            <GeneralNavItem
+              view="code"
+              label={t("settings.code")}
+              description={t("settings.codeNavDescription")}
               active={generalView === "code"}
               onClick={() => setGeneralView("code")}
-            >
-              <ConfigSidebarText className="is-grow">{t("settings.code")}</ConfigSidebarText>
-            </ConfigSidebarItem>
-            <ConfigSidebarItem
+            />
+            <GeneralNavItem
+              view="chat"
+              label={t("settings.chat")}
+              description={t("settings.chatNavDescription")}
               active={generalView === "chat"}
               onClick={() => setGeneralView("chat")}
-            >
-              <ConfigSidebarText className="is-grow">{t("settings.chat")}</ConfigSidebarText>
-            </ConfigSidebarItem>
+            />
           </ConfigSidebarList>
           {/* The build's versions sit at the bottom of the sidebar, below the
               views, rather than inside Appearance. */}
@@ -940,6 +944,74 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
   return { level, levelRef, enter, goUp, dropHistory };
 }
 
+type GeneralView = "appearance" | "terminal" | "code" | "chat";
+
+/** General's own destinations use the same rounded icon tiles as the Models cards. */
+function GeneralNavIcon({ view }: { view: GeneralView }) {
+  const common = {
+    width: 18,
+    height: 18,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (view === "appearance") return (
+    <svg {...common}>
+      <path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a2 2 0 0 1 0-4h2a4 4 0 0 0 4-4 5 5 0 0 0-5-5Z" />
+      <circle cx="7.5" cy="10.5" r=".8" fill="currentColor" stroke="none" />
+      <circle cx="10.5" cy="7" r=".8" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="7.5" r=".8" fill="currentColor" stroke="none" />
+    </svg>
+  );
+  if (view === "terminal") return (
+    <svg {...common}>
+      <path d="m4 17 6-6-6-6" />
+      <path d="M12 19h8" />
+    </svg>
+  );
+  if (view === "code") return (
+    <svg {...common}>
+      <path d="m16 18 6-6-6-6" />
+      <path d="m8 6-6 6 6 6" />
+    </svg>
+  );
+  return (
+    <svg {...common}>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />
+    </svg>
+  );
+}
+
+function GeneralNavItem({
+  view,
+  label,
+  description,
+  active,
+  onClick,
+}: {
+  view: GeneralView;
+  label: string;
+  description: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <ConfigSidebarItem className="settings-general-nav-item" active={active} onClick={onClick}>
+      <span className="settings-general-nav-icon" aria-hidden="true">
+        <GeneralNavIcon view={view} />
+      </span>
+      <span className="settings-general-nav-text">
+        <ConfigSidebarText className="settings-general-nav-label">{label}</ConfigSidebarText>
+        <span className="settings-general-nav-description">{description}</span>
+      </span>
+    </ConfigSidebarItem>
+  );
+}
+
 export function SettingsPanel({
   cwd,
   sessionId,
@@ -1054,7 +1126,6 @@ export function SettingsPanel({
       aria-modal="true"
       aria-label={t("settings.title")}
       tabIndex={-1}
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
       className="settings-dialog-backdrop"
     >
       <div className="settings-dialog-surface">
