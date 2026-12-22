@@ -2052,6 +2052,7 @@ export const zhCNLocale = {
     "models.providerTagline.zai": "智谱 GLM 模型",
     "models.providerTagline.xiaomi": "通过国际端点使用小米 MiMo 模型",
     "models.providerTagline.opencode": "通过 OpenCode Zen 使用精选模型",
+    "models.providerTagline.opencode-go": "通过 OpenCode Go 订阅使用多家模型",
     "models.providerTagline.vercel-ai-gateway": "通过 Vercel AI Gateway 访问多家服务商",
     "models.providerTagline.together": "Together 托管的开源模型",
     "models.providerTagline.fireworks": "Fireworks 托管的开源模型",

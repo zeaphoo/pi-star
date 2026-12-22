@@ -87,7 +87,7 @@ import {
   type AddFlowState,
 } from "@/lib/model-add-flow";
 import { runModelSetup } from "@/lib/model-setup";
-import { onModelsRefreshed, requestStaleModelRefresh } from "@/lib/model-refresh";
+import { onModelsRefreshed } from "@/lib/model-refresh";
 import { AddModelService } from "./AddModelService";
 import { ModelsOverview } from "./ModelsOverview";
 import { ApiKeyDetail, OAuthDetail, type ApiKeyProvider, type OAuthProvider } from "./ModelAuthPanels";
@@ -1496,16 +1496,15 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
     })
     .catch(() => {}), []);
 
-  // Refresh stale provider lists in the background when the Models panel
-  // opens, and follow a refresh that changed the data from another trigger.
-  useEffect(() => {
-    void requestStaleModelRefresh();
-    return onModelsRefreshed(() => {
-      void refreshAuthProviders();
-      void refreshDefaultModel();
-      void refreshStoredConfig();
-    });
-  }, [refreshAuthProviders, refreshDefaultModel, refreshStoredConfig]);
+  // Follow background refreshes started elsewhere (launch, refocus, online),
+  // but opening this panel never starts a network refresh or waits on one: the
+  // cached models.json and model snapshot render first, and any completed
+  // background refresh updates them in place.
+  useEffect(() => onModelsRefreshed(() => {
+    void refreshAuthProviders();
+    void refreshDefaultModel();
+    void refreshStoredConfig();
+  }), [refreshAuthProviders, refreshDefaultModel, refreshStoredConfig]);
 
   // pi lists a provider's models only once it can authenticate them, so a
   // login, an API key or a disconnect changes this view too — reloading the

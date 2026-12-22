@@ -118,6 +118,21 @@ test("overview sorting puts the default holder first, then region priority and l
   assert.equal(compareProviderPriority({ id: "deepseek", name: "DeepSeek" }, { id: "openai", name: "OpenAI" }, "intl", "en") > 0, true);
 });
 
+test("a connected service with zero enabled models is disabled even before any catalog models exist", () => {
+  const input = {
+    ...baseInput,
+    oauthProviders: [],
+    apiKeyProviders: [{ id: "empty", displayName: "Empty", configured: true, modelCount: 0 }],
+    providerNames: {},
+    providers: {},
+    enabledView: enabledView([provider("empty", "Empty", 0, 0)]),
+    defaultModel: null,
+  };
+  const view = buildModelOverview(input);
+  assert.equal(view.services.length, 1);
+  assert.equal(view.services[0].status, "disabled");
+});
+
 test("local provider detection covers loopback URLs and known local ids", () => {
   assert.equal(isLocalProviderEntry("ollama", {}), true);
   assert.equal(isLocalProviderEntry("x", { baseUrl: "http://127.0.0.1:1234/v1" }), true);

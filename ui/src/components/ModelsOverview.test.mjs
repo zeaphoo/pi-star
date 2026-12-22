@@ -105,7 +105,7 @@ function render(overrides = {}) {
   );
 }
 
-test("overview renders cards with access type, status, counts, default marker, switch and manage", () => {
+test("overview renders cards with access type, counts, default marker and manage", () => {
   const html = render();
   assert.match(html, new RegExp(msg("models.overview.heading")));
   assert.match(html, new RegExp(msg("models.overview.addService")));
@@ -126,15 +126,17 @@ test("overview renders cards with access type, status, counts, default marker, s
   assert.match(html, new RegExp(`${msg("models.overview.statusDisabled")}`));
   assert.match(html, new RegExp(`${msg("models.overview.modelsCount").replace("{enabled}", "2").replace("{total}", "2")}`));
   assert.match(html, new RegExp(`${msg("models.overview.defaultModel").replace("{model}", "deepseek-chat")}`));
-  assert.match(html, /role="switch"/);
   assert.match(html, new RegExp(msg("models.overview.manage")));
+  // Status labels stay (0 enabled = disabled); only the per-card enable-all switch is omitted.
+  assert.doesNotMatch(html, /role="switch"/);
+  assert.doesNotMatch(html, /models-overview-switch-row/);
   // Cards are articles, not whole-card buttons.
   assert.match(html, /<article class="models-overview-card"/);
 });
 
-test("overview switch uses the existing enabled-models controller and cards are reachable", () => {
-  assert.match(overviewSource, /enabledModelsProviderToggle\(controller\.view, providerView\)/);
-  assert.match(overviewSource, /onChange=\{\(checked\) => controller\.setProvider\(service\.id, checked\)\}/);
+test("overview manage opens the provider without a per-card enable-all control", () => {
+  assert.doesNotMatch(overviewSource, /enabledModelsProviderToggle|ConfigSwitch|models-overview-switch-row/);
+  assert.doesNotMatch(overviewSource, /\.setProvider\(/);
   assert.match(overviewSource, /onClick=\{\(\) => onManage\(service\.id\)\}/);
   assert.match(overviewSource, /<ModelRegionSelect value=\{regionPreference\} onChange=\{onRegionPreferenceChange\} \/>/);
 });

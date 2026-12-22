@@ -31,9 +31,10 @@ const CN_RECOMMENDED = [
   "qwen-token-plan-cn",
   "minimax-cn",
   "xiaomi-token-plan-cn",
+  "opencode-go",
 ];
 
-const INTL_RECOMMENDED_FIRST_SEVEN = [
+const INTL_RECOMMENDED = [
   "openai",
   "anthropic",
   "google",
@@ -41,6 +42,7 @@ const INTL_RECOMMENDED_FIRST_SEVEN = [
   "xai",
   "groq",
   "mistral",
+  "opencode-go",
 ];
 
 const ALL_IDS = [
@@ -163,7 +165,7 @@ test("region preference storage validates values and tolerates broken storage", 
   assert.equal(saveProviderRegionPreference("cn", throwing), false);
 });
 
-test("recommended view follows the region order, caps at 7 cards and keeps a more list", () => {
+test("recommended view follows the region order, caps at 8 cards and keeps a more list", () => {
   const cnView = buildProviderCatalogView(providerSource(), {
     preference: "auto",
     locale: "zh-CN",
@@ -182,7 +184,7 @@ test("recommended view follows the region order, caps at 7 cards and keeps a mor
     locale: "en",
   });
   assert.equal(intlView.region, "intl");
-  assert.deepEqual(intlView.recommended.map((card) => card.id), INTL_RECOMMENDED_FIRST_SEVEN);
+  assert.deepEqual(intlView.recommended.map((card) => card.id), INTL_RECOMMENDED);
   // Recommended providers beyond the seven-card cap lead the more list.
   assert.deepEqual(intlView.more.slice(0, 3).map((card) => card.id), [
     "github-copilot",

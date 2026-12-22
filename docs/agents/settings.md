@@ -42,6 +42,10 @@ what a route answered, and a route is the only place that reads or writes a file
 
 - The model catalog is read from the server and cached; "refresh catalog" asks
   again and says what moved, so a stale panel never hides a provider's models.
+  Opening the Models panel renders the cached models.json and model snapshot
+  immediately and does not start or wait for a provider-list refresh; a
+  background refresh started by the app lifecycle updates the panel in place
+  when it completes.
 - A provider is configured with a key or a sign-in (OAuth via browser or device
   code, with a paste panel for the redirect); the provider's own models can be
   enabled individually, and a model's context window and image limits come from
@@ -61,19 +65,24 @@ what a route answered, and a route is the only place that reads or writes a file
 - Provider usage panels query once automatically when their connected provider detail opens (keeping any cached snapshot visible while loading); cloud usage is never polled while closed or unconfigured.
 - **Connected-services overview** is the default Models screen: cards show the
   provider icon, name, access type (subscription / API key / local / custom),
-  available/disabled/unresolved status with text, enabled/total model counts,
-  the default-model badge and inline enable switch plus **Manage**; services
-  holding the default sort first, then the current region's catalog priority and
-  localized name. An empty overview renders the three-path add entry directly,
-  and the old tree editor stays one step away behind **Advanced editor** with
-  its save/discard semantics unchanged.
+  available / disabled / unresolved status with text (zero enabled models is
+  disabled), enabled/total model counts, the default-model badge and **Manage**;
+  the per-card enable-all switch is omitted because Manage edits individual
+  models. Services holding the default sort first, then the current region's
+  catalog priority and localized name. An empty overview renders the three-path
+  add entry directly, and the old tree editor stays one step away behind
+  **Advanced editor** with its save/discard semantics unchanged.
+- `GET /api/models` answers from a snapshot cached until `settings.json`,
+  `models.json`, `auth.json` or `models-store.json` changes (writes also
+  invalidate it); scoped and all-model views share one parse, and plain JSON
+  files take a fast parse path before the JSONC comment stripper.
 - **One add flow.** **Add model service** replaces the modal provider picker:
   Recommended / Local / Custom segments, explicit Login and API key buttons on
   cards (never a whole-card click): unconnected actions share one soft-accent
   style whether a card offers one or two, while connected cards use the quieter
   light action. The Recommended segment renders three titled
   sections — Recommended, Common and All — with the recommended section capped at
-  seven cards. Connected providers stay in their normal tier with a
+  eight cards. Connected providers stay in their normal tier with a
   **Connected · Manage** action instead of a separate Connected section. The segment tabs and a search field share one toolbar above the
   scrolling body, so neither scrolls away; search covers every provider,
   including unknown ones grouped as extended, and nothing is filtered out by

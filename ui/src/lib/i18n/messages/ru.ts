@@ -2052,6 +2052,7 @@ export const ruLocale = {
     "models.providerTagline.zai": "Модели Z.AI GLM",
     "models.providerTagline.xiaomi": "Модели Xiaomi MiMo через международный эндпоинт",
     "models.providerTagline.opencode": "Отобранные модели через OpenCode Zen",
+    "models.providerTagline.opencode-go": "Подписка OpenCode Go с моделями разных провайдеров",
     "models.providerTagline.vercel-ai-gateway": "Множество провайдеров через Vercel AI Gateway",
     "models.providerTagline.together": "Открытые модели, размещённые Together",
     "models.providerTagline.fireworks": "Открытые модели, размещённые Fireworks",

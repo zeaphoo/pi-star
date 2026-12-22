@@ -2052,6 +2052,7 @@ export const koLocale = {
     "models.providerTagline.zai": "Z.AI GLM 모델",
     "models.providerTagline.xiaomi": "국제 엔드포인트로 사용하는 Xiaomi MiMo 모델",
     "models.providerTagline.opencode": "OpenCode Zen을 통해 제공되는 엄선된 모델",
+    "models.providerTagline.opencode-go": "OpenCode Go 구독으로 여러 제공업체 모델 사용",
     "models.providerTagline.vercel-ai-gateway": "Vercel AI Gateway를 통한 여러 제공업체",
     "models.providerTagline.together": "Together에서 호스팅하는 오픈 모델",
     "models.providerTagline.fireworks": "Fireworks에서 호스팅하는 오픈 모델",

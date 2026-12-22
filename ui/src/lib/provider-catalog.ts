@@ -175,7 +175,7 @@ const SEEDS: Record<string, ProviderCatalogSeed> = {
     recommendedModels: ["mistral-large-latest", "codestral-latest"],
   },
   "github-copilot": {
-    intl: ["recommended", 8],
+    intl: ["recommended", 9],
     regions: ["intl"],
     tagline: "models.providerTagline.github-copilot",
     keyUrl: "https://github.com/settings/copilot",
@@ -183,7 +183,7 @@ const SEEDS: Record<string, ProviderCatalogSeed> = {
     recommendedModels: ["gpt-4.1", "claude-sonnet-4"],
   },
   cerebras: {
-    intl: ["recommended", 9],
+    intl: ["recommended", 10],
     regions: ["intl"],
     tagline: "models.providerTagline.cerebras",
     keyUrl: "https://cloud.cerebras.ai/",
@@ -191,7 +191,7 @@ const SEEDS: Record<string, ProviderCatalogSeed> = {
     recommendedModels: ["llama-3.3-70b", "qwen-3-32b"],
   },
   "openai-codex": {
-    intl: ["recommended", 10],
+    intl: ["recommended", 11],
     regions: ["intl"],
     tagline: "models.providerTagline.openai-codex",
     docsUrl: "https://platform.openai.com/docs/codex",
@@ -252,6 +252,15 @@ const SEEDS: Record<string, ProviderCatalogSeed> = {
     keyUrl: "https://opencode.ai/",
     docsUrl: "https://opencode.ai/docs/",
     recommendedModels: ["gpt-5", "claude-sonnet-4-5"],
+  },
+  "opencode-go": {
+    cn: ["recommended", 8],
+    intl: ["recommended", 8],
+    regions: ["cn", "intl"],
+    tagline: "models.providerTagline.opencode-go",
+    keyUrl: "https://opencode.ai/",
+    docsUrl: "https://opencode.ai/docs/",
+    recommendedModels: ["deepseek-v4.1-flash", "kimi-k3"],
   },
   "vercel-ai-gateway": {
     cn: ["common", 11],
@@ -473,7 +482,7 @@ export interface ProviderCatalogViewOptions {
   includeConnectedInTiers?: boolean;
   /** Search text. Empty means the grouped recommended/more view. */
   query?: string;
-  /** Desktop recommended card cap; defaults to 7. */
+  /** Desktop recommended card cap; defaults to 8. */
   recommendedLimit?: number;
   /** Optional translator for matching localized taglines and UI labels. */
   translate?: (key: MessageKey) => string;
@@ -767,7 +776,7 @@ export function buildProviderCatalogView(
   const cards = normalizeProviders(source, connectedSet)
     .map((provider) => makeCard(provider, region))
     .sort((left, right) => compareCards(left, right, collator));
-  const limit = Math.max(0, Math.floor(options.recommendedLimit ?? 7));
+  const limit = Math.max(0, Math.floor(options.recommendedLimit ?? 8));
   const available = cards.filter((card) => !card.connected);
   const connected = cards.filter((card) => card.connected);
   const tiered = options.includeConnectedInTiers ? cards : available;

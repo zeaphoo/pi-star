@@ -31,6 +31,7 @@ test("new models UI uses design tokens, readable type and no inline or literal c
   assert.match(modelsCss, /\.models-status\.is-unresolved \{ color: var\(--danger\); \}/);
   assert.match(sources.overview, /const STATUS_LABEL_KEYS: Record<OverviewServiceStatus, MessageKey> = \{/);
   assert.match(sources.overview, /const ACCESS_TYPE_LABEL_KEYS: Record<OverviewAccessType, MessageKey> = \{/);
+  assert.doesNotMatch(sources.overview, /enabledModelsProviderToggle|ConfigSwitch/);
   // The provider icon tile is a token surface, not a literal white square.
   assert.match(modelsCss, /\.models-provider-icon-box \{[^}]*background: var\(--bg\);/);
 

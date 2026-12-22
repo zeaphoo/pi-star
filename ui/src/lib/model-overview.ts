@@ -149,7 +149,7 @@ function overviewServiceStatus(
   counts: { enabledCount: number; totalCount: number },
 ): OverviewServiceStatus {
   if (unresolved) return "unresolved";
-  if (enabledView && counts.totalCount > 0 && counts.enabledCount === 0) return "disabled";
+  if (enabledView && counts.enabledCount === 0) return "disabled";
   return "available";
 }
 

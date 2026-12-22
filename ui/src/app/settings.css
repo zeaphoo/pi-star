@@ -3616,16 +3616,9 @@ select.mcp-add-input {
 .models-overview-card-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
   margin-top: auto;
-}
-
-.models-overview-switch-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
 }
 
 .models-add-root {

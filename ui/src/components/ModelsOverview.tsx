@@ -6,10 +6,9 @@ import type { MessageKey } from "@/lib/i18n/types";
 import type { ModelOverviewView, OverviewAccessType, OverviewService, OverviewServiceStatus } from "@/lib/model-overview";
 import type { ProviderRegionPreference } from "@/lib/provider-catalog";
 import type { EnabledModelsController } from "./EnabledModelsSection";
-import { enabledModelsProviderToggle } from "./enabled-models-helpers";
 import { ModelRegionSelect } from "./ModelRegionSelect";
 import { ProviderIcon } from "./ProviderIcon";
-import { ConfigButton, ConfigSwitch } from "./SettingsUi";
+import { ConfigButton } from "./SettingsUi";
 
 const ACCESS_TYPE_LABEL_KEYS: Record<OverviewAccessType, MessageKey> = {
   subscription: "models.overview.typeSubscription",
@@ -26,20 +25,12 @@ const STATUS_LABEL_KEYS: Record<OverviewServiceStatus, MessageKey> = {
 
 function OverviewCard({
   service,
-  controller,
   onManage,
 }: {
   service: OverviewService;
-  controller: EnabledModelsController;
   onManage: (providerId: string) => void;
 }) {
   const { t } = useI18n();
-  const providerView = controller.view?.providers.find((provider) => provider.id === service.id);
-  const toggle = providerView
-    ? enabledModelsProviderToggle(controller.view, providerView)
-    : { checked: false, blocked: true, reason: null };
-  const pending = controller.pending === `provider:${service.id}`;
-  const switchDisabled = !providerView || toggle.blocked || controller.pending !== null;
 
   return (
     <article className="models-overview-card" data-provider-id={service.id}>
@@ -66,15 +57,6 @@ function OverviewCard({
         </div>
       )}
       <div className="models-overview-card-actions">
-        <div className="models-overview-switch-row">
-          <ConfigSwitch
-            checked={toggle.checked}
-            loading={pending}
-            disabled={switchDisabled}
-            label={t("models.enabledProviderToggle", { provider: service.name })}
-            onChange={(checked) => controller.setProvider(service.id, checked)}
-          />
-        </div>
         <ConfigButton size="small" onClick={() => onManage(service.id)}>
           {t("models.overview.manage")}
         </ConfigButton>
@@ -148,7 +130,6 @@ export function ModelsOverview({
             <OverviewCard
               key={service.id}
               service={service}
-              controller={enabledModels}
               onManage={onManageProvider}
             />
           ))}

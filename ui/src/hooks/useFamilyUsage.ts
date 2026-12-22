@@ -5,8 +5,6 @@ import {
   type SessionUsageSummary,
 } from "@/lib/session-stats";
 
-export const FAMILY_STATS_POLL_MS = 3000;
-
 interface FamilyStatsState {
   key: string;
   byId: Record<string, SessionUsageSummary>;
@@ -14,17 +12,24 @@ interface FamilyStatsState {
 
 /**
  * One shared source of truth for a session family's usage: the root plus every
- * sub-agent descendant. Polled while any member runs, on a visible page, one
- * request at a time; a failed read keeps the last good numbers instead of
- * zeroing them.
+ * sub-agent descendant. Read on demand (selection, family changes, agent
+ * start/finish and root transcript updates), never continuously polled; a
+ * failed read keeps the last good numbers instead of zeroing them.
+ *
+ * Without sub-agents the live session summary already carries the whole
+ * family, so the root is overlaid from `fallbackRoot` and no repeat reads are
+ * needed while a run streams. With sub-agents, `refreshKey` asks for one read
+ * when the root's transcript advances (for example a child result lands).
  */
 export function useFamilyUsage(
   rootId: string | null,
   subagentIds: readonly string[],
   runningSessionIds: ReadonlySet<string>,
   fallbackRoot?: SessionUsageSummary | null,
+  refreshKey?: string,
 ): { bySession: Record<string, SessionUsageSummary>; family: FamilyUsage | null } {
   const subagentsKey = subagentIds.join(",");
+  const hasSubagents = subagentIds.length > 0;
   const ids = useMemo(
     () => (rootId ? [rootId, ...subagentIds] : []),
     // subagentsKey captures subagentIds' content; avoid a new-array effect on every render.
@@ -32,7 +37,10 @@ export function useFamilyUsage(
     [rootId, subagentsKey],
   );
   const idsKey = ids.join(",");
-  const runningKey = ids.filter((id) => runningSessionIds.has(id)).join(",");
+  const runningKey = hasSubagents
+    ? ids.filter((id) => runningSessionIds.has(id)).join(",")
+    : "";
+  const refreshSignal = hasSubagents ? refreshKey ?? "" : "";
   const [state, setState] = useState<FamilyStatsState>({ key: "", byId: {} });
 
   useEffect(() => {
@@ -68,23 +76,36 @@ export function useFamilyUsage(
       }
     };
     void load();
-    if (!runningKey) return () => controller.abort();
-    const timer = setInterval(() => {
+    // No interval: reads follow actual family activity. Returning to the tab
+    // catches up once after background time.
+    const onVisible = () => {
       if (document.visibilityState === "visible") void load();
-    }, FAMILY_STATS_POLL_MS);
-    return () => {
-      clearInterval(timer);
-      controller.abort();
     };
-  }, [idsKey, runningKey]);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    return () => {
+      controller.abort();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
+    };
+  }, [idsKey, runningKey, refreshSignal]);
 
   const bySession = useMemo(() => {
-    const base = state.key === idsKey ? state.byId : {};
-    if (rootId && !base[rootId] && fallbackRoot) {
-      return { ...base, [rootId]: fallbackRoot };
+    const base = state.key === idsKey ? { ...state.byId } : {};
+    if (rootId && fallbackRoot) {
+      if (!hasSubagents) {
+        // The live root summary is the whole family; keep catalog fields such
+        // as model/thinkingLevel from the read but replace the stale counters.
+        const live: SessionUsageSummary = { ...base[rootId], ...fallbackRoot };
+        delete live.activeSpans;
+        delete live.activeMs;
+        base[rootId] = live;
+      } else if (!base[rootId]) {
+        base[rootId] = fallbackRoot;
+      }
     }
     return base;
-  }, [fallbackRoot, idsKey, rootId, state]);
+  }, [fallbackRoot, hasSubagents, idsKey, rootId, state]);
 
   const family = useMemo(
     () => (rootId ? buildFamilyUsage(rootId, subagentIds, bySession) : null),

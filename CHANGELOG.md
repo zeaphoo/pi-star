@@ -38,7 +38,7 @@
 - **Model lists refresh in the background** — each provider remembers when its list
   was last fetched and uses an expiry suited to its kind (local, custom, gateway or
   official). Launching the app, refocusing the window, coming back online, opening the
-  Models panel or the model picker, and saving a credential or provider edit refresh
+  model picker, and saving a credential or provider edit refresh
   stale lists without blocking the UI; an explicit Refresh still fetches immediately.
   Names, limits, modalities, reasoning efforts and prices published by the provider's
   own endpoint are kept, and the list stays readable from the last good snapshot while
@@ -75,6 +75,11 @@
 
 ### Changed
 
+- **Overview cards drop the redundant enable-all switch** — connected-service cards no longer show the per-card enable-all switch, while the available / disabled / unresolved status labels remain (zero enabled models reads as disabled); counts, default-model badge and Manage stay.
+- **`/api/models` stays fast after the first read** — the server caches the model snapshot until settings.json, models.json, auth.json or models-store.json changes instead of refetching every 5 seconds, parses scoped and all-model views together, and skips JSONC comment stripping for plain JSON files.
+- **Family usage reads follow activity instead of a timer** — `/api/sessions/stats` is no longer polled every 3 seconds while a session runs: single-session families use the live session summary, and sub-agent families refresh on transcript progress, child start/finish, and when the tab returns.
+- **Opening Models uses the cached list** — the Models panel no longer starts a model-list refresh when it opens, so cached models.json data and the last model snapshot render immediately without waiting on provider requests; a background refresh triggered elsewhere still updates the panel in place when it finishes.
+- **OpenCode Go joins the recommended services** — the provider catalog now carries OpenCode Go in both regions' Recommended section and the recommended list shows up to eight cards, so no existing recommendation is pushed out.
 - **Provider usage refreshes on open** — opening a connected provider that reports usage automatically queries its current limits while keeping the cached snapshot visible; Kimi's logo now renders on its black brand tile so the white mark stays visible in light themes.
 - **Shortcuts settings use the full dialog width** — the shortcuts list no longer caps at 820px and leaves an empty right column inside Settings.
 - **Selected sessions match the settings sidebars** — the active chat row keeps the quiet rounded card style with a clearer soft-accent tint and border instead of the accent bar wash, preserving its corner radius.
@@ -288,7 +293,7 @@
   引导页本身不请求服务商认证列表，关闭设置后会刷新并恢复输入框或项目提示。
 
 
-- **模型列表会在后台按需更新**：每个提供商记录上次成功获取的时间，并按本地、自定义、网关或官方类型采用不同有效期；应用启动、窗口重新聚焦、网络恢复、打开模型设置页或模型选择器，以及保存凭据或修改配置后，都会在后台刷新已过期的列表，有新模型时自动重新加载界面。刷新会保留提供商自己发布的名称、上下文/输出上限、模态、推理等级和价格；刷新期间继续展示上一份可用列表，获取失败会退避而不是用 models.dev 目录覆盖它（该目录仅作为没有模型列表接口的提供商的兜底）。
+- **模型列表会在后台按需更新**：每个提供商记录上次成功获取的时间，并按本地、自定义、网关或官方类型采用不同有效期；应用启动、窗口重新聚焦、网络恢复、打开模型选择器，以及保存凭据或修改配置后，都会在后台刷新已过期的列表，有新模型时自动重新加载界面。刷新会保留提供商自己发布的名称、上下文/输出上限、模态、推理等级和价格；刷新期间继续展示上一份可用列表，获取失败会退避而不是用 models.dev 目录覆盖它（该目录仅作为没有模型列表接口的提供商的兜底）。
 - **只读数据文件预览**：CSV、TSV、JSON、JSONL/NDJSON、JSONC 与 JSON5 文件现在可以在 Preview 工作区的数据标签以及文件浏览器中查看，支持分页表格、排序、搜索、列筛选、列隐藏和当前页复制/CSV/JSON 导出；JSON 文档还提供按需加载的结构树和对象数组表格视图。大文件始终留在服务端，只返回有界分页/节点，缺失字段、null、空字符串、截断值与畸形 JSONL 行都有清晰区分。
 - **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“未推送”
   标记，包括从未推送过的新分支。
@@ -319,6 +324,11 @@
 
 **变更**
 
+- **概览卡片去掉多余的启用全部开关**：已连接服务卡片不再显示每张卡的「启用全部」开关，但保留「可用 / 已停用 / Key 无法解析」状态标签（启用 0 个模型即显示已停用），同时保留数量、默认模型和「管理」。
+- **`/api/models` 首次读取后保持快速响应**：服务端快照改为在 `settings.json`、`models.json`、`auth.json` 或 `models-store.json` 变化前一直缓存，不再每 5 秒重读；作用域与全部模型共用一次解析，普通 JSON 文件跳过 JSONC 去注释流程。
+- **家族用量改为事件驱动**：运行会话期间不再每 3 秒轮询 `/api/sessions/stats`；无子 Agent 的会话直接使用实时会话摘要，有子 Agent 的家族在会话内容推进、子 Agent 启动/结束或标签页返回时刷新。
+- **打开模型设置不再触发刷新**：模型面板打开时直接显示缓存的 models.json 和上次模型快照，不再发起模型列表刷新，也不再等待服务商请求；其他时机触发的后台刷新完成后仍会原地更新面板。
+- **OpenCode Go 加入推荐服务**：服务商目录在两个地区的「推荐」区块中都会列出 OpenCode Go，推荐区块上限调整为 8 张卡片，不会挤掉原有推荐项。
 - **用量打开即刷新与 Kimi 图标修正**：打开支持用量统计的已连接服务商时会自动刷新当前用量，刷新期间继续显示缓存数据；Kimi 标志改为黑色品牌底，白色图形在浅色主题下也清晰可见。
 - **快捷键设置铺满对话框宽度**：快捷键列表不再限制在 820px 宽，右侧不再留出大片空白。
 - **选中会话样式与设置侧边栏一致**：当前会话行保持圆角卡片样式，但加强浅强调底色与边框辨识度，不再使用左侧强调色条，并保持原有圆角不变。

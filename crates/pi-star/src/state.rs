@@ -1,8 +1,8 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 
@@ -13,7 +13,7 @@ use pi_star_core::agent::backend::{self, BackendKind};
 use pi_star_core::checkpoints::CheckpointManager;
 use pi_star_core::file_access::AllowedRoots;
 use pi_star_core::model_catalog::CatalogEntry;
-use pi_star_core::models::{ModelsData, load_models};
+use pi_star_core::models::{ModelsData, load_models_pair};
 use pi_star_core::project_settings::ProjectSettingsStore;
 use pi_star_core::session_index::SessionIndex;
 use pi_star_core::terminal::TerminalManager;
@@ -58,6 +58,29 @@ pub(crate) struct PendingOAuth {
     pub sender: Option<tokio::sync::oneshot::Sender<String>>,
 }
 
+type FileStamp = Option<(u64, u128)>;
+type ModelsFingerprint = [FileStamp; 4];
+
+fn file_stamp(path: &Path) -> FileStamp {
+    let metadata = std::fs::metadata(path).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    Some((metadata.len(), modified))
+}
+
+fn models_fingerprint(config: &Config) -> ModelsFingerprint {
+    [
+        file_stamp(&config.settings_path()),
+        file_stamp(&config.models_path()),
+        file_stamp(&config.agent_dir.join("auth.json")),
+        file_stamp(&config.agent_dir.join("models-store.json")),
+    ]
+}
+
 pub struct AppState {
     pub config: Config,
     /// 前端静态资源来源（release 内置 / debug 磁盘 / `--ui-dir` 覆盖）。
@@ -77,7 +100,7 @@ pub struct AppState {
     pub artifacts_cache: Mutex<HashMap<String, (String, serde_json::Value)>>,
     /// Immutable checkpoint status/diff responses, keyed by store revisions.
     pub checkpoint_cache: Mutex<HashMap<String, serde_json::Value>>,
-    pub models_cache: Mutex<Option<(Instant, ModelsData, ModelsData)>>,
+    pub models_cache: Mutex<Option<(ModelsFingerprint, ModelsData, ModelsData)>>,
     /// One async lock per provider, so concurrent refresh requests for the
     /// same provider share one fetch instead of racing on models-store.json.
     pub model_refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -383,10 +406,14 @@ impl AppState {
     }
 
     fn models_for(&self, scope_all: bool) -> anyhow::Result<ModelsData> {
+        // Cache until a model-bearing file changes: settings.json, models.json,
+        // auth.json or models-store.json. Writes also invalidate explicitly, so
+        // repeated /api/models calls stay fast without waiting for a short TTL.
+        let fingerprint = models_fingerprint(&self.config);
         {
             let cache = self.models_cache.lock();
-            if let Some((at, scoped, all)) = cache.as_ref() {
-                if at.elapsed() < Duration::from_secs(5) {
+            if let Some((cached, scoped, all)) = cache.as_ref() {
+                if *cached == fingerprint {
                     return Ok(if scope_all {
                         all.clone()
                     } else {
@@ -395,9 +422,8 @@ impl AppState {
                 }
             }
         }
-        let scoped = load_models(&self.config, false)?;
-        let all = load_models(&self.config, true)?;
-        *self.models_cache.lock() = Some((Instant::now(), scoped.clone(), all.clone()));
+        let (scoped, all) = load_models_pair(&self.config)?;
+        *self.models_cache.lock() = Some((fingerprint, scoped.clone(), all.clone()));
         Ok(if scope_all { all } else { scoped })
     }
 

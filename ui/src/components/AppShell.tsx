@@ -854,11 +854,25 @@ export function AppShell() {
     () => activeSessionFamily?.subagents.map((session) => session.id) ?? [],
     [activeSessionFamily],
   );
+  // Family stats re-read only when the root transcript gains a message/tool
+  // result (or a child starts/stops), never on a timer or active-time tick.
+  const familyStatsRefreshKey = sessionStats
+    ? [
+      sessionStats.totalMessages,
+      sessionStats.userMessages,
+      sessionStats.assistantMessages,
+      sessionStats.toolResults,
+      sessionStats.toolCalls,
+      sessionStats.tokens.total,
+      sessionStats.cost ?? 0,
+    ].join("|")
+    : "";
   const { bySession: familyBySession, family: familyUsage } = useFamilyUsage(
     familyRootId,
     familySubagentIds,
     runningSessionIds,
     fallbackRootSummary,
+    familyStatsRefreshKey,
   );
 
   // The bar's menus, in one stack (components/BarMenu.tsx): pressing a bar button

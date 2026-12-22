@@ -134,5 +134,7 @@ from the recorded `durationMs` on assistant and tool-result entries, with a
 bounded timestamp fallback for older logs), so a parent waiting on a child or
 two concurrent children count once in wall-clock time. Context usage, model,
 branch, session file and transcript message counts remain properties of the
-current session only. Per-session summaries are cached by file fingerprint so
-polling a family with many large sub-agent logs only re-parses changed files.
+current session only. Per-session summaries are cached by file fingerprint; the frontend
+never polls them on a timer — single-session families use the live session
+summary, and sub-agent families re-read on transcript progress, child
+start/finish and when the tab returns.

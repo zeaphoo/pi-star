@@ -2052,6 +2052,7 @@ export const zhTWLocale = {
     "models.providerTagline.zai": "智譜 GLM 模型",
     "models.providerTagline.xiaomi": "透過國際端點使用小米 MiMo 模型",
     "models.providerTagline.opencode": "透過 OpenCode Zen 使用精選模型",
+    "models.providerTagline.opencode-go": "透過 OpenCode Go 訂閱使用多家模型",
     "models.providerTagline.vercel-ai-gateway": "透過 Vercel AI Gateway 存取多家服務商",
     "models.providerTagline.together": "Together 託管的開源模型",
     "models.providerTagline.fireworks": "Fireworks 託管的開源模型",

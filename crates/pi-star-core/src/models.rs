@@ -93,6 +93,30 @@ fn supported_thinking_levels(def: &ModelDef) -> Vec<String> {
 
 pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
     let settings = read_json(&config.settings_path()).unwrap_or(Value::Null);
+    let custom_names = custom_provider_names(config);
+    let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
+    let defs = model_defs(config)?;
+    Ok(load_models_with(scope_all, &settings, &auth, &custom_names, &defs))
+}
+
+/// Both the scoped and all-models views from one parse of the model files.
+pub fn load_models_pair(config: &Config) -> Result<(ModelsData, ModelsData)> {
+    let settings = read_json(&config.settings_path()).unwrap_or(Value::Null);
+    let custom_names = custom_provider_names(config);
+    let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
+    let defs = model_defs(config)?;
+    let scoped = load_models_with(false, &settings, &auth, &custom_names, &defs);
+    let all = load_models_with(true, &settings, &auth, &custom_names, &defs);
+    Ok((scoped, all))
+}
+
+fn load_models_with(
+    scope_all: bool,
+    settings: &Value,
+    auth: &Value,
+    custom_names: &BTreeMap<String, String>,
+    defs: &HashMap<String, ModelDef>,
+) -> ModelsData {
     let enabled = settings
         .get("enabledModels")
         .and_then(Value::as_array)
@@ -105,9 +129,6 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
         })
         .filter(|patterns| !patterns.is_empty())
         .filter(|_| !scope_all);
-    let custom_names = custom_provider_names(config);
-    let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
-    let defs = model_defs(config)?;
     let refs = defs
         .values()
         .map(|def| format!("{}/{}", def.provider, def.id))
@@ -127,7 +148,7 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
     for def in defs.values() {
         // pi only lists models of providers it can authenticate; pi-star must
         // match, or the selector offers catalog models whose requests fail.
-        if !provider_available(def, &auth) {
+        if !provider_available(def, auth) {
             continue;
         }
         let reference = format!("{}/{}", def.provider, def.id);
@@ -187,7 +208,7 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
         .clone()
         .unwrap_or_else(|| "medium".to_string());
     let thinking_level_pins = thinking_pins(enabled.as_deref(), &visible_refs);
-    Ok(ModelsData {
+    ModelsData {
         models,
         model_list: list,
         default_model,
@@ -197,7 +218,7 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
         thinking_level_maps,
         thinking_level_pins,
         is_scoped: enabled.is_some() && !scope_all,
-    })
+    }
 }
 
 /// A `:level` suffix on an `enabledModels` pattern pins that reasoning level.
@@ -1742,6 +1763,11 @@ pub fn read_json(path: &Path) -> Option<Value> {
 /// rejects both.
 pub fn parse_json_text(text: &str) -> Option<Value> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // Most files are plain JSON (models-store.json in particular can be many
+    // megabytes): skip the char-by-char comment strip on that common path.
+    if let Ok(value) = serde_json::from_str(text) {
+        return Some(value);
+    }
     // models/settings are JSONC in practice.
     serde_json::from_str(&strip_json_comments(text)).ok()
 }

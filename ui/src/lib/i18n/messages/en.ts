@@ -2052,6 +2052,7 @@ export const enLocale = {
     "models.providerTagline.zai": "Z.AI GLM models",
     "models.providerTagline.xiaomi": "Xiaomi MiMo models through the international endpoint",
     "models.providerTagline.opencode": "Curated models through OpenCode Zen",
+    "models.providerTagline.opencode-go": "Multi-model coding subscription through OpenCode Go",
     "models.providerTagline.vercel-ai-gateway": "Many providers through Vercel AI Gateway",
     "models.providerTagline.together": "Open models hosted by Together",
     "models.providerTagline.fireworks": "Open models hosted by Fireworks",

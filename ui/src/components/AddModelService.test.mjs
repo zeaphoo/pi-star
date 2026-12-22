@@ -30,6 +30,7 @@ const CN_RECOMMENDED = [
   "qwen-token-plan-cn",
   "minimax-cn",
   "xiaomi-token-plan-cn",
+  "opencode-go",
 ];
 
 const oauthProviders = [

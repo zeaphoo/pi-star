@@ -68,6 +68,11 @@ test("Escape and back step through the add flow and details before closing Setti
   assert.match(source, /ref=\{advancedAddButtonRef\}/);
 });
 
+test("opening the Models panel renders cached data without starting a refresh", () => {
+  assert.doesNotMatch(source, /requestStaleModelRefresh/);
+  assert.match(source, /onModelsRefreshed\(\(\) => \{[\s\S]*?refreshAuthProviders\(\);[\s\S]*?refreshDefaultModel\(\);[\s\S]*?refreshStoredConfig\(\);/);
+});
+
 test("ModelsConfig still renders its panel shell and title when embedded (safe SSR)", () => {
   const html = renderToStaticMarkup(
     h(I18nProvider, null, h(ModelsConfig, { embedded: true, cwd: null, onClose() {} })),
