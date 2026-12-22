@@ -15,7 +15,7 @@ test("the composer's column centres in the transcript's box, its scrollbar gutte
   const transcript = chatWindow.match(/ref=\{scrollContainerRef\}[\s\S]*?className="([^"]+)"/)[1].split(/\s+/);
   assert.ok(transcript.includes("[scrollbar-gutter:stable]"));
   assert.ok(!transcript.some((name) => /^(p|px|pl|pr|border|border-[lrx])(-|$)/.test(name)), "border box less content box must be the gutter alone");
-  assert.match(chatWindow, /ref=\{scrollContainerRef\}[\s\S]*?<div style=\{\{ minWidth: 0, padding: `0 \$\{CHAT_COLUMN_PADDING\}px` \}\}>/);
+  assert.match(chatWindow, /ref=\{scrollContainerRef\}[\s\S]*?<div style=\{\{ minWidth: 0, padding: `0 \$\{CHAT_COLUMN_PADDING\}px`, display: "flex", flexDirection: "column", justifyContent: "flex-end", minHeight: "100%" \}\}>/);
 
   // ChatWindow measures that gutter onto its root, an ancestor of the composer.
   assert.match(chatWindow, /<div\s+ref=\{chatRootRef\}\s+className="chat-content /);
@@ -38,4 +38,11 @@ test("the composer's column centres in the transcript's box, its scrollbar gutte
 
   // The scroll-to-bottom button centres over the same column.
   assert.match(chatWindow, /right: "var\(--chat-scrollbar, 0px\)",\s*display: "flex",\s*justifyContent: "center",/);
+});
+
+test("short transcripts pack against the composer instead of leaving a bottom gap", () => {
+  // The inner column fills at least the scroll viewport and justifies its rows
+  // to the end, so a conversation shorter than the viewport sits just above the
+  // composer rather than at the top with blank space below.
+  assert.match(chatWindow, /display: "flex", flexDirection: "column", justifyContent: "flex-end", minHeight: "100%"/);
 });

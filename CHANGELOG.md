@@ -116,6 +116,24 @@
 
 ### Fixed
 
+- **Fold anchoring is consistent after a turn settles** — only a live turn the
+  reader is actively following keeps the tail anchored while streaming; a
+  completed last turn now expands/peeks with the same header or clicked-control
+  anchor as every turn above it.
+- **Short conversations stay near the composer** — a transcript with only a few
+  rows (a new chat, a short session, or a turn whose process group was collapsed
+  or peeked) used to sit at the top with a large blank gap above the input;
+  short transcripts now pack against the composer while longer ones still scroll
+  from the top.
+- **No more jumping phase row above the composer** — the standalone “running
+  tool / waiting for model” line disappeared whenever streaming text started and
+  reappeared between steps, shifting the composer and duplicating the live step
+  already shown in the process group header; it has been removed.
+- **Streaming reply stays inside the live process group** — thinking and answer
+  text arriving while a turn runs now render inside the live fold group instead
+  of below its border, so a collapsed or peeked run no longer shows new content
+  outside the box; the peek view also follows streamed growth until the reader
+  scrolls up.
 - **Recent-steps view follows new progress** — the bounded peek view now keeps
   its tail in view when a new step arrives while the reader is following it, and
   stops following after the reader scrolls up inside it.

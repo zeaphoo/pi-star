@@ -298,7 +298,7 @@ const PROCESS_FOLD_CHIP_STYLE = {
   whiteSpace: "nowrap",
 } as const;
 
-function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCount, stepCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, liveStep, scrollContainerRef, children, t }: { turnKey: string; legacyTurnKey?: string; messageCount: number; toolCallCount: number; stepCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; liveStep?: string; scrollContainerRef: RefObject<HTMLDivElement | null>; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
+function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCount, stepCount, durationMs, cacheMisses, defaultExpanded = false, reveal = false, live = false, liveStep, scrollContainerRef, children, t }: { turnKey: string; legacyTurnKey?: string; messageCount: number; toolCallCount: number; stepCount: number; durationMs?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; live?: boolean; liveStep?: string; scrollContainerRef: RefObject<HTMLDivElement | null>; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
   // The reader's choice survives the session switch that remounts the chat. A
   // live turn keeps its mount when its answer lands, so its default expansion
   // is not re-applied at the moment the answer appears.
@@ -349,10 +349,12 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
       setFold("expanded");
     }
   }, [reveal]);
-  // Toggling a disclosure must not move the reader's page: collapse keeps the
-  // visible final answer fixed when it is in view, else the header; expansion
-  // (and switching to/from peek) keeps the header fixed while the steps change
-  // height below it.
+  // Toggling a disclosure must not move the reader's page: the header stays
+  // fixed while the steps below it change height (and switching into peek keeps
+  // the control the reader clicked fixed). The one exception is a live turn the
+  // reader is actively following: its fold keeps the tail pinned, so streamed
+  // output does not stop being the thing in view. Once the turn settles it uses
+  // the same header/clicked anchor as every other completed turn.
   useLayoutEffect(() => {
     const anchor = pendingAnchorRef.current;
     pendingAnchorRef.current = null;
@@ -360,9 +362,6 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
     const container = scrollContainerRef.current;
     if (!container) return;
     if ("bottom" in anchor) {
-      // The reader was following the tail; a fold shrinks or grows the
-      // scrollHeight, so stay at the bottom rather than anchoring a header
-      // that the browser's clamping will move anyway.
       const nextScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
       if (Math.abs(nextScrollTop - container.scrollTop) > 0.5) {
         container.scrollTop = nextScrollTop;
@@ -394,13 +393,31 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
       body.scrollTop = body.scrollHeight;
     }
   });
+  // Streaming chunks grow the live reply inside the body without re-rendering
+  // this group, so a peek box left at its tail would stop following the text.
+  // Watch the body's subtree and keep it pinned while the reader has not
+  // scrolled away.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (displayFold !== "peek" || !showPeek || !body) return;
+    const pinToTail = () => {
+      if (!peekAtTailRef.current) return;
+      if (Math.abs(body.scrollHeight - body.scrollTop - body.clientHeight) > 0.5) {
+        body.scrollTop = body.scrollHeight;
+      }
+    };
+    const mutations = new MutationObserver(pinToTail);
+    mutations.observe(body, { childList: true, subtree: true, characterData: true });
+    return () => mutations.disconnect();
+  }, [displayFold, showPeek]);
   const applyFold = (next: ProcessFoldState, clicked?: HTMLElement | null) => {
     const root = rootRef.current;
     const container = scrollContainerRef.current;
     if (root && container) {
-      if (isScrollAtTail(container.scrollTop, container.clientHeight, container.scrollHeight)) {
-        // Scheme A: a fold while following the tail keeps the bottom pinned.
-        // Collapsing clamps naturally; expanding scrolls to the new bottom.
+      if (live && isScrollAtTail(container.scrollTop, container.clientHeight, container.scrollHeight)) {
+        // Only a live turn the reader is following anchors the tail; collapsing
+        // clamps naturally and expanding scrolls to the new bottom so streamed
+        // output stays in view. Settled turns keep the header/clicked anchor.
         pendingAnchorRef.current = { bottom: true };
       } else {
         let anchorElement: HTMLElement = root;
@@ -1300,6 +1317,28 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     );
   }
 
+  // The live turn's streaming reply belongs to the same fold group as its
+  // persisted steps. Otherwise a peeked or collapsed group leaves the newly
+  // streaming thinking/text outside its border. The group consumes this
+  // element when it renders the live tail; the fallback below keeps the reply
+  // visible when the turn has no process group yet.
+  const streamingReply = isStreaming && hasStreamingContent ? (
+    <StreamingReply
+      key="live-streaming-reply"
+      store={streamingStore}
+      toolResults={toolResultsMap}
+      modelNames={modelNames}
+      cwd={messageCwd}
+      onOpenFile={onOpenFile}
+      onOpenSession={onOpenSession}
+      onOpenSubagent={onOpenSubagent}
+      subagentStatuses={subagentStatuses}
+      subagentChildren={subagentChildren}
+      runningToolCallIds={runningToolCallIds}
+    />
+  ) : null;
+  let streamingInsideProcessGroup = false;
+
   return (
     <div
       ref={chatRootRef}
@@ -1379,7 +1418,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           className="scrollbar-subtle min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-gutter:stable]"
           style={{ visibility: pendingScrollRestore ? "hidden" : undefined }}
         >
-          <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
+          {/* A short transcript hugs the composer instead of sitting at the top
+              with a blank gap under it: the column is at least the viewport's
+              height and packs its rows to the bottom. Once the conversation is
+              taller than the viewport the column grows and scrolls from the top
+              as before. */}
+          <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px`, display: "flex", flexDirection: "column", justifyContent: "flex-end", minHeight: "100%" }}>
             {/* `transcript-rows` makes each row its own block formatting context,
                 which is the shape skipping gives it; see the hook. */}
             <div ref={skipOffscreenRows} className="transcript-rows" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
@@ -1583,6 +1627,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     rendered.push(...liveProcessViews);
                   } else if (liveProcessViews.length > 0) {
                     const liveStep = agentRunning ? (phaseLabel(agentPhase, t, false) ?? undefined) : undefined;
+                    if (streamingReply) streamingInsideProcessGroup = true;
                     rendered.push(
                       <div
                         key={`process-group-${groupKey}`}
@@ -1594,12 +1639,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                           messageCount={liveMessageCount}
                           toolCallCount={liveToolCount}
                           stepCount={liveStepCount}
+                          live
                           liveStep={liveStep}
                           defaultExpanded
                           scrollContainerRef={scrollContainerRef}
                           t={t}
                         >
                           {liveProcessViews}
+                          {streamingReply}
                         </ProcessDetailsGroup>
                       </div>,
                     );
@@ -1731,15 +1778,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 </>
               );
             })()}
-            {isStreaming && hasStreamingContent && (
-              <StreamingReply store={streamingStore} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} />
-            )}
-
-            {(agentRunning || isCompacting) && !hasStreamingContent && (agentPhase || isCompacting) && (
-              <div className="break-words py-2 text-[13px] text-text-muted">
-                <span className="animate-[pulse_1.5s_infinite]">{phaseLabel(agentPhase, t, isCompacting, (queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0))}</span>
-              </div>
-            )}
+            {!streamingInsideProcessGroup && streamingReply}
 
             {bashRunning && !pendingBash && (
               <div className="py-2 text-[13px] text-text-muted">

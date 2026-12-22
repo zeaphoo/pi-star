@@ -56,18 +56,24 @@ history pages above it, the notices under a turn, and the composer that sends.
   family) and reopening returns to the last open form, so collapsing from peek
   and reopening stays in peek. Its summary line carries the step currently
   running while the turn is live, first and in the accent colour with a spinner,
-  so a collapsed run still says what is happening. The whole group sits in a faint bordered
+  so a collapsed run still says what is happening. There is no separate phase
+  row above the composer: it duplicated that header and toggled with streaming
+  content, shifting the composer every time a step started or stopped. The whole group sits in a faint bordered
   container so its header, steps and footer read as one block. The peek control
   sits as a quiet pill (it strengthens on hover/focus) in the header and a
   centred pill footer under the steps and toggles `peek`
   (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; turns with
   three or fewer displayed blocks omit both pills (and a stored peek renders as
   expanded), since the whole run already fits. Peek is an
-  inner scroll that follows new steps while the reader is at its tail (scrolling
-  up pauses the pin), so clipped steps stay reachable and focusable rather than
-  hidden from the keyboard. The live turn's process steps render in the same fold group the
-  settled turn uses, expanded by default, and the group stays mounted when the
-  answer lands instead of collapsing the steps the reader just watched. Completed
+  inner scroll that follows new steps and streaming text while the reader is at
+  its tail (scrolling up pauses the pin), so clipped steps stay reachable and
+  focusable rather than hidden from the keyboard. The live turn's process steps
+  and its still-streaming reply render in the same fold group the settled turn
+  uses, expanded by default, so peeking or collapsing the run keeps newly
+  streamed thinking and text inside its border (a live turn with no process
+  steps yet still streams below its user message without a group). The group
+  stays mounted when the answer lands instead of collapsing the steps the reader
+  just watched. Completed
   turns loaded later still start collapsed, and only an explicit choice is
   remembered (`lib/process-fold.ts`). The canonical key is the session-scoped user
   entry id: a live turn starts on a temporary key and migrates its choice as soon
@@ -80,17 +86,24 @@ history pages above it, the notices under a turn, and the composer that sends.
   turns whose answer is in view); collapsing from expanded to peek anchors the
   pill the reader clicked, so a footer click at the bottom of a long turn keeps
   the shrunken box in place, while expanding keeps the header fixed
-  (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`). When the reader is
-  already following the tail, the fold keeps the bottom anchored instead (the
-  browser clamps a collapse and an expansion scrolls to the new bottom). A turn's changed-file
-  chips render only under its final answer, never inside the process blocks
-  split out of the same assistant entry.
+  (`resolveFoldAnchorScroll()` in `lib/chat-lazy-load.ts`). Only a live turn
+  the reader is actively following keeps the bottom anchored (`live` plus
+  `isScrollAtTail`); once it settles—or when the reader has scrolled away—it
+  uses the same header/clicked anchor as every completed turn. A turn's
+  changed-file chips render only under its final answer, never inside the
+  process blocks split out of the same assistant entry.
 - The chat renders the last `visibleCount` rows and pages older ones in with a
   sentinel above them (`lib/chat-lazy-load.ts`, `ChatWindow.tsx`). The cursor is
   held until another one renders, so a page is never requested twice; a failed or
   cursor-changed page can be asked for again.
 - Older pages keep the reader's position: growth and scroll restoration run in
   layout effects, before paint.
+- A transcript shorter than its scroll viewport packs against the composer
+  (the inner column is a flex column with `min-height: 100%` and
+  `justify-content: flex-end`), so a new session, a short conversation, or a
+  turn whose process group was folded/peeked no longer leaves a large blank gap
+  above the composer. Once rows exceed the viewport the column grows normally
+  and scrolls from the top.
 - The minimap numbers turns from the branch's first, not the loaded page's; a
   loaded turn keeps its number as older pages land.
 - The history rail navigates by click and drag and never floats a panel on
