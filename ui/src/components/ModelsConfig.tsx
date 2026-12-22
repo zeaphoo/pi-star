@@ -87,6 +87,7 @@ import {
   type AddFlowState,
 } from "@/lib/model-add-flow";
 import { runModelSetup } from "@/lib/model-setup";
+import { onModelsRefreshed, requestStaleModelRefresh } from "@/lib/model-refresh";
 import { AddModelService } from "./AddModelService";
 import { ModelsOverview } from "./ModelsOverview";
 import { ApiKeyDetail, OAuthDetail, type ApiKeyProvider, type OAuthProvider } from "./ModelAuthPanels";
@@ -1495,6 +1496,17 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
     })
     .catch(() => {}), []);
 
+  // Refresh stale provider lists in the background when the Models panel
+  // opens, and follow a refresh that changed the data from another trigger.
+  useEffect(() => {
+    void requestStaleModelRefresh();
+    return onModelsRefreshed(() => {
+      void refreshAuthProviders();
+      void refreshDefaultModel();
+      void refreshStoredConfig();
+    });
+  }, [refreshAuthProviders, refreshDefaultModel, refreshStoredConfig]);
+
   // pi lists a provider's models only once it can authenticate them, so a
   // login, an API key or a disconnect changes this view too — reloading the
   // auth list alone would leave the panel saying "sign in to this provider".
@@ -1876,7 +1888,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
   const embeddedAddRoot = screen === "overview"
     && isEmptyOverview
     && addFlow.step === "choose"
-    && !addFlow.showAll;
+    && !addFlow.showAll
+    && !addFlow.revealedMore;
   const wasAddVisibleRef = useRef(false);
 
   // An onboarding entry lands on the add view. Once the provider lists answer,
@@ -1897,6 +1910,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
       setAddFlow((current) => current.step === "choose"
         && current.segment === "recommended"
         && !current.showAll
+        && !current.revealedMore
         ? reduceAddFlow(current, { type: "segment", segment })
         : current);
     }
@@ -2439,7 +2453,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
           onSegment={(segment) => setAddFlow((current) => reduceAddFlow(current, { type: "segment", segment }))}
           onQueryChange={(query) => setAddFlow((current) => reduceAddFlow(current, { type: "query", query }))}
           onRegionPreferenceChange={changeRegionPreference}
-          onOpenMore={() => setAddFlow((current) => reduceAddFlow(current, { type: "open-more" }))}
+          onOpenAll={() => setAddFlow((current) => reduceAddFlow(current, { type: "open-all" }))}
           onSelectAuth={handleSelectAuth}
           onConnected={(providerId, providerName, authType) => void performSetup(providerId, providerName, authType)}
           onManageProvider={openServiceDetail}

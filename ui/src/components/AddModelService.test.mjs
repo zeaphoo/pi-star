@@ -46,6 +46,12 @@ const apiKeyProviders = [
   })),
   { id: "cerebras", displayName: "Cerebras", configured: false, modelCount: 1 },
   { id: "mystery-agent", displayName: "Mystery Agent", configured: false, modelCount: 1 },
+  ...Array.from({ length: 12 }, (_, index) => ({
+    id: `extended-${index + 1}`,
+    displayName: `Extended ${String(index + 1).padStart(2, "0")}`,
+    configured: false,
+    modelCount: 1,
+  })),
 ];
 
 const source = { oauthProviders, apiKeyProviders, providerNames: { "mystery-agent": "Mystery Agent" } };
@@ -64,7 +70,7 @@ function renderFlow(stateOverrides = {}, propOverrides = {}) {
       onSegment: noop,
       onQueryChange: noop,
       onRegionPreferenceChange: noop,
-      onOpenMore: noop,
+      onOpenAll: noop,
       onSelectAuth: noop,
       onConnected: noop,
       onManageProvider: noop,
@@ -83,7 +89,7 @@ function providerIds(html) {
   return [...html.matchAll(/data-provider-id="([^"]+)"/g)].map((match) => match[1]);
 }
 
-test("recommended segment shows capped recommended cards, region selector, segments and the dashed more card", () => {
+test("recommended segment shows labeled sections, a fixed toolbar and the dashed more card", () => {
   const html = renderFlow();
   assert.match(html, new RegExp(msg("models.setup.title")));
   assert.match(html, /<button[^>]*aria-pressed="true"[^>]*class="config-scope-switch-option"[^>]*>Recommended<\/button>/);
@@ -92,13 +98,50 @@ test("recommended segment shows capped recommended cards, region selector, segme
   assert.match(html, /<option value="auto">Automatic<\/option>/);
   assert.match(html, /<option value="cn"[^>]*>Mainland China<\/option>/);
   assert.match(html, /<option value="intl"[^>]*>International<\/option>/);
-  assert.deepEqual(providerIds(html), CN_RECOMMENDED);
+  const ids = providerIds(html);
+  assert.deepEqual(ids.slice(0, CN_RECOMMENDED.length), CN_RECOMMENDED);
+  assert.match(html, new RegExp(msg("models.setup.sectionRecommended")));
+  assert.match(html, new RegExp(msg("models.setup.sectionCommon")));
+  assert.match(html, new RegExp(msg("models.setup.sectionAll")));
   assert.match(html, /class="models-more-card"/);
-  assert.match(html, new RegExp(msg("models.setup.moreServices")));
-  // No connected providers -> no connected section, and no modal overlay.
+  assert.match(html, new RegExp(msg("models.setup.showAllServices")));
+  // Tabs and search live in one toolbar above the scrolling body.
+  const toolbar = html.indexOf('class="models-add-toolbar"');
+  const search = html.indexOf('class="models-add-search"');
+  const body = html.indexOf('class="models-add-body"');
+  assert.ok(toolbar >= 0 && toolbar < search && search < body);
+  // No separate connected section, and no modal overlay.
   assert.doesNotMatch(html, /position:fixed/);
   assert.match(html, /class="models-add-root"/);
   assert.match(html, /role="group" aria-label="Model service source"/);
+});
+
+test("search always finds hidden providers in every section", () => {
+  const html = renderFlow({ query: "mystery" });
+  assert.equal((html.match(/class="models-add-search"/g) ?? []).length, 1);
+  assert.match(html, /data-provider-id="mystery-agent"/);
+  assert.ok(
+    html.indexOf('class="models-add-toolbar"') < html.indexOf('data-provider-id="mystery-agent"'),
+    "search sits above the results",
+  );
+  assert.doesNotMatch(html, /models-more-card/);
+});
+
+test("the All section previews three cards plus a Show all card, which reveals the rest", () => {
+  const collapsed = renderFlow();
+  const collapsedIds = providerIds(collapsed);
+  const recommendedCount = CN_RECOMMENDED.length;
+  const commonCount = 2; // openai + anthropic are common in the CN region
+  assert.equal(collapsedIds.length, recommendedCount + commonCount + 3);
+  assert.match(collapsed, new RegExp(msg("models.setup.showAllServices")));
+  assert.doesNotMatch(collapsed, new RegExp(msg("models.setup.moreServices")));
+
+  const expanded = renderFlow({ showAll: true });
+  const expandedIds = providerIds(expanded);
+  assert.ok(expandedIds.length > collapsedIds.length);
+  assert.deepEqual(expandedIds.slice(0, collapsedIds.length), collapsedIds, "already visible cards keep their slots");
+  assert.doesNotMatch(expanded, /models-more-card/);
+  assert.doesNotMatch(expanded, new RegExp(msg("models.setup.showAllServices")));
 });
 
 test("provider cards expose the right auth buttons and never make the whole card clickable", () => {
@@ -113,17 +156,17 @@ test("provider cards expose the right auth buttons and never make the whole card
     onManage: noop,
   })));
   assert.match(both, /<article class="models-provider-card" data-provider-id="openai">/);
-  assert.match(both, /<button[^>]*class="config-button config-button-secondary[^"]*models-provider-card-action[^"]*"[^>]*>Login<\/button>/);
-  assert.match(both, /<button[^>]*class="config-button config-button-secondary[^"]*models-provider-card-action[^"]*"[^>]*>API key<\/button>/);
-  assert.equal(both.match(/models-provider-card-action(?=")/g)?.length, 2);
+  assert.match(both, /<button[^>]*class="config-button config-button-secondary[^"]*models-provider-card-action is-add[^"]*"[^>]*>Login<\/button>/);
+  assert.match(both, /<button[^>]*class="config-button config-button-secondary[^"]*models-provider-card-action is-add[^"]*"[^>]*>API key<\/button>/);
+  assert.equal(both.match(/models-provider-card-action is-add(?=")/g)?.length, 2);
 
   const single = renderToStaticMarkup(h(I18nProvider, null, h(ProviderCatalogCard, {
     card: deepseek,
     onChooseAuth: noop,
     onManage: noop,
   })));
-  assert.equal(single.match(/models-provider-card-action(?=")/g)?.length, 1);
-  assert.match(single, /config-button-primary[^"]*models-provider-card-action[^"]*"[^>]*>API key<\/button>/);
+  assert.equal(single.match(/models-provider-card-action is-add(?=")/g)?.length, 1);
+  assert.match(single, /config-button-secondary[^"]*models-provider-card-action is-add[^"]*"[^>]*>API key<\/button>/);
 
   const connected = renderToStaticMarkup(h(I18nProvider, null, h(ProviderCatalogCard, {
     card: { ...openai, connected: true, action: "manage", status: "connected" },
@@ -131,6 +174,8 @@ test("provider cards expose the right auth buttons and never make the whole card
     onManage: noop,
   })));
   assert.match(connected, new RegExp(msg("models.setup.connectedManage")));
+  assert.match(connected, /models-provider-card-action is-manage/);
+  assert.doesNotMatch(connected, /models-provider-card-action is-add/);
   assert.doesNotMatch(connected, />Login<\/button>/);
   assert.doesNotMatch(connected, />API key<\/button>/);
 
@@ -140,14 +185,18 @@ test("provider cards expose the right auth buttons and never make the whole card
   assert.match(addSource, /onClick=\{\(\) => onManage\(card\.id\)\}/);
 });
 
-test("connected providers leave available lists and appear once as Connected · Manage", () => {
-  const html = renderFlow({ segment: "recommended" }, { connectedIds: ["deepseek"] });
+test("connected providers stay inside their normal tier with the Manage action", () => {
+  const html = renderFlow({ segment: "recommended" }, { connectedIds: ["deepseek", "cerebras"] });
   const ids = providerIds(html);
   assert.equal(ids.filter((id) => id === "deepseek").length, 1);
+  assert.equal(ids.filter((id) => id === "cerebras").length, 1);
   assert.equal(ids.includes("moonshotai-cn"), true);
-  assert.match(html, new RegExp(msg("models.setup.groupConnected")));
+  assert.doesNotMatch(html, /id="models-connected-group"/);
+  assert.doesNotMatch(html, new RegExp(`<h3[^>]*>${msg("models.setup.groupConnected")}</h3>`));
   assert.match(html, new RegExp(msg("models.setup.connectedManage")));
-  assert.ok(html.indexOf(msg("models.setup.groupConnected")) < html.indexOf('data-provider-id="deepseek"'));
+  // Connected providers are still placed under the standard section headings.
+  assert.ok(html.indexOf(msg("models.setup.sectionRecommended")) < html.indexOf('data-provider-id="deepseek"'));
+  assert.ok(html.indexOf('data-provider-id="deepseek"') < html.indexOf(msg("models.setup.sectionCommon")));
 });
 
 test("region preference reorders cards without filtering any provider in the all-services view", () => {

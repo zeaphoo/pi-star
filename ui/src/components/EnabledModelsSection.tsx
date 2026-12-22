@@ -12,6 +12,7 @@ import {
 } from "./enabled-models-helpers";
 import { ConfigButton, ConfigSwitch } from "./SettingsUi";
 import { ModelContextWindow, type ModelContextSettings } from "./ModelContextWindow";
+import { onModelsRefreshed } from "@/lib/model-refresh";
 import type { MessageKey } from "@/lib/i18n/types";
 
 /**
@@ -102,6 +103,8 @@ export function useEnabledModels(cwd?: string | null): EnabledModelsController {
       });
     return () => controller.abort();
   }, [cwd, reloadKey]);
+
+  useEffect(() => onModelsRefreshed(() => setReloadKey((key) => key + 1)), []);
 
   const mutate = useCallback((key: string, body: MutationBody) => {
     // A save can land while a switch is still in flight; queue it rather than

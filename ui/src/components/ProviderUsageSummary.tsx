@@ -36,6 +36,7 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
   const [error, setError] = useState<string | null>(null);
   const [refreshDone, setRefreshDone] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoQueriedRef = useRef<string | null>(null);
   const { locale, t } = useI18n();
 
   useEffect(() => {
@@ -85,6 +86,15 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
       setQuerying(false);
     }
   }, [providerId, t]);
+
+  // Opening a provider with usage support refreshes once instead of waiting for
+  // the manual refresh button. Cached data stays visible while this runs; a
+  // provider that is not connected yet waits until it becomes enabled.
+  useEffect(() => {
+    if (!enabled || autoQueriedRef.current === providerId) return;
+    autoQueriedRef.current = providerId;
+    void query();
+  }, [enabled, providerId, query]);
 
   const report = snapshot?.status === "ready" ? snapshot.report : undefined;
   const percentBuckets = report?.buckets.filter((bucket) => usedPercent(bucket) !== undefined) ?? [];

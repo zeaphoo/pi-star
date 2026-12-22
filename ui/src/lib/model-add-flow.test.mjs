@@ -116,6 +116,22 @@ test("done and error states, retry and back-to-overview semantics", () => {
   assert.equal(localBack.state.segment, "recommended");
 });
 
+test("Show all reveals the third tier and back returns once to the preview", () => {
+  let state = createAddFlowState("auto");
+  state = reduceAddFlow(state, { type: "open-all" });
+  assert.equal(state.showAll, true);
+  assert.equal(state.revealedMore, false);
+  state = reduceAddFlow(state, { type: "scroll", scrollTop: 42 });
+
+  const back = backAddFlow(state);
+  assert.equal(back.exitTo, null);
+  assert.equal(back.state.showAll, false);
+  assert.equal(back.state.scrollTop, 42);
+
+  const exited = backAddFlow(back.state);
+  assert.equal(exited.exitTo, "return");
+});
+
 test("all-services back closes more first, then exits with memory intact", () => {
   let state = reduceAddFlow(createAddFlowState("auto"), { type: "query", query: "ollama" });
   state = reduceAddFlow(state, { type: "open-more" });

@@ -4491,6 +4491,95 @@ async fn model_catalog_refresh_and_app_update_use_the_remote_feed() {
 }
 
 #[tokio::test]
+async fn stale_model_refresh_fetches_a_provider_once_until_it_goes_stale_again() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let server_hits = hits.clone();
+    let server = axum::Router::new().route(
+        "/v1/models",
+        axum::routing::get(move || {
+            let hits = server_hits.clone();
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"data": [{"id": "fresh-one"}]}))
+            }
+        }),
+    );
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, server).await.unwrap();
+    });
+
+    let fixture = write_fixture();
+    std::fs::write(
+        fixture.agent_dir.join("models.json"),
+        json!({
+            "providers": {
+                "local-test": {
+                    "api": "openai-completions",
+                    "baseUrl": format!("http://{addr}/v1"),
+                    "apiKey": "test-key",
+                    "models": [{"id": "old-model"}]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let app = router(&fixture).await;
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/models/refresh")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"stale": true}).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["completed"], true);
+    assert_eq!(body["changed"], true);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let store = std::fs::read_to_string(fixture.agent_dir.join("models-store.json")).unwrap();
+    assert!(store.contains("fresh-one"));
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/models/refresh")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"stale": true}).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["changed"], false);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // An explicit provider refresh bypasses the freshness window.
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri("/api/models/refresh")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"provider": "local-test"}).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    handle.abort();
+}
+
+#[tokio::test]
 async fn auto_name_uses_the_configured_model_and_reports_usage() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

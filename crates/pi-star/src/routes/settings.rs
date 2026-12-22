@@ -333,6 +333,10 @@ pub async fn set_enabled_models(
 #[derive(Debug, Deserialize, Default)]
 pub struct RefreshBody {
     provider: Option<String>,
+    /// Only refresh providers whose cached list is stale; without a provider
+    /// this sweeps every stale available provider.
+    #[serde(default)]
+    stale: bool,
 }
 
 fn models_dev_url() -> String {
@@ -361,7 +365,7 @@ fn catalog_decode_error(
     )
 }
 
-async fn load_model_catalog(
+pub(crate) async fn load_model_catalog(
     state: &AppState,
 ) -> Result<Vec<pi_star_core::model_catalog::CatalogEntry>, String> {
     {
@@ -413,174 +417,13 @@ async fn load_model_catalog(
     Ok(entries)
 }
 
-/// Ask the provider itself, with the credential the user just gave it, which
-/// models its key can use. This is the path that makes a saved key show that
-/// key's models, without waiting for models.dev to know them.
-async fn fetch_provider_models(
-    state: &AppState,
-    provider: &str,
-) -> Result<
-    (
-        Vec<pi_star_core::models::FetchedModel>,
-        pi_star_core::models::ProviderEndpoint,
-    ),
-    String,
-> {
-    let config = state.config.clone();
-    let provider_owned = provider.to_string();
-    let endpoint =
-        match blocking(move || pi_star_core::models::provider_endpoint(&config, &provider_owned))
-            .await
-        {
-            Ok(Some(endpoint)) => endpoint,
-            Ok(None) => return Err("no credential or model endpoint for this provider".to_string()),
-            Err(response) => {
-                return Err(format!(
-                    "could not read the provider's configuration ({response:?})"
-                ));
-            }
-        };
-    let url = format!("{}/models", endpoint.base_url.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .read_timeout(std::time::Duration::from_secs(20))
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .unwrap_or_default();
-    let request = match endpoint.api.as_str() {
-        "anthropic-messages" => client
-            .get(&url)
-            .header("x-api-key", &endpoint.key)
-            .header("anthropic-version", "2023-06-01"),
-        "google-generative-ai" => client.get(&url).header("x-goog-api-key", &endpoint.key),
-        _ => client.get(&url).bearer_auth(&endpoint.key),
-    };
-    let response = request
-        .header("Accept", "application/json")
-        .header("User-Agent", concat!("pi-star/", env!("CARGO_PKG_VERSION")))
-        .send()
-        .await
-        .map_err(|error| format!("cannot reach {url}: {error}"))?;
-    let status = response.status();
-    let body = response
-        .bytes()
-        .await
-        .map_err(|error| format!("cannot read {url}: {error}"))?;
-    if !status.is_success() {
-        let detail = String::from_utf8_lossy(&body[..body.len().min(200)])
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        return Err(format!("{url} returned HTTP {status}: {detail}"));
-    }
-    let payload: Value = serde_json::from_slice(&body)
-        .map_err(|error| format!("{url} did not answer with JSON: {error}"))?;
-    let models = pi_star_core::models::parse_models_response(&endpoint.api, &payload);
-    if models.is_empty() {
-        return Err(format!("{url} listed no models"));
-    }
-    Ok((models, endpoint))
-}
-
 pub async fn refresh_models(
     State(state): State<Arc<AppState>>,
     body: Option<Json<RefreshBody>>,
 ) -> Response {
-    if crate::routes::misc::offline() {
-        return no_store(json!({
-            "completed": false,
-            "changed": false,
-            "reason": "offline",
-        }));
-    }
-    let provider = body
-        .and_then(|Json(body)| body.provider)
-        .filter(|value| !value.trim().is_empty());
-    // The provider's own list first: it is what the credential can use, it is
-    // small, and it is current. models.dev stays the fallback for providers
-    // without a list endpoint.
-    let mut live_error: Option<String> = None;
-    if let Some(provider) = provider.as_deref()
-        && let Ok((fetched, endpoint)) =
-            fetch_provider_models(&state, provider)
-                .await
-                .map_err(|error| {
-                    live_error = Some(error);
-                })
-    {
-        let config = state.config.clone();
-        let provider_owned = provider.to_string();
-        let model_count = fetched.len();
-        match blocking(move || -> anyhow::Result<bool> {
-            let known = models::base_model_defs(&config)?;
-            let mut changed = false;
-            models::update_models_store(&config, |store| {
-                changed = models::store_provider_models(
-                    store,
-                    &provider_owned,
-                    &endpoint,
-                    &fetched,
-                    &known,
-                );
-                Ok(())
-            })?;
-            Ok(changed)
-        })
-        .await
-        {
-            Ok(Ok(changed)) => {
-                state.invalidate_models();
-                return no_store(json!({
-                    "completed": true,
-                    "changed": changed,
-                    "source": "provider",
-                    "models": model_count,
-                }));
-            }
-            Ok(Err(error)) => {
-                tracing::warn!(%error, %provider, "storing the provider's models failed")
-            }
-            Err(response) => return response,
-        };
-    }
-    let entries = match load_model_catalog(&state).await {
-        Ok(entries) => entries,
-        Err(error) => {
-            // The provider's own failure is the interesting half when its list
-            // is why the refresh was asked for.
-            tracing::warn!(
-                %error,
-                provider_list = live_error.as_deref().unwrap_or("-"),
-                "model catalog refresh failed"
-            );
-            return no_store(json!({
-                "completed": false,
-                "changed": false,
-                "reason": "runtime",
-            }));
-        }
-    };
-    let config = state.config.clone();
-    let outcome = blocking(move || -> anyhow::Result<bool> {
-        let mut changed = false;
-        pi_star_core::models::update_models_store(&config, |store| {
-            changed =
-                pi_star_core::models::apply_catalog_to_store(store, &entries, provider.as_deref());
-            Ok(())
-        })?;
-        Ok(changed)
-    })
-    .await;
-    let changed = match outcome {
-        Ok(Ok(changed)) => changed,
-        Ok(Err(error)) => return internal(error),
-        Err(response) => return response,
-    };
-    state.invalidate_models();
-    no_store(json!({
-        "completed": true,
-        "changed": changed,
-    }))
+    let body = body.map(|Json(body)| body).unwrap_or_default();
+    let value = crate::model_refresh::refresh_request(&state, body.provider, body.stale).await;
+    no_store(value)
 }
 
 pub async fn models_config(State(state): State<Arc<AppState>>) -> Response {
@@ -677,6 +520,7 @@ pub async fn set_models_config(
     match blocking(move || settings::write_json_atomic(&models_path, &write_body, 0o600)).await {
         Ok(Ok(())) => {
             state.invalidate_models();
+            crate::model_refresh::invalidate_provider(&state, None);
             no_store(json!({"success": true}))
         }
         Ok(Err(error)) => internal(error),
@@ -1312,6 +1156,7 @@ pub async fn connect_provider(
         Err(response) => return response,
     };
     state.invalidate_models();
+    crate::model_refresh::invalidate_provider(&state, Some(&outcome.provider_id));
     no_store(outcome_json(outcome))
 }
 
@@ -1742,6 +1587,7 @@ pub async fn logout(
         Ok(Ok(_)) => {
             // A provider's models only enter the list once it can authenticate.
             state.invalidate_models();
+            crate::model_refresh::invalidate_provider(&state, Some(&provider));
             no_store(json!({"ok": true}))
         }
         Ok(Err(error)) => internal(error),
@@ -1769,6 +1615,7 @@ pub async fn set_api_key(
         return bad_request("apiKey is required");
     };
     let config = state.config.clone();
+    let provider_name = provider.clone();
     match blocking(move || {
         pi_star_core::models::update_auth(&config, |auth| {
             auth.insert(provider, json!({"type": "api_key", "key": key}));
@@ -1780,6 +1627,7 @@ pub async fn set_api_key(
         Ok(Ok(_)) => {
             // A provider's models only enter the list once it can authenticate.
             state.invalidate_models();
+            crate::model_refresh::invalidate_provider(&state, Some(&provider_name));
             no_store(json!({"ok": true}))
         }
         Ok(Err(error)) => internal(error),
@@ -1804,6 +1652,7 @@ pub async fn delete_api_key(
         Ok(Ok(_)) => {
             // A provider's models only enter the list once it can authenticate.
             state.invalidate_models();
+            crate::model_refresh::invalidate_provider(&state, Some(&provider));
             no_store(json!({"ok": true}))
         }
         Ok(Err(error)) => internal(error),

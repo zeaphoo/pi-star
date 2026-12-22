@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -78,6 +78,11 @@ pub struct AppState {
     /// Immutable checkpoint status/diff responses, keyed by store revisions.
     pub checkpoint_cache: Mutex<HashMap<String, serde_json::Value>>,
     pub models_cache: Mutex<Option<(Instant, ModelsData, ModelsData)>>,
+    /// One async lock per provider, so concurrent refresh requests for the
+    /// same provider share one fetch instead of racing on models-store.json.
+    pub model_refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Only one stale-refresh sweep runs at a time.
+    pub model_stale_refresh_running: AtomicBool,
     pub catalog_cache: Mutex<Option<(Instant, Vec<CatalogEntry>)>>,
     pub update_cache: Mutex<Option<(Instant, serde_json::Value)>>,
     pub started: Instant,
@@ -207,6 +212,8 @@ impl AppState {
             artifacts_cache: Mutex::new(HashMap::new()),
             checkpoint_cache: Mutex::new(HashMap::new()),
             models_cache: Mutex::new(None),
+            model_refresh_locks: Mutex::new(HashMap::new()),
+            model_stale_refresh_running: AtomicBool::new(false),
             catalog_cache: Mutex::new(None),
             update_cache: Mutex::new(None),
             started: Instant::now(),

@@ -35,6 +35,15 @@
   project prompt.
 
 
+- **Model lists refresh in the background** — each provider remembers when its list
+  was last fetched and uses an expiry suited to its kind (local, custom, gateway or
+  official). Launching the app, refocusing the window, coming back online, opening the
+  Models panel or the model picker, and saving a credential or provider edit refresh
+  stale lists without blocking the UI; an explicit Refresh still fetches immediately.
+  Names, limits, modalities, reasoning efforts and prices published by the provider's
+  own endpoint are kept, and the list stays readable from the last good snapshot while
+  refreshing; a failed fetch backs off instead of replacing it with the models.dev
+  catalog, which remains only the fallback for providers without a list endpoint.
 - **Read-only data file previews** — CSV, TSV, JSON, JSONL/NDJSON, JSONC and JSON5 files can now be browsed in a Preview workspace data tab and from the file browser with page-by-page tables, sorting, search, column filters, column hiding and current-page copy/JSON/CSV export. JSON documents also get a lazy structure tree and object-array table view. Large files stay on the server, which returns only bounded pages/nodes; missing fields, nulls, empty strings, truncated values and malformed JSONL lines are shown distinctly.
 - **Unpushed commits at a glance** — History marks every commit that has not reached the remote
   origin yet with an accented “Unpushed” pill, including a branch that has never been pushed.
@@ -66,6 +75,11 @@
 
 ### Changed
 
+- **Provider usage refreshes on open** — opening a connected provider that reports usage automatically queries its current limits while keeping the cached snapshot visible; Kimi's logo now renders on its black brand tile so the white mark stays visible in light themes.
+- **Shortcuts settings use the full dialog width** — the shortcuts list no longer caps at 820px and leaves an empty right column inside Settings.
+- **Selected sessions match the settings sidebars** — the active chat row keeps the quiet rounded card style with a clearer soft-accent tint and border instead of the accent bar wash, preserving its corner radius.
+- **Settings dialogs share one calmer visual language** — primary buttons now use the soft accent-filled style instead of solid blue, and every split-view sidebar's rows follow General's rounded card-like style without icons at a compact height, with the same border/surface selection, clearer group spacing and tidier footer actions.
+- **Connected-services cards stay compact** — the overview now lays cards out in a responsive auto-filling grid at a compact card width instead of two stretched columns, and the Advanced editor entry sits right after the Connected services heading, the active Settings tab underline spans the full tab width, the default model gets its own full-width line below the model count, and the region selector no longer repeats the resolved region beside Auto. The add view shares one fixed toolbar for segment tabs and search covering every provider, groups its providers into Recommended / Common / All sections (connected services stay in their normal section with a Connected · Manage action instead of a separate block), unifies unconnected action buttons on a softer accent style so one- and two-button cards look alike without a wall of solid blue, narrows its provider cards, previews three cards plus Show all in the All section, and keeps already-shown cards in place when Show all reveals the rest.
 - **Models setup is readable and keyboard-friendly everywhere** — the new setup screens follow
   every theme's palette, use status labels instead of colour alone, move focus into the add view
   and back to its trigger, step back one level per Escape, announce busy/status/error changes to
@@ -274,6 +288,7 @@
   引导页本身不请求服务商认证列表，关闭设置后会刷新并恢复输入框或项目提示。
 
 
+- **模型列表会在后台按需更新**：每个提供商记录上次成功获取的时间，并按本地、自定义、网关或官方类型采用不同有效期；应用启动、窗口重新聚焦、网络恢复、打开模型设置页或模型选择器，以及保存凭据或修改配置后，都会在后台刷新已过期的列表，有新模型时自动重新加载界面。刷新会保留提供商自己发布的名称、上下文/输出上限、模态、推理等级和价格；刷新期间继续展示上一份可用列表，获取失败会退避而不是用 models.dev 目录覆盖它（该目录仅作为没有模型列表接口的提供商的兜底）。
 - **只读数据文件预览**：CSV、TSV、JSON、JSONL/NDJSON、JSONC 与 JSON5 文件现在可以在 Preview 工作区的数据标签以及文件浏览器中查看，支持分页表格、排序、搜索、列筛选、列隐藏和当前页复制/CSV/JSON 导出；JSON 文档还提供按需加载的结构树和对象数组表格视图。大文件始终留在服务端，只返回有界分页/节点，缺失字段、null、空字符串、截断值与畸形 JSONL 行都有清晰区分。
 - **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“未推送”
   标记，包括从未推送过的新分支。
@@ -304,6 +319,11 @@
 
 **变更**
 
+- **用量打开即刷新与 Kimi 图标修正**：打开支持用量统计的已连接服务商时会自动刷新当前用量，刷新期间继续显示缓存数据；Kimi 标志改为黑色品牌底，白色图形在浅色主题下也清晰可见。
+- **快捷键设置铺满对话框宽度**：快捷键列表不再限制在 820px 宽，右侧不再留出大片空白。
+- **选中会话样式与设置侧边栏一致**：当前会话行保持圆角卡片样式，但加强浅强调底色与边框辨识度，不再使用左侧强调色条，并保持原有圆角不变。
+- **设置对话框视觉统一**：主按钮统一改为浅强调色填充样式，不再使用整块纯蓝；所有分栏侧边栏的行参考「常规」页侧边栏的圆角卡片样式但去掉图标、保持更紧凑的高度，并统一分组间距、相同的边框/底色选中态和底部操作区。
+- **已连接服务卡片保持紧凑宽度**：模型概览改用自适应多列网格，卡片保持紧凑宽度而不再两列铺满；「高级编辑」入口移到「已连接服务」标题右侧，设置顶部当前标签的下划线铺满整个标签宽度，默认模型单独放在模型数量下方并占满卡片宽度，推荐地区选为自动时不再重复显示解析后的地区文字。添加服务的分段标签与搜索框固定在顶部同一行且不参与滚动，默认按推荐 / 常用 / 全部三个带标题区块展示（已连接服务留在各自区块中，仅显示「已连接 · 管理」状态，不再单列「已连接」区块），未连接服务的操作按钮统一为更柔和的强调样式、单按钮和双按钮卡片一致且不再满屏纯蓝，卡片更窄；「全部」区块默认最多预览 3 个服务加一个「显示全部」，点击后展示其余全部且已显示卡片不会移动或重排。
 - **模型设置界面在所有主题和屏幕上都更易用**：新的设置界面使用各主题的配色 token，状态同时配有
   文字而不只靠颜色；键盘焦点会进入添加视图并在返回时回到触发按钮，Escape 每次只后退一级；
   忙碌、状态和错误变化会通过无障碍区域播报；加载时显示占位骨架；触屏目标不小于 44px，窄屏改为

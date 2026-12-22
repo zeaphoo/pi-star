@@ -935,15 +935,184 @@ fn credential_key(config: &Config, provider: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// One model a provider listed, with the display name it gave.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One model a provider listed, with the metadata it published alongside the
+/// id. Unknown fields are dropped at parse time; the ones pi understands are
+/// carried into `models-store.json` so a refresh never loses live limits.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct FetchedModel {
     pub id: String,
     pub name: Option<String>,
+    pub context_window: Option<u64>,
+    pub max_tokens: Option<u64>,
+    pub reasoning: Option<bool>,
+    pub input: Option<Vec<String>>,
+    pub thinking_level_map: BTreeMap<String, Value>,
+    pub cost: Option<Value>,
 }
 
-/// Ids from a provider's `/models` body. OpenAI and Anthropic answer with
-/// `data[]`, Gemini with `models[]` whose names carry a `models/` prefix.
+fn positive_u64(value: &Value) -> Option<u64> {
+    if let Some(number) = value.as_u64() {
+        return (number > 0).then_some(number);
+    }
+    value
+        .as_str()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|number| *number > 0)
+}
+
+fn pointer_u64(value: &Value, pointers: &[&str]) -> Option<u64> {
+    pointers
+        .iter()
+        .find_map(|pointer| value.pointer(pointer).and_then(positive_u64))
+}
+
+fn pointer_array<'a>(value: &'a Value, pointers: &[&str]) -> Option<&'a Vec<Value>> {
+    pointers
+        .iter()
+        .find_map(|pointer| value.pointer(pointer).and_then(Value::as_array))
+}
+
+fn input_modalities(value: &Value) -> Option<Vec<String>> {
+    let raw = pointer_array(
+        value,
+        &[
+            "/modalities/input",
+            "/input_modalities",
+            "/architecture/input_modalities",
+            "/input",
+        ],
+    )?;
+    let mut input = Vec::new();
+    for entry in raw {
+        let Some(entry) = entry.as_str() else {
+            continue;
+        };
+        let normalized = match entry.trim().to_ascii_lowercase().as_str() {
+            "text" => "text",
+            other if other.starts_with("image") => "image",
+            _ => continue,
+        };
+        if !input.iter().any(|existing| existing == normalized) {
+            input.push(normalized.to_string());
+        }
+    }
+    (!input.is_empty()).then_some(input)
+}
+
+fn thinking_level_map_from_effort(value: &Value) -> BTreeMap<String, Value> {
+    let Some(efforts) = pointer_array(
+        value,
+        &[
+            "/capabilities/reasoning/effort",
+            "/effort/supported_levels",
+            "/supported_efforts",
+            "/supportedEfforts",
+            "/reasoning_levels",
+        ],
+    ) else {
+        return BTreeMap::new();
+    };
+    let advertised: std::collections::HashSet<&str> = efforts
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .collect();
+    const LEVELS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+    if !LEVELS.iter().any(|level| advertised.contains(level)) {
+        return BTreeMap::new();
+    }
+    let mut map = BTreeMap::new();
+    for level in LEVELS {
+        if advertised.contains(level) {
+            map.insert(level.to_string(), Value::String(level.to_string()));
+        } else {
+            map.insert(level.to_string(), Value::Null);
+        }
+    }
+    map
+}
+
+fn provider_cost(value: &Value) -> Option<Value> {
+    let number = |pointer: &str| value.pointer(pointer).and_then(Value::as_f64);
+    let input = number("/cost/text/input/price")
+        .or_else(|| number("/cost/input"))
+        .or_else(|| number("/cost/text/input"));
+    let output = number("/cost/text/output/price")
+        .or_else(|| number("/cost/output"))
+        .or_else(|| number("/cost/text/output"));
+    let cache_read = number("/cost/text/input/cache/read")
+        .or_else(|| number("/cost/text/cache/read"))
+        .or_else(|| number("/cost/cache_read"))
+        .or_else(|| number("/cost/cacheRead"));
+    let cache_write = number("/cost/text/input/cache/write")
+        .or_else(|| number("/cost/text/cache/write"))
+        .or_else(|| number("/cost/cache_write"))
+        .or_else(|| number("/cost/cacheWrite"));
+    let mut cost = serde_json::Map::new();
+    if let Some(input) = input {
+        cost.insert("input".into(), Value::from(input));
+    }
+    if let Some(output) = output {
+        cost.insert("output".into(), Value::from(output));
+    }
+    if let Some(cache_read) = cache_read {
+        cost.insert("cacheRead".into(), Value::from(cache_read));
+    }
+    if let Some(cache_write) = cache_write {
+        cost.insert("cacheWrite".into(), Value::from(cache_write));
+    }
+    (!cost.is_empty()).then_some(Value::Object(cost))
+}
+
+fn parse_model_capabilities(model: &Value, fetched: &mut FetchedModel) {
+    fetched.context_window = pointer_u64(
+        model,
+        &[
+            "/limit/context",
+            "/context_length",
+            "/contextLength",
+            "/context_window",
+            "/contextWindow",
+            "/max_model_len",
+            "/max_input_tokens",
+            "/inputTokenLimit",
+        ],
+    );
+    fetched.max_tokens = pointer_u64(
+        model,
+        &[
+            "/limit/output",
+            "/max_output_tokens",
+            "/maxOutputTokens",
+            "/max_completion_tokens",
+            "/outputTokenLimit",
+        ],
+    );
+    fetched.reasoning = model
+        .pointer("/capabilities/reasoning/supported")
+        .and_then(Value::as_bool)
+        .or_else(|| {
+            model.pointer("/capabilities/reasoning").map(|reasoning| {
+                if let Some(flag) = reasoning.as_bool() {
+                    flag
+                } else if let Some(flag) = reasoning.get("supported").and_then(Value::as_bool) {
+                    flag
+                } else {
+                    reasoning.get("effort").is_some()
+                }
+            })
+        })
+        .or_else(|| model.get("reasoning").and_then(Value::as_bool))
+        .or_else(|| model.get("supports_reasoning").and_then(Value::as_bool));
+    fetched.input = input_modalities(model);
+    fetched.thinking_level_map = thinking_level_map_from_effort(model);
+    fetched.cost = provider_cost(model);
+}
+
+/// Ids and capabilities from a provider's `/models` body. OpenAI and Anthropic
+/// answer with `data[]`, Gemini with `models[]` whose names carry a `models/`
+/// prefix. Listings that publish limits, reasoning effort and prices (such as
+/// OpenCode or OpenRouter) keep them; gateways that return only ids still work.
 pub fn parse_models_response(api: &str, payload: &Value) -> Vec<FetchedModel> {
     let mut models = Vec::new();
     if api == "google-generative-ai" {
@@ -960,22 +1129,31 @@ pub fn parse_models_response(api: &str, payload: &Value) -> Vec<FetchedModel> {
             if id.is_empty() {
                 continue;
             }
-            models.push(FetchedModel {
+            let mut fetched = FetchedModel {
                 id: id.to_string(),
                 name: model
                     .get("displayName")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
-            });
+                ..FetchedModel::default()
+            };
+            parse_model_capabilities(model, &mut fetched);
+            models.push(fetched);
         }
         return models;
     }
-    for model in payload
-        .get("data")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    let items: Vec<&Value> = payload
+        .as_array()
+        .map(|items| items.iter().collect())
+        .unwrap_or_else(|| {
+            payload
+                .get("data")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .collect()
+        });
+    for model in items {
         let Some(id) = model
             .get("id")
             .and_then(Value::as_str)
@@ -983,14 +1161,33 @@ pub fn parse_models_response(api: &str, payload: &Value) -> Vec<FetchedModel> {
         else {
             continue;
         };
-        models.push(FetchedModel {
+        if let Some(kind) = model.get("type").and_then(Value::as_str) {
+            if matches!(
+                kind.trim().to_ascii_lowercase().as_str(),
+                "embedding"
+                    | "image"
+                    | "audio"
+                    | "video"
+                    | "tts"
+                    | "rerank"
+                    | "moderation"
+                    | "decision"
+            ) {
+                continue;
+            }
+        }
+        let mut fetched = FetchedModel {
             id: id.to_string(),
             name: model
                 .get("display_name")
                 .or_else(|| model.get("displayName"))
+                .or_else(|| model.get("name"))
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-        });
+            ..FetchedModel::default()
+        };
+        parse_model_capabilities(model, &mut fetched);
+        models.push(fetched);
     }
     models
 }
@@ -1020,9 +1217,10 @@ fn looks_non_chat(id: &str) -> bool {
 }
 
 /// Write a provider's fetched list into `models-store.json`, which then answers
-/// for that provider instead of the embedded catalog. A model the catalog knows
-/// keeps its metadata (context window, thinking map, cost); one it does not is
-/// kept when it looks like a chat model and named after its id.
+/// for that provider instead of the embedded catalog. Metadata published by the
+/// live endpoint wins, then what the previous store entry carried, then the
+/// bundled catalog (which still supplies compat and thinking maps when the
+/// provider publishes none). Unknown non-chat ids are dropped.
 pub fn store_provider_models(
     store: &mut Value,
     provider: &str,
@@ -1033,33 +1231,114 @@ pub fn store_provider_models(
     if fetched.is_empty() {
         return false;
     }
+    let previous: HashMap<String, Value> = store
+        .get(provider)
+        .and_then(|value| value.get("models"))
+        .and_then(Value::as_array)
+        .map(|models| {
+            models
+                .iter()
+                .filter_map(|model| {
+                    let id = model.get("id").and_then(Value::as_str)?.to_string();
+                    Some((id, model.clone()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut models = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for model in fetched {
         if !seen.insert(model.id.as_str()) {
             continue;
         }
-        if let Some(def) = known.get(&format!("{provider}/{}", model.id)) {
-            if let Ok(mut value) = serde_json::to_value(def) {
-                // The store is world-readable to pi; keys are not its business.
+        let key = format!("{provider}/{}", model.id);
+        let known_value = known
+            .get(&key)
+            .and_then(|def| serde_json::to_value(def).ok());
+        let previous_entry = previous.get(&model.id);
+        if known_value.is_none() && previous_entry.is_none() && looks_non_chat(&model.id) {
+            continue;
+        }
+        let mut entry = match (known_value, previous_entry) {
+            (Some(Value::Object(mut base)), Some(Value::Object(prev))) => {
+                for (key, value) in prev {
+                    if key != "apiKey" {
+                        base.insert(key.clone(), value.clone());
+                    }
+                }
+                Value::Object(base)
+            }
+            (Some(value), _) => value,
+            (None, Some(previous)) => {
+                let mut value = previous.clone();
                 if let Some(object) = value.as_object_mut() {
                     object.remove("apiKey");
                 }
-                models.push(value);
+                value
             }
+            (None, None) => json!({
+                "id": model.id,
+                "name": model.name.clone().unwrap_or_else(|| model.id.clone()),
+                "provider": provider,
+                "api": endpoint.api,
+            }),
+        };
+        let Some(object) = entry.as_object_mut() else {
             continue;
-        }
-        if looks_non_chat(&model.id) {
-            continue;
-        }
-        let mut entry = json!({
-            "id": model.id,
-            "name": model.name.clone().unwrap_or_else(|| model.id.clone()),
-            "provider": provider,
-            "api": endpoint.api,
-        });
+        };
+        object.insert("id".into(), Value::String(model.id.clone()));
+        object.insert("provider".into(), Value::String(provider.to_string()));
+        object.insert("api".into(), Value::String(endpoint.api.clone()));
         if !endpoint.base_url.is_empty() {
-            entry["baseUrl"] = Value::String(endpoint.base_url.clone());
+            object.insert("baseUrl".into(), Value::String(endpoint.base_url.clone()));
+        }
+        object.remove("apiKey");
+        if let Some(name) = &model.name {
+            object.insert("name".into(), Value::String(name.clone()));
+        } else if object
+            .get("name")
+            .and_then(Value::as_str)
+            .is_none_or(|name| name.trim().is_empty())
+        {
+            object.insert("name".into(), Value::String(model.id.clone()));
+        }
+        if let Some(context_window) = model.context_window {
+            object.insert("contextWindow".into(), Value::from(context_window));
+        }
+        if let Some(max_tokens) = model.max_tokens {
+            object.insert("maxTokens".into(), Value::from(max_tokens));
+        }
+        if let Some(reasoning) = model.reasoning {
+            object.insert("reasoning".into(), Value::Bool(reasoning));
+        }
+        if let Some(input) = &model.input {
+            if !input.is_empty() {
+                object.insert(
+                    "input".into(),
+                    Value::Array(input.iter().cloned().map(Value::String).collect()),
+                );
+            }
+        }
+        if !model.thinking_level_map.is_empty() {
+            let map = object
+                .entry("thinkingLevelMap")
+                .or_insert_with(|| json!({}));
+            if let Some(object) = map.as_object_mut() {
+                for (level, value) in &model.thinking_level_map {
+                    object.insert(level.clone(), value.clone());
+                }
+            } else {
+                *map = Value::Object(
+                    model
+                        .thinking_level_map
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect(),
+                );
+            }
+        }
+        if let Some(cost) = &model.cost {
+            object.insert("cost".into(), cost.clone());
         }
         models.push(entry);
     }
@@ -1954,11 +2233,13 @@ mod tests {
             vec![
                 FetchedModel {
                     id: "gpt-5".into(),
-                    name: None
+                    name: None,
+                    ..FetchedModel::default()
                 },
                 FetchedModel {
                     id: "gpt-5-mini".into(),
-                    name: None
+                    name: None,
+                    ..FetchedModel::default()
                 },
             ]
         );
@@ -1969,6 +2250,7 @@ mod tests {
             vec![FetchedModel {
                 id: "claude-sonnet-4-5".into(),
                 name: Some("Claude Sonnet 4.5".into()),
+                ..FetchedModel::default()
             }]
         );
         let google = json!({ "models": [{ "name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro" }] });
@@ -1977,6 +2259,7 @@ mod tests {
             vec![FetchedModel {
                 id: "gemini-2.5-pro".into(),
                 name: Some("Gemini 2.5 Pro".into()),
+                ..FetchedModel::default()
             }]
         );
         assert!(parse_models_response("openai-completions", &json!({})).is_empty());
@@ -2012,14 +2295,17 @@ mod tests {
                 FetchedModel {
                     id: "deepseek-flash".into(),
                     name: None,
+                    ..FetchedModel::default()
                 },
                 FetchedModel {
                     id: "deepseek-v9".into(),
                     name: Some("DeepSeek V9".into()),
+                    ..FetchedModel::default()
                 },
                 FetchedModel {
                     id: "text-embedding-3".into(),
                     name: None,
+                    ..FetchedModel::default()
                 },
             ],
             &known,
@@ -2046,11 +2332,13 @@ mod tests {
             &[
                 FetchedModel {
                     id: "deepseek-flash".into(),
-                    name: None
+                    name: None,
+                    ..FetchedModel::default()
                 },
                 FetchedModel {
                     id: "deepseek-v9".into(),
-                    name: Some("DeepSeek V9".into())
+                    name: Some("DeepSeek V9".into()),
+                    ..FetchedModel::default()
                 },
             ],
             &known,
@@ -2062,6 +2350,73 @@ mod tests {
             &[],
             &known
         ));
+    }
+
+    #[test]
+    fn live_model_metadata_wins_over_stale_catalog_and_old_store_values() {
+        let payload = json!({
+            "data": [{
+                "id": "deepseek-v4.1-flash",
+                "name": "DeepSeek V4.1 Flash 1214",
+                "modalities": { "input": ["text", "image/jpeg"] },
+                "capabilities": { "reasoning": { "supported": true, "effort": ["low", "high", "max"] } },
+                "limit": { "context": 128000, "output": 32768 },
+                "cost": { "text": { "input": { "price": 0.15, "cache": { "read": 0.003 } }, "output": { "price": 0.6 } } }
+            }]
+        });
+        let fetched = parse_models_response("openai-completions", &payload);
+        assert_eq!(fetched.len(), 1);
+        assert_eq!(fetched[0].name.as_deref(), Some("DeepSeek V4.1 Flash 1214"));
+        assert_eq!(fetched[0].context_window, Some(128_000));
+        assert_eq!(fetched[0].max_tokens, Some(32_768));
+        assert_eq!(fetched[0].reasoning, Some(true));
+        assert_eq!(
+            fetched[0].input,
+            Some(vec!["text".to_string(), "image".to_string()])
+        );
+        assert_eq!(
+            fetched[0].thinking_level_map.get("high"),
+            Some(&json!("high"))
+        );
+        assert_eq!(fetched[0].cost.as_ref().unwrap()["input"], 0.15);
+
+        let endpoint = ProviderEndpoint {
+            api: "openai-completions".to_string(),
+            base_url: "https://opencode.ai/inference/go/openai/v1".to_string(),
+            key: "sk-literal".to_string(),
+        };
+        let mut known = HashMap::new();
+        known.insert(
+            "opencode-go/deepseek-v4.1-flash".to_string(),
+            ModelDef {
+                id: "deepseek-v4.1-flash".to_string(),
+                name: "DeepSeek V4.1 Flash 1017".to_string(),
+                provider: "opencode-go".to_string(),
+                api: "openai-completions".to_string(),
+                context_window: Some(1_000_000),
+                ..ModelDef::default()
+            },
+        );
+        let mut store = json!({
+            "opencode-go": { "models": [{
+                "id": "deepseek-v4.1-flash",
+                "name": "Old Catalog Name",
+                "contextWindow": 1000000,
+                "maxTokens": 384000
+            }] }
+        });
+        assert!(store_provider_models(
+            &mut store,
+            "opencode-go",
+            &endpoint,
+            &fetched,
+            &known
+        ));
+        let model = &store["opencode-go"]["models"][0];
+        assert_eq!(model["name"], "DeepSeek V4.1 Flash 1214");
+        assert_eq!(model["contextWindow"], 128000);
+        assert_eq!(model["maxTokens"], 32768);
+        assert_eq!(model["thinkingLevelMap"]["high"], "high");
     }
 
     #[test]

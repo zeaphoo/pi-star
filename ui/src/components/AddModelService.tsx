@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { MessageKey } from "@/lib/i18n/types";
 import { modelSetupSummaryActions } from "@/lib/model-setup";
 import {
   buildProviderCatalogView,
-  groupProviderCardsForRegion,
   matchesCustomProviderSearch,
   matchesLocalProviderSearch,
   type ProviderCard,
@@ -42,6 +41,9 @@ const SEARCH_GROUP_LABEL_KEYS: Record<ProviderSearchGroupKey, MessageKey> = {
 
 const SEGMENTS: readonly AddFlowSegment[] = ["recommended", "local", "custom"];
 
+/** Providers previewed in the All section before the Show all card. */
+const ALL_PREVIEW_SIZE = 3;
+
 /** One provider card in the catalog: actions are buttons, never the whole card. */
 export function ProviderCatalogCard({
   card,
@@ -53,7 +55,6 @@ export function ProviderCatalogCard({
   onManage: (providerId: string) => void;
 }) {
   const { t } = useI18n();
-  const oauthOnly = card.supportsOAuth && !card.supportsApiKey;
   return (
     <article className="models-provider-card" data-provider-id={card.id}>
       <div className="models-provider-card-head">
@@ -66,7 +67,7 @@ export function ProviderCatalogCard({
       <div className="models-provider-card-actions">
         {card.connected ? (
           <ConfigButton
-            className="models-provider-card-action"
+            className="models-provider-card-action is-manage"
             onClick={() => onManage(card.id)}
           >
             {t("models.setup.connectedManage")}
@@ -75,8 +76,7 @@ export function ProviderCatalogCard({
           <>
             {card.supportsOAuth && (
               <ConfigButton
-                className="models-provider-card-action"
-                variant={oauthOnly ? "primary" : "secondary"}
+                className="models-provider-card-action is-add"
                 onClick={() => onChooseAuth(card.id, card.name, "oauth")}
               >
                 {t("i18n.login")}
@@ -84,8 +84,7 @@ export function ProviderCatalogCard({
             )}
             {card.supportsApiKey && (
               <ConfigButton
-                className="models-provider-card-action"
-                variant={card.supportsOAuth ? "secondary" : "primary"}
+                className="models-provider-card-action is-add"
                 onClick={() => onChooseAuth(card.id, card.name, "apikey")}
               >
                 {t("models.setup.apiKey")}
@@ -95,34 +94,6 @@ export function ProviderCatalogCard({
         )}
       </div>
     </article>
-  );
-}
-
-function ConnectedCards({
-  cards,
-  onManage,
-}: {
-  cards: readonly ProviderCard[];
-  onManage: (providerId: string) => void;
-}) {
-  const { t } = useI18n();
-  if (cards.length === 0) return null;
-  return (
-    <section className="models-search-group" aria-labelledby="models-connected-group">
-      <h3 id="models-connected-group" className="models-search-group-title">
-        {t("models.setup.groupConnected")}
-      </h3>
-      <div className="models-catalog-grid">
-        {cards.map((card) => (
-          <ProviderCatalogCard
-            key={card.id}
-            card={card}
-            onChooseAuth={() => {}}
-            onManage={onManage}
-          />
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -175,7 +146,7 @@ export interface AddModelServiceProps {
   onSegment: (segment: AddFlowSegment) => void;
   onQueryChange: (query: string) => void;
   onRegionPreferenceChange: (preference: ProviderRegionPreference) => void;
-  onOpenMore: () => void;
+  onOpenAll: () => void;
   onSelectAuth: (providerId: string, providerName: string, authType: "oauth" | "apikey") => void;
   onConnected: (providerId: string, providerName: string, authType?: AddFlowAuthType) => void;
   onManageProvider: (providerId: string) => void;
@@ -201,7 +172,7 @@ export function AddModelService({
   onSegment,
   onQueryChange,
   onRegionPreferenceChange,
-  onOpenMore,
+  onOpenAll,
   onSelectAuth,
   onConnected,
   onManageProvider,
@@ -227,26 +198,14 @@ export function AddModelService({
     preference: state.regionPreference,
     locale,
     connectedIds,
-    query: state.step === "choose" && state.showAll ? state.query : "",
+    includeConnectedInTiers: true,
+    query: state.step === "choose" ? state.query : "",
     translate: t,
-  }), [source, state.regionPreference, locale, connectedIds, state.step, state.showAll, state.query, t]);
-
-  const allUnconnected = useMemo(
-    () => [...view.recommended, ...view.more],
-    [view.recommended, view.more],
-  );
-  const allGroups = useMemo(
-    () => groupProviderCardsForRegion(allUnconnected, view.region, locale),
-    [allUnconnected, view.region, locale],
-  );
+  }), [source, state.regionPreference, locale, connectedIds, state.step, state.query, t]);
 
   useEffect(() => {
-    if (state.step === "choose" && state.segment === "recommended" && state.showAll) {
-      const timer = setTimeout(() => searchRef.current?.focus(), 20);
-      return () => clearTimeout(timer);
-    }
     headingRef.current?.focus();
-  }, [state.step, state.segment, state.showAll]);
+  }, [state.step, state.segment]);
 
   useLayoutEffect(() => {
     if (restoredScrollRef.current) return;
@@ -274,49 +233,73 @@ export function AddModelService({
     )
   );
 
-  const renderRecommended = () => (
-    <div className="models-add-choose-content">
-      <ConnectedCards cards={view.connected} onManage={onManageProvider} />
-      <div className="models-catalog-grid">
-        {view.recommended.map((card) => (
-          <ProviderCatalogCard
-            key={card.id}
-            card={card}
-            onChooseAuth={onSelectAuth}
-            onManage={onManageProvider}
-          />
-        ))}
-        {view.hasMore && (
-          <button type="button" className="models-more-card" onClick={onOpenMore}>
-            <span className="models-more-card-plus" aria-hidden="true">＋</span>
-            <span>{t("models.setup.moreServices")}</span>
-          </button>
-        )}
-      </div>
-    </div>
+  const renderCardSection = (
+    id: string,
+    titleKey: MessageKey,
+    cards: readonly ProviderCard[],
+    trailing?: ReactNode,
+  ) => (
+    cards.length === 0 && !trailing ? null : (
+      <section className="models-search-group" aria-labelledby={id}>
+        <h3 id={id} className="models-search-group-title">{t(titleKey)}</h3>
+        <div className="models-catalog-grid">
+          {cards.map((card) => (
+            <ProviderCatalogCard
+              key={card.id}
+              card={card}
+              onChooseAuth={onSelectAuth}
+              onManage={onManageProvider}
+            />
+          ))}
+          {trailing}
+        </div>
+      </section>
+    )
   );
 
-  const renderAllServices = () => {
+  const renderRecommended = () => {
+    const searching = state.query.trim().length > 0;
+    if (searching) return renderSearchResults();
+    const common = view.more.filter((card) => card.tier === "common");
+    const rest = view.more.filter((card) => card.tier !== "common");
+    const visibleRest = state.showAll ? rest : rest.slice(0, ALL_PREVIEW_SIZE);
+    const trailing = !state.showAll && rest.length > ALL_PREVIEW_SIZE ? (
+      <button type="button" className="models-more-card" onClick={onOpenAll}>
+        <span className="models-more-card-plus" aria-hidden="true">＋</span>
+        <span>{t("models.setup.showAllServices")}</span>
+      </button>
+    ) : null;
+    return (
+      <div className="models-add-choose-content">
+        {renderCardSection(
+          "models-section-recommended",
+          "models.setup.sectionRecommended",
+          view.recommended,
+        )}
+        {renderCardSection(
+          "models-section-common",
+          "models.setup.sectionCommon",
+          common,
+        )}
+        {renderCardSection(
+          "models-section-all",
+          "models.setup.sectionAll",
+          visibleRest,
+          trailing,
+        )}
+      </div>
+    );
+  };
+
+  const renderSearchResults = () => {
     const query = state.query;
     const searching = query.trim().length > 0;
     const localMatch = searching && matchesLocalProviderSearch(query);
     const customMatch = searching && matchesCustomProviderSearch(query);
-    const providerGroups = searching ? view.search : allGroups;
+    const providerGroups = searching ? view.search : [];
     const hasResults = providerGroups.length > 0 || localMatch || customMatch;
     return (
       <div className="models-add-choose-content">
-        <div className="models-add-search-row">
-          <input
-            ref={searchRef}
-            type="search"
-            className="models-add-search"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={t("models.setup.searchPlaceholder")}
-            aria-label={t("models.setup.searchPlaceholder")}
-          />
-        </div>
-        {!searching && <ConnectedCards cards={view.connected} onManage={onManageProvider} />}
         {providerGroups.map((group) => renderGroup(group.key, group.cards, "models-all-group"))}
         {localMatch && (
           <section className="models-search-group" aria-labelledby="models-search-local">
@@ -356,21 +339,9 @@ export function AddModelService({
   };
 
   const renderChoose = () => {
-    const options = SEGMENTS.map((segment) => ({
-      value: segment,
-      label: t(SEGMENT_LABEL_KEYS[segment]),
-    }));
     return (
       <>
-        <div className="models-add-segments">
-          <ConfigScopeSwitch
-            value={state.segment}
-            options={options}
-            label={t("models.setup.segmentsLabel")}
-            onChange={(segment) => onSegment(segment as AddFlowSegment)}
-          />
-        </div>
-        {state.segment === "recommended" && loading && !state.showAll ? (
+        {state.segment === "recommended" && loading && !state.query.trim() ? (
           <div className="models-add-loading" role="status" aria-live="polite">
             <span>{t("i18n.loading")}</span>
             <div className="models-skeleton-grid" aria-hidden="true">
@@ -384,8 +355,7 @@ export function AddModelService({
             </div>
           </div>
         ) : null}
-        {state.segment === "recommended" && !(loading && !state.showAll)
-          && (state.showAll ? renderAllServices() : renderRecommended())}
+        {state.segment === "recommended" && !(loading && !state.query.trim()) && renderRecommended()}
         {state.segment === "local" && (
           <LocalProvidersPanel
             query={state.query}
@@ -554,9 +524,7 @@ export function AddModelService({
   };
 
   const showBack = !(embeddedEmpty && state.step === "choose");
-  const topTitle = state.step === "choose" && state.segment === "recommended" && state.showAll
-    ? t("models.setup.allServicesTitle")
-    : t("models.setup.title");
+  const topTitle = t("models.setup.title");
 
   return (
     <div className="models-add-root" aria-busy={state.step === "connecting" || undefined}>
@@ -579,6 +547,34 @@ export function AddModelService({
           </div>
         )}
       </div>
+      {state.step === "choose" && (
+        <div className="models-add-toolbar">
+          <div className="models-add-segments">
+            <ConfigScopeSwitch
+              value={state.segment}
+              options={SEGMENTS.map((segment) => ({
+                value: segment,
+                label: t(SEGMENT_LABEL_KEYS[segment]),
+              }))}
+              label={t("models.setup.segmentsLabel")}
+              onChange={(segment) => onSegment(segment as AddFlowSegment)}
+            />
+          </div>
+          {state.segment === "recommended" && (
+            <div className="models-add-search-row">
+              <input
+                ref={searchRef}
+                type="search"
+                className="models-add-search"
+                value={state.query}
+                onChange={(event) => onQueryChange(event.target.value)}
+                placeholder={t("models.setup.searchPlaceholder")}
+                aria-label={t("models.setup.searchPlaceholder")}
+              />
+            </div>
+          )}
+        </div>
+      )}
       <div
         ref={scrollRef}
         className="models-add-body"

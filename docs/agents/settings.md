@@ -58,6 +58,7 @@ what a route answered, and a route is the only place that reads or writes a file
   `modelsRefreshKey`, so the first available model restores the composer or the
   select-project prompt. Models disabled through `enabledModels` count as no
   available model here.
+- Provider usage panels query once automatically when their connected provider detail opens (keeping any cached snapshot visible while loading); cloud usage is never polled while closed or unconfigured.
 - **Connected-services overview** is the default Models screen: cards show the
   provider icon, name, access type (subscription / API key / local / custom),
   available/disabled/unresolved status with text, enabled/total model counts,
@@ -68,11 +69,17 @@ what a route answered, and a route is the only place that reads or writes a file
   its save/discard semantics unchanged.
 - **One add flow.** **Add model service** replaces the modal provider picker:
   Recommended / Local / Custom segments, explicit Login and API key buttons on
-  cards (never a whole-card click; connected cards become **Connected · Manage**
-  and leave the available lists), and a recommended cap of seven cards plus
-  **More model services…** for all services and search. Search covers every
-  provider, including unknown ones grouped as extended; nothing is filtered out
-  by region. Region preference (`auto` / `cn` / `intl`) is stored locally and
+  cards (never a whole-card click): unconnected actions share one soft-accent
+  style whether a card offers one or two, while connected cards use the quieter
+  light action. The Recommended segment renders three titled
+  sections — Recommended, Common and All — with the recommended section capped at
+  seven cards. Connected providers stay in their normal tier with a
+  **Connected · Manage** action instead of a separate Connected section. The segment tabs and a search field share one toolbar above the
+  scrolling body, so neither scrolls away; search covers every provider,
+  including unknown ones grouped as extended, and nothing is filtered out by
+  region. The All section previews three cards plus a trailing **Show all** card,
+  which reveals every remaining service without moving or re-sorting the cards
+  already on screen. Region preference (`auto` / `cn` / `intl`) is stored locally and
   `auto` derives only from the interface language (简体中文 → Mainland China,
   otherwise International), never from IP, timezone or network. Runtime strings
   in the catalog and flow come from `Record<X, MessageKey>` maps.

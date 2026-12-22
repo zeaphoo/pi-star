@@ -110,6 +110,7 @@ pub async fn start_flow(
         match exchange_code(&flow_state, &code, &verifier).await {
             Ok(()) => {
                 flow_state.invalidate_models();
+                crate::model_refresh::invalidate_provider(&flow_state, Some("anthropic"));
                 let _ = tx.send(json!({"type": "success"})).await;
             }
             Err(error) => {
@@ -256,6 +257,7 @@ fn copilot_flow(state: Arc<AppState>) -> Flow {
                             return;
                         }
                         state.invalidate_models();
+                        crate::model_refresh::invalidate_provider(&state, Some("github-copilot"));
                         let _ = tx.send(json!({"type": "success"})).await;
                         return;
                     }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { requestStaleModelRefresh } from "@/lib/model-refresh";
 import { SelectorRow } from "./SelectorRow";
 
 export interface ModelSelectorOption {
@@ -144,6 +145,9 @@ export function ModelSelector({
   // event) and moves the trigger; follow it instead of the rect from the tap.
   useEffect(() => {
     if (!open) return;
+    // Opening the picker is a good moment to refresh a stale provider list in
+    // the background; the rows stay usable from the cached list meanwhile.
+    void requestStaleModelRefresh();
     const remeasure = () => {
       const rect = rootRef.current?.querySelector("button")?.getBoundingClientRect();
       // A new object even for an unmoved trigger: the panel also reads the

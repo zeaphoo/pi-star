@@ -464,6 +464,13 @@ export interface ProviderCatalogViewOptions {
   locale: string;
   /** Providers already connected; never offered for a new connection. */
   connectedIds?: Iterable<string>;
+  /**
+   * Keep connected providers inside the recommended/more tiers instead of
+   * pulling them out into the separate connected list. Their cards stay marked
+   * connected/manage; the add view uses this so every provider lives under its
+   * normal tier heading.
+   */
+  includeConnectedInTiers?: boolean;
   /** Search text. Empty means the grouped recommended/more view. */
   query?: string;
   /** Desktop recommended card cap; defaults to 7. */
@@ -475,11 +482,11 @@ export interface ProviderCatalogViewOptions {
 export interface ProviderCatalogView {
   region: ProviderRegion;
   preference: ProviderRegionPreference;
-  /** Current-region recommended providers not yet connected, capped. */
+  /** Current-region recommended providers, capped (connected ones included when requested). */
   recommended: ProviderCard[];
-  /** Every remaining unconnected provider, sorted for the "more/all" view. */
+  /** Every remaining provider, sorted for the "more/all" view. */
   more: ProviderCard[];
-  /** Connected providers, marked connected/manage and kept out of the lists above. */
+  /** Connected providers, marked connected/manage (also inside the tiers when requested). */
   connected: ProviderCard[];
   hasMore: boolean;
   moreCount: number;
@@ -763,11 +770,12 @@ export function buildProviderCatalogView(
   const limit = Math.max(0, Math.floor(options.recommendedLimit ?? 7));
   const available = cards.filter((card) => !card.connected);
   const connected = cards.filter((card) => card.connected);
-  const recommended = available
+  const tiered = options.includeConnectedInTiers ? cards : available;
+  const recommended = tiered
     .filter((card) => card.tier === "recommended")
     .slice(0, limit);
   const recommendedIds = new Set(recommended.map((card) => card.id));
-  const more = available.filter((card) => !recommendedIds.has(card.id));
+  const more = tiered.filter((card) => !recommendedIds.has(card.id));
   const query = options.query ?? "";
 
   return {

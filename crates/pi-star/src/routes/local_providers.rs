@@ -387,6 +387,7 @@ fn parse_generic_model(value: &Value) -> Option<FetchedModel> {
             (!id.is_empty()).then(|| FetchedModel {
                 id: id.to_string(),
                 name: None,
+                ..FetchedModel::default()
             })
         }
         Value::Object(map) => {
@@ -411,6 +412,7 @@ fn parse_generic_model(value: &Value) -> Option<FetchedModel> {
             Some(FetchedModel {
                 id: id.to_string(),
                 name,
+                ..FetchedModel::default()
             })
         }
         _ => None,

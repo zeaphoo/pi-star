@@ -68,6 +68,7 @@ import { RightDock } from "./RightDock";
 import { DockPanelIcon } from "./dock-icons";
 import { useTheme } from "@/hooks/useTheme";
 import { useProjectWorkspaces } from "@/hooks/useProjectWorkspaces";
+import { onModelsRefreshed, requestStaleModelRefresh } from "@/lib/model-refresh";
 import { useProjectSettings } from "@/hooks/useProjectSettings";
 import { projectColorOfSettings, projectNameOfSettings } from "@/lib/project-settings";
 import { useCodeThemePreference } from "@/hooks/useCodeTheme";
@@ -440,6 +441,27 @@ export function AppShell() {
   // sections); the section buttons and shortcuts open their own.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
+  // Refresh stale provider lists opportunistically: once on launch, when the
+  // window regains focus or the tab becomes visible, and when the network
+  // comes back. A completed refresh that changed anything reloads every
+  // mounted model consumer through modelsRefreshKey.
+  useEffect(() => {
+    const trigger = () => { void requestStaleModelRefresh(); };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") trigger();
+    };
+    const stopRefreshed = onModelsRefreshed(() => setModelsRefreshKey((key) => key + 1));
+    trigger();
+    window.addEventListener("focus", trigger);
+    window.addEventListener("online", trigger);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopRefreshed();
+      window.removeEventListener("focus", trigger);
+      window.removeEventListener("online", trigger);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectSettingsTarget, setProjectSettingsTarget] = useState<{ key: string; root: string; name: string } | null>(null);

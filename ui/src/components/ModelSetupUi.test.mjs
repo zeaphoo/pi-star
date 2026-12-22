@@ -77,8 +77,9 @@ test("every new interactive control has a visible focus ring", () => {
 
 test("add view focuses its heading or search box, restores trigger focus and keeps capture Escape stepwise", async () => {
   assert.match(sources.add, /<h2 ref=\{headingRef\} tabIndex=\{-1\} className="models-topbar-title">/);
-  assert.match(sources.add, /searchRef\.current\?\.focus\(\)/);
   assert.match(sources.add, /headingRef\.current\?\.focus\(\)/);
+  // Adding tier cards must not steal focus into the toolbar or scroll the body.
+  assert.doesNotMatch(sources.add, /searchRef\.current\?\.focus\(\)/);
   const models = await read("./ModelsConfig.tsx");
   assert.match(models, /pendingFocusRef\.current = target === "advanced" \? "advanced-add" : "overview-add"/);
   assert.match(models, /if \(target && target\.isConnected\) target\.focus\(\)/);
@@ -125,7 +126,6 @@ test("runtime chosen labels are typed message key maps", async () => {
   assert.match(sources.add, /const SEGMENT_LABEL_KEYS: Record<AddFlowSegment, MessageKey> = \{/);
   assert.match(sources.add, /const SEARCH_GROUP_LABEL_KEYS: Record<ProviderSearchGroupKey, MessageKey> = \{/);
   assert.match(sources.custom, /const FIELD_ERROR_KEYS: Record<CustomFieldError, MessageKey> = \{/);
-  assert.match(sources.region, /const REGION_LABEL_KEYS: Record<ProviderRegion, MessageKey> = \{/);
   const catalog = await read("../lib/provider-catalog.ts");
   assert.match(catalog, /tagline\?: MessageKey;/);
   const local = await read("../lib/local-providers.ts");

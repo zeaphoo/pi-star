@@ -105,28 +105,35 @@
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  width: 240px;
+  width: 232px;
   min-height: 0;
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
 }
 
 .config-sidebar-list {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 4px;
   min-height: 0;
-  padding: 8px 6px;
+  padding: 10px 8px 12px;
   overflow-y: auto;
 }
 
 .config-sidebar-group {
-  margin-bottom: 6px;
+  margin-bottom: 10px;
+}
+
+.config-sidebar-group:last-child {
+  margin-bottom: 0;
 }
 
 .config-sidebar-group-label {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px 3px;
+  padding: 8px 8px 4px;
   color: var(--text-dim);
   font-family: inherit;
   font-size: 10px;
@@ -185,10 +192,10 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 5px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   outline: none;
   background: transparent;
   color: var(--text);
@@ -197,12 +204,14 @@
   font-size: 12px;
   font-weight: 400;
   text-align: left;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .config-sidebar-item:not(:disabled):hover,
 .config-sidebar-item:not(:disabled):focus-visible {
+  border-color: var(--border);
   background: var(--bg-hover);
+  color: var(--text);
 }
 
 .config-sidebar-item:focus-visible {
@@ -211,8 +220,15 @@
 }
 
 .config-sidebar-item[aria-current="page"] {
-  background: var(--bg-selected);
+  border-color: var(--border);
+  background: var(--bg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
   font-weight: 600;
+}
+
+.config-sidebar-item[aria-current="page"]:not(:disabled):hover {
+  background: var(--bg);
 }
 
 .config-sidebar-item:disabled {
@@ -1280,9 +1296,9 @@
 }
 
 .config-button-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-contrast);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -1305,8 +1321,9 @@
 }
 
 .config-button-primary:not(:disabled):hover {
-  border-color: var(--accent-hover);
-  background: var(--accent-hover);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  color: var(--accent-hover);
 }
 
 .config-button-secondary:not(:disabled):hover,
@@ -1427,8 +1444,9 @@
 
 .config-list-action {
   flex-shrink: 0;
-  padding: 8px 6px;
+  padding: 8px;
   border-top: 1px solid var(--border);
+  background: var(--bg-panel);
 }
 
 .config-list-action-row {
@@ -1446,21 +1464,22 @@
   gap: 5px;
   height: 28px;
   min-width: 0;
-  padding: 0 7px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--text-muted);
   cursor: pointer;
   font-family: inherit;
   font-size: 11px;
   white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .config-sidebar-action:not(:disabled):hover,
 .config-sidebar-action:not(:disabled):focus-visible {
   background: var(--bg-hover);
-  color: var(--text-muted);
+  color: var(--text);
   outline: none;
 }
 
@@ -1479,29 +1498,34 @@
   flex: 1;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 5px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--text);
   cursor: pointer;
   font-size: 12px;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .config-list-action-button:not(:disabled):hover,
 .config-list-action-button:not(:disabled):focus-visible {
+  border-color: var(--border);
   background: var(--bg-hover);
-  color: var(--text-muted);
+  color: var(--text);
   outline: none;
 }
 
 .config-list-action-button[aria-current="page"] {
-  background: var(--bg-selected);
-  color: var(--accent);
+  border-color: var(--border);
+  background: var(--bg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+  font-weight: 600;
 }
 
 .config-list-action-button:disabled {
@@ -1611,15 +1635,15 @@
 
 .settings-section-tab::after {
   position: absolute;
+  right: 0;
   bottom: 0;
-  left: 50%;
-  width: 24px;
+  left: 0;
   height: 2px;
   border-radius: 2px 2px 0 0;
   background: var(--accent);
   content: "";
   opacity: 0;
-  transform: translateX(-50%) scaleX(0.5);
+  transform: scaleX(0.5);
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
@@ -1630,7 +1654,7 @@
 
 .settings-section-tab[aria-current="page"]::after {
   opacity: 1;
-  transform: translateX(-50%) scaleX(1);
+  transform: scaleX(1);
 }
 
 .settings-section-tab:not(:disabled):hover {
@@ -3398,7 +3422,7 @@ select.mcp-add-input {
 }
 
 .models-overview-heading {
-  flex: 1 1 180px;
+  flex: 0 1 auto;
   margin: 0;
   color: var(--text);
   font-size: 16px;
@@ -3424,20 +3448,20 @@ select.mcp-add-input {
 
 .models-skeleton-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
   min-width: 0;
 }
 
 .models-skeleton-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  min-height: 112px;
-  padding: 14px;
+  min-height: 100px;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-panel);
   box-sizing: border-box;
 }
@@ -3451,9 +3475,9 @@ select.mcp-add-input {
 }
 
 .models-skeleton-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
 }
 
 .models-skeleton-line {
@@ -3473,25 +3497,25 @@ select.mcp-add-input {
 
 .models-overview-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
 }
 
 .models-overview-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-panel);
 }
 
 .models-overview-card-head {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -3500,10 +3524,10 @@ select.mcp-add-input {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg);
   box-sizing: border-box;
 }
@@ -3524,8 +3548,8 @@ select.mcp-add-input {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 5px;
+  margin-top: 4px;
 }
 
 .models-tag {
@@ -3580,6 +3604,15 @@ select.mcp-add-input {
   font-size: 12px;
 }
 
+.models-overview-card-default {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .models-overview-card-actions {
   display: flex;
   align-items: center;
@@ -3617,6 +3650,26 @@ select.mcp-add-input {
   justify-content: center;
 }
 
+.models-add-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px clamp(14px, 2.5vw, 24px) 0;
+  background: var(--bg);
+}
+
+.models-add-toolbar .models-add-segments {
+  justify-content: flex-start;
+}
+
+.models-add-toolbar .models-add-search-row {
+  flex: 0 1 420px;
+  margin-left: auto;
+  min-width: 0;
+}
+
 .models-add-choose-content {
   display: flex;
   flex-direction: column;
@@ -3626,7 +3679,7 @@ select.mcp-add-input {
 
 .models-catalog-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
 }
 
@@ -3680,6 +3733,24 @@ select.mcp-add-input {
   min-width: 0;
 }
 
+.models-provider-card-action.is-add {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.models-provider-card-action.is-add:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  color: var(--accent-hover);
+}
+
+.models-provider-card-action.is-manage {
+  background: transparent;
+  color: var(--text-muted);
+}
+
 .models-more-card {
   display: flex;
   align-items: center;
@@ -3717,6 +3788,7 @@ select.mcp-add-input {
 
 .models-add-search-row {
   display: flex;
+  min-width: 0;
 }
 
 .models-add-search {
@@ -4576,6 +4648,16 @@ select.mcp-add-input {
 
   .models-overview-header {
     align-items: flex-start;
+  }
+
+  .models-add-toolbar {
+    padding: 10px 12px 0;
+  }
+
+  .models-add-toolbar .models-add-search-row {
+    flex-basis: 100%;
+    max-width: none;
+    margin-left: 0;
   }
 
   .models-overview-controls {

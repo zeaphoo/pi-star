@@ -222,14 +222,12 @@
   background: var(--bg-selected);
 }
 
-/* The selected row's mark, the tree's one use of the accent: a soft accent
-   wash and a 3px inset edge that follows the row's own rounded left corners
-   from top to bottom. It is part of the row rather than a floating pill, so
-   the whole row reads as selected without a heavy stick beside the title. A
+/* Selected rows use a soft accent-tinted surface with a clearer border and
+   lift, still without the old accent bar or changing the row's radius. A
    delete confirmation's red frame stands alone. */
 .session-tree-session.is-selected:not(.is-confirming) {
-  background: color-mix(in srgb, var(--accent) 9%, var(--bg-selected));
-  box-shadow: inset 3px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, var(--border)), 0 1px 3px color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .session-tree-session.is-confirming {

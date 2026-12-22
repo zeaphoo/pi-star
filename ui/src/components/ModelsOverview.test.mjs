@@ -113,7 +113,7 @@ test("overview renders cards with access type, status, counts, default marker, s
   assert.match(html, /<option value="auto"/);
   assert.match(html, /<option value="cn"/);
   assert.match(html, /<option value="intl"/);
-  assert.match(html, new RegExp(msg("models.overview.effectiveRegion").split("{region}")[0]));
+  assert.doesNotMatch(html, new RegExp(msg("models.overview.effectiveRegion").split("{region}")[0]));
 
   assert.match(html, new RegExp(`data-provider-id="deepseek"`));
   assert.match(html, new RegExp(`data-provider-id="moonshotai-cn"`));

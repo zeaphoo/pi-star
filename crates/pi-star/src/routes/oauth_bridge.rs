@@ -173,6 +173,10 @@ pub async fn start_flow(
                     let reply = match write_credential(&config, &provider, credential) {
                         Ok(()) => {
                             stream_state.invalidate_models();
+                            crate::model_refresh::invalidate_provider(
+                                &stream_state,
+                                Some(&provider),
+                            );
                             json!({"type": "success"})
                         }
                         Err(error) => json!({"type": "error", "message": error}),

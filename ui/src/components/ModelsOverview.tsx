@@ -50,13 +50,6 @@ function OverviewCard({
           <div className="models-overview-card-tags">
             <span className="models-tag models-tag-access">{t(ACCESS_TYPE_LABEL_KEYS[service.accessType])}</span>
             <span className={`models-status is-${service.status}`}>{t(STATUS_LABEL_KEYS[service.status])}</span>
-            {service.isDefault && (
-              <span className="models-tag models-tag-default">
-                {service.defaultModelId
-                  ? t("models.overview.defaultModel", { model: service.defaultModelId })
-                  : t("models.overview.defaultBadge")}
-              </span>
-            )}
           </div>
         </div>
       </div>
@@ -65,6 +58,13 @@ function OverviewCard({
           {t("models.overview.modelsCount", { enabled: service.enabledCount, total: service.totalCount })}
         </span>
       </div>
+      {service.isDefault && (
+        <div className="models-overview-card-default">
+          {service.defaultModelId
+            ? t("models.overview.defaultModel", { model: service.defaultModelId })
+            : t("models.overview.defaultBadge")}
+        </div>
+      )}
       <div className="models-overview-card-actions">
         <div className="models-overview-switch-row">
           <ConfigSwitch
@@ -113,9 +113,9 @@ export function ModelsOverview({
     <div className="models-overview-root">
       <div className="models-overview-header">
         <h2 className="models-overview-heading">{t("models.overview.heading")}</h2>
+        <ConfigButton onClick={onOpenAdvanced}>{t("models.overview.advancedEdit")}</ConfigButton>
         <div className="models-overview-controls">
           <ModelRegionSelect value={regionPreference} onChange={onRegionPreferenceChange} />
-          <ConfigButton onClick={onOpenAdvanced}>{t("models.overview.advancedEdit")}</ConfigButton>
           <ConfigButton ref={addButtonRef} variant="primary" onClick={onAddService}>{t("models.overview.addService")}</ConfigButton>
         </div>
       </div>

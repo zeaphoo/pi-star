@@ -22,10 +22,13 @@ export interface AddFlowSelection {
 export interface AddFlowState {
   step: AddFlowStep;
   segment: AddFlowSegment;
-  /** Search text in the all-services view; kept while the view is left. */
+  /** Search text in the recommended/all-services view; kept while the view is left. */
   query: string;
   regionPreference: ProviderRegionPreference;
+  /** Tier 3: every service is shown. */
   showAll: boolean;
+  /** Tier 2: the first "more" batch is shown alongside the recommended cards. */
+  revealedMore: boolean;
   selection: AddFlowSelection | null;
   summary: ModelSetupSummary | null;
   error: string | null;
@@ -39,6 +42,7 @@ export type AddFlowEvent =
   | { type: "query"; query: string }
   | { type: "region"; preference: ProviderRegionPreference }
   | { type: "open-more" }
+  | { type: "open-all" }
   | { type: "close-more" }
   | { type: "scroll"; scrollTop: number }
   | { type: "select-auth"; providerId: string; providerName: string; authType: AddFlowAuthType }
@@ -67,6 +71,7 @@ export function createAddFlowState(regionPreference: ProviderRegionPreference = 
     query: "",
     regionPreference,
     showAll: false,
+    revealedMore: false,
     selection: null,
     summary: null,
     error: null,
@@ -81,6 +86,7 @@ export function leaveAddFlow(state: AddFlowState): AddFlowState {
     step: "choose",
     segment: "recommended",
     showAll: false,
+    revealedMore: false,
     selection: null,
     summary: null,
     error: null,
@@ -106,9 +112,11 @@ export function reduceAddFlow(state: AddFlowState, event: AddFlowEvent): AddFlow
     case "region":
       return { ...state, regionPreference: event.preference };
     case "open-more":
-      return { ...state, showAll: true };
+      return { ...state, revealedMore: true };
+    case "open-all":
+      return { ...state, revealedMore: false, showAll: true };
     case "close-more":
-      return { ...state, showAll: false };
+      return { ...state, revealedMore: false, showAll: false };
     case "scroll":
       return { ...state, scrollTop: Math.max(0, event.scrollTop) };
     case "select-auth":
@@ -207,6 +215,9 @@ export function backAddFlow(state: AddFlowState): AddFlowBackResult {
     case "choose":
       if (state.showAll) {
         return { state: { ...state, showAll: false }, exitTo: null };
+      }
+      if (state.revealedMore) {
+        return { state: { ...state, revealedMore: false }, exitTo: null };
       }
       return { state: leaveAddFlow(state), exitTo: "return" };
   }

@@ -240,7 +240,7 @@
 }
 
 .shortcuts-settings-root > section {
-  max-width: 820px;
+  width: 100%;
   min-width: 0;
 }
 
