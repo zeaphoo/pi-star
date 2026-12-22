@@ -685,6 +685,637 @@ pub async fn set_models_config(
 }
 
 #[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectProviderBody {
+    /// Optional connection intent (e.g. local/custom); never written to models.json.
+    intent: Option<String>,
+    #[serde(alias = "providerId")]
+    id: Option<String>,
+    name: Option<String>,
+    api: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    models: Option<Vec<Value>>,
+    /// Provider-level fields such as headers, compat, modelOverrides and authHeader.
+    #[serde(flatten)]
+    extra: BTreeMap<String, Value>,
+}
+
+struct ConnectInput {
+    id: Option<String>,
+    name: Option<String>,
+    api: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    models: Vec<Value>,
+    extra: BTreeMap<String, Value>,
+}
+
+struct ConnectOutcome {
+    provider_id: String,
+    created: bool,
+    provider: Value,
+}
+
+struct ConnectValidationError {
+    code: &'static str,
+    message: String,
+    provider: Option<String>,
+}
+
+impl ConnectValidationError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            provider: None,
+        }
+    }
+
+    fn for_provider(code: &'static str, provider: &str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            provider: Some(provider.to_string()),
+        }
+    }
+}
+
+fn connect_error(
+    status: StatusCode,
+    code: &str,
+    message: impl Into<String>,
+    provider: Option<&str>,
+) -> Response {
+    let mut body = json!({
+        "error": message.into(),
+        "code": code,
+    });
+    if let Some(provider) = provider {
+        body["provider"] = Value::String(provider.to_string());
+    }
+    (
+        status,
+        [("Content-Type", "application/json")],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+fn connect_validation_response(error: ConnectValidationError) -> Response {
+    connect_error(
+        StatusCode::BAD_REQUEST,
+        error.code,
+        error.message,
+        error.provider.as_deref(),
+    )
+}
+
+/// Lowercase the scheme and host, drop a default port, drop trailing slashes.
+/// The path case is preserved.
+fn normalize_base_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return None;
+    }
+    let (scheme, rest) = trimmed.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" || rest.is_empty() {
+        return None;
+    }
+    if rest.contains('?') || rest.contains('#') {
+        return None;
+    }
+    let (authority, path) = match rest.find('/') {
+        Some(index) => (&rest[..index], &rest[index..]),
+        None => (rest, ""),
+    };
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    let (host, port) = if let Some(after_bracket) = authority.strip_prefix('[') {
+        let (host, tail) = after_bracket.split_once(']')?;
+        if host.is_empty() {
+            return None;
+        }
+        let port = if tail.is_empty() {
+            None
+        } else {
+            let port = tail.strip_prefix(':')?;
+            if port.is_empty() {
+                return None;
+            }
+            Some(port)
+        };
+        (format!("[{}]", host.to_ascii_lowercase()), port)
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) if !host.contains(':') => {
+                if host.is_empty() || port.is_empty() {
+                    return None;
+                }
+                (host.to_ascii_lowercase(), Some(port))
+            }
+            Some(_) => return None,
+            None => (authority.to_ascii_lowercase(), None),
+        }
+    };
+    if host.is_empty() {
+        return None;
+    }
+    let port = match port {
+        Some(port) => {
+            let port = port.parse::<u16>().ok()?;
+            if port == 0 {
+                return None;
+            }
+            let default = (scheme == "http" && port == 80) || (scheme == "https" && port == 443);
+            if default { None } else { Some(port) }
+        }
+        None => None,
+    };
+    let path = path.trim_end_matches('/');
+    let mut normalized = format!("{scheme}://{host}");
+    if let Some(port) = port {
+        normalized.push(':');
+        normalized.push_str(&port.to_string());
+    }
+    normalized.push_str(path);
+    Some(normalized)
+}
+
+fn clean_string(value: Option<String>) -> Option<String> {
+    value.and_then(|value| {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+fn slugify_provider_id(raw: &str) -> String {
+    let mut out = String::new();
+    let mut separator = false;
+    for ch in raw.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            separator = false;
+        } else if !out.is_empty() && !separator {
+            out.push('-');
+            separator = true;
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    if out.is_empty() {
+        "provider".to_string()
+    } else {
+        out
+    }
+}
+
+fn derive_provider_id(name: Option<&str>, base_url: Option<&str>) -> String {
+    if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
+        return slugify_provider_id(name);
+    }
+    if let Some(base_url) = base_url.and_then(normalize_base_url) {
+        let rest = base_url
+            .split_once("://")
+            .map(|(_, rest)| rest)
+            .unwrap_or(&base_url);
+        let authority = rest.split('/').next().unwrap_or(rest);
+        let slug = slugify_provider_id(authority);
+        if slug != "provider" {
+            return slug;
+        }
+    }
+    "provider".to_string()
+}
+
+fn unique_provider_id(base: &str, providers: &serde_json::Map<String, Value>) -> String {
+    if !providers.contains_key(base) {
+        return base.to_string();
+    }
+    let mut suffix = 2u32;
+    loop {
+        let candidate = format!("{base}-{suffix}");
+        if !providers.contains_key(&candidate) {
+            return candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    }
+}
+
+fn json_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+fn has_nonempty_string(entry: &serde_json::Map<String, Value>, key: &str) -> bool {
+    entry
+        .get(key)
+        .and_then(Value::as_str)
+        .is_some_and(|value| !value.trim().is_empty())
+}
+
+fn validate_connect_request(
+    body: ConnectProviderBody,
+) -> Result<ConnectInput, ConnectValidationError> {
+    let _ = body.intent;
+    let id = clean_string(body.id);
+    if let Some(id) = id.as_deref()
+        && (id.contains('/') || id.chars().any(char::is_control))
+    {
+        return Err(ConnectValidationError::for_provider(
+            "invalid_id",
+            id,
+            format!("Provider id \"{id}\" is not valid"),
+        ));
+    }
+    let name = clean_string(body.name);
+    let api = clean_string(body.api);
+    let base_url = match body.base_url {
+        Some(raw) if !raw.trim().is_empty() => match normalize_base_url(&raw) {
+            Some(normalized) => Some(normalized),
+            None => {
+                return Err(ConnectValidationError::new(
+                    "invalid_base_url",
+                    "Base URL must be an http or https URL",
+                ));
+            }
+        },
+        _ => None,
+    };
+    let api_key = clean_string(body.api_key);
+
+    let mut models = Vec::new();
+    let mut seen = HashSet::new();
+    for model in body.models.unwrap_or_default() {
+        let Some(object) = model.as_object() else {
+            return Err(ConnectValidationError::new(
+                "invalid_model",
+                "Model entries must be JSON objects with a non-empty id",
+            ));
+        };
+        let Some(id) = object
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        else {
+            return Err(ConnectValidationError::new(
+                "invalid_model",
+                "Model entries must be JSON objects with a non-empty id",
+            ));
+        };
+        if seen.insert(id.to_string()) {
+            models.push(model);
+        }
+    }
+
+    Ok(ConnectInput {
+        id,
+        name,
+        api,
+        base_url,
+        api_key,
+        models,
+        extra: body.extra,
+    })
+}
+
+fn provider_base_matches(entry: &serde_json::Map<String, Value>, normalized: &str) -> bool {
+    entry
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .and_then(normalize_base_url)
+        .is_some_and(|existing| existing == normalized)
+}
+
+fn merge_provider_document(
+    document: &mut Value,
+    input: ConnectInput,
+) -> Result<ConnectOutcome, ConnectValidationError> {
+    let root = document.as_object_mut().ok_or_else(|| {
+        ConnectValidationError::new("invalid_config", "models.json must contain a JSON object")
+    })?;
+    if !root.contains_key("providers") || root.get("providers").is_some_and(Value::is_null) {
+        root.insert("providers".to_string(), json!({}));
+    }
+    let providers = root
+        .get_mut("providers")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| {
+            ConnectValidationError::new(
+                "invalid_config",
+                "models.json providers must be a JSON object",
+            )
+        })?;
+
+    let base_match = input.base_url.as_deref().and_then(|wanted| {
+        providers.iter().find_map(|(id, entry)| {
+            let entry = entry.as_object()?;
+            provider_base_matches(entry, wanted).then(|| id.clone())
+        })
+    });
+
+    let mut created = false;
+    let provider_id = if let Some(matched) = base_match {
+        matched
+    } else if let Some(requested) = input.id.clone() {
+        match providers.get(&requested) {
+            Some(existing) => {
+                let existing_entry = existing.as_object().ok_or_else(|| {
+                    ConnectValidationError::for_provider(
+                        "invalid_provider",
+                        &requested,
+                        format!("Provider {requested} is not a JSON object"),
+                    )
+                })?;
+                let existing_base = existing_entry
+                    .get("baseUrl")
+                    .and_then(Value::as_str)
+                    .and_then(normalize_base_url);
+                let same_endpoint = input.base_url.is_none()
+                    || existing_base.is_none()
+                    || existing_base == input.base_url;
+                if same_endpoint {
+                    requested
+                } else {
+                    created = true;
+                    unique_provider_id(&requested, providers)
+                }
+            }
+            None => {
+                created = true;
+                requested
+            }
+        }
+    } else {
+        created = true;
+        let base = derive_provider_id(input.name.as_deref(), input.base_url.as_deref());
+        unique_provider_id(&base, providers)
+    };
+
+    let provider = if created {
+        let mut entry = serde_json::Map::new();
+        if let Some(name) = input.name.clone() {
+            entry.insert("name".to_string(), Value::String(name));
+        }
+        entry.insert(
+            "api".to_string(),
+            Value::String(
+                input
+                    .api
+                    .clone()
+                    .unwrap_or_else(|| "openai-completions".to_string()),
+            ),
+        );
+        if let Some(base_url) = input.base_url.clone() {
+            entry.insert("baseUrl".to_string(), Value::String(base_url));
+        }
+        if let Some(api_key) = input.api_key.clone() {
+            entry.insert("apiKey".to_string(), Value::String(api_key));
+        }
+        for (key, value) in input.extra.clone() {
+            entry.insert(key, value);
+        }
+        if !input.models.is_empty() {
+            entry.insert("models".to_string(), Value::Array(input.models.clone()));
+        }
+        let provider = Value::Object(entry);
+        providers.insert(provider_id.clone(), provider.clone());
+        provider
+    } else {
+        let existing = providers.get_mut(&provider_id).expect("matched provider");
+        let entry = existing.as_object_mut().ok_or_else(|| {
+            ConnectValidationError::for_provider(
+                "invalid_provider",
+                &provider_id,
+                format!("Provider {provider_id} is not a JSON object"),
+            )
+        })?;
+
+        if let Some(name) = input.name.clone()
+            && !has_nonempty_string(entry, "name")
+        {
+            entry.insert("name".to_string(), Value::String(name));
+        }
+        if let Some(api) = input.api.clone()
+            && !has_nonempty_string(entry, "api")
+        {
+            entry.insert("api".to_string(), Value::String(api));
+        }
+        if let Some(base_url) = input.base_url.clone()
+            && !has_nonempty_string(entry, "baseUrl")
+        {
+            entry.insert("baseUrl".to_string(), Value::String(base_url));
+        }
+        if let Some(api_key) = input.api_key.clone()
+            && !has_nonempty_string(entry, "apiKey")
+        {
+            entry.insert("apiKey".to_string(), Value::String(api_key));
+        }
+        for (key, value) in input.extra.clone() {
+            if entry.get(&key).is_none_or(Value::is_null) {
+                entry.insert(key, value);
+            }
+        }
+        if !input.models.is_empty() {
+            if !entry.contains_key("models") || entry.get("models").is_some_and(Value::is_null) {
+                entry.insert("models".to_string(), Value::Array(Vec::new()));
+            }
+            let models = entry
+                .get_mut("models")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(|| {
+                    ConnectValidationError::for_provider(
+                        "invalid_provider",
+                        &provider_id,
+                        format!("Provider {provider_id} models must be a JSON array"),
+                    )
+                })?;
+            let mut existing_ids: HashSet<String> = models
+                .iter()
+                .filter_map(|model| model.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect();
+            for model in input.models.clone() {
+                let id = model
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .expect("validated model id")
+                    .to_string();
+                if existing_ids.insert(id) {
+                    models.push(model);
+                }
+            }
+        }
+        existing.clone()
+    };
+
+    validate_provider_entry(&provider_id, &provider)?;
+    Ok(ConnectOutcome {
+        provider_id,
+        created,
+        provider,
+    })
+}
+
+fn validate_provider_entry(
+    provider_id: &str,
+    provider: &Value,
+) -> Result<(), ConnectValidationError> {
+    let entry = provider.as_object().ok_or_else(|| {
+        ConnectValidationError::for_provider(
+            "invalid_provider",
+            provider_id,
+            format!("Provider {provider_id} is not a JSON object"),
+        )
+    })?;
+    let base_url = entry
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    let api = entry.get("api").and_then(Value::as_str).unwrap_or("");
+    let oauth = api == "oauth" || entry.get("oauth").is_some_and(json_truthy);
+    if oauth && base_url.is_empty() {
+        return Err(ConnectValidationError::for_provider(
+            "missing_base_url",
+            provider_id,
+            format!("Provider {provider_id} needs a Base URL"),
+        ));
+    }
+    if let Some(models) = entry.get("models")
+        && !models.is_array()
+    {
+        return Err(ConnectValidationError::for_provider(
+            "invalid_provider",
+            provider_id,
+            format!("Provider {provider_id} models must be a JSON array"),
+        ));
+    }
+
+    // Reuse the existing models.json validators on this one provider entry.
+    let wrapper = json!({ "providers": { provider_id: provider } });
+    if let Err(message) = models::check_image_max_bytes(&wrapper) {
+        return Err(ConnectValidationError::for_provider(
+            "invalid_provider",
+            provider_id,
+            message,
+        ));
+    }
+    if let Err(message) = check_sampling_params(&wrapper) {
+        return Err(ConnectValidationError::for_provider(
+            "invalid_provider",
+            provider_id,
+            message,
+        ));
+    }
+
+    let has_models = entry
+        .get("models")
+        .and_then(Value::as_array)
+        .is_some_and(|models| {
+            models.iter().any(|model| {
+                model
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| !id.trim().is_empty())
+            })
+        });
+    let has_overrides = entry
+        .get("modelOverrides")
+        .and_then(Value::as_object)
+        .is_some_and(|overrides| !overrides.is_empty());
+    let has_base_url = !base_url.is_empty();
+    let has_headers = entry.get("headers").is_some_and(json_truthy);
+    let has_compat = entry.get("compat").is_some_and(json_truthy);
+    let has_api_key = entry.get("apiKey").is_some_and(json_truthy);
+    let has_auth_header = entry.contains_key("authHeader");
+    if !has_base_url
+        && !has_models
+        && !has_headers
+        && !has_compat
+        && !has_overrides
+        && !has_api_key
+        && !oauth
+        && !has_auth_header
+    {
+        return Err(ConnectValidationError::for_provider(
+            "empty_provider",
+            provider_id,
+            format!("Provider {provider_id} needs a Base URL or at least one model"),
+        ));
+    }
+    Ok(())
+}
+
+fn outcome_json(outcome: ConnectOutcome) -> Value {
+    json!({
+        "providerId": outcome.provider_id,
+        "status": if outcome.created { "created" } else { "merged" },
+        "created": outcome.created,
+        "provider": outcome.provider,
+    })
+}
+
+fn connect_provider_sync(
+    config: &pi_star_core::Config,
+    body: ConnectProviderBody,
+) -> Result<ConnectOutcome, Response> {
+    let input = validate_connect_request(body).map_err(connect_validation_response)?;
+    let models_path = config.models_path();
+    let outcome = pi_star_core::file_lock::with_lock(&models_path, false, || {
+        let existing = match std::fs::read_to_string(&models_path) {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let mut document = match existing {
+            Some(text) => match models::parse_json_text(&text) {
+                Some(document) => document,
+                None => {
+                    return Ok(Err(crate::routes::json_error(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "models.json is not valid JSON",
+                    )));
+                }
+            },
+            None => json!({"providers": {}}),
+        };
+        let outcome = match merge_provider_document(&mut document, input) {
+            Ok(outcome) => outcome,
+            Err(error) => return Ok(Err(connect_validation_response(error))),
+        };
+        settings::write_json_atomic(&models_path, &document, 0o600)?;
+        Ok(Ok(outcome))
+    })
+    .map_err(internal)??;
+    Ok(outcome)
+}
+
+pub async fn connect_provider(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ConnectProviderBody>,
+) -> Response {
+    let config = state.config.clone();
+    let outcome = match blocking(move || connect_provider_sync(&config, body)).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(response)) => return response,
+        Err(response) => return response,
+    };
+    state.invalidate_models();
+    no_store(outcome_json(outcome))
+}
+
+#[derive(Debug, Deserialize, Default)]
 pub struct CatalogQuery {
     q: Option<String>,
     provider: Option<String>,

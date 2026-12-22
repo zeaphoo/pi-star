@@ -11,6 +11,19 @@ export const SETTINGS_SECTION_VALUES = [
 export type SettingsSection = (typeof SETTINGS_SECTION_VALUES)[number];
 export type SettingsDetailSection = Exclude<SettingsSection, "general">;
 
+/** The view Settings › Models opens on when an entry point asks for a target. */
+export type SettingsModelsView = "overview" | "add";
+
+/** Optional one-shot target for an entry point; ordinary opens leave it out. */
+export interface OpenSettingsOptions {
+  modelsView?: SettingsModelsView;
+}
+
+export type OpenSettingsSection = (
+  section: SettingsSection,
+  options?: OpenSettingsOptions,
+) => void;
+
 const STORAGE_KEY = "pi-star:settings-navigation";
 // Sections that need a project to show anything. Settings › MCP is not one: it
 // lists the global mcp.json without a project and adds a Project group with one.

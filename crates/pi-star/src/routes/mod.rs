@@ -6,6 +6,7 @@ pub mod desktop;
 pub mod files;
 pub mod git;
 pub mod local_files;
+pub mod local_providers;
 pub mod mcp_oauth;
 pub mod misc;
 pub mod oauth_bridge;

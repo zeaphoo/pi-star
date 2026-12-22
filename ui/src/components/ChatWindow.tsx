@@ -53,7 +53,7 @@ import type { FamilyUsage } from "@/lib/session-stats";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
-import type { SettingsSection } from "@/lib/settings-navigation";
+import type { OpenSettingsSection } from "@/lib/settings-navigation";
 import { getTranscriptNotices, summarizeCacheMisses, type CacheMissSummary } from "@/lib/transcript-notices";
 import { cacheMissSummaryText, TRANSCRIPT_NOTICE_WARNING_COLOR, TranscriptNoticeLines } from "@/components/TranscriptNotices";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
@@ -105,7 +105,7 @@ interface Props {
   /** Family usage shared with the top bar, session info and composer vitals. */
   familyUsage?: FamilyUsage | null;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
-  onOpenSettings?: (section: SettingsSection) => void;
+  onOpenSettings?: OpenSettingsSection;
   onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** Open one turn's file in the artifacts pane with that turn's checkpoint diff. */
@@ -1214,7 +1214,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const chatInputElement = modelView === "onboarding" ? (
     <div className="model-onboarding-empty">
-      <ModelOnboarding onOpenModels={() => onOpenSettings?.("models")} />
+      <ModelOnboarding onOpenModels={() => onOpenSettings?.("models", { modelsView: "add" })} />
     </div>
   ) : modelView === "checking" ? null : (
     <ChatInput

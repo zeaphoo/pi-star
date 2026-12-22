@@ -17,8 +17,18 @@ what a route answered, and a route is the only place that reads or writes a file
   Plugins and MCP are section tabs inside Settings. The plain **Settings** button
   opens **General**, the Models button opens Models, and a shortcut such as
   `/mcp` opens MCP. A phone's plain button opens the list of sections instead.
+- `openSettingsSection(section, { modelsView: "add" })` is a one-shot landing
+  target passed from `AppShell` to `SettingsPanel` to `ModelsConfig`: the
+  onboarding button uses it to open Settings › Models directly on **Add model
+  service**, while every ordinary Models entry omits the option and opens the
+  connected-services overview. Model onboarding itself never requests
+  `/api/auth/providers` or renders auth controls; closing Settings still bumps
+  `modelsRefreshKey` to restore the composer or project prompt.
 - Escape closes the sheet; a dialog above it takes Escape first (capture phase,
-  marked handled), so one Escape closes one thing.
+  marked handled), so one Escape closes one thing. Models' add view captures
+  Escape in the capture phase to step back one state (auth/connecting/error →
+  choose, all-services → recommended, choose → overview), leaving the empty
+  overview root and detail/advanced views to let Settings handle it.
 - The version line at the bottom of the sidebar reads `GET /api/health` when the
   sheet opens: `version` is the binary that answered, `piVersion` the pi it found
   on disk (`null` for a system `pi`). `lib/build-versions.ts` holds the bundle's
@@ -46,6 +56,61 @@ what a route answered, and a route is the only place that reads or writes a file
   `modelsRefreshKey`, so the first available model restores the composer or the
   select-project prompt. Models disabled through `enabledModels` count as no
   available model here.
+- **Connected-services overview** is the default Models screen: cards show the
+  provider icon, name, access type (subscription / API key / local / custom),
+  available/disabled/unresolved status with text, enabled/total model counts,
+  the default-model badge and inline enable switch plus **Manage**; services
+  holding the default sort first, then the current region's catalog priority and
+  localized name. An empty overview renders the three-path add entry directly,
+  and the old tree editor stays one step away behind **Advanced editor** with
+  its save/discard semantics unchanged.
+- **One add flow.** **Add model service** replaces the modal provider picker:
+  Recommended / Local / Custom segments, explicit Login and API key buttons on
+  cards (never a whole-card click; connected cards become **Connected · Manage**
+  and leave the available lists), and a recommended cap of seven cards plus
+  **More model services…** for all services and search. Search covers every
+  provider, including unknown ones grouped as extended; nothing is filtered out
+  by region. Region preference (`auto` / `cn` / `intl`) is stored locally and
+  `auto` derives only from the interface language (简体中文 → Mainland China,
+  otherwise International), never from IP, timezone or network. Runtime strings
+  in the catalog and flow come from `Record<X, MessageKey>` maps.
+- **Connect-and-use orchestration** (`lib/model-setup.ts`) runs after the
+  credential or provider entry is saved: bounded-timeout catalog refresh /
+  discovery (failure is a retryable warning, never a rejected credential), then
+  read `/api/models/enabled` and enable only this provider when the current
+  `enabledModels` scope hides all of its models, then read `/api/models` and set
+  a deterministic default (catalog-recommended enabled model first, else the
+  first enabled model) only when no default exists. Existing defaults and other
+  providers' scopes are never touched. The summary reports counts/default and
+  offers **Start using** (closes Settings and refreshes via `modelsRefreshKey`)
+  and **View models**; discovery failure adds Retry and manual model entry.
+- **Local runtimes.** Opening Local probes `POST /api/local-providers/probe`
+  once: fixed loopback presets only (Ollama 11434, LM Studio 1234, vLLM 8000,
+  SGLang 30000 and shared 8080 for llama.cpp/LocalAI/OpenAI-compatible),
+  concurrent with about 1s per item and 3s total, read-only GET, no
+  credentials, no arbitrary host and no LAN/port scan; it never installs,
+  starts or downloads anything and results stay in memory and abort on leaving.
+  Discovered services connect with `openai-completions` and no key; the same
+  normalized Base URL merges and preserves existing models/fields, and a taken
+  id gets a numeric suffix. The manual address field is always available,
+  validates http/https URLs, labels non-loopback addresses and warns on plain
+  HTTP while still connecting through the same single-provider route.
+- **Custom endpoints** use progressive disclosure: name (optional, defaults to
+  a unique hostname), API format, Base URL and optional API key are visible;
+  environment-variable/command entry, custom headers, DeepSeek compatibility,
+  context override, sampling parameters and manual model rows sit in collapsed
+  sections. **Connect and fetch models** discovers first, then writes through
+  the atomic single-provider route; discovery returning nothing allows adding
+  model rows manually without losing input. Inline validation and sanitized
+  errors keep what was typed, and the same Base URL plus API format reuses the
+  existing provider.
+- **Single-provider writes.** `POST /api/models-config/connect` takes one
+  provider description and merges it under the existing `models.json` write
+  lock by id or normalized Base URL, appending only missing models while
+  preserving existing fields, context overrides and user edits, reusing the
+  existing entry validation (including keyless local entries) and atomic file
+  replacement. The full-file `PUT /api/models-config`, discovery route and
+  advanced editor keep their existing behavior.
 - The engine is per session and selected in the composer's engine menu:
   **native PI** (the `pi` CLI over Node RPC, full extension/MCP support) or
   **QuickPI** (the Rust runtime, no extensions and no Code mode). The choice is
@@ -92,7 +157,10 @@ what a route answered, and a route is the only place that reads or writes a file
   literal map typed `Record<X, MessageKey>`, so a missing translation fails `tsc`.
 - Settings styles are `.settings-*` / `.config-*` in `app/settings.css`; the
   shared blocks (`SettingsUi`) are the only place a row, switch or detail grid is
-  defined.
+  defined. New Models/add-flow styles use only palette tokens (no literal
+  colours or readable 9–11px text), status tokens with text labels, visible
+  focus rings, live status/alert announcements, loading skeletons, ≥44px touch
+  targets, single-column narrow layouts and vertically stacked summary actions.
 - Tool presets (`read-only`, `chat only`, `default`, `full`, custom) replace a
   session's **coding** tools only: `codemode`, `tool_search` and the built-in
   subagent tools the Agents switch registers stay active, so Full or Read only
@@ -145,4 +213,4 @@ what a route answered, and a route is the only place that reads or writes a file
   `ProjectTrustDialog` load on demand in `AppShell`, with `SettingsSectionIcon` and
   `DebugPanelBoundary` in their own modules.
 
-Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/ModelOnboarding.tsx`, `ui/src/lib/model-onboarding.ts`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star/src/routes/settings.rs`, `crates/pi-star-core/src/project_settings.rs`, `crates/pi-star/src/routes/project_settings.rs`, `ui/src/lib/project-settings.ts`, `ui/src/hooks/useProjectSettings.ts`, `ui/src/components/ProjectSettingsDialog.tsx`
+Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/ModelsOverview.tsx`, `ui/src/components/AddModelService.tsx`, `ui/src/components/ModelAuthPanels.tsx`, `ui/src/components/ModelLocalProviders.tsx`, `ui/src/components/ModelCustomEndpoint.tsx`, `ui/src/components/ModelFormFields.tsx`, `ui/src/components/ModelRegionSelect.tsx`, `ui/src/components/ModelOnboarding.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/components/ChatWindow.tsx`, `ui/src/lib/model-onboarding.ts`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/provider-catalog.ts`, `ui/src/lib/model-add-flow.ts`, `ui/src/lib/model-setup.ts`, `ui/src/lib/model-overview.ts`, `ui/src/lib/local-providers.ts`, `ui/src/lib/custom-endpoint.ts`, `ui/src/lib/provider-endpoint.ts`, `ui/src/lib/model-connect-api.ts`, `ui/src/app/settings.css`, `ui/src/lib/i18n/messages/en.ts`, `ui/src/lib/i18n/messages/zh-CN.ts`, `ui/src/lib/i18n/messages/zh-TW.ts`, `ui/src/lib/i18n/messages/ko.ts`, `ui/src/lib/i18n/messages/ru.ts`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `crates/pi-star/src/routes/settings.rs`, `crates/pi-star/src/routes/local_providers.rs`, `crates/pi-star/src/routes/mod.rs`, `crates/pi-star/src/app.rs`, `crates/pi-star/src/integration_tests.rs`, `crates/pi-star-core/src/project_settings.rs`, `crates/pi-star/src/routes/project_settings.rs`, `ui/src/lib/project-settings.ts`, `ui/src/hooks/useProjectSettings.ts`, `ui/src/components/ProjectSettingsDialog.tsx`

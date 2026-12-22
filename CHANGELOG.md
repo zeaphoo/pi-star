@@ -10,6 +10,31 @@
 
 ### Added
 
+- **Guided model service setup** — Settings › Models now opens on a connected-services overview
+  that shows each service's type, availability, enabled/total model counts, default-model holder
+  and an enable switch, with the full tree editor still one step away under Advanced editor. The
+  single Add model service flow offers Recommended, Local and Custom paths, region-aware ordering
+  that follows your language or an explicit choice (never IP or network location), explicit
+  sign-in/API-key buttons, and search across every provider including connected ones; region
+  preference never filters providers out.
+- **Connect and use in one go** — saving a credential or endpoint now fetches its models, enables
+  that service only when the current model scope would hide all of them, and picks a default
+  model only when none exists, then shows a summary with Start using and View models. If model
+  discovery fails, the saved credential stays connected and you can retry or add models manually.
+- **Local runtime discovery and guided custom endpoints** — Local checks fixed loopback runtimes
+  once (Ollama, LM Studio, llama.cpp/LocalAI, vLLM, SGLang) and can connect a discovered one
+  without an API key, or accept a manual address with non-loopback and plain-HTTP warnings. Custom
+  shows only the basic fields by default and folds headers, compatibility, context overrides,
+  sampling parameters and manual models into Advanced settings, fetching models before connecting
+  and letting you add them manually if none are found. Nothing is installed, started, downloaded
+  or LAN-scanned, and probes send no credentials.
+- **Model onboarding goes straight to setup** — when no model is available, the Configure model
+  button opens Settings › Models directly on the add-service view (Recommended when available,
+  otherwise Local), while ordinary Models entries still open the overview; the prompt itself
+  makes no provider-auth request, and closing Settings refreshes and restores the composer or
+  project prompt.
+
+
 - **Read-only data file previews** — CSV, TSV, JSON, JSONL/NDJSON, JSONC and JSON5 files can now be browsed in a Preview workspace data tab and from the file browser with page-by-page tables, sorting, search, column filters, column hiding and current-page copy/JSON/CSV export. JSON documents also get a lazy structure tree and object-array table view. Large files stay on the server, which returns only bounded pages/nodes; missing fields, nulls, empty strings, truncated values and malformed JSONL lines are shown distinctly.
 - **Unpushed commits at a glance** — History marks every commit that has not reached the remote
   origin yet with an accented “Unpushed” pill, including a branch that has never been pushed.
@@ -40,6 +65,13 @@
   composer key decisions now match pi-web's pure logic.
 
 ### Changed
+
+- **Models setup is readable and keyboard-friendly everywhere** — the new setup screens follow
+  every theme's palette, use status labels instead of colour alone, move focus into the add view
+  and back to its trigger, step back one level per Escape, announce busy/status/error changes to
+  screen readers, show loading placeholders, keep touch targets at least 44px, lay out narrow
+  screens in one column and stack the summary actions vertically; all new copy is translated in
+  the five interface languages.
 
 - **Live updates use only the stream bus** — the deprecated per-feature SSE endpoints
   (`/api/agent/{id}/events`, `/api/terminal/{id}/events`, file `type=watch` and GET
@@ -189,6 +221,24 @@
 
 **新增**
 
+- **引导式模型服务设置**：设置 › 模型现在默认显示已连接服务概览，列出每项服务的接入类型、可用
+  状态、已启用/总模型数、默认模型归属和启用开关，原树形编辑器仍保留在「高级编辑」入口中一步
+  可达。「添加模型服务」统一流程提供推荐、本地和自定义三条路径，按界面语言或显式选择进行区域
+  排序（不读取 IP 或网络位置），卡片直接提供登录/API key 按钮，并可搜索全部服务商（包括已连接
+  服务）；切换地区不会隐藏任何服务商。
+- **连接即用**：保存凭据或端点后会自动获取模型、仅在当前适用范围会隐藏该服务全部模型时启用它，
+  并仅在不存在默认模型时自动选一个默认模型，随后显示含「开始使用」和「查看模型」的完成摘要。
+  模型列表获取失败时已保存的凭据仍保持连接，可重试或手动添加模型。
+- **本地运行时探测与自定义端点引导**：本地分段会一次性检测固定回环地址上的常见运行时
+  （Ollama、LM Studio、llama.cpp/LocalAI、vLLM、SGLang），发现的运行时无需 API key 即可一键
+  连接，也支持手动输入地址并提示非回环或明文 HTTP 风险。自定义端点默认只展示基础字段，把自定义
+  headers、兼容选项、上下文覆盖、采样参数和手动模型折叠到高级设置，连接前先自动获取模型，取不到
+  时也可手动添加。不会自动安装、启动、下载或扫描局域网，探测也不携带任何凭据。
+- **无模型引导直达添加流程**：没有可用模型时，引导页的「配置模型」按钮会打开设置 › 模型的
+  「添加模型服务」视图（有可用推荐时默认推荐，否则默认本地），普通入口打开模型设置仍进入概览；
+  引导页本身不请求服务商认证列表，关闭设置后会刷新并恢复输入框或项目提示。
+
+
 - **只读数据文件预览**：CSV、TSV、JSON、JSONL/NDJSON、JSONC 与 JSON5 文件现在可以在 Preview 工作区的数据标签以及文件浏览器中查看，支持分页表格、排序、搜索、列筛选、列隐藏和当前页复制/CSV/JSON 导出；JSON 文档还提供按需加载的结构树和对象数组表格视图。大文件始终留在服务端，只返回有界分页/节点，缺失字段、null、空字符串、截断值与畸形 JSONL 行都有清晰区分。
 - **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“未推送”
   标记，包括从未推送过的新分支。
@@ -218,6 +268,11 @@
   shell/readline 常用键在终端内透传，Composer 按键决策与 pi-web 的纯函数规则一致。
 
 **变更**
+
+- **模型设置界面在所有主题和屏幕上都更易用**：新的设置界面使用各主题的配色 token，状态同时配有
+  文字而不只靠颜色；键盘焦点会进入添加视图并在返回时回到触发按钮，Escape 每次只后退一级；
+  忙碌、状态和错误变化会通过无障碍区域播报；加载时显示占位骨架；触屏目标不小于 44px，窄屏改为
+  单列，完成页动作纵向排列；所有新增文案均已提供五套界面语言翻译。
 
 - **实时更新只走流总线**：已弃用的逐功能 SSE 端点（`/api/agent/{id}/events`、
   `/api/terminal/{id}/events`、文件 `type=watch` 以及 GET `/api/auth/login/{provider}`）与

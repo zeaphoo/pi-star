@@ -2950,6 +2950,411 @@ async fn models_config_refuses_an_invalid_image_limit() {
     assert_eq!(reply["success"], true);
 }
 
+async fn post_json_body(app: axum::Router, uri: &str, body: Value) -> (StatusCode, Value) {
+    call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await
+}
+
+fn json_artifact_leftovers(agent_dir: &Path) -> Vec<String> {
+    std::fs::read_dir(agent_dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".models.json-") || name == "models.json.lock")
+        .collect()
+}
+
+#[tokio::test]
+async fn local_provider_probe_only_contacts_fixed_loopback_presets() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+
+    // A reachable listener the probe must never contact, even when the request
+    // body and query ask for it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let trap_addr = listener.local_addr().unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let trap_hits = hits.clone();
+    let trap = axum::Router::new().route(
+        "/v1/models",
+        axum::routing::get(move || {
+            let hits = trap_hits.clone();
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"data": []}))
+            }
+        }),
+    );
+    let trap_handle = tokio::spawn(async move {
+        axum::serve(listener, trap).await.unwrap();
+    });
+
+    let started = std::time::Instant::now();
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/api/local-providers/probe?baseUrl=http://{trap_addr}"
+            ))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, "Bearer sk-probe-never-sent")
+            .body(Body::from(
+                json!({
+                    "baseUrl": format!("http://{trap_addr}"),
+                    "host": trap_addr.ip().to_string(),
+                    "port": trap_addr.port(),
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(3_500),
+        "probe must stay within its total timeout"
+    );
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "probe contacted a client target"
+    );
+    assert!(body["candidates"].is_array());
+    let results = body["results"].as_array().unwrap();
+    assert_eq!(results.len(), 5);
+    let allowed: std::collections::HashSet<&str> = [
+        "http://127.0.0.1:11434",
+        "http://127.0.0.1:1234",
+        "http://127.0.0.1:8080",
+        "http://127.0.0.1:8000",
+        "http://127.0.0.1:30000",
+    ]
+    .into_iter()
+    .collect();
+    for result in results {
+        let base_url = result["baseUrl"].as_str().unwrap();
+        assert!(allowed.contains(base_url), "unexpected target {base_url}");
+        assert!(result["reachable"].is_boolean());
+        assert!(result["kind"].is_string());
+    }
+    for candidate in body["candidates"].as_array().unwrap() {
+        let base_url = candidate["baseUrl"].as_str().unwrap();
+        assert!(
+            allowed.contains(base_url),
+            "unexpected candidate {base_url}"
+        );
+        assert!(candidate["modelCount"].is_u64());
+        assert!(candidate["models"].is_array());
+    }
+    assert!(!body.to_string().contains("sk-probe-never-sent"));
+    assert!(!body.to_string().contains(&trap_addr.port().to_string()));
+    trap_handle.abort();
+}
+
+#[tokio::test]
+async fn models_config_connect_creates_merges_and_preserves_a_single_provider() {
+    let fixture = write_fixture();
+    let models_path = fixture.agent_dir.join("models.json");
+    let initial = json!({
+        "providers": {
+            "existing": {
+                "api": "openai-completions",
+                "baseUrl": "http://other.test/v1",
+                "models": [{"id": "other-model", "name": "Other"}]
+            }
+        }
+    });
+    std::fs::write(
+        &models_path,
+        serde_json::to_string_pretty(&initial).unwrap(),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&models_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let app = router(&fixture).await;
+
+    // New provider: no API key is required for a local endpoint.
+    let create_body = json!({
+        "intent": "local",
+        "id": "local-test",
+        "name": "Local Test",
+        "api": "openai-completions",
+        "baseUrl": "http://LOCALHOST:11434/",
+        "models": [{
+            "id": "llama3",
+            "name": "Llama 3",
+            "contextWindow": 8192,
+            "samplingParams": {"temperature": 0.2}
+        }]
+    });
+    let (status, created) =
+        post_json_body(app.clone(), "/api/models-config/connect", create_body).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert_eq!(created["providerId"], "local-test");
+    assert_eq!(created["status"], "created");
+    assert_eq!(created["created"], true);
+    assert_eq!(created["provider"]["name"], "Local Test");
+    assert_eq!(created["provider"]["baseUrl"], "http://localhost:11434");
+    assert_eq!(created["provider"]["api"], "openai-completions");
+    assert!(created["provider"].get("apiKey").is_none());
+
+    let on_disk: Value =
+        serde_json::from_str(&std::fs::read_to_string(&models_path).unwrap()).unwrap();
+    assert_eq!(
+        on_disk["providers"]["existing"],
+        initial["providers"]["existing"]
+    );
+    assert_eq!(
+        on_disk["providers"]["local-test"]["models"][0]["id"],
+        "llama3"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&models_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    assert!(json_artifact_leftovers(&fixture.agent_dir).is_empty());
+
+    // Same normalized Base URL under another id/path spelling: reuse the same
+    // provider, append missing models and keep every existing field.
+    let merge_body = json!({
+        "id": "different-id",
+        "name": "Attempted Name",
+        "api": "anthropic-messages",
+        "baseUrl": "http://localhost:11434",
+        "apiKey": "sk-merge-key",
+        "models": [
+            {
+                "id": "llama3",
+                "name": "Attempted Overwrite",
+                "contextWindow": 1,
+                "samplingParams": {"temperature": 9}
+            },
+            {"id": "qwen2.5", "name": "Qwen"}
+        ],
+        "headers": {"X-Test": "1"}
+    });
+    let (status, merged) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        merge_body.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{merged}");
+    assert_eq!(merged["providerId"], "local-test");
+    assert_eq!(merged["status"], "merged");
+    assert_eq!(merged["created"], false);
+    assert_eq!(merged["provider"]["name"], "Local Test");
+    assert_eq!(merged["provider"]["api"], "openai-completions");
+    assert_eq!(merged["provider"]["baseUrl"], "http://localhost:11434");
+    let models = merged["provider"]["models"].as_array().unwrap();
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0]["name"], "Llama 3");
+    assert_eq!(models[0]["contextWindow"], 8192);
+    assert_eq!(models[0]["samplingParams"]["temperature"], 0.2);
+    assert_eq!(models[1]["id"], "qwen2.5");
+    assert_eq!(merged["provider"]["headers"]["X-Test"], "1");
+    assert_eq!(merged["provider"]["apiKey"], "sk-merge-key");
+
+    // Repeating the same connect is idempotent, down to the written bytes.
+    let before_repeat = std::fs::read_to_string(&models_path).unwrap();
+    let (status, repeated) =
+        post_json_body(app.clone(), "/api/models-config/connect", merge_body).await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated["providerId"], "local-test");
+    assert_eq!(repeated["provider"]["models"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        std::fs::read_to_string(&models_path).unwrap(),
+        before_repeat
+    );
+
+    // Same id at a different endpoint gets a suffixed id instead of merging
+    // two unrelated addresses or touching the existing provider.
+    let (status, suffixed) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        json!({
+            "id": "local-test",
+            "baseUrl": "http://localhost:9999",
+            "models": [{"id": "local-model"}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{suffixed}");
+    assert_eq!(suffixed["providerId"], "local-test-2");
+    assert_eq!(suffixed["status"], "created");
+    assert_eq!(suffixed["provider"]["baseUrl"], "http://localhost:9999");
+    let on_disk: Value =
+        serde_json::from_str(&std::fs::read_to_string(&models_path).unwrap()).unwrap();
+    assert_eq!(
+        on_disk["providers"]["local-test"]["baseUrl"],
+        "http://localhost:11434"
+    );
+    assert_eq!(
+        on_disk["providers"]["existing"],
+        initial["providers"]["existing"]
+    );
+    assert!(json_artifact_leftovers(&fixture.agent_dir).is_empty());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&models_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+}
+
+#[tokio::test]
+async fn models_config_connect_rejects_invalid_entries_without_modifying_models_json() {
+    let fixture = write_fixture();
+    let models_path = fixture.agent_dir.join("models.json");
+    let original = "{\n  \"providers\": {\n    \"existing\": {\n      \"api\": \"openai-completions\",\n      \"baseUrl\": \"http://other.test/v1\",\n      \"models\": [{\"id\": \"m\"}]\n    }\n  }\n}\n";
+    std::fs::write(&models_path, original).unwrap();
+    let app = router(&fixture).await;
+    let secret = "sk-very-secret-key-value-12345";
+
+    let (status, reply) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        json!({"id": "empty"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
+    assert_eq!(reply["code"], "empty_provider");
+    assert_eq!(reply["provider"], "empty");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("needs a Base URL or at least one model")
+    );
+    assert_eq!(std::fs::read_to_string(&models_path).unwrap(), original);
+
+    let (status, reply) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        json!({
+            "id": "oauth-provider",
+            "api": "oauth",
+            "apiKey": secret,
+            "models": [{"id": "m"}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
+    assert_eq!(reply["code"], "missing_base_url");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("needs a Base URL")
+    );
+    assert!(!reply.to_string().contains(secret));
+    assert_eq!(std::fs::read_to_string(&models_path).unwrap(), original);
+
+    let (status, reply) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        json!({
+            "id": "bad-params",
+            "baseUrl": "http://127.0.0.1:11434",
+            "apiKey": secret,
+            "models": [{"id": "m", "samplingParams": "not-an-object"}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
+    assert_eq!(reply["code"], "invalid_provider");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("samplingParams of bad-params/m must be a JSON object")
+    );
+    assert!(!reply.to_string().contains(secret));
+    assert_eq!(std::fs::read_to_string(&models_path).unwrap(), original);
+
+    let (status, reply) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        json!({
+            "id": "bad-image",
+            "baseUrl": "http://127.0.0.1:11434",
+            "apiKey": secret,
+            "models": [{
+                "id": "vision",
+                "inputLimits": {"images": {"resize": {"maxBytes": 1.5}}}
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
+    assert_eq!(reply["code"], "invalid_provider");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("Image size limit of bad-image/vision")
+    );
+    assert!(!reply.to_string().contains(secret));
+    assert_eq!(std::fs::read_to_string(&models_path).unwrap(), original);
+
+    let (status, reply) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        json!({
+            "id": "bad-url",
+            "baseUrl": "not a url",
+            "apiKey": secret
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
+    assert_eq!(reply["code"], "invalid_base_url");
+    assert!(!reply.to_string().contains(secret));
+    assert_eq!(std::fs::read_to_string(&models_path).unwrap(), original);
+
+    let (status, reply) = post_json_body(
+        app.clone(),
+        "/api/models-config/connect",
+        json!({
+            "id": "bad-model",
+            "baseUrl": "http://127.0.0.1:11434",
+            "apiKey": secret,
+            "models": [{"id": " "}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
+    assert_eq!(reply["code"], "invalid_model");
+    assert!(!reply.to_string().contains(secret));
+    assert_eq!(std::fs::read_to_string(&models_path).unwrap(), original);
+    assert!(json_artifact_leftovers(&fixture.agent_dir).is_empty());
+}
+
 #[tokio::test]
 async fn manifest_is_json_and_skill_content_accepts_file_path() {
     let fixture = write_fixture();

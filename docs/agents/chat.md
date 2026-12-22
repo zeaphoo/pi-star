@@ -209,7 +209,10 @@ is checked by `lib/stream-outlets.test.mjs`; the
 
 - The field grows to 30% of the viewport at most (`ChatInput`), and its draft is
   per session; a fresh composer carries the model and reasoning picks from the
-  bar above it once.
+  bar above it once. When no model is available, the onboarding prompt's single
+  **Configure model** button opens Settings › Models directly in the add-service
+  view (recommended when available, otherwise local); the prompt itself makes no
+  auth-provider request.
 - `/` commands, `@` file index (with server search when the index is truncated),
   `#` session references, paste/drop images and files, and Enter-to-send are
   decided in the input's own handlers; a menu's highlighted item is kept while the

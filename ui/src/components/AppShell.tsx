@@ -141,7 +141,7 @@ import type { SessionUsageSummary, UsageMetrics } from "@/lib/session-stats";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import { PRESET_READ_ONLY, type ToolEntry } from "@/lib/tool-presets";
 import { getAgentsBadge, getSessionFamily, isActiveSubagentStatus, isHiddenRelation, isRunningSubagent } from "@/lib/session-family";
-import { settingsSectionRequiresProject, type SettingsSection } from "@/lib/settings-navigation";
+import { settingsSectionRequiresProject, type OpenSettingsOptions, type SettingsModelsView, type SettingsSection } from "@/lib/settings-navigation";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { loadSessionArtifacts, mergeSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
 import type { MessageKey } from "@/lib/i18n/types";
@@ -433,6 +433,9 @@ export function AppShell() {
   }, []);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  // One-shot target for Settings › Models: onboarding opens the add view,
+  // while every ordinary Models entry still opens the overview.
+  const [settingsModelsView, setSettingsModelsView] = useState<SettingsModelsView | null>(null);
   // The plain Settings button opens Settings on General (a phone on its list of
   // sections); the section buttons and shortcuts open their own.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
@@ -887,8 +890,9 @@ export function AppShell() {
   }, [barMenu, isMobile]);
 
   // The composer opens Settings too: a bare /mcp opens Settings › MCP (useAgentSession).
-  const openSettingsSection = useCallback((section: SettingsSection) => {
+  const openSettingsSection = useCallback((section: SettingsSection, options?: OpenSettingsOptions) => {
     setSettingsOpenAtHome(false);
+    setSettingsModelsView(section === "models" ? options?.modelsView ?? null : null);
     setSettingsSection(section);
   }, []);
 
@@ -2216,6 +2220,7 @@ export function AppShell() {
           onClick={(event) => {
             if (event.detail > 0) shortcuts.showShortcutTip("settings.open");
             setSettingsOpenAtHome(true);
+            setSettingsModelsView(null);
             setSettingsSection("general");
           }}
           title={shortcutTitle(translate("common.settings"), shortcuts.keycap("settings.open"))}
@@ -3556,7 +3561,7 @@ export function AppShell() {
               </div>
             ) : noModelsAvailable ? (
               <div className="model-onboarding-page">
-                <ModelOnboarding onOpenModels={() => openSettingsSection("models")} />
+                <ModelOnboarding onOpenModels={() => openSettingsSection("models", { modelsView: "add" })} />
               </div>
             ) : (
               <div style={{ position: "absolute", top: 12, left: 12, display: "flex", alignItems: "flex-start", gap: 8, userSelect: "none", pointerEvents: "none" }}>
@@ -3718,11 +3723,13 @@ export function AppShell() {
         cwd={projectTrustCwd}
         sessionId={selectedSession?.id ?? null}
         initialSection={settingsSection}
+        modelsInitialView={settingsModelsView ?? undefined}
         openAtHome={settingsOpenAtHome}
         quoteSelectionEnabled={quoteSelectionEnabled}
         onQuoteSelectionChange={handleQuoteSelectionChange}
         onClose={() => {
           setSettingsSection(null);
+          setSettingsModelsView(null);
           setModelsRefreshKey((key) => key + 1);
         }}
         onSessionReloaded={() => setSessionKey((key) => key + 1)}

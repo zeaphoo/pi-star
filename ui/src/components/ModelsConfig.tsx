@@ -2,9 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 import { useState, useEffect, useCallback, useId, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
-import { subscribe } from "@/lib/stream-bus";
 import { useI18n } from "@/hooks/useI18n";
-import { isImeComposing } from "@/lib/ime";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import { parseDiscoveredModels, type DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
@@ -26,7 +24,6 @@ import {
   moveModelEntry,
   parseCompleteModelCost,
   providerSidebarLabel,
-  providerMatchesSearch,
   savedModelIds,
   serializeHeaderRows,
   setCompatBool,
@@ -70,44 +67,32 @@ import {
   type EnabledModelsController,
 } from "./EnabledModelsSection";
 import { providerBadgeLabel } from "./enabled-models-helpers";
-import { EyeIcon, EyeOffIcon } from "./PasswordIcons";
-import { OAuthPastePanel } from "./OAuthPastePanel";
 import { ProviderIcon } from "./ProviderIcon";
-import { ProviderUsageSummary } from "./ProviderUsageSummary";
+import {
+  buildProviderCatalogView,
+  loadProviderRegionPreference,
+  saveProviderRegionPreference,
+  type ProviderRegionPreference,
+} from "@/lib/provider-catalog";
+import { buildModelOverview } from "@/lib/model-overview";
+import {
+  backAddFlow,
+  createAddFlowState,
+  defaultAddSegmentForView,
+  leaveAddFlow,
+  openAddFlow,
+  reduceAddFlow,
+  type AddFlowAuthType,
+  type AddFlowSegment,
+  type AddFlowState,
+} from "@/lib/model-add-flow";
+import { runModelSetup } from "@/lib/model-setup";
+import { AddModelService } from "./AddModelService";
+import { ModelsOverview } from "./ModelsOverview";
+import { ApiKeyDetail, OAuthDetail, type ApiKeyProvider, type OAuthProvider } from "./ModelAuthPanels";
+import { SecretTextInput } from "./ModelFormFields";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-
-interface OAuthProvider {
-  id: string;
-  name: string;
-  usesCallbackServer: boolean;
-  loggedIn: boolean;
-  /** Provider also accepts an API key, so it appears in both picker sections. */
-  supportsApiKey?: boolean;
-}
-
-interface ApiKeyProvider {
-  id: string;
-  displayName: string;
-  configured: boolean;
-  source?: string;
-  /** auth.json holds a key for it that does not resolve (a failing `!command`). */
-  unresolved?: true;
-  modelCount: number;
-  /** Provider also supports OAuth, so it appears in both picker sections. */
-  supportsOAuth?: boolean;
-}
-
-type OAuthLoginState =
-  | { phase: "idle" }
-  | { phase: "connecting" }
-  | { phase: "auth"; url: string; instructions: string | null; token: string }
-  | { phase: "device_code"; userCode: string; verificationUri: string; intervalSeconds: number | null; expiresInSeconds: number | null }
-  | { phase: "prompt"; message: string; placeholder: string | null; token: string }
-  | { phase: "select"; message: string; options: { id: string; label: string }[]; token: string }
-  | { phase: "progress"; message: string }
-  | { phase: "success" }
-  | { phase: "error"; message: string };
 
 interface ModelEntry {
   id: string;
@@ -166,6 +151,8 @@ type Selection =
   | { type: "model"; providerName: string; index: number }
   | { type: "oauth"; providerId: string }
   | { type: "apikey"; providerId: string };
+
+type ModelsScreen = "overview" | "detail" | "advanced" | "add";
 
 function readRememberedSelection(): Selection | null {
   const raw = getLastSettingsSelection("models");
@@ -237,76 +224,6 @@ const inputStyle = {
 function TextInput({ value, onChange, placeholder, mono }: { value: string; onChange: (v: string) => void; placeholder?: string; mono?: boolean }) {
   return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
     style={{ ...inputStyle, fontFamily: mono ? "var(--font-mono)" : "inherit" }} />;
-}
-
-function SecretTextInput({
-  value,
-  onChange,
-  placeholder,
-  mono,
-  onKeyDown,
-  autoComplete = "off",
-  spellCheck = false,
-  style,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  mono?: boolean;
-  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
-  autoComplete?: string;
-  spellCheck?: boolean;
-  style?: React.CSSProperties;
-}) {
-  const [visible, setVisible] = useState(false);
-  const { t } = useI18n();
-
-  useEffect(() => {
-    if (!value) setVisible(false);
-  }, [value]);
-
-  return (
-    <div style={{ position: "relative", width: "100%", ...style }}>
-      <input
-        type={visible ? "text" : "password"}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder={placeholder}
-        style={{ ...inputStyle, paddingRight: 34, fontFamily: mono ? "var(--font-mono)" : "inherit" }}
-        autoComplete={autoComplete}
-        spellCheck={spellCheck}
-      />
-      <button
-        type="button"
-        onClick={() => setVisible((v) => !v)}
-         aria-label={visible ? t("i18n.hideDetails") : t("i18n.showDetails")}
-         title={visible ? t("i18n.hideDetails") : t("i18n.showDetails")}
-        style={{
-          position: "absolute",
-          right: 5,
-          top: "50%",
-          transform: "translateY(-50%)",
-          width: 24,
-          height: 24,
-          padding: 0,
-          border: "none",
-          background: "transparent",
-          color: "var(--text-dim)",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {visible ? (
-          <EyeOffIcon size={15} />
-        ) : (
-          <EyeIcon size={15} />
-        )}
-      </button>
-    </div>
-  );
 }
 
 function NumInput({ value, onChange, placeholder, invalid }: { value: string; onChange: (v: string) => void; placeholder?: string; invalid?: boolean }) {
@@ -1466,557 +1383,15 @@ function ModelDetail({
   );
 }
 
-// ── OAuth detail ──────────────────────────────────────────────────────────────
-
-function OAuthDetail({ provider, onRefresh, onConnected, enabledModels, contextSettings }: {
-  provider: OAuthProvider; onRefresh: () => void; onConnected: () => void;
-  enabledModels: EnabledModelsController;
-  contextSettings: ModelContextSettings;
-}) {
-  const [loginState, setLoginState] = useState<OAuthLoginState>({ phase: "idle" });
-  const { t } = useI18n();
-  const [inputValue, setInputValue] = useState("");
-  const unsubscribeRef = useRef<(() => void) | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const stopLogin = useCallback(() => {
-    unsubscribeRef.current?.();
-    unsubscribeRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    if (loginState.phase === "auth" || loginState.phase === "prompt") {
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [loginState.phase]);
-
-  // Reset state when provider changes
-  useEffect(() => {
-    setLoginState({ phase: "idle" });
-    setInputValue("");
-    stopLogin();
-  }, [provider.id, stopLogin]);
-
-  useEffect(() => stopLogin, [stopLogin]);
-
-  const handleLogin = useCallback(() => {
-    stopLogin();
-    setLoginState({ phase: "connecting" });
-    setInputValue("");
-
-    unsubscribeRef.current = subscribe(`auth:${provider.id}`, (event) => {
-      const data = event as {
-        type: string; url?: string; instructions?: string | null;
-        token?: string; message?: string; placeholder?: string | null;
-        userCode?: string; verificationUri?: string; intervalSeconds?: number | null; expiresInSeconds?: number | null;
-        options?: { id: string; label: string }[];
-      };
-      if (data.type === "auth") {
-        setLoginState({ phase: "auth", url: data.url!, instructions: data.instructions ?? null, token: data.token! });
-        window.open(data.url!, "_blank", "noopener,noreferrer");
-      } else if (data.type === "device_code") {
-        setLoginState({
-          phase: "device_code",
-          userCode: data.userCode!,
-          verificationUri: data.verificationUri!,
-          intervalSeconds: data.intervalSeconds ?? null,
-          expiresInSeconds: data.expiresInSeconds ?? null,
-        });
-        window.open(data.verificationUri!, "_blank", "noopener,noreferrer");
-      } else if (data.type === "prompt_request") {
-        setLoginState({ phase: "prompt", message: data.message!, placeholder: data.placeholder ?? null, token: data.token! });
-      } else if (data.type === "select_request") {
-        setLoginState({ phase: "select", message: data.message!, options: data.options ?? [], token: data.token! });
-      } else if (data.type === "progress") {
-        setLoginState({ phase: "progress", message: data.message! });
-      } else if (data.type === "success") {
-        stopLogin();
-        setLoginState({ phase: "success" });
-        onConnected();
-      } else if (data.type === "error") {
-        stopLogin();
-        setLoginState({ phase: "error", message: data.message! });
-      } else if (data.type === "cancelled") {
-        stopLogin();
-        setLoginState({ phase: "idle" });
-      }
-    }, {
-      onError: () => {
-        stopLogin();
-        setLoginState((prev) => prev.phase === "success" ? prev : { phase: "error", message: t("models.connectionLost") });
-      },
-    });
-  }, [provider.id, onRefresh, t, stopLogin]);
-
-  const handleLogout = useCallback(async () => {
-    await fetch(`/api/auth/logout/${encodeURIComponent(provider.id)}`, { method: "POST" });
-    setLoginState({ phase: "idle" });
-    onRefresh();
-  }, [provider.id, onRefresh]);
-
-  const submitCode = useCallback(async (token: string, code: string) => {
-    if (!code.trim()) return;
-    setLoginState({ phase: "progress", message: t("models.verifying") });
-    try {
-      const res = await fetch(`/api/auth/login/${encodeURIComponent(provider.id)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, code: code.trim() }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({})) as { error?: string };
-        setLoginState({ phase: "error", message: d.error ?? t("models.serverError", { status: res.status }) });
-        return;
-      }
-      setInputValue("");
-      // Success path: SSE stream will emit "success" and update state
-    } catch (e) {
-      setLoginState({ phase: "error", message: e instanceof Error ? e.message : t("i18n.networkError") });
-    }
-  }, [provider.id, t]);
-
-  const submitSelection = useCallback(async (token: string, value: string) => {
-    setLoginState({ phase: "progress", message: t("i18n.continuing") });
-    try {
-      const res = await fetch(`/api/auth/login/${encodeURIComponent(provider.id)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, code: value }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({})) as { error?: string };
-        setLoginState({ phase: "error", message: d.error ?? t("models.serverError", { status: res.status }) });
-      }
-    } catch (e) {
-      setLoginState({ phase: "error", message: e instanceof Error ? e.message : t("i18n.networkError") });
-    }
-  }, [provider.id, t]);
-
-  const isWorking = loginState.phase === "connecting" || loginState.phase === "progress" ||
-    loginState.phase === "auth" || loginState.phase === "device_code" ||
-    loginState.phase === "prompt" || loginState.phase === "select";
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: provider.loggedIn && loginState.phase === "idle" ? 0 : 16 }}>
-      <ConfigDetailHeader>
-        <ConfigDetailHeaderInfo>
-          <SectionTitle>{t("i18n.subscription")}</SectionTitle>
-        </ConfigDetailHeaderInfo>
-        <ConfigDetailActions>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.loggedIn ? "var(--success)" : "var(--border)", display: "inline-block" }} />
-            <span style={{ fontSize: 11, color: provider.loggedIn ? "var(--success)" : "var(--text-dim)" }}>
-               {provider.loggedIn ? t("i18n.connected") : t("i18n.notConnected")}
-            </span>
-          </div>
-          {isWorking ? (
-            <ConfigButton
-              size="small"
-              onClick={() => { stopLogin(); setLoginState({ phase: "idle" }); }}
-            >
-              {t("i18n.cancel")}
-            </ConfigButton>
-          ) : (
-            <>
-              <ConfigButton
-                variant="primary"
-                size="small"
-                onClick={handleLogin}
-              >
-                 {provider.loggedIn ? t("i18n.relogin") : t("i18n.login")}
-              </ConfigButton>
-              {provider.loggedIn && (
-                <ConfigButton
-                  variant="danger"
-                  size="small"
-                  onClick={handleLogout}
-                >
-                   {t("i18n.disconnect")}
-                </ConfigButton>
-              )}
-            </>
-          )}
-        </ConfigDetailActions>
-      </ConfigDetailHeader>
-
-      {/* Status */}
-      <div style={{ minHeight: provider.loggedIn && loginState.phase === "idle" ? 0 : 48 }}>
-        {loginState.phase === "idle" && (
-          !provider.loggedIn && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              {t("models.oauthConnect", { provider: provider.name })}
-            </p>
-          )
-        )}
-        {loginState.phase === "connecting" && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{t("i18n.openingBrowser")}</p>
-        )}
-        {loginState.phase === "select" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              {loginState.message}
-            </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {loginState.options.map((option) => (
-                <button
-                  key={option.id}
-                  onClick={() => submitSelection(loginState.token, option.id)}
-                  style={{ padding: "6px 9px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", cursor: "pointer", fontSize: 12, textAlign: "left" }}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {(loginState.phase === "auth" || loginState.phase === "prompt") && (
-          <OAuthPastePanel
-            message={loginState.phase === "auth"
-              ? t("models.oauthPasteRedirect")
-              : loginState.message}
-            hint={loginState.phase === "auth" ? (
-              <>
-                {t("models.oauthNoBrowser")}{" "}
-                <a href={loginState.url} target="_blank" rel="noopener noreferrer">
-                  {t("models.oauthOpenLoginPage")}
-                </a>
-                {t("models.oauthOpenLoginPageEnd")}
-              </>
-            ) : undefined}
-            value={inputValue}
-            placeholder={loginState.phase === "auth" ? "http://localhost:1455/auth/callback?code=…" : (loginState.placeholder ?? t("models.oauthValuePlaceholder"))}
-            submitLabel={t("i18n.submit")}
-            inputRef={inputRef}
-            onValueChange={setInputValue}
-            onSubmit={() => void submitCode(loginState.token, inputValue)}
-          />
-        )}
-        {loginState.phase === "device_code" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              {t("models.oauthDeviceCode")}
-            </p>
-            <div style={{ padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", fontSize: 16, fontWeight: 700, fontFamily: "var(--font-mono)", letterSpacing: 0 }}>
-              {loginState.userCode}
-            </div>
-            <p style={{ margin: 0, fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
-              <a href={loginState.verificationUri} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", wordBreak: "break-all" }}>
-                {loginState.verificationUri}
-              </a>
-              {loginState.expiresInSeconds ? ` ${t("models.deviceCodeExpires", { minutes: Math.ceil(loginState.expiresInSeconds / 60) })}` : ""}
-            </p>
-          </div>
-        )}
-        {loginState.phase === "progress" && (
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{loginState.message}</p>
-        )}
-        {loginState.phase === "success" && (
-             <p style={{ margin: 0, fontSize: 12, color: "var(--success)" }}>{t("i18n.connectedSuccessfully")}</p>
-        )}
-        {loginState.phase === "error" && (
-          <p style={{ margin: 0, fontSize: 12, color: "var(--danger)" }}>{loginState.message}</p>
-        )}
-      </div>
-
-      <ProviderUsageSummary providerId={provider.id} enabled={provider.loggedIn} />
-
-      {provider.loggedIn && <EnabledModelsSection providerId={provider.id} controller={enabledModels} contextSettings={contextSettings} />}
-    </div>
-  );
-}
-
-// ── API Key detail ────────────────────────────────────────────────────────────
-
-function ApiKeyDetail({ provider, onRefresh, onConnected, enabledModels, contextSettings }: {
-  provider: ApiKeyProvider; onRefresh: () => void; onConnected: () => void;
-  enabledModels: EnabledModelsController;
-  contextSettings: ModelContextSettings;
-}) {
-  const [apiKey, setApiKey] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [savedOk, setSavedOk] = useState(false);
-  const { t } = useI18n();
-
-  // Reset state when provider changes
-  useEffect(() => {
-    setApiKey("");
-    setError(null);
-    setSavedOk(false);
-  }, [provider.id]);
-
-  const handleSave = useCallback(async () => {
-    if (!apiKey.trim()) return;
-    setSaving(true);
-    setError(null);
-    setSavedOk(false);
-    try {
-      const res = await fetch(`/api/auth/api-key/${encodeURIComponent(provider.id)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey: apiKey.trim() }),
-      });
-      const d = await res.json() as { success?: boolean; error?: string };
-      if (!res.ok || d.error) {
-        setError(d.error ?? `HTTP ${res.status}`);
-      } else {
-        setApiKey("");
-        setSavedOk(true);
-        setTimeout(() => setSavedOk(false), 2000);
-        onConnected();
-      }
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }, [apiKey, provider.id, onRefresh]);
-
-  const handleRemove = useCallback(async () => {
-    setRemoving(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/auth/api-key/${encodeURIComponent(provider.id)}`, { method: "DELETE" });
-      const d = await res.json() as { success?: boolean; error?: string };
-      if (!res.ok || d.error) setError(d.error ?? `HTTP ${res.status}`);
-      else onRefresh();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setRemoving(false);
-    }
-  }, [provider.id, onRefresh]);
-
-  // A stored key that does not resolve is still stored: the panel says so in
-  // the error colour and offers Disconnect, as pi's `/login` does (#1826).
-  const hasStoredKey = provider.configured || Boolean(provider.unresolved);
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <ConfigDetailHeader>
-        <ConfigDetailHeaderInfo>
-          <SectionTitle>API Key</SectionTitle>
-        </ConfigDetailHeaderInfo>
-        <ConfigDetailActions>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.configured ? "#4ade80" : provider.unresolved ? "#f87171" : "var(--border)", display: "inline-block" }} />
-            <span style={{ fontSize: 11, color: provider.configured ? "var(--success)" : provider.unresolved ? "var(--danger)" : "var(--text-dim)" }}>
-               {provider.configured ? t("i18n.configured") : provider.unresolved ? t("models.storedKeyUnresolved") : t("i18n.notConfigured")}
-            </span>
-          </div>
-          {hasStoredKey && (
-            <ConfigButton
-              variant="danger"
-              size="small"
-              onClick={handleRemove}
-              disabled={removing}
-            >
-               {removing ? t("i18n.removing") : t("i18n.disconnect")}
-            </ConfigButton>
-          )}
-        </ConfigDetailActions>
-      </ConfigDetailHeader>
-
-      {!hasStoredKey && (
-        <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-          {provider.modelCount === 1
-            ? t("models.apiKeyEnableOne", { provider: provider.displayName })
-            : t("models.apiKeyEnable", { provider: provider.displayName, count: provider.modelCount })}
-        </p>
-      )}
-
-      <div style={{ display: "flex", gap: 6 }}>
-        <SecretTextInput
-          value={apiKey}
-          onChange={setApiKey}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !isImeComposing(e) && apiKey.trim()) handleSave();
-          }}
-          placeholder={hasStoredKey ? t("models.replaceApiKey") : "sk-…"}
-          style={{ flex: 1 }}
-          autoComplete="off"
-          spellCheck={false}
-          mono
-        />
-        <button
-          onClick={handleSave}
-          disabled={saving || !apiKey.trim() || savedOk}
-          style={{
-            padding: "6px 12px",
-            background: savedOk ? "#16a34a" : apiKey.trim() ? "var(--accent)" : "var(--bg-panel)",
-            border: "none", borderRadius: 5,
-            color: savedOk ? "#fff" : apiKey.trim() ? "var(--accent-contrast)" : "var(--text-dim)",
-            cursor: (saving || !apiKey.trim() || savedOk) ? "not-allowed" : "pointer",
-            fontSize: 12, fontWeight: 600, flexShrink: 0,
-            display: "flex", alignItems: "center", gap: 5,
-          }}
-        >
-          {savedOk && (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          )}
-           {savedOk ? t("i18n.saved") : saving ? t("i18n.saving") : t("models.saveKey")}
-        </button>
-      </div>
-
-      {error && <p style={{ margin: 0, fontSize: 12, color: "var(--danger)" }}>{error}</p>}
-
-      <ProviderUsageSummary providerId={provider.id} enabled={provider.configured} />
-
-      {provider.configured && <EnabledModelsSection providerId={provider.id} controller={enabledModels} contextSettings={contextSettings} />}
-    </div>
-  );
-}
-
-// ── Add provider picker ───────────────────────────────────────────────────────
-
-interface AddProviderPickerProps {
-  oauthProviders: OAuthProvider[];
-  apiKeyProviders: ApiKeyProvider[];
-  onSelectOAuth: (id: string) => void;
-  onSelectApiKey: (id: string) => void;
-  onAddCustom: () => void;
-  onClose: () => void;
-}
-
-function AddProviderPicker({
-  oauthProviders, apiKeyProviders,
-  onSelectOAuth, onSelectApiKey, onAddCustom, onClose,
-}: AddProviderPickerProps) {
-  const [search, setSearch] = useState("");
-  const { t } = useI18n();
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => { setTimeout(() => inputRef.current?.focus(), 30); }, []);
-
-  const q = search.trim().toLowerCase();
-
-  const availableOAuth = oauthProviders.filter((p) => !p.loggedIn && providerMatchesSearch(q, p.id, p.name));
-  const availableApiKey = apiKeyProviders.filter((p) => !p.configured && providerMatchesSearch(q, p.id, p.displayName));
-  const showCustom = !q || "custom".includes(q) || "openai-compatible".includes(q) || "anthropic-compatible".includes(q);
-
-  const totalCount = availableOAuth.length + availableApiKey.length + (showCustom ? 1 : 0);
-
-  const cardStyle: React.CSSProperties = {
-    display: "flex", flexDirection: "row", alignItems: "center", gap: 8,
-    padding: "10px 12px",
-    background: "var(--bg-panel)",
-    border: "1px solid var(--border)",
-    borderRadius: 7,
-    boxSizing: "border-box",
-    cursor: "pointer",
-    minWidth: 0,
-    textAlign: "left",
-    transition: "border-color 0.12s, background 0.12s",
-    width: "100%",
-  };
-
-
-
-  return (
-    <div
-      style={{ position: "fixed", inset: 0, zIndex: 1100, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center" }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }}
-    >
-      <div style={{ width: 820, maxWidth: "calc(100vw - 32px)", maxHeight: "min(72vh, calc(100vh - 32px))", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, display: "flex", flexDirection: "column", boxShadow: "0 8px 32px rgba(0,0,0,0.22)", overflow: "hidden" }}>
-        {/* Search */}
-        <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
-            <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            ref={inputRef}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-             placeholder={t("i18n.searchProviders")}
-            style={{ flex: 1, background: "none", border: "none", outline: "none", color: "var(--text)", fontSize: 13, boxSizing: "border-box" }}
-          />
-        </div>
-
-        {/* Card grid */}
-        <div style={{ flex: 1, overflowY: "auto", padding: 14 }}>
-          {totalCount === 0 ? (
-            <div style={{ padding: "20px 0", fontSize: 12, color: "var(--text-dim)", textAlign: "center" }}>{t("i18n.noProviders")}</div>
-          ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))", gap: 8 }}>
-              {showCustom && (
-                 <div style={{ gridColumn: "1 / -1", fontSize: 10, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.07em" }}>{t("i18n.custom")}</div>
-              )}
-              {showCustom && (
-                <button
-                  onClick={() => { onAddCustom(); onClose(); }}
-                  style={cardStyle}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--accent)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg-panel)"; }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>OpenAI / Anthropic compatible</div>
-                     <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>{t("i18n.customEndpoint")}</div>
-                  </div>
-                  <span style={{ width: 26, height: 26, borderRadius: 5, background: "var(--bg-hover)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)" }}>
-                      <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                    </svg>
-                  </span>
-                </button>
-              )}
-
-              {availableOAuth.length > 0 && (
-                 <div style={{ gridColumn: "1 / -1", paddingTop: showCustom ? 6 : 0, fontSize: 10, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.07em" }}>{t("i18n.subscriptions")}</div>
-              )}
-              {availableOAuth.map((p) => (
-                <button key={p.id} onClick={() => { onSelectOAuth(p.id); onClose(); }}
-                  style={cardStyle}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--accent)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg-panel)"; }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                    <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>OAuth</div>
-                  </div>
-                  <ProviderIcon id={p.id} size={28} />
-                </button>
-              ))}
-
-              {availableApiKey.length > 0 && (
-                <div style={{ gridColumn: "1 / -1", paddingTop: availableOAuth.length > 0 ? 6 : 0, fontSize: 10, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.07em" }}>API Key</div>
-              )}
-              {availableApiKey.map((p) => (
-                <button key={p.id} onClick={() => { onSelectApiKey(p.id); onClose(); }}
-                  style={cardStyle}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--accent)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg-panel)"; }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.displayName}</div>
-                    <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>{p.modelCount === 1 ? t("models.modelCountOne") : t("models.modelCount", { count: p.modelCount })}</div>
-                  </div>
-                  <ProviderIcon id={p.id} size={28} />
-                </button>
-              ))}
-
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
+export function ModelsConfig({ onClose, embedded = false, cwd = null, initialView = "overview" }: {
   onClose: () => void; embedded?: boolean; cwd?: string | null;
+  /** One-shot landing view: onboarding asks for the add flow, ordinary opens stay on the overview. */
+  initialView?: "overview" | "add";
 }) {
-  const { t } = useI18n();
-  const { openDetail, closeDetail } = useConfigDetailNavigation();
+  const { t, locale } = useI18n();
+  const { closeDetail } = useConfigDetailNavigation();
   // `enabledModels` lives in pi's settings, not models.json, so these switches
   // apply immediately instead of waiting for this panel's Save button.
   const enabledModels = useEnabledModels(cwd);
@@ -2035,7 +1410,15 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
   const [providerNames, setProviderNames] = useState<Record<string, string>>({});
   /** Set once the provider lists have answered; until then an overrides-only entry may be a managed provider's. */
   const [authListed, setAuthListed] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [defaultModel, setDefaultModel] = useState<{ provider: string; modelId: string } | null>(null);
+  const [screen, setScreen] = useState<ModelsScreen>(initialView === "add" ? "add" : "overview");
+  const [addFlow, setAddFlow] = useState<AddFlowState>(() => createAddFlowState(loadProviderRegionPreference()));
+  const initialAddViewRef = useRef(initialView === "add");
+  const addReturnScreenRef = useRef<"overview" | "advanced">("overview");
+  const addRequestIdRef = useRef(0);
+  const overviewAddButtonRef = useRef<HTMLButtonElement>(null);
+  const advancedAddButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingFocusRef = useRef<"overview-add" | "advanced-add" | null>(null);
   /** The models.json draft as last read or written; the footer Save acts on a diff from it. */
   const savedConfigRef = useRef("");
   /** Provider ids as models.json has them on disk, and where renames moved them. */
@@ -2076,25 +1459,50 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     );
   const footerVisible = dirty || saving || savedOk || saveError !== null || loadError !== null;
 
-  const refreshAuthProviders = useCallback(() => {
-    fetch("/api/auth/providers")
-      .then((r) => r.json())
-      .then((d: { oauthProviders?: OAuthProvider[]; apiKeyProviders?: ApiKeyProvider[]; providerNames?: Record<string, string> }) => {
-        if (Array.isArray(d.oauthProviders)) setOauthProviders(d.oauthProviders);
-        if (Array.isArray(d.apiKeyProviders)) setApiKeyProviders(d.apiKeyProviders);
-        setProviderNames(d.providerNames ?? {});
-      })
-      .catch(() => {})
-      .finally(() => setAuthListed(true));
-  }, []);
+  const refreshAuthProviders = useCallback(() => fetch("/api/auth/providers")
+    .then((r) => r.json())
+    .then((d: { oauthProviders?: OAuthProvider[]; apiKeyProviders?: ApiKeyProvider[]; providerNames?: Record<string, string> }) => {
+      if (Array.isArray(d.oauthProviders)) setOauthProviders(d.oauthProviders);
+      if (Array.isArray(d.apiKeyProviders)) setApiKeyProviders(d.apiKeyProviders);
+      setProviderNames(d.providerNames ?? {});
+    })
+    .catch(() => {})
+    .finally(() => setAuthListed(true)), []);
+
+  const refreshDefaultModel = useCallback(() => fetch("/api/models")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d: { defaultModel?: { provider?: unknown; modelId?: unknown } | null } | null) => {
+      const provider = typeof d?.defaultModel?.provider === "string" ? d.defaultModel.provider : "";
+      const modelId = typeof d?.defaultModel?.modelId === "string" ? d.defaultModel.modelId : "";
+      setDefaultModel(provider && modelId ? { provider, modelId } : null);
+    })
+    .catch(() => {}), []);
+
+  // A connect route wrote one provider straight into models.json; re-read it so
+  // the overview and the next local/custom visit know the stored entries.
+  const refreshStoredConfig = useCallback(() => fetch("/api/models-config")
+    .then(async (r) => {
+      const d = await r.json() as ModelsJson & { error?: string };
+      if (!r.ok || d.error) throw new Error(d.error ?? `HTTP ${r.status}`);
+      return d;
+    })
+    .then((d) => {
+      const normalized = d.providers ? d : { ...d, providers: {} };
+      setConfig(normalized);
+      savedConfigRef.current = JSON.stringify(normalized);
+      savedProvidersRef.current = new Set(Object.keys(normalized.providers ?? {}));
+      savedModelIdsRef.current = savedModelIds(normalized);
+    })
+    .catch(() => {}), []);
 
   // pi lists a provider's models only once it can authenticate them, so a
   // login, an API key or a disconnect changes this view too — reloading the
   // auth list alone would leave the panel saying "sign in to this provider".
   const reloadAfterAuthChange = useCallback(() => {
-    refreshAuthProviders();
+    void refreshAuthProviders();
+    void refreshDefaultModel();
     enabledModels.refresh();
-  }, [refreshAuthProviders, enabledModels.refresh]);
+  }, [refreshAuthProviders, refreshDefaultModel, enabledModels.refresh]);
 
   // A credential just arrived: the embedded catalog answers at once, and the
   // provider's own `/models` list — the models that key can actually use —
@@ -2132,8 +1540,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
       })
       .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
-    refreshAuthProviders();
-  }, [refreshAuthProviders]);
+    void refreshAuthProviders();
+    void refreshDefaultModel();
+  }, [refreshAuthProviders, refreshDefaultModel]);
 
   useEffect(() => {
     if (selection) setLastSettingsSelection("models", JSON.stringify(selection));
@@ -2164,14 +1573,6 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
       }
     },
   });
-
-  const addCustomProvider = useCallback(() => {
-    let finalName = "new-provider";
-    let n = 1;
-    while (config.providers?.[finalName]) finalName = `new-provider-${n++}`;
-    setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [finalName]: { api: "openai-completions" } } }));
-    setSelection({ type: "provider", name: finalName });
-  }, [config.providers]);
 
   const updateProvider = useCallback((name: string, p: ProviderEntry) => {
     setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [name]: p } }));
@@ -2458,6 +1859,217 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
   const activeOAuth = oauthProviders.filter((p) => p.loggedIn);
   const activeApiKey = apiKeyProviders.filter((p) => p.configured || p.unresolved);
 
+  const overviewView = buildModelOverview({
+    oauthProviders,
+    apiKeyProviders,
+    providerNames,
+    providers: config.providers ?? {},
+    enabledView: enabledModels.view,
+    defaultModel,
+    preference: addFlow.regionPreference,
+    locale,
+  });
+  const providersLoading = loading || !authListed;
+  const isEmptyOverview = !providersLoading && overviewView.services.length === 0;
+  const addVisible = screen === "add"
+    || (screen === "overview" && (addFlow.step !== "choose" || isEmptyOverview));
+  const embeddedAddRoot = screen === "overview"
+    && isEmptyOverview
+    && addFlow.step === "choose"
+    && !addFlow.showAll;
+  const wasAddVisibleRef = useRef(false);
+
+  // An onboarding entry lands on the add view. Once the provider lists answer,
+  // keep Recommended when it has available cards, otherwise fall back to Local.
+  useEffect(() => {
+    if (!initialAddViewRef.current || !authListed || loading) return;
+    initialAddViewRef.current = false;
+    const catalog = buildProviderCatalogView(
+      { oauthProviders, apiKeyProviders, providerNames },
+      {
+        preference: addFlow.regionPreference,
+        locale,
+        connectedIds: overviewView.services.map((service) => service.id),
+      },
+    );
+    const segment = defaultAddSegmentForView(catalog.recommended.length > 0);
+    if (segment === "local") {
+      setAddFlow((current) => current.step === "choose"
+        && current.segment === "recommended"
+        && !current.showAll
+        ? reduceAddFlow(current, { type: "segment", segment })
+        : current);
+    }
+  }, [
+    authListed,
+    loading,
+    oauthProviders,
+    apiKeyProviders,
+    providerNames,
+    addFlow.regionPreference,
+    locale,
+    overviewView.services,
+  ]);
+
+  const changeRegionPreference = useCallback((preference: ProviderRegionPreference) => {
+    setAddFlow((current) => reduceAddFlow(current, { type: "region", preference }));
+    saveProviderRegionPreference(preference);
+  }, []);
+
+  const performSetup = useCallback(async (
+    providerId: string,
+    providerName: string,
+    authType?: AddFlowAuthType,
+  ) => {
+    const requestId = ++addRequestIdRef.current;
+    setAddFlow((current) => reduceAddFlow(current, {
+      type: "begin-connect",
+      providerId,
+      providerName,
+      authType,
+    }));
+    try {
+      const summary = await runModelSetup({ providerId, providerName, cwd });
+      if (requestId !== addRequestIdRef.current) return;
+      await Promise.all([refreshAuthProviders(), refreshDefaultModel(), refreshStoredConfig()]);
+      enabledModels.refresh();
+      if (requestId !== addRequestIdRef.current) return;
+      setAddFlow((current) => reduceAddFlow(current, { type: "connected", summary }));
+    } catch (error) {
+      if (requestId !== addRequestIdRef.current) return;
+      setAddFlow((current) => reduceAddFlow(current, {
+        type: "failed",
+        message: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  }, [cwd, refreshAuthProviders, refreshDefaultModel, refreshStoredConfig, enabledModels.refresh]);
+
+  const handleSelectAuth = useCallback((
+    providerId: string,
+    providerName: string,
+    authType: "oauth" | "apikey",
+  ) => {
+    setAddFlow((current) => reduceAddFlow(current, {
+      type: "select-auth",
+      providerId,
+      providerName,
+      authType,
+    }));
+  }, []);
+
+  const handleRetrySetup = useCallback(() => {
+    const providerId = addFlow.summary?.providerId ?? addFlow.selection?.providerId;
+    const providerName = addFlow.summary?.providerName ?? addFlow.selection?.providerName;
+    if (!providerId) return;
+    void performSetup(providerId, providerName ?? providerId, addFlow.selection?.authType);
+  }, [addFlow.selection, addFlow.summary, performSetup]);
+
+  const handleAddBack = useCallback(() => {
+    const result = backAddFlow(addFlow);
+    // Any pending setup result belongs to the step the user just left.
+    addRequestIdRef.current += 1;
+    if (result.exitTo) {
+      const target = result.exitTo === "overview" ? "overview" : addReturnScreenRef.current;
+      // An empty overview is the add entry itself: leaving the add view closes
+      // Settings rather than landing on a root with no other content.
+      if (target === "overview" && isEmptyOverview) {
+        onClose();
+        return;
+      }
+      pendingFocusRef.current = target === "advanced" ? "advanced-add" : "overview-add";
+      setAddFlow(result.state);
+      setScreen(target);
+    } else {
+      setAddFlow(result.state);
+    }
+  }, [addFlow, isEmptyOverview, onClose]);
+
+  const openAddFrom = useCallback((returnTo: "overview" | "advanced") => {
+    addReturnScreenRef.current = returnTo;
+    setAddFlow((current) => openAddFlow(current));
+    setScreen("add");
+  }, []);
+
+  const openServiceDetail = useCallback((providerId: string) => {
+    addRequestIdRef.current += 1;
+    setAddFlow((current) => leaveAddFlow(current));
+    const service = overviewView.services.find((entry) => entry.id === providerId);
+    let next: Selection | null = null;
+    if (service?.kind === "oauth") next = { type: "oauth", providerId };
+    else if (service?.kind === "apiKey") next = { type: "apikey", providerId };
+    else if (service?.kind === "custom" && config.providers?.[providerId]) next = { type: "provider", name: providerId };
+    else if (oauthProviders.some((provider) => provider.id === providerId && provider.loggedIn)) next = { type: "oauth", providerId };
+    else if (apiKeyProviders.some((provider) => provider.id === providerId && (provider.configured || provider.unresolved))) {
+      next = { type: "apikey", providerId };
+    } else if (config.providers?.[providerId]) next = { type: "provider", name: providerId };
+    else if (oauthProviders.some((provider) => provider.id === providerId)) next = { type: "oauth", providerId };
+    else if (apiKeyProviders.some((provider) => provider.id === providerId)) next = { type: "apikey", providerId };
+    if (next) setSelection(next);
+    setScreen("detail");
+  }, [overviewView.services, config.providers, oauthProviders, apiKeyProviders]);
+
+  const openAdvanced = useCallback(() => {
+    addRequestIdRef.current += 1;
+    setAddFlow((current) => leaveAddFlow(current));
+    setScreen("advanced");
+  }, []);
+
+  const openAdvancedForProvider = useCallback((providerId: string) => {
+    addRequestIdRef.current += 1;
+    setAddFlow((current) => leaveAddFlow(current));
+    setSelection({ type: "provider", name: providerId });
+    setScreen("advanced");
+  }, []);
+
+  const handleAddModelsManually = useCallback((providerId: string) => {
+    const service = overviewView.services.find((entry) => entry.id === providerId);
+    if (service?.kind === "custom" || config.providers?.[providerId]) {
+      openAdvancedForProvider(providerId);
+    } else {
+      openServiceDetail(providerId);
+    }
+  }, [overviewView.services, config.providers, openAdvancedForProvider, openServiceDetail]);
+
+  useEffect(() => {
+    if (wasAddVisibleRef.current && !addVisible) {
+      const target = pendingFocusRef.current === "advanced-add"
+        ? advancedAddButtonRef.current
+        : pendingFocusRef.current === "overview-add"
+          ? overviewAddButtonRef.current
+          : null;
+      pendingFocusRef.current = null;
+      if (target && target.isConnected) target.focus();
+    }
+    wasAddVisibleRef.current = addVisible;
+  }, [addVisible, screen]);
+
+  useEffect(() => {
+    // On an empty overview the add view is the root itself: let Escape reach
+    // Settings' own dialog handler instead of capturing it for a no-op back.
+    if (addVisible && !embeddedAddRoot) {
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        if (event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        handleAddBack();
+      };
+      document.addEventListener("keydown", onKeyDown, true);
+      return () => document.removeEventListener("keydown", onKeyDown, true);
+    }
+    if (screen === "detail" || screen === "advanced") {
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        if (event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        setScreen("overview");
+      };
+      document.addEventListener("keydown", onKeyDown, true);
+      return () => document.removeEventListener("keydown", onKeyDown, true);
+    }
+  }, [addVisible, embeddedAddRoot, handleAddBack, screen]);
+
   // Resolve current detail
   const detailContent = (() => {
     if (!selection) return null;
@@ -2504,12 +2116,35 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     );
   })();
 
-  return (
-    <>
-    <ConfigPanelShell embedded={embedded} title={t("common.models")} subtitle="~/.pi/agent/models.json" closeLabel={t("i18n.close")} onClose={onClose}>
+  const detailTitle = (() => {
+    if (!selection) return "";
+    if (selection.type === "oauth") {
+      return oauthProviders.find((provider) => provider.id === selection.providerId)?.name ?? selection.providerId;
+    }
+    if (selection.type === "apikey") {
+      return apiKeyProviders.find((provider) => provider.id === selection.providerId)?.displayName ?? selection.providerId;
+    }
+    if (selection.type === "provider") {
+      return providerSidebarLabel(selection.name, config.providers?.[selection.name] ?? {}, providerNames[selection.name]);
+    }
+    const model = config.providers?.[selection.providerName]?.models?.[selection.index];
+    return model ? modelSidebarLabel(model) : selection.providerName;
+  })();
 
-        {/* Body */}
-        <ConfigSplitView>
+  return (
+    <ConfigPanelShell embedded={embedded} title={t("common.models")} subtitle="~/.pi/agent/models.json" closeLabel={t("i18n.close")} onClose={onClose}>
+      {screen === "advanced" ? (
+        <>
+          <div className="models-topbar">
+            <button type="button" className="models-topbar-back" onClick={() => setScreen("overview")}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              <span>{t("models.overview.backToOverview")}</span>
+            </button>
+            <h2 className="models-topbar-title">{t("models.overview.advancedEdit")}</h2>
+          </div>
+          <ConfigSplitView>
 
           {/* Left: tree */}
           <ConfigSidebar>
@@ -2721,9 +2356,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
               })}
             </ConfigSidebarList>
 
-            {/* Add provider */}
-            {/* The picker chooses first; its choice opens the detail on a phone. */}
-            <ConfigListAction onClick={(event) => { event.preventDefault(); setPickerOpen(true); }}>{t("i18n.addProvider")}</ConfigListAction>
+            {/* Adding a service now happens in the shared in-panel add view. */}
+            <ConfigListAction ref={advancedAddButtonRef} onClick={(event) => { event.preventDefault(); openAddFrom("advanced"); }}>{t("models.overview.addService")}</ConfigListAction>
           </ConfigSidebar>
 
           {/* Right: detail */}
@@ -2738,44 +2372,98 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
 
         {/* Only models.json drafts need this bar; built-in provider details
             save their credentials and model switches on their own. */}
-        {footerVisible && (
-          <ConfigFooter status={(loadError || saveError) ? (
-            <span style={{ color: "var(--danger)" }}>
-              {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
-            </span>
-          ) : saving ? t("i18n.saving")
-            : dirty ? <>{t("models.unsavedChanges")} {t("models.applyHelp")}</>
-              : savedOk ? t("i18n.saved")
-                : null}>
-            {(dirty || saving || saveError !== null) ? (
-              <>
-                <ConfigButton onClick={discardChanges} disabled={saving || loadError !== null}>
-                  {t("models.discardChanges")}
-                </ConfigButton>
-                <ConfigButton
-                  variant="primary"
-                  onClick={handleSave}
-                  disabled={saving || loadError !== null}
-                >
-                  <span>{saving ? t("i18n.saving") : t("models.saveChanges")}</span>
-                </ConfigButton>
-              </>
-            ) : (
-              !embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>
-            )}
-          </ConfigFooter>
-        )}
+          {footerVisible && (
+            <ConfigFooter status={(loadError || saveError) ? (
+              <span style={{ color: "var(--danger)" }}>
+                {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
+              </span>
+            ) : saving ? t("i18n.saving")
+              : dirty ? <>{t("models.unsavedChanges")} {t("models.applyHelp")}</>
+                : savedOk ? t("i18n.saved")
+                  : null}>
+              {(dirty || saving || saveError !== null) ? (
+                <>
+                  <ConfigButton onClick={discardChanges} disabled={saving || loadError !== null}>
+                    {t("models.discardChanges")}
+                  </ConfigButton>
+                  <ConfigButton
+                    variant="primary"
+                    onClick={handleSave}
+                    disabled={saving || loadError !== null}
+                  >
+                    <span>{saving ? t("i18n.saving") : t("models.saveChanges")}</span>
+                  </ConfigButton>
+                </>
+              ) : (
+                !embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>
+              )}
+            </ConfigFooter>
+          )}
+        </>
+      ) : screen === "detail" ? (
+        <>
+          <div className="models-topbar">
+            <button type="button" className="models-topbar-back" onClick={() => setScreen("overview")}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              <span>{t("models.overview.backToOverview")}</span>
+            </button>
+            <h2 className="models-topbar-title">{detailTitle}</h2>
+          </div>
+          <ConfigDetail>
+            <ConfigDetailStack className="is-fill">
+              {loading ? null : detailContent ?? (
+                <ConfigEmptyState>{t("i18n.selectProviderModel")}</ConfigEmptyState>
+              )}
+            </ConfigDetailStack>
+          </ConfigDetail>
+        </>
+      ) : addVisible ? (
+        <AddModelService
+          state={addFlow}
+          oauthProviders={oauthProviders}
+          apiKeyProviders={apiKeyProviders}
+          providerNames={providerNames}
+          connectedIds={overviewView.services.map((service) => service.id)}
+          existingProviders={Object.entries(config.providers ?? {}).map(([id, provider]) => ({
+            id,
+            name: provider.name,
+            baseUrl: provider.baseUrl,
+            api: provider.api,
+          }))}
+          locale={locale}
+          embeddedEmpty={screen === "overview" && isEmptyOverview && addFlow.step === "choose"}
+          loading={providersLoading}
+          onBack={handleAddBack}
+          onSegment={(segment) => setAddFlow((current) => reduceAddFlow(current, { type: "segment", segment }))}
+          onQueryChange={(query) => setAddFlow((current) => reduceAddFlow(current, { type: "query", query }))}
+          onRegionPreferenceChange={changeRegionPreference}
+          onOpenMore={() => setAddFlow((current) => reduceAddFlow(current, { type: "open-more" }))}
+          onSelectAuth={handleSelectAuth}
+          onConnected={(providerId, providerName, authType) => void performSetup(providerId, providerName, authType)}
+          onManageProvider={openServiceDetail}
+          onOpenAdvanced={openAdvanced}
+          onStartUsing={onClose}
+          onViewProvider={openServiceDetail}
+          onAddModelsManually={handleAddModelsManually}
+          onRetrySetup={handleRetrySetup}
+          onScrollTop={(scrollTop) => setAddFlow((current) => reduceAddFlow(current, { type: "scroll", scrollTop }))}
+        />
+      ) : (
+        <ModelsOverview
+          overview={overviewView}
+          loading={providersLoading}
+          loadError={loadError}
+          enabledModels={enabledModels}
+          regionPreference={addFlow.regionPreference}
+          onRegionPreferenceChange={changeRegionPreference}
+          onAddService={() => openAddFrom("overview")}
+          onOpenAdvanced={openAdvanced}
+          onManageProvider={openServiceDetail}
+          addButtonRef={overviewAddButtonRef}
+        />
+      )}
     </ConfigPanelShell>
-    {pickerOpen && (
-      <AddProviderPicker
-        oauthProviders={oauthProviders}
-        apiKeyProviders={apiKeyProviders}
-        onSelectOAuth={(id) => { setSelection({ type: "oauth", providerId: id }); openDetail(); }}
-        onSelectApiKey={(id) => { setSelection({ type: "apikey", providerId: id }); openDetail(); }}
-        onAddCustom={() => { addCustomProvider(); openDetail(); }}
-        onClose={() => setPickerOpen(false)}
-      />
-    )}
-    </>
   );
 }

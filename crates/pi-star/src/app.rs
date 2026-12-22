@@ -171,7 +171,15 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/models-config/catalog", get(routes::settings::catalog))
         .route("/models-config/discover", post(routes::settings::discover))
+        .route(
+            "/models-config/connect",
+            post(routes::settings::connect_provider),
+        )
         .route("/models-config/test", post(routes::settings::test_model))
+        .route(
+            "/local-providers/probe",
+            post(routes::local_providers::probe),
+        )
         .route("/auth/providers", get(routes::settings::providers))
         .route("/auth/login/{provider}", post(routes::auth::login_post))
         .route("/auth/logout/{provider}", post(routes::settings::logout))
