@@ -10,6 +10,7 @@ const {
   datasetRowsToCsv,
   datasetRowsToJson,
   datasetTableUrl,
+  datasetTreeUrl,
   isDatasetPath,
   isJsonDocumentFormat,
   isTabularFormat,
@@ -53,6 +54,8 @@ test("builds dataset query URLs with bounded parameters", () => {
     datasetTableUrl("abc", { limit: 100, offset: 200, sort: "total", desc: true, q: "ada", header: false, path: "/items" }),
     "/api/datasets/abc/table?limit=100&offset=200&sort=total&dir=desc&q=ada&header=0&path=%2Fitems",
   );
+  assert.equal(datasetTreeUrl("abc", "/items", 500, 0), "/api/datasets/abc/tree?limit=500&path=%2Fitems");
+  assert.equal(datasetTreeUrl("abc", "/items", 500, 20), "/api/datasets/abc/tree?limit=500&path=%2Fitems&offset=20");
 });
 
 test("virtualizes only the visible row window of the current page", () => {

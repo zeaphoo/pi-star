@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
@@ -11,11 +12,15 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::json::{self, JsonNode};
-use super::table::DatasetColumn;
+use super::table::{DatasetColumn, TableDataset};
 use super::{DatasetFormat, DatasetKind};
 
 pub const MAX_HANDLES: usize = 64;
 pub const HANDLE_TTL: Duration = Duration::from_secs(600);
+/// Files up to this size are materialized once per handle and reused for
+/// windowed paging, sorting, filtering and search.
+pub const MAX_CACHED_TABLE_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CACHED_TABLES_PER_HANDLE: usize = 4;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,11 +35,24 @@ pub struct DatasetInfo {
     pub root: Option<JsonNode>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TableCacheKey {
+    pub pointer: String,
+    pub header: bool,
+}
+
+#[derive(Debug, Clone)]
+struct CachedTable {
+    data: Arc<TableDataset>,
+    last_used: Instant,
+}
+
 #[derive(Debug, Clone)]
 struct Handle {
     info: DatasetInfo,
     cwd: String,
     last_used: Instant,
+    tables: HashMap<TableCacheKey, CachedTable>,
 }
 
 pub struct DatasetRegistry {
@@ -96,6 +114,7 @@ impl DatasetRegistry {
                 info: info.clone(),
                 cwd: cwd.to_string_lossy().to_string(),
                 last_used: Instant::now(),
+                tables: HashMap::new(),
             },
         );
         Ok(info)
@@ -111,6 +130,42 @@ impl DatasetRegistry {
 
     pub fn remove(&self, id: &str) -> bool {
         self.handles.lock().remove(id).is_some()
+    }
+
+    pub fn cached_table(&self, id: &str, key: &TableCacheKey) -> Option<Arc<TableDataset>> {
+        let mut handles = self.handles.lock();
+        handles.retain(|_, handle| handle.last_used.elapsed() < HANDLE_TTL);
+        let handle = handles.get_mut(id)?;
+        handle.last_used = Instant::now();
+        let cached = handle.tables.get_mut(key)?;
+        cached.last_used = Instant::now();
+        Some(cached.data.clone())
+    }
+
+    pub fn cache_table(&self, id: &str, key: TableCacheKey, data: Arc<TableDataset>) {
+        let mut handles = self.handles.lock();
+        handles.retain(|_, handle| handle.last_used.elapsed() < HANDLE_TTL);
+        let Some(handle) = handles.get_mut(id) else {
+            return;
+        };
+        while handle.tables.len() >= MAX_CACHED_TABLES_PER_HANDLE {
+            let oldest = handle
+                .tables
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone());
+            let Some(oldest) = oldest else {
+                break;
+            };
+            handle.tables.remove(&oldest);
+        }
+        handle.tables.insert(
+            key,
+            CachedTable {
+                data,
+                last_used: Instant::now(),
+            },
+        );
     }
 
     #[allow(dead_code)]

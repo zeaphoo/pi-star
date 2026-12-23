@@ -158,21 +158,28 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   preview mode uses the same shared `DatasetViewer`. Supported files are CSV,
   TSV, JSON, JSONL/NDJSON, JSONC and JSON5. Discovery/pruning uses the same
   allowed-root rules and skips dependencies/build output.
-- The server only ever returns one bounded page (500 rows max, 1 MiB response,
-  64 KiB per cell) or one JSON tree page; sorting/filtering/search stream the
-  file within an independent server scan budget. Frontend limits are not a cap
-  on the server's readable file total: large files can keep paging, while the
-  browser keeps only the current page (AbortController cancels stale requests,
-  old pages are dropped) and never stores rows in localStorage.
+- The server returns bounded windows (500 rows max per response, 1 MiB,
+  64 KiB per cell) and one JSON tree page at a time; files up to 16 MiB are
+  materialized into a per-handle table cache (keyed by JSON pointer/header) so
+  virtual-scroll windows, sorts, filters and searches reuse one parse; larger
+  files fall back to scanning within the independent 64 MiB/200k-row/10s scan
+  budget. The React grid requests windows around the viewport, keeps only
+  loaded rows in memory, cancels stale requests and never stores rows in
+  localStorage.
 - CSV/TSV use the lenient RFC 4180 rules (quoted delimiters/newlines, BOM,
   CRLF, delimiter sniffing, header toggle); JSONL marks malformed lines per
-  line while keeping the rest readable; JSON documents offer a lazy JSON
-  Pointer tree and an object-array table view. Missing keys, null and empty
+  line while keeping the rest readable; JSON documents offer a lazy tree, a
+  JSON Hero-style column view with a selected-node inspector, a table view
+  (arrays as rows, objects as a one-row table and scalars as a one-cell
+  `value` row), and a raw source view with line numbers and chunked load-more.
+  Tree children carry their total count and load more on demand with `offset`;
+  expand-all is bounded by a node/request budget. Missing keys, null and empty
   strings are drawn distinctly. Export/copy is current-page only; no route
   edits, executes or writes the file.
-- Handles are in-memory metadata only (no rows), capped and evicted by idle
-  TTL; closing the tab releases the handle. A visible JSONL/CSV tab can reload
-  on demand; file changes in the file viewer refresh the shared viewer.
+- Handles are capped and evicted by idle TTL; table rows are cached only for
+  materialized files up to the 16 MiB limit, and closing/reopening a handle
+  drops its cache. A visible JSONL/CSV tab can reload on demand; file changes
+  in the file viewer refresh the shared viewer.
 
 
 Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`

@@ -1,0 +1,15 @@
+{
+  // Sample JSON5 document for tree / column / inspector views
+  name: 'pi-star test config',
+  enabled: true,
+  retries: 3,
+  endpoints: [
+    { url: 'http://127.0.0.1:30151', timeoutMs: 1500, auth: false },
+    { url: 'http://127.0.0.1:30152', timeoutMs: 2500, auth: true },
+  ],
+  features: {
+    preview: { tables: true, columnView: true, sourceView: true },
+    experimental: null,
+    labels: { zh: '中文', en: 'English' },
+  },
+}

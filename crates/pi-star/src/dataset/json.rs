@@ -28,6 +28,8 @@ pub struct JsonNode {
     pub value: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<JsonNode>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
     pub truncated: bool,
     pub has_more: bool,
 }
@@ -250,11 +252,21 @@ fn node_kind(value: &Value) -> &'static str {
 
 fn shallow_node(path: &str, value: &Value) -> JsonNode {
     match value {
-        Value::Object(_) | Value::Array(_) => JsonNode {
+        Value::Object(map) => JsonNode {
             path: path.to_string(),
             kind: node_kind(value),
             value: None,
             children: None,
+            total: Some(map.len()),
+            truncated: false,
+            has_more: false,
+        },
+        Value::Array(items) => JsonNode {
+            path: path.to_string(),
+            kind: node_kind(value),
+            value: None,
+            children: None,
+            total: Some(items.len()),
             truncated: false,
             has_more: false,
         },
@@ -263,42 +275,54 @@ fn shallow_node(path: &str, value: &Value) -> JsonNode {
             kind: node_kind(other),
             value: Some(other.clone()),
             children: None,
+            total: None,
             truncated: false,
             has_more: false,
         },
     }
 }
 
-fn describe_node(path: &str, value: &Value, limit: usize) -> JsonNode {
+fn describe_node(path: &str, value: &Value, offset: usize, limit: usize) -> JsonNode {
     match value {
         Value::Object(map) => {
-            let mut children = Vec::new();
-            for (key, child) in map.iter().take(limit) {
-                let child_path = child_path(path, key);
-                children.push(describe_child(&child_path, child));
-            }
+            let total = map.len();
+            let children = map
+                .iter()
+                .skip(offset)
+                .take(limit)
+                .map(|(key, child)| describe_child(&child_path(path, key), child))
+                .collect::<Vec<_>>();
+            let has_more = offset.saturating_add(children.len()) < total;
             JsonNode {
                 path: path.to_string(),
                 kind: "object",
                 value: None,
                 children: Some(children),
+                total: Some(total),
                 truncated: false,
-                has_more: map.len() > limit,
+                has_more,
             }
         }
         Value::Array(items) => {
-            let mut children = Vec::new();
-            for (index, child) in items.iter().take(limit).enumerate() {
-                let child_path = child_path(path, &index.to_string());
-                children.push(describe_child(&child_path, child));
-            }
+            let total = items.len();
+            let children = items
+                .iter()
+                .enumerate()
+                .skip(offset)
+                .take(limit)
+                .map(|(index, child)| {
+                    describe_child(&child_path(path, &index.to_string()), child)
+                })
+                .collect::<Vec<_>>();
+            let has_more = offset.saturating_add(children.len()) < total;
             JsonNode {
                 path: path.to_string(),
                 kind: "array",
                 value: None,
                 children: Some(children),
+                total: Some(total),
                 truncated: false,
-                has_more: items.len() > limit,
+                has_more,
             }
         }
         other => shallow_node(path, other),
@@ -318,12 +342,84 @@ pub fn tree_node(
     path: &Path,
     format: DatasetFormat,
     pointer: &str,
+    offset: usize,
     limit: usize,
 ) -> Result<JsonNode, String> {
     let limit = limit.clamp(1, MAX_TREE_PAGE);
     let document = parse_document(path, format)?;
     let value = resolve_pointer(&document, pointer)?;
-    Ok(describe_node(pointer, value, limit))
+    Ok(describe_node(pointer, value, offset, limit))
+}
+
+/// Materialize one bounded JSON node as a reusable table dataset.
+pub fn load_table_dataset(
+    path: &Path,
+    format: DatasetFormat,
+    pointer: &str,
+) -> Result<table::TableDataset, String> {
+    let document = parse_document(path, format)?;
+    let value = resolve_pointer(&document, pointer)?;
+    let mut columns: Vec<String> = Vec::new();
+    let mut rows: Vec<Map<String, Value>>;
+    let mut row_lines: Vec<usize>;
+    let mut truncated = false;
+    match value {
+        Value::Array(items) => {
+            rows = Vec::with_capacity(items.len());
+            row_lines = Vec::with_capacity(items.len());
+            for (index, item) in items.iter().enumerate() {
+                let row = match item {
+                    Value::Object(map) => map.clone(),
+                    other => {
+                        let mut map = Map::new();
+                        map.insert("value".to_string(), other.clone());
+                        map
+                    }
+                };
+                for key in row.keys() {
+                    if !columns.iter().any(|name| name == key) {
+                        if columns.len() >= table::MAX_COLUMNS {
+                            truncated = true;
+                            continue;
+                        }
+                        columns.push(key.clone());
+                    }
+                }
+                rows.push(row);
+                row_lines.push(index + 1);
+            }
+        }
+        Value::Object(map) => {
+            let mut row = Map::new();
+            for (key, item) in map {
+                if columns.len() >= table::MAX_COLUMNS {
+                    truncated = true;
+                    break;
+                }
+                columns.push(key.clone());
+                row.insert(key.clone(), item.clone());
+            }
+            rows = vec![row];
+            row_lines = vec![1];
+        }
+        other => {
+            let mut row = Map::new();
+            row.insert("value".to_string(), other.clone());
+            columns.push("value".to_string());
+            rows = vec![row];
+            row_lines = vec![1];
+        }
+    }
+    for row in &mut rows {
+        table::truncate_row_map(row, &mut truncated);
+    }
+    Ok(table::TableDataset {
+        columns,
+        rows,
+        row_lines,
+        errors: Vec::new(),
+        truncated,
+    })
 }
 
 pub fn table_at(
@@ -335,30 +431,61 @@ pub fn table_at(
     let started = Instant::now();
     let document = parse_document(path, format)?;
     let value = resolve_pointer(&document, pointer)?;
-    let Value::Array(items) = value else {
-        return Err("Selected JSON node is not an array".to_string());
-    };
     let mut columns: Vec<String> = Vec::new();
-    let mut rows: Vec<Map<String, Value>> = Vec::with_capacity(items.len());
-    let mut row_lines: Vec<usize> = Vec::with_capacity(items.len());
-    for (index, item) in items.iter().enumerate() {
-        let row = match item {
-            Value::Object(map) => map.clone(),
-            other => {
-                let mut map = Map::new();
-                map.insert("value".to_string(), other.clone());
-                map
-            }
-        };
-        for key in row.keys() {
-            if !columns.iter().any(|name| name == key) && columns.len() < table::MAX_COLUMNS {
-                columns.push(key.clone());
+    let mut rows: Vec<Map<String, Value>>;
+    let mut row_lines: Vec<usize>;
+    let mut columns_truncated = false;
+    match value {
+        Value::Array(items) => {
+            rows = Vec::with_capacity(items.len());
+            row_lines = Vec::with_capacity(items.len());
+            for (index, item) in items.iter().enumerate() {
+                let row = match item {
+                    Value::Object(map) => map.clone(),
+                    other => {
+                        let mut map = Map::new();
+                        map.insert("value".to_string(), other.clone());
+                        map
+                    }
+                };
+                for key in row.keys() {
+                    if !columns.iter().any(|name| name == key) && columns.len() < table::MAX_COLUMNS {
+                        columns.push(key.clone());
+                    }
+                }
+                rows.push(row);
+                row_lines.push(index + 1);
             }
         }
-        rows.push(row);
-        row_lines.push(index + 1);
+        Value::Object(map) => {
+            // A single object is one row, with each key as a column.
+            let mut row = Map::new();
+            for (key, item) in map {
+                if columns.len() >= table::MAX_COLUMNS {
+                    columns_truncated = true;
+                    break;
+                }
+                columns.push(key.clone());
+                row.insert(key.clone(), item.clone());
+            }
+            rows = vec![row];
+            row_lines = vec![1];
+        }
+        other => {
+            // A scalar has no keys: show it as the sole cell of a one-column row.
+            let mut row = Map::new();
+            row.insert("value".to_string(), other.clone());
+            columns.push("value".to_string());
+            rows = vec![row];
+            row_lines = vec![1];
+        }
     }
-    table::query_value_rows(columns, rows, row_lines, params, started)
+    let mut result = table::query_value_rows(columns, rows, row_lines, params, started)?;
+    if columns_truncated {
+        result.truncated = true;
+        result.has_more = true;
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -407,16 +534,21 @@ mod tests {
     #[test]
     fn tree_pages_children_and_decodes_json_pointer() {
         let (_dir, path) = temp_file("doc.json", "{\"a/b\": [1, 2, 3], \"~key\": {\"x\": true}}");
-        let root = tree_node(&path, DatasetFormat::Json, "", 1).unwrap();
+        let root = tree_node(&path, DatasetFormat::Json, "", 0, 1).unwrap();
         assert_eq!(root.kind, "object");
         assert_eq!(root.children.as_ref().unwrap().len(), 1);
+        assert_eq!(root.total, Some(2));
         assert!(root.has_more);
+        let next = tree_node(&path, DatasetFormat::Json, "", 1, 1).unwrap();
+        assert_eq!(next.children.as_ref().unwrap().len(), 1);
+        assert!(!next.has_more);
         let escaped = child_path("", "a/b");
-        let array = tree_node(&path, DatasetFormat::Json, &escaped, 2).unwrap();
+        let array = tree_node(&path, DatasetFormat::Json, &escaped, 0, 2).unwrap();
         assert_eq!(array.kind, "array");
         assert_eq!(array.children.as_ref().unwrap().len(), 2);
+        assert_eq!(array.total, Some(3));
         assert!(array.has_more);
-        let second = tree_node(&path, DatasetFormat::Json, &format!("{escaped}/1"), 10).unwrap();
+        let second = tree_node(&path, DatasetFormat::Json, &format!("{escaped}/1"), 0, 10).unwrap();
         assert_eq!(second.value, Some(json!(2)));
     }
 
@@ -452,10 +584,25 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_array_table_and_too_deep_documents() {
-        let (_dir, path) = temp_file("obj.json", "{\"a\":1}");
-        let error = table_at(&path, DatasetFormat::Json, "", QueryParams::default()).unwrap_err();
-        assert!(error.contains("not an array"));
+    fn object_and_scalar_roots_are_single_row_tables() {
+        let (_dir, path) = temp_file("obj.json", "{\"a\":1,\"b\":[2,3]}");
+        let result = table_at(&path, DatasetFormat::Json, "", QueryParams::default()).unwrap();
+        assert_eq!(result.columns.len(), 2);
+        assert_eq!(result.columns[0].name, "a");
+        assert_eq!(result.rows.len(), 1);
+        assert_eq!(result.rows[0]["a"], json!(1));
+        assert_eq!(result.rows[0]["b"], json!([2, 3]));
+        assert_eq!(result.total, Some(1));
+
+        let (_dir2, scalar) = temp_file("scalar.json", "42");
+        let result = table_at(&scalar, DatasetFormat::Json, "", QueryParams::default()).unwrap();
+        assert_eq!(result.columns.len(), 1);
+        assert_eq!(result.columns[0].name, "value");
+        assert_eq!(result.rows[0]["value"], json!(42));
+    }
+
+    #[test]
+    fn rejects_too_deep_documents() {
 
         let mut deep = String::new();
         for _ in 0..70 {

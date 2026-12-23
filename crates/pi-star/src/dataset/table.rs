@@ -83,6 +83,315 @@ impl QueryParams {
     }
 }
 
+/// Materialized rows for one table source (a delimited file, JSONL file or a
+/// JSON document node). The registry keeps this bounded cache so windowed reads
+/// and repeated filters/sorts do not rescan the file for every request.
+#[derive(Debug, Clone, Default)]
+pub struct TableDataset {
+    pub columns: Vec<String>,
+    pub rows: Vec<Map<String, Value>>,
+    pub row_lines: Vec<usize>,
+    pub errors: Vec<RowError>,
+    pub truncated: bool,
+}
+
+/// Query a bounded window of an already-loaded table dataset.
+pub fn query_dataset(
+    dataset: &TableDataset,
+    params: QueryParams,
+    started: Instant,
+) -> Result<TableResult, String> {
+    let params = params.normalized();
+    validate_filters(&params)?;
+    let columns = if dataset.columns.len() > MAX_COLUMNS {
+        dataset.columns[..MAX_COLUMNS].to_vec()
+    } else {
+        dataset.columns.clone()
+    };
+    let truncated = dataset.truncated || dataset.columns.len() > MAX_COLUMNS;
+    check_filter_columns(&columns, &params)?;
+    let sort_column = params.sort.clone();
+    let mut types: Vec<Option<ColumnType>> = vec![None; columns.len()];
+    let search = params.q.as_deref();
+    let mut matched: Vec<(Map<String, Value>, usize)> = Vec::new();
+    for (index, row) in dataset.rows.iter().enumerate() {
+        if let Some(query) = search {
+            if !json_search_matches(row, query) {
+                continue;
+            }
+        }
+        if params
+            .filters
+            .iter()
+            .any(|filter| !json_filter_matches(row, filter))
+        {
+            continue;
+        }
+        update_json_types(&mut types, &columns, row);
+        let line = dataset
+            .row_lines
+            .get(index)
+            .copied()
+            .unwrap_or(index + 1);
+        matched.push((row.clone(), line));
+    }
+    if let Some(sort) = &sort_column {
+        let desc = params.desc;
+        matched.sort_by(|(left, _), (right, _)| {
+            let ord = compare_text(
+                value_text(left.get(sort)).as_deref().unwrap_or(""),
+                value_text(right.get(sort)).as_deref().unwrap_or(""),
+            );
+            if desc { ord.reverse() } else { ord }
+        });
+    }
+    let total = matched.len() as u64;
+    let offset = params.offset;
+    let page: Vec<(Map<String, Value>, usize)> = matched
+        .into_iter()
+        .skip(offset)
+        .take(params.limit)
+        .collect();
+    let has_more = (offset + page.len() as usize) < total as usize;
+    let mut rows = Vec::new();
+    let mut row_lines_out = Vec::new();
+    let mut response_bytes = 0usize;
+    let mut response_truncated = false;
+    for (mut row, line) in page {
+        for value in row.values_mut() {
+            if let Value::String(text) = value {
+                if text.len() > MAX_CELL_BYTES {
+                    let (cut, _) = truncate_text(text, MAX_CELL_BYTES);
+                    *text = cut;
+                    response_truncated = true;
+                }
+            }
+        }
+        let size = serde_json::to_string(&row)
+            .map(|text| text.len())
+            .unwrap_or(0);
+        if !rows.is_empty() && response_bytes + size > MAX_RESPONSE_BYTES {
+            response_truncated = true;
+            break;
+        }
+        if size > MAX_RESPONSE_BYTES {
+            response_truncated = true;
+            break;
+        }
+        response_bytes += size;
+        rows.push(row);
+        row_lines_out.push(line);
+    }
+    Ok(TableResult {
+        columns: dataset_columns(&columns, &types),
+        rows,
+        row_lines: row_lines_out,
+        total: Some(total),
+        truncated: truncated || response_truncated,
+        has_more: has_more || response_truncated,
+        errors: dataset.errors.clone(),
+        ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+pub(crate) fn truncate_row_map(row: &mut Map<String, Value>, truncated: &mut bool) {
+    for value in row.values_mut() {
+        if let Value::String(text) = value {
+            if text.len() > MAX_CELL_BYTES {
+                let (cut, _) = truncate_text(text, MAX_CELL_BYTES);
+                *text = cut;
+                *truncated = true;
+            }
+        }
+    }
+}
+
+/// Load a bounded delimited CSV/TSV file into a reusable dataset.
+pub fn load_delimited_dataset(
+    path: &Path,
+    format: DatasetFormat,
+    header: bool,
+) -> Result<TableDataset, String> {
+    let started = Instant::now();
+    let delimiter = if format == DatasetFormat::Tsv {
+        '\t'
+    } else {
+        let mut file = File::open(path).map_err(|error| error.to_string())?;
+        let mut sample = Vec::new();
+        file.by_ref()
+            .take(64 * 1024)
+            .read_to_end(&mut sample)
+            .map_err(|error| error.to_string())?;
+        let sample = String::from_utf8_lossy(&sample);
+        csv::detect_delimiter(&sample)
+    };
+    let file = File::open(path).map_err(|error| error.to_string())?;
+    let total_size = file.metadata().map_err(|error| error.to_string())?.len();
+    let limited = file.take(MAX_SCAN_BYTES);
+    let reader = BufReader::new(limited);
+    let mut records = RecordReader::new(reader, delimiter)?;
+    let mut columns: Vec<String> = Vec::new();
+    let mut types: Vec<Option<ColumnType>> = Vec::new();
+    let mut raw_rows: Vec<RawRow> = Vec::new();
+    let mut truncated = false;
+    let mut scanned_bytes = 0u64;
+    let mut scanned_rows = 0usize;
+    let mut columns_initialized = false;
+
+    loop {
+        if started.elapsed() > SCAN_TIMEOUT
+            || scanned_rows >= MAX_SCAN_ROWS
+            || scanned_bytes >= MAX_SCAN_BYTES
+            || (total_size > MAX_SCAN_BYTES && scanned_bytes >= MAX_SCAN_BYTES)
+        {
+            truncated = true;
+            break;
+        }
+        let record = match records.next_record()? {
+            Some(record) => record,
+            None => break,
+        };
+        let (mut fields, line) = record;
+        scanned_bytes += fields.iter().map(|field| field.len() as u64).sum::<u64>()
+            + fields.len() as u64;
+        if header && !columns_initialized {
+            columns = dedupe_columns(&fields);
+            if columns.len() > MAX_COLUMNS {
+                columns.truncate(MAX_COLUMNS);
+                truncated = true;
+            }
+            columns_initialized = true;
+            continue;
+        }
+        if !columns_initialized {
+            if ensure_generated_columns(&mut columns, fields.len()) {
+                truncated = true;
+            }
+            columns_initialized = true;
+        } else if fields.len() > columns.len() {
+            if ensure_generated_columns(&mut columns, fields.len()) {
+                truncated = true;
+            }
+        }
+        if header && fields.len() > columns.len() {
+            truncated = true;
+        }
+        if fields.len() > MAX_COLUMNS {
+            fields.truncate(MAX_COLUMNS);
+            truncated = true;
+        }
+        scanned_rows += 1;
+        update_types(&mut types, &fields);
+        raw_rows.push(RawRow { cells: fields, line });
+    }
+    let mut rows = Vec::with_capacity(raw_rows.len());
+    let mut row_lines = Vec::with_capacity(raw_rows.len());
+    for raw in raw_rows {
+        let mut row = Map::new();
+        for (index, name) in columns.iter().enumerate() {
+            let text = raw.cells.get(index).map(String::as_str).unwrap_or("");
+            let kind = types
+                .get(index)
+                .and_then(|value| *value)
+                .unwrap_or(ColumnType::Empty);
+            row.insert(name.clone(), csv::convert_value(text, kind));
+        }
+        truncate_row_map(&mut row, &mut truncated);
+        rows.push(row);
+        row_lines.push(raw.line);
+    }
+    Ok(TableDataset {
+        columns,
+        rows,
+        row_lines,
+        errors: Vec::new(),
+        truncated,
+    })
+}
+
+/// Load a bounded JSON Lines/NDJSON file into a reusable dataset.
+pub fn load_json_lines_dataset(path: &Path) -> Result<TableDataset, String> {
+    let started = Instant::now();
+    let file = File::open(path).map_err(|error| error.to_string())?;
+    let total_size = file.metadata().map_err(|error| error.to_string())?.len();
+    let limited = file.take(MAX_SCAN_BYTES);
+    let mut reader = BufReader::new(limited);
+    let mut columns: Vec<String> = Vec::new();
+    let mut columns_set: HashMap<String, usize> = HashMap::new();
+    let mut types: Vec<Option<ColumnType>> = Vec::new();
+    let mut rows: Vec<Map<String, Value>> = Vec::new();
+    let mut row_lines: Vec<usize> = Vec::new();
+    let mut errors: Vec<RowError> = Vec::new();
+    let mut truncated = false;
+    let mut scanned_rows = 0usize;
+    let mut scanned_bytes = 0u64;
+    let mut line_no = 0usize;
+    let mut line = String::new();
+    loop {
+        if started.elapsed() > SCAN_TIMEOUT
+            || scanned_rows >= MAX_SCAN_ROWS
+            || scanned_bytes >= MAX_SCAN_BYTES
+            || (total_size > MAX_SCAN_BYTES && scanned_bytes >= MAX_SCAN_BYTES)
+        {
+            truncated = true;
+            break;
+        }
+        line.clear();
+        let read = reader.read_line(&mut line).map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        line_no += 1;
+        scanned_bytes += read as u64;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        scanned_rows += 1;
+        let value: Value = match serde_json::from_str(trimmed) {
+            Ok(value) => value,
+            Err(error) => {
+                if errors.len() < 200 {
+                    errors.push(RowError {
+                        line: line_no,
+                        message: error.to_string(),
+                    });
+                }
+                continue;
+            }
+        };
+        let mut row: Map<String, Value> = match value {
+            Value::Object(map) => map,
+            other => {
+                let mut map = Map::new();
+                map.insert("value".to_string(), other);
+                map
+            }
+        };
+        for key in row.keys() {
+            if !columns_set.contains_key(key) {
+                if columns.len() >= MAX_COLUMNS {
+                    truncated = true;
+                    continue;
+                }
+                columns.push(key.clone());
+                columns_set.insert(key.clone(), columns.len() - 1);
+            }
+        }
+        update_json_types(&mut types, &columns, &row);
+        truncate_row_map(&mut row, &mut truncated);
+        rows.push(row);
+        row_lines.push(line_no);
+    }
+    Ok(TableDataset {
+        columns,
+        rows,
+        row_lines,
+        errors,
+        truncated,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TableResult {
@@ -986,6 +1295,65 @@ mod tests {
         let path = dir.path().join(name);
         fs::write(&path, body).unwrap();
         (dir, path)
+    }
+
+    #[test]
+    fn cached_dataset_windows_filter_and_sort_without_rescanning() {
+        let (_dir, path) = write_temp(
+            "cached.csv",
+            "id,name,score\n1,Ada,90\n2,Bob,80\n3,Cy,95\n4,Dee,70\n",
+        );
+        let dataset = load_delimited_dataset(&path, DatasetFormat::Csv, true).unwrap();
+        let first = query_dataset(
+            &dataset,
+            QueryParams {
+                limit: 2,
+                offset: 0,
+                sort: Some("score".to_string()),
+                desc: true,
+                ..QueryParams::default()
+            },
+            Instant::now(),
+        )
+        .unwrap();
+        assert_eq!(first.total, Some(4));
+        assert_eq!(first.rows.len(), 2);
+        assert_eq!(first.rows[0]["name"], json!("Cy"));
+        assert_eq!(first.rows[1]["name"], json!("Ada"));
+        assert!(first.has_more);
+        let second = query_dataset(
+            &dataset,
+            QueryParams {
+                limit: 2,
+                offset: 2,
+                sort: Some("score".to_string()),
+                desc: true,
+                ..QueryParams::default()
+            },
+            Instant::now(),
+        )
+        .unwrap();
+        assert_eq!(second.rows.len(), 2);
+        assert_eq!(second.rows[0]["name"], json!("Bob"));
+        assert!(!second.has_more);
+        let filtered = query_dataset(
+            &dataset,
+            QueryParams {
+                limit: 10,
+                offset: 0,
+                q: Some("a".to_string()),
+                filters: vec![QueryFilter {
+                    column: "score".to_string(),
+                    op: "gte".to_string(),
+                    value: Some("80".to_string()),
+                }],
+                ..QueryParams::default()
+            },
+            Instant::now(),
+        )
+        .unwrap();
+        assert_eq!(filtered.total, Some(1));
+        assert_eq!(filtered.rows[0]["name"], json!("Ada"));
     }
 
     #[test]

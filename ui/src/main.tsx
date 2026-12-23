@@ -7,6 +7,7 @@ import { installContextMenuPolicy } from "@/lib/context-menu/policy";
 import Home from "@/app/page";
 import LoginPage from "@/app/login/page";
 import "katex/dist/katex.min.css";
+import "react-data-grid/lib/styles.css";
 import "@/app/globals.css";
 import "@/app/settings.css";
 import "@/app/sidebar.css";

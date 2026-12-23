@@ -13,6 +13,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::dataset::registry::{TableCacheKey, MAX_CACHED_TABLE_FILE_BYTES};
 use crate::dataset::table::{DEFAULT_ROWS, MAX_ROWS, QueryFilter, QueryParams};
 use crate::dataset::{self, DatasetFormat, DatasetKind};
 use crate::routes::{bad_request, blocking, forbidden, no_store, not_found};
@@ -138,12 +139,51 @@ pub async fn table(
     let path = PathBuf::from(&info.path);
     let pointer = query.path.unwrap_or_default();
     let started = tokio::time::Instant::now();
-    let work = blocking(move || match info.format {
-        DatasetFormat::Csv | DatasetFormat::Tsv | DatasetFormat::Jsonl | DatasetFormat::Ndjson => {
-            crate::dataset::table::query_table(&path, info.format, params)
+    let registry = state.datasets.clone();
+    let format = info.format;
+    let work = blocking(move || {
+        let key = TableCacheKey {
+            pointer: pointer.clone(),
+            header: params.header,
+        };
+        if let Some(data) = registry.cached_table(&id, &key) {
+            return crate::dataset::table::query_dataset(&data, params, std::time::Instant::now());
         }
-        DatasetFormat::Json | DatasetFormat::Jsonc | DatasetFormat::Json5 => {
-            crate::dataset::json::table_at(&path, info.format, &pointer, params)
+        let cacheable = std::fs::metadata(&path)
+            .map(|meta| meta.len() <= MAX_CACHED_TABLE_FILE_BYTES)
+            .unwrap_or(false);
+        if cacheable {
+            let loaded = match format {
+                DatasetFormat::Csv | DatasetFormat::Tsv => {
+                    crate::dataset::table::load_delimited_dataset(&path, format, params.header)
+                }
+                DatasetFormat::Jsonl | DatasetFormat::Ndjson => {
+                    crate::dataset::table::load_json_lines_dataset(&path)
+                }
+                DatasetFormat::Json | DatasetFormat::Jsonc | DatasetFormat::Json5 => {
+                    crate::dataset::json::load_table_dataset(&path, format, &pointer)
+                }
+            };
+            match loaded {
+                Ok(dataset) => {
+                    let data = Arc::new(dataset);
+                    registry.cache_table(&id, key, data.clone());
+                    return crate::dataset::table::query_dataset(
+                        &data,
+                        params,
+                        std::time::Instant::now(),
+                    );
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        match format {
+            DatasetFormat::Csv | DatasetFormat::Tsv | DatasetFormat::Jsonl | DatasetFormat::Ndjson => {
+                crate::dataset::table::query_table(&path, format, params)
+            }
+            DatasetFormat::Json | DatasetFormat::Jsonc | DatasetFormat::Json5 => {
+                crate::dataset::json::table_at(&path, format, &pointer, params)
+            }
         }
     });
     match tokio::time::timeout(ROUTE_TIMEOUT, work).await {
@@ -160,6 +200,7 @@ pub async fn table(
 #[derive(Debug, Deserialize)]
 pub struct TreeQuery {
     path: Option<String>,
+    offset: Option<u32>,
     limit: Option<u32>,
 }
 
@@ -177,10 +218,12 @@ pub async fn tree(
         return bad_request("This dataset is not a JSON document");
     }
     let pointer = query.path.unwrap_or_default();
+    let offset = query.offset.unwrap_or(0) as usize;
     let limit = query.limit.map(|value| value as usize).unwrap_or(500);
     let path = PathBuf::from(&info.path);
-    let work =
-        blocking(move || crate::dataset::json::tree_node(&path, info.format, &pointer, limit));
+    let work = blocking(move || {
+        crate::dataset::json::tree_node(&path, info.format, &pointer, offset, limit)
+    });
     match tokio::time::timeout(ROUTE_TIMEOUT, work).await {
         Ok(Ok(Ok(node))) => no_store(json!({ "node": node })),
         Ok(Ok(Err(error))) => bad_request(error),

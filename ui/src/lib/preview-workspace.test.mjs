@@ -249,7 +249,7 @@ test("a dataset tab keeps its file, header and view state", () => {
     source: "data/orders.csv",
     title: "orders.csv",
     header: false,
-    view: "tree",
+    view: "column",
   }));
   const restored = sanitizePreviewWorkspace({
     projectKey: "p",
@@ -259,7 +259,13 @@ test("a dataset tab keeps its file, header and view state", () => {
   assert.equal(restored.tabs[0].kind, "dataset");
   assert.equal(restored.tabs[0].source, "data/orders.csv");
   assert.equal(restored.tabs[0].header, false);
-  assert.equal(restored.tabs[0].view, "tree");
+  assert.equal(restored.tabs[0].view, "column");
+  const sourceRestored = sanitizePreviewWorkspace({
+    projectKey: "p",
+    root: "/p",
+    tabs: [{ ...activePreviewTab(restored), view: "source" }],
+  });
+  assert.equal(sourceRestored.tabs[0].view, "source");
 });
 
 test("dataset tabs coexist with old data-to-sqlite migration and unknown kinds", () => {

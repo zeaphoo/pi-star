@@ -1,0 +1,201 @@
+id,customer,tier,amount,quantity,active,created_at,region,note
+1,Bob 鲍勃 1,standard,12.5,1,false,2026-02-02,CN-01,"需要发票, 加急"
+2,Cy 赛 2,standard,25.0,2,true,2026-03-03,CN-02,"quote ""inside"" value"
+3,Dee 迪 3,standard,37.5,3,false,2026-04-04,CN-03,line almost done
+4,Eve 伊芙 4,vip,50.0,4,true,2026-05-05,CN-04,会员折扣 10%
+5,Frank 弗兰克 5,standard,62.5,0,false,2026-06-06,CN-05,
+6,Grace 格蕾丝 6,standard,75.0,1,true,2026-07-07,CN-06,regular customer
+7,Heidi 海蒂 7,standard,87.5,2,false,2026-08-08,CN-07,"需要发票, 加急"
+8,Ivan 伊万 8,vip,100.0,3,true,2026-09-09,CN-08,"quote ""inside"" value"
+9,Judy 朱迪 9,standard,112.5,4,false,2026-10-10,CN-09,line almost done
+10,Ada 艾达 10,standard,125.0,0,true,2026-11-11,CN-10,会员折扣 10%
+11,Bob 鲍勃 11,standard,137.5,1,false,2026-12-12,CN-11,
+12,Cy 赛 12,vip,150.0,2,true,2026-01-13,CN-12,regular customer
+13,Dee 迪 13,standard,162.5,3,false,2026-02-14,CN-13,"需要发票, 加急"
+14,Eve 伊芙 14,standard,175.0,4,true,2026-03-15,CN-14,"quote ""inside"" value"
+15,Frank 弗兰克 15,standard,187.5,0,false,2026-04-16,CN-15,line almost done
+16,Grace 格蕾丝 16,vip,200.0,1,true,2026-05-17,CN-16,会员折扣 10%
+17,Heidi 海蒂 17,standard,212.5,2,false,2026-06-18,CN-00,
+18,Ivan 伊万 18,standard,225.0,3,true,2026-07-19,CN-01,regular customer
+19,Judy 朱迪 19,standard,237.5,4,false,2026-08-20,CN-02,"需要发票, 加急"
+20,Ada 艾达 20,vip,250.0,0,true,2026-09-21,CN-03,"quote ""inside"" value"
+21,Bob 鲍勃 21,standard,262.5,1,false,2026-10-22,CN-04,line almost done
+22,Cy 赛 22,standard,275.0,2,true,2026-11-23,CN-05,会员折扣 10%
+23,Dee 迪 23,standard,287.5,3,false,2026-12-24,CN-06,
+24,Eve 伊芙 24,vip,300.0,4,true,2026-01-25,CN-07,regular customer
+25,Frank 弗兰克 25,standard,312.5,0,false,2026-02-26,CN-08,"需要发票, 加急"
+26,Grace 格蕾丝 26,standard,325.0,1,true,2026-03-27,CN-09,"quote ""inside"" value"
+27,Heidi 海蒂 27,standard,337.5,2,false,2026-04-28,CN-10,line almost done
+28,Ivan 伊万 28,vip,350.0,3,true,2026-05-01,CN-11,会员折扣 10%
+29,Judy 朱迪 29,standard,362.5,4,false,2026-06-02,CN-12,
+30,Ada 艾达 30,standard,375.0,0,true,2026-07-03,CN-13,regular customer
+31,Bob 鲍勃 31,standard,387.5,1,false,2026-08-04,CN-14,"需要发票, 加急"
+32,Cy 赛 32,vip,400.0,2,true,2026-09-05,CN-15,"quote ""inside"" value"
+33,Dee 迪 33,standard,412.5,3,false,2026-10-06,CN-16,line almost done
+34,Eve 伊芙 34,standard,425.0,4,true,2026-11-07,CN-00,会员折扣 10%
+35,Frank 弗兰克 35,standard,437.5,0,false,2026-12-08,CN-01,
+36,Grace 格蕾丝 36,vip,450.0,1,true,2026-01-09,CN-02,regular customer
+37,Heidi 海蒂 37,standard,462.5,2,false,2026-02-10,CN-03,"需要发票, 加急"
+38,Ivan 伊万 38,standard,475.0,3,true,2026-03-11,CN-04,"quote ""inside"" value"
+39,Judy 朱迪 39,standard,487.5,4,false,2026-04-12,CN-05,line almost done
+40,Ada 艾达 40,vip,500.0,0,true,2026-05-13,CN-06,会员折扣 10%
+41,Bob 鲍勃 41,standard,512.5,1,false,2026-06-14,CN-07,
+42,Cy 赛 42,standard,525.0,2,true,2026-07-15,CN-08,regular customer
+43,Dee 迪 43,standard,537.5,3,false,2026-08-16,CN-09,"需要发票, 加急"
+44,Eve 伊芙 44,vip,550.0,4,true,2026-09-17,CN-10,"quote ""inside"" value"
+45,Frank 弗兰克 45,standard,562.5,0,false,2026-10-18,CN-11,line almost done
+46,Grace 格蕾丝 46,standard,575.0,1,true,2026-11-19,CN-12,会员折扣 10%
+47,Heidi 海蒂 47,standard,587.5,2,false,2026-12-20,CN-13,
+48,Ivan 伊万 48,vip,600.0,3,true,2026-01-21,CN-14,regular customer
+49,Judy 朱迪 49,standard,612.5,4,false,2026-02-22,CN-15,"需要发票, 加急"
+50,Ada 艾达 50,standard,625.0,0,true,2026-03-23,CN-16,"quote ""inside"" value"
+51,Bob 鲍勃 51,standard,637.5,1,false,2026-04-24,CN-00,line almost done
+52,Cy 赛 52,vip,650.0,2,true,2026-05-25,CN-01,会员折扣 10%
+53,Dee 迪 53,standard,662.5,3,false,2026-06-26,CN-02,
+54,Eve 伊芙 54,standard,675.0,4,true,2026-07-27,CN-03,regular customer
+55,Frank 弗兰克 55,standard,687.5,0,false,2026-08-28,CN-04,"需要发票, 加急"
+56,Grace 格蕾丝 56,vip,700.0,1,true,2026-09-01,CN-05,"quote ""inside"" value"
+57,Heidi 海蒂 57,standard,712.5,2,false,2026-10-02,CN-06,line almost done
+58,Ivan 伊万 58,standard,725.0,3,true,2026-11-03,CN-07,会员折扣 10%
+59,Judy 朱迪 59,standard,737.5,4,false,2026-12-04,CN-08,
+60,Ada 艾达 60,vip,750.0,0,true,2026-01-05,CN-09,regular customer
+61,Bob 鲍勃 61,standard,762.5,1,false,2026-02-06,CN-10,"需要发票, 加急"
+62,Cy 赛 62,standard,775.0,2,true,2026-03-07,CN-11,"quote ""inside"" value"
+63,Dee 迪 63,standard,787.5,3,false,2026-04-08,CN-12,line almost done
+64,Eve 伊芙 64,vip,800.0,4,true,2026-05-09,CN-13,会员折扣 10%
+65,Frank 弗兰克 65,standard,812.5,0,false,2026-06-10,CN-14,
+66,Grace 格蕾丝 66,standard,825.0,1,true,2026-07-11,CN-15,regular customer
+67,Heidi 海蒂 67,standard,837.5,2,false,2026-08-12,CN-16,"需要发票, 加急"
+68,Ivan 伊万 68,vip,850.0,3,true,2026-09-13,CN-00,"quote ""inside"" value"
+69,Judy 朱迪 69,standard,862.5,4,false,2026-10-14,CN-01,line almost done
+70,Ada 艾达 70,standard,875.0,0,true,2026-11-15,CN-02,会员折扣 10%
+71,Bob 鲍勃 71,standard,887.5,1,false,2026-12-16,CN-03,
+72,Cy 赛 72,vip,900.0,2,true,2026-01-17,CN-04,regular customer
+73,Dee 迪 73,standard,912.5,3,false,2026-02-18,CN-05,"需要发票, 加急"
+74,Eve 伊芙 74,standard,925.0,4,true,2026-03-19,CN-06,"quote ""inside"" value"
+75,Frank 弗兰克 75,standard,937.5,0,false,2026-04-20,CN-07,line almost done
+76,Grace 格蕾丝 76,vip,950.0,1,true,2026-05-21,CN-08,会员折扣 10%
+77,Heidi 海蒂 77,standard,962.5,2,false,2026-06-22,CN-09,
+78,Ivan 伊万 78,standard,975.0,3,true,2026-07-23,CN-10,regular customer
+79,Judy 朱迪 79,standard,987.5,4,false,2026-08-24,CN-11,"需要发票, 加急"
+80,Ada 艾达 80,vip,1000.0,0,true,2026-09-25,CN-12,"quote ""inside"" value"
+81,Bob 鲍勃 81,standard,1012.5,1,false,2026-10-26,CN-13,line almost done
+82,Cy 赛 82,standard,1025.0,2,true,2026-11-27,CN-14,会员折扣 10%
+83,Dee 迪 83,standard,1037.5,3,false,2026-12-28,CN-15,
+84,Eve 伊芙 84,vip,1050.0,4,true,2026-01-01,CN-16,regular customer
+85,Frank 弗兰克 85,standard,1062.5,0,false,2026-02-02,CN-00,"需要发票, 加急"
+86,Grace 格蕾丝 86,standard,1075.0,1,true,2026-03-03,CN-01,"quote ""inside"" value"
+87,Heidi 海蒂 87,standard,1087.5,2,false,2026-04-04,CN-02,line almost done
+88,Ivan 伊万 88,vip,1100.0,3,true,2026-05-05,CN-03,会员折扣 10%
+89,Judy 朱迪 89,standard,1112.5,4,false,2026-06-06,CN-04,
+90,Ada 艾达 90,standard,1125.0,0,true,2026-07-07,CN-05,regular customer
+91,Bob 鲍勃 91,standard,1137.5,1,false,2026-08-08,CN-06,"需要发票, 加急"
+92,Cy 赛 92,vip,1150.0,2,true,2026-09-09,CN-07,"quote ""inside"" value"
+93,Dee 迪 93,standard,1162.5,3,false,2026-10-10,CN-08,line almost done
+94,Eve 伊芙 94,standard,1175.0,4,true,2026-11-11,CN-09,会员折扣 10%
+95,Frank 弗兰克 95,standard,1187.5,0,false,2026-12-12,CN-10,
+96,Grace 格蕾丝 96,vip,1200.0,1,true,2026-01-13,CN-11,regular customer
+97,Heidi 海蒂 97,standard,1212.5,2,false,2026-02-14,CN-12,"需要发票, 加急"
+98,Ivan 伊万 98,standard,1225.0,3,true,2026-03-15,CN-13,"quote ""inside"" value"
+99,Judy 朱迪 99,standard,1237.5,4,false,2026-04-16,CN-14,line almost done
+100,Ada 艾达 100,vip,1250.0,0,true,2026-05-17,CN-15,会员折扣 10%
+101,Bob 鲍勃 101,standard,1262.5,1,false,2026-06-18,CN-16,
+102,Cy 赛 102,standard,1275.0,2,true,2026-07-19,CN-00,regular customer
+103,Dee 迪 103,standard,1287.5,3,false,2026-08-20,CN-01,"需要发票, 加急"
+104,Eve 伊芙 104,vip,1300.0,4,true,2026-09-21,CN-02,"quote ""inside"" value"
+105,Frank 弗兰克 105,standard,1312.5,0,false,2026-10-22,CN-03,line almost done
+106,Grace 格蕾丝 106,standard,1325.0,1,true,2026-11-23,CN-04,会员折扣 10%
+107,Heidi 海蒂 107,standard,1337.5,2,false,2026-12-24,CN-05,
+108,Ivan 伊万 108,vip,1350.0,3,true,2026-01-25,CN-06,regular customer
+109,Judy 朱迪 109,standard,1362.5,4,false,2026-02-26,CN-07,"需要发票, 加急"
+110,Ada 艾达 110,standard,1375.0,0,true,2026-03-27,CN-08,"quote ""inside"" value"
+111,Bob 鲍勃 111,standard,1387.5,1,false,2026-04-28,CN-09,line almost done
+112,Cy 赛 112,vip,1400.0,2,true,2026-05-01,CN-10,会员折扣 10%
+113,Dee 迪 113,standard,1412.5,3,false,2026-06-02,CN-11,
+114,Eve 伊芙 114,standard,1425.0,4,true,2026-07-03,CN-12,regular customer
+115,Frank 弗兰克 115,standard,1437.5,0,false,2026-08-04,CN-13,"需要发票, 加急"
+116,Grace 格蕾丝 116,vip,1450.0,1,true,2026-09-05,CN-14,"quote ""inside"" value"
+117,Heidi 海蒂 117,standard,1462.5,2,false,2026-10-06,CN-15,line almost done
+118,Ivan 伊万 118,standard,1475.0,3,true,2026-11-07,CN-16,会员折扣 10%
+119,Judy 朱迪 119,standard,1487.5,4,false,2026-12-08,CN-00,
+120,Ada 艾达 120,vip,1500.0,0,true,2026-01-09,CN-01,regular customer
+121,Bob 鲍勃 121,standard,1512.5,1,false,2026-02-10,CN-02,"需要发票, 加急"
+122,Cy 赛 122,standard,1525.0,2,true,2026-03-11,CN-03,"quote ""inside"" value"
+123,Dee 迪 123,standard,1537.5,3,false,2026-04-12,CN-04,line almost done
+124,Eve 伊芙 124,vip,1550.0,4,true,2026-05-13,CN-05,会员折扣 10%
+125,Frank 弗兰克 125,standard,1562.5,0,false,2026-06-14,CN-06,
+126,Grace 格蕾丝 126,standard,1575.0,1,true,2026-07-15,CN-07,regular customer
+127,Heidi 海蒂 127,standard,1587.5,2,false,2026-08-16,CN-08,"需要发票, 加急"
+128,Ivan 伊万 128,vip,1600.0,3,true,2026-09-17,CN-09,"quote ""inside"" value"
+129,Judy 朱迪 129,standard,1612.5,4,false,2026-10-18,CN-10,line almost done
+130,Ada 艾达 130,standard,1625.0,0,true,2026-11-19,CN-11,会员折扣 10%
+131,Bob 鲍勃 131,standard,1637.5,1,false,2026-12-20,CN-12,
+132,Cy 赛 132,vip,1650.0,2,true,2026-01-21,CN-13,regular customer
+133,Dee 迪 133,standard,1662.5,3,false,2026-02-22,CN-14,"需要发票, 加急"
+134,Eve 伊芙 134,standard,1675.0,4,true,2026-03-23,CN-15,"quote ""inside"" value"
+135,Frank 弗兰克 135,standard,1687.5,0,false,2026-04-24,CN-16,line almost done
+136,Grace 格蕾丝 136,vip,1700.0,1,true,2026-05-25,CN-00,会员折扣 10%
+137,Heidi 海蒂 137,standard,1712.5,2,false,2026-06-26,CN-01,
+138,Ivan 伊万 138,standard,1725.0,3,true,2026-07-27,CN-02,regular customer
+139,Judy 朱迪 139,standard,1737.5,4,false,2026-08-28,CN-03,"需要发票, 加急"
+140,Ada 艾达 140,vip,1750.0,0,true,2026-09-01,CN-04,"quote ""inside"" value"
+141,Bob 鲍勃 141,standard,1762.5,1,false,2026-10-02,CN-05,line almost done
+142,Cy 赛 142,standard,1775.0,2,true,2026-11-03,CN-06,会员折扣 10%
+143,Dee 迪 143,standard,1787.5,3,false,2026-12-04,CN-07,
+144,Eve 伊芙 144,vip,1800.0,4,true,2026-01-05,CN-08,regular customer
+145,Frank 弗兰克 145,standard,1812.5,0,false,2026-02-06,CN-09,"需要发票, 加急"
+146,Grace 格蕾丝 146,standard,1825.0,1,true,2026-03-07,CN-10,"quote ""inside"" value"
+147,Heidi 海蒂 147,standard,1837.5,2,false,2026-04-08,CN-11,line almost done
+148,Ivan 伊万 148,vip,1850.0,3,true,2026-05-09,CN-12,会员折扣 10%
+149,Judy 朱迪 149,standard,1862.5,4,false,2026-06-10,CN-13,
+150,Ada 艾达 150,standard,1875.0,0,true,2026-07-11,CN-14,regular customer
+151,Bob 鲍勃 151,standard,1887.5,1,false,2026-08-12,CN-15,"需要发票, 加急"
+152,Cy 赛 152,vip,1900.0,2,true,2026-09-13,CN-16,"quote ""inside"" value"
+153,Dee 迪 153,standard,1912.5,3,false,2026-10-14,CN-00,line almost done
+154,Eve 伊芙 154,standard,1925.0,4,true,2026-11-15,CN-01,会员折扣 10%
+155,Frank 弗兰克 155,standard,1937.5,0,false,2026-12-16,CN-02,
+156,Grace 格蕾丝 156,vip,1950.0,1,true,2026-01-17,CN-03,regular customer
+157,Heidi 海蒂 157,standard,1962.5,2,false,2026-02-18,CN-04,"需要发票, 加急"
+158,Ivan 伊万 158,standard,1975.0,3,true,2026-03-19,CN-05,"quote ""inside"" value"
+159,Judy 朱迪 159,standard,1987.5,4,false,2026-04-20,CN-06,line almost done
+160,Ada 艾达 160,vip,2000.0,0,true,2026-05-21,CN-07,会员折扣 10%
+161,Bob 鲍勃 161,standard,2012.5,1,false,2026-06-22,CN-08,
+162,Cy 赛 162,standard,2025.0,2,true,2026-07-23,CN-09,regular customer
+163,Dee 迪 163,standard,2037.5,3,false,2026-08-24,CN-10,"需要发票, 加急"
+164,Eve 伊芙 164,vip,2050.0,4,true,2026-09-25,CN-11,"quote ""inside"" value"
+165,Frank 弗兰克 165,standard,2062.5,0,false,2026-10-26,CN-12,line almost done
+166,Grace 格蕾丝 166,standard,2075.0,1,true,2026-11-27,CN-13,会员折扣 10%
+167,Heidi 海蒂 167,standard,2087.5,2,false,2026-12-28,CN-14,
+168,Ivan 伊万 168,vip,2100.0,3,true,2026-01-01,CN-15,regular customer
+169,Judy 朱迪 169,standard,2112.5,4,false,2026-02-02,CN-16,"需要发票, 加急"
+170,Ada 艾达 170,standard,2125.0,0,true,2026-03-03,CN-00,"quote ""inside"" value"
+171,Bob 鲍勃 171,standard,2137.5,1,false,2026-04-04,CN-01,line almost done
+172,Cy 赛 172,vip,2150.0,2,true,2026-05-05,CN-02,会员折扣 10%
+173,Dee 迪 173,standard,2162.5,3,false,2026-06-06,CN-03,
+174,Eve 伊芙 174,standard,2175.0,4,true,2026-07-07,CN-04,regular customer
+175,Frank 弗兰克 175,standard,2187.5,0,false,2026-08-08,CN-05,"需要发票, 加急"
+176,Grace 格蕾丝 176,vip,2200.0,1,true,2026-09-09,CN-06,"quote ""inside"" value"
+177,Heidi 海蒂 177,standard,2212.5,2,false,2026-10-10,CN-07,line almost done
+178,Ivan 伊万 178,standard,2225.0,3,true,2026-11-11,CN-08,会员折扣 10%
+179,Judy 朱迪 179,standard,2237.5,4,false,2026-12-12,CN-09,
+180,Ada 艾达 180,vip,2250.0,0,true,2026-01-13,CN-10,regular customer
+181,Bob 鲍勃 181,standard,2262.5,1,false,2026-02-14,CN-11,"需要发票, 加急"
+182,Cy 赛 182,standard,2275.0,2,true,2026-03-15,CN-12,"quote ""inside"" value"
+183,Dee 迪 183,standard,2287.5,3,false,2026-04-16,CN-13,line almost done
+184,Eve 伊芙 184,vip,2300.0,4,true,2026-05-17,CN-14,会员折扣 10%
+185,Frank 弗兰克 185,standard,2312.5,0,false,2026-06-18,CN-15,
+186,Grace 格蕾丝 186,standard,2325.0,1,true,2026-07-19,CN-16,regular customer
+187,Heidi 海蒂 187,standard,2337.5,2,false,2026-08-20,CN-00,"需要发票, 加急"
+188,Ivan 伊万 188,vip,2350.0,3,true,2026-09-21,CN-01,"quote ""inside"" value"
+189,Judy 朱迪 189,standard,2362.5,4,false,2026-10-22,CN-02,line almost done
+190,Ada 艾达 190,standard,2375.0,0,true,2026-11-23,CN-03,会员折扣 10%
+191,Bob 鲍勃 191,standard,2387.5,1,false,2026-12-24,CN-04,
+192,Cy 赛 192,vip,2400.0,2,true,2026-01-25,CN-05,regular customer
+193,Dee 迪 193,standard,2412.5,3,false,2026-02-26,CN-06,"需要发票, 加急"
+194,Eve 伊芙 194,standard,2425.0,4,true,2026-03-27,CN-07,"quote ""inside"" value"
+195,Frank 弗兰克 195,standard,2437.5,0,false,2026-04-28,CN-08,line almost done
+196,Grace 格蕾丝 196,vip,2450.0,1,true,2026-05-01,CN-09,会员折扣 10%
+197,Heidi 海蒂 197,standard,2462.5,2,false,2026-06-02,CN-10,
+198,Ivan 伊万 198,standard,2475.0,3,true,2026-07-03,CN-11,regular customer
+199,Judy 朱迪 199,standard,2487.5,4,false,2026-08-04,CN-12,"需要发票, 加急"
+200,Ada 艾达 200,vip,2500.0,0,true,2026-09-05,CN-13,"quote ""inside"" value"

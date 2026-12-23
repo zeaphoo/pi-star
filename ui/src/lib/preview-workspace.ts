@@ -102,7 +102,7 @@ export interface DatasetPreviewTab extends PreviewTabBase {
   kind: "dataset";
   source: string;
   header?: boolean;
-  view?: "table" | "tree";
+  view?: "table" | "tree" | "column" | "source";
   path?: string;
 }
 
@@ -404,7 +404,7 @@ function sanitizeTab(value: unknown): PreviewTab | null {
         title: title || source,
         source,
         header: value.header !== false,
-        view: value.view === "tree" ? "tree" : "table",
+        view: value.view === "tree" || value.view === "column" || value.view === "source" ? value.view : "table",
       };
       if (typeof value.path === "string" && value.path) tab.path = value.path;
       return tab;

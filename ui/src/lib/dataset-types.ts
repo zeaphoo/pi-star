@@ -129,6 +129,8 @@ export interface JsonNode {
   kind: "null" | "boolean" | "number" | "string" | "array" | "object";
   value?: unknown;
   children?: JsonNode[];
+  /** Direct child count for containers, even before every page is loaded. */
+  total?: number | null;
   truncated: boolean;
   hasMore: boolean;
 }
@@ -225,9 +227,10 @@ export function datasetTableUrl(id: string, query: DatasetQuery): string {
   return `/api/datasets/${encodeURIComponent(id)}/table${search ? `?${search}` : ""}`;
 }
 
-export function datasetTreeUrl(id: string, path: string, limit = 500): string {
+export function datasetTreeUrl(id: string, path: string, limit = 500, offset = 0): string {
   const params = new URLSearchParams({ limit: String(limit) });
   if (path) params.set("path", path);
+  if (offset > 0) params.set("offset", String(offset));
   return `/api/datasets/${encodeURIComponent(id)}/tree?${params.toString()}`;
 }
 
@@ -270,8 +273,9 @@ export async function fetchDatasetTree(
   path: string,
   limit = 500,
   signal?: AbortSignal,
+  offset = 0,
 ): Promise<JsonNode> {
-  const response = await apiFetch(datasetTreeUrl(id, path, limit), { signal });
+  const response = await apiFetch(datasetTreeUrl(id, path, limit, offset), { signal });
   const body = await readJson<{ node: JsonNode }>(response);
   return body.node;
 }

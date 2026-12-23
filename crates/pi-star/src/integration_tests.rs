@@ -3096,6 +3096,7 @@ async fn models_config_connect_creates_merges_and_preserves_a_single_provider() 
         "name": "Local Test",
         "api": "openai-completions",
         "baseUrl": "http://LOCALHOST:11434/",
+        "compat": {"sendSessionAffinityHeaders": true},
         "models": [{
             "id": "llama3",
             "name": "Llama 3",
@@ -3112,6 +3113,10 @@ async fn models_config_connect_creates_merges_and_preserves_a_single_provider() 
     assert_eq!(created["provider"]["name"], "Local Test");
     assert_eq!(created["provider"]["baseUrl"], "http://localhost:11434");
     assert_eq!(created["provider"]["api"], "openai-completions");
+    assert_eq!(
+        created["provider"]["compat"]["sendSessionAffinityHeaders"],
+        true
+    );
     assert!(created["provider"].get("apiKey").is_none());
 
     let on_disk: Value =
@@ -3153,7 +3158,11 @@ async fn models_config_connect_creates_merges_and_preserves_a_single_provider() 
             },
             {"id": "qwen2.5", "name": "Qwen"}
         ],
-        "headers": {"X-Test": "1"}
+        "headers": {"X-Test": "1"},
+        "compat": {
+            "thinkingFormat": "deepseek",
+            "sendSessionAffinityHeaders": false
+        }
     });
     let (status, merged) = post_json_body(
         app.clone(),
@@ -3175,6 +3184,14 @@ async fn models_config_connect_creates_merges_and_preserves_a_single_provider() 
     assert_eq!(models[0]["samplingParams"]["temperature"], 0.2);
     assert_eq!(models[1]["id"], "qwen2.5");
     assert_eq!(merged["provider"]["headers"]["X-Test"], "1");
+    assert_eq!(
+        merged["provider"]["compat"]["sendSessionAffinityHeaders"],
+        true
+    );
+    assert_eq!(
+        merged["provider"]["compat"]["thinkingFormat"],
+        "deepseek"
+    );
     assert_eq!(merged["provider"]["apiKey"], "sk-merge-key");
 
     // Repeating the same connect is idempotent, down to the written bytes.
@@ -7111,6 +7128,21 @@ async fn dataset_routes_read_pages_and_respect_project_scope() {
     assert_eq!(body["result"]["rows"][0]["name"], "Cy");
     assert_eq!(body["result"]["hasMore"], true);
 
+    // A second window of the same query reuses the per-handle table cache.
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/datasets/{csv_id}/table?sort=total&dir=desc&limit=1&offset=1&filters={filters}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"][0]["name"], "Bob");
+    assert_eq!(body["result"]["total"], 2);
+
     let (status, body) = call(
         app.clone(),
         Request::builder()
@@ -7138,7 +7170,20 @@ async fn dataset_routes_read_pages_and_respect_project_scope() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["node"]["kind"], "array");
+    assert_eq!(body["node"]["total"], 2);
     assert_eq!(body["node"]["hasMore"], true);
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/datasets/{json_id}/tree?path=/items&offset=1&limit=1"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["node"]["children"][0]["path"], "/items/1");
+    assert_eq!(body["node"]["hasMore"], false);
 
     let (status, body) = call(
         app.clone(),
@@ -7152,6 +7197,20 @@ async fn dataset_routes_read_pages_and_respect_project_scope() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["result"]["rows"][0]["label"], "b");
+
+    // The root object itself is a one-row table (one column per key).
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/datasets/{json_id}/table"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(body["result"]["rows"][0]["name"], "demo");
+    assert_eq!(body["result"]["total"], 1);
 
     let (status, body) = call(
         app.clone(),
