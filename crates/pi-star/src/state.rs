@@ -117,6 +117,8 @@ pub struct AppState {
     pub hub: Arc<crate::stream::Hub>,
     /// Preview targets and the per-target proxy listeners framing them.
     pub previews: Arc<crate::preview::PreviewRegistry>,
+    /// Project-scoped process-port discovery cache and single-flight.
+    pub port_discovery: Arc<crate::preview::ports::PortDiscovery>,
     /// Read-only database connections the preview workspace has opened.
     pub sqlite: Arc<crate::sqlite::SqliteRegistry>,
     /// Read-only data file handles the preview/file viewer have opened.
@@ -244,6 +246,7 @@ impl AppState {
             idle_timeout_ms,
             hub,
             previews,
+            port_discovery: Arc::new(crate::preview::ports::PortDiscovery::new()),
             sqlite: Arc::new(crate::sqlite::SqliteRegistry::new()),
             datasets: Arc::new(crate::dataset::registry::DatasetRegistry::new()),
             password,

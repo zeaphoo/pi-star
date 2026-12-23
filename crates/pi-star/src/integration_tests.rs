@@ -6832,6 +6832,79 @@ async fn preview_targets_register_probe_and_delete() {
 }
 
 #[tokio::test]
+async fn preview_port_discovery_is_project_scoped_read_only() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let cwd = fixture.cwd.to_string_lossy();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/previews/ports?cwd={cwd}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(value["candidates"].is_array(), "{value}");
+    assert_eq!(value["truncated"], false);
+    assert!(value["scannedAt"].is_number(), "{value}");
+
+    // Arbitrary host/port/pid parameters are never query inputs.
+    let (status, value) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/previews/ports?cwd={cwd}&host=example.com&port=1&pid=1"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(value["candidates"].is_array(), "{value}");
+
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri("/api/previews/ports")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let outside = fixture.agent_dir.to_string_lossy();
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/previews/ports?cwd={outside}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri("/api/previews/ports")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
 async fn sqlite_browsing_is_read_only_and_project_scoped() {
     let fixture = write_fixture();
     {

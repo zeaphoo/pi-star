@@ -31,6 +31,8 @@ pub enum TerminalEvent {
 }
 
 struct TerminalRecord {
+    pid: Option<u32>,
+    initial_cwd: String,
     current_cwd: Mutex<String>,
     cwd_tracking: bool,
     master: Mutex<Box<dyn MasterPty + Send>>,
@@ -41,6 +43,18 @@ struct TerminalRecord {
     exit_code: Mutex<Option<i32>>,
     sender: broadcast::Sender<TerminalEvent>,
     exited: Mutex<bool>,
+}
+
+/// Read-only process metadata used by preview port discovery. Never exposes
+/// the terminal's input/output or lets callers signal the child.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalProcessInfo {
+    pub id: String,
+    pub pid: Option<u32>,
+    pub initial_cwd: String,
+    pub current_cwd: String,
+    pub exited: bool,
 }
 
 pub struct TerminalSubscription {
@@ -121,6 +135,8 @@ impl TerminalManager {
         let (sender, _) = broadcast::channel(256);
         let initial_cwd = cwd.to_string_lossy().into_owned();
         let record = Arc::new(TerminalRecord {
+            pid,
+            initial_cwd: initial_cwd.clone(),
             current_cwd: Mutex::new(initial_cwd),
             cwd_tracking: cfg!(target_os = "linux") && pid.is_some(),
             master: Mutex::new(pair.master),
@@ -235,6 +251,22 @@ impl TerminalManager {
 
     pub fn has(&self, id: &str) -> bool {
         self.terminals.lock().contains_key(id)
+    }
+
+    /// Metadata for live and exited PTYs; callers must not treat an exited
+    /// record's pid as still belonging to its shell.
+    pub fn processes(&self) -> Vec<TerminalProcessInfo> {
+        self.terminals
+            .lock()
+            .iter()
+            .map(|(id, record)| TerminalProcessInfo {
+                id: id.clone(),
+                pid: record.pid,
+                initial_cwd: record.initial_cwd.clone(),
+                current_cwd: record.current_cwd.lock().clone(),
+                exited: *record.exited.lock(),
+            })
+            .collect()
     }
 
     pub fn write(&self, id: &str, data: &str) -> bool {

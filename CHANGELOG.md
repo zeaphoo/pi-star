@@ -28,6 +28,13 @@
   sampling parameters and manual models into Advanced settings, fetching models before connecting
   and letting you add them manually if none are found. Nothing is installed, started, downloaded
   or LAN-scanned, and probes send no credentials.
+- **Automatic HTTP port discovery in Web preview** — while the preview workspace is visible,
+  pi-star scans TCP listeners owned by project processes (task runs, terminal PTYs and, where
+  the platform allows, same-user processes working in the project), normalizes wildcard binds,
+  excludes its own ports and probes each candidate briefly; only services that answer HTTP are
+  listed. Discovered services appear in the preview target picker for one-click opening, merge
+  with printed URLs without duplicates, and disappear when their port closes. Unrelated
+  services and non-HTTP ports are never listed; manual input and printed URLs keep working.
 - **Model onboarding goes straight to setup** — when no model is available, the Configure model
   button opens Settings › Models directly on the add-service view (Recommended when available,
   otherwise Local), while ordinary Models entries still open the overview; the prompt itself
@@ -304,6 +311,11 @@
   连接，也支持手动输入地址并提示非回环或明文 HTTP 风险。自定义端点默认只展示基础字段，把自定义
   headers、兼容选项、上下文覆盖、采样参数和手动模型折叠到高级设置，连接前先自动获取模型，取不到
   时也可手动添加。不会自动安装、启动、下载或扫描局域网，探测也不携带任何凭据。
+- **Web 预览自动发现本机 HTTP 端口**：预览工作区可见时会扫描当前项目关联进程（任务运行、终端
+  PTY，以及平台可读 cwd 时工作目录位于项目内的同用户进程）拥有的 TCP 监听端口，规范化通配符
+  绑定、排除 pi-star 自身端口并做短超时探测，只列出真正响应 HTTP 的服务。发现的服务会出现在
+  预览目标选择列表中，一键即可打开，并与终端/任务打印的 URL 自动去重合并；端口关闭后自动消失。
+  无关服务和非 HTTP 端口不会被列出，手动输入和已打印 URL 的发现方式保持不变。
 - **无模型引导直达添加流程**：没有可用模型时，引导页的「配置模型」按钮会打开设置 › 模型的
   「添加模型服务」视图（有可用推荐时默认推荐，否则默认本地），普通入口打开模型设置仍进入概览；
   引导页本身不请求服务商认证列表，关闭设置后会刷新并恢复输入框或项目提示。

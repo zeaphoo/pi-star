@@ -30,11 +30,14 @@ function card(html, title) {
 test("the empty state offers web, SQLite and data files as parallel clickable cards", () => {
   const html = render();
   assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 3);
-  // The whole empty state is just those three buttons: no URL field to fill
-  // and no hidden form under them.
-  assert.equal((html.match(/<button/g) ?? []).length, 3);
+  // The three cards, plus the Local services Rescan button: no URL field to
+  // fill and no hidden form under them.
+  assert.equal((html.match(/<button/g) ?? []).length, 4);
   assert.doesNotMatch(html, /preview-url/);
-  assert.doesNotMatch(html, /preview-suggestions/);
+  // Process discovery is visible even when it has nothing to list yet.
+  assert.match(html, /class="preview-suggestions"/);
+  assert.match(html, /No local HTTP services found yet/);
+  assert.match(html, /class="preview-suggestions-rescan"/);
   // Both cards are the `+` menu's kinds, named the same way.
   const web = card(html, "Web preview");
   const sqlite = card(html, "SQLite database");

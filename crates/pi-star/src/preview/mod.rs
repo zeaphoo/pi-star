@@ -32,6 +32,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 pub mod proxy;
+pub mod ports;
 
 /// The injected console bridge: served at this path on the proxy origin.
 pub const AGENT_PATH: &str = "/__pi_star_preview.js";
@@ -243,7 +244,13 @@ impl PreviewRegistry {
 
     /// Ask the target for its status, title and framing policy.
     async fn probe(&self, url: &str) -> Probe {
-        let response = match self.client.get(url).timeout(PROBE_TIMEOUT).send().await {
+        self.probe_with_timeout(url, PROBE_TIMEOUT).await
+    }
+
+    /// Same probe with a caller-chosen timeout; port discovery uses a shorter
+    /// budget so one slow non-HTTP socket cannot hold the whole scan.
+    pub(crate) async fn probe_with_timeout(&self, url: &str, timeout: Duration) -> Probe {
+        let response = match self.client.get(url).timeout(timeout).send().await {
             Ok(response) => response,
             Err(_) => return Probe::unreachable(),
         };

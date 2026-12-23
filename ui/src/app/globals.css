@@ -5673,14 +5673,80 @@ span.token.table {
   margin-top: 12px;
 }
 
+.preview-suggestions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
 .preview-suggestions-title {
-  margin: 0 0 2px;
+  margin: 0;
   color: var(--text-dim);
   font-size: 11px;
   text-align: left;
 }
 
+.preview-suggestions-rescan {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.preview-suggestions-rescan:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.preview-suggestions-rescan:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.preview-suggestions-rescan:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.preview-suggestions-empty {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-align: left;
+}
+
+/* The toolbar's Local services panel sits under the preview bar, pushing the
+   frame down while open like the console drawer. */
+.preview-services-panel {
+  flex-shrink: 0;
+  max-height: 42%;
+  padding: 8px 10px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.preview-services-panel .preview-suggestions {
+  width: 100%;
+  margin-top: 0;
+}
+
 .preview-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -5690,9 +5756,39 @@ span.token.table {
   font-size: 12px;
   text-align: left;
   overflow: hidden;
+  cursor: pointer;
+}
+
+.preview-suggestion-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
+}
+
+.preview-suggestion-meta {
+  flex-shrink: 0;
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-suggestion-status {
+  flex-shrink: 0;
+  color: var(--success);
+  font-size: 11px;
+}
+
+.preview-suggestion-status[data-tone="warn"] {
+  color: var(--warning);
+}
+
+.preview-suggestion-status[data-tone="error"] {
+  color: var(--danger);
 }
 
 .preview-suggestion:hover {

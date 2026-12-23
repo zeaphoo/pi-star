@@ -143,6 +143,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tasks/runs/{id}", get(routes::tasks::run))
         .route("/tasks/runs/{id}/stop", post(routes::tasks::stop))
         .route("/previews", post(routes::preview::register))
+        .route("/previews/ports", get(routes::preview::ports))
         .route("/previews/{id}", delete(routes::preview::remove))
         .route("/sqlite/files", get(routes::sqlite::files))
         .route("/sqlite/open", post(routes::sqlite::open))

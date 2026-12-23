@@ -5,6 +5,8 @@ import { apiFetch } from "@/lib/api-fetch";
 import { useI18n } from "@/hooks/useI18n";
 import type { MessageKey } from "@/lib/i18n/messages/en";
 import { canonicalPreviewUrl, proxyPreviewUrl } from "@/lib/preview-urls";
+import type { PreviewPortScanState, PreviewSuggestion } from "@/lib/preview-port-candidates";
+import { PreviewSuggestionList } from "./PreviewSuggestions";
 import {
   PREVIEW_DEVICES,
   PREVIEW_MODES,
@@ -20,7 +22,9 @@ interface Props {
   tab: WebPreviewTab;
   isMobile: boolean;
   /** Detected and recent addresses, offered while the tab has no URL yet. */
-  suggestions: string[];
+  suggestions: PreviewSuggestion[];
+  scanState?: PreviewPortScanState;
+  onRescan?: () => void;
   onChange: (next: WebPreviewTab) => void;
 }
 
@@ -72,6 +76,16 @@ function ConsoleIcon() {
   );
 }
 
+function RadarIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 12 19 5" />
+    </svg>
+  );
+}
+
 function ChevronDownIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -113,7 +127,7 @@ function GlobeIcon() {
  * The view stays mounted while another tab is showing (the workspace hides it),
  * so switching tabs does not reload the page and lose its state.
  */
-export function WebPreviewTabView({ root, tab, isMobile, suggestions, onChange }: Props) {
+export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState, onRescan, onChange }: Props) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(tab.url);
   const [error, setError] = useState(false);
@@ -123,6 +137,7 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, onChange }
   const [resolving, setResolving] = useState(false);
   const [target, setTarget] = useState<PreviewTargetInfo | null>(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
   const [entries, setEntries] = useState<ConsoleEntry[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -342,6 +357,20 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, onChange }
         <button
           type="button"
           className="preview-icon-button"
+          onClick={() => {
+            if (!servicesOpen) onRescan?.();
+            setServicesOpen((value) => !value);
+          }}
+          aria-label={t("preview.localServices")}
+          aria-expanded={servicesOpen}
+          title={t("preview.localServices")}
+          data-active={servicesOpen ? "true" : undefined}
+        >
+          <RadarIcon />
+        </button>
+        <button
+          type="button"
+          className="preview-icon-button"
           onClick={external}
           disabled={!url}
           aria-label={t("preview.openExternal")}
@@ -350,6 +379,20 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, onChange }
           <ExternalIcon />
         </button>
       </div>
+
+      {servicesOpen && (
+        <div className="preview-services-panel">
+          <PreviewSuggestionList
+            suggestions={suggestions}
+            scanState={scanState}
+            onRescan={onRescan}
+            onOpen={(url) => {
+              setServicesOpen(false);
+              open(url);
+            }}
+          />
+        </div>
+      )}
 
       {url ? (
         <div className="preview-surface">
@@ -383,21 +426,12 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, onChange }
           <span className="preview-empty-icon"><GlobeIcon /></span>
           <p className="preview-empty-title">{t("preview.tab.empty.title")}</p>
           <p className="preview-empty-hint">{t("preview.tab.empty.hint")}</p>
-          {suggestions.length > 0 && (
-            <div className="preview-suggestions">
-              <p className="preview-suggestions-title">{t("preview.detected")}</p>
-              {suggestions.map((candidate) => (
-                <button
-                  key={candidate}
-                  type="button"
-                  className="preview-suggestion"
-                  onClick={() => open(candidate)}
-                >
-                  {candidate}
-                </button>
-              ))}
-            </div>
-          )}
+          <PreviewSuggestionList
+            suggestions={suggestions}
+            scanState={scanState}
+            onRescan={onRescan}
+            onOpen={open}
+          />
         </div>
       )}
 

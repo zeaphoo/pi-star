@@ -104,6 +104,27 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   typed command one character at a time, so `localhost:51` is not yet `:5173`).
 - Agent `task` runs are polled while the workspace is visible; their output ring
   is server-owned, so a URL printed by a task the agent started shows up too.
+- Process-port discovery (`GET /api/previews/ports?cwd=`) covers servers that never
+  print a URL. It collects TCP listeners owned by project-associated processes —
+  running task runs, terminal PTYs whose cwd is in the project, and (where the
+  platform can safely read cwd) same-user processes cwd'd in the project — plus
+  their descendants. Wildcard binds become loopback, pi-star's own server/proxy
+  ports and unrelated processes are excluded, and a short no-proxy HTTP `GET /`
+  keeps only listeners that answer HTTP (any status; non-HTML JSON/404 roots count,
+  raw TCP and TLS-only sockets do not). Results carry only URL/host/port plus an
+  optional process name, status and title, are cached per project for 2 seconds
+  with single-flight, and never register a target or start a proxy. Linux reads
+  `/proc`; macOS uses bounded `ps`/`lsof`; Windows uses `GetExtendedTcpTable` and
+  Toolhelp process trees (task/terminal trees only, since arbitrary process cwd is
+  not reliably readable), degrading silently when a tool or permission is missing.
+- The preview workspace polls that endpoint only while visible, merges process
+  candidates with printed URLs (loopback aliases of one port are one service;
+  printed URLs keep their path, history only records after opening, vanished
+  ports disappear) and shows them in the blank Web tab / empty state picker for
+  one-click opening. The picker is always visible (scanning/none/failed status
+  plus a Rescan button), and the Web preview toolbar has a radar icon (“Local
+  services”) that opens the same list for an already-open tab. The text rule,
+  manual address bar and per-project history stay as they were.
 - History is per project and feeds the empty state after the servers are gone.
 
 ## SQLite tab (read-only by default, writes need an explicit unlock)
@@ -182,4 +203,4 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   in the file viewer refresh the shared viewer.
 
 
-Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`
+Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/preview/ports/mod.rs`, `crates/pi-star/src/preview/ports/linux.rs`, `crates/pi-star/src/preview/ports/macos.rs`, `crates/pi-star/src/preview/ports/windows.rs`, `crates/pi-star/src/preview/ports/fallback.rs`, `ui/src/lib/preview-port-candidates.ts`, `ui/src/components/PreviewSuggestions.tsx`, `ui/e2e/preview-ports.mjs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`

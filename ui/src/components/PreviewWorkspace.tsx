@@ -13,12 +13,20 @@ import {
   type PreviewCandidate,
 } from "@/lib/preview-urls";
 import {
+  MAX_PREVIEW_SUGGESTIONS,
+  mergePreviewSuggestions,
+  normalizePortCandidates,
+  type PortCandidate,
+  type PreviewPortScanState,
+} from "@/lib/preview-port-candidates";
+import {
   MAX_PREVIEW_HISTORY,
   MAX_PREVIEW_TABS,
   closePreviewTab,
   newDatasetPreviewTab,
   newSqlitePreviewTab,
   newWebPreviewTab,
+  openWebPreviewTab,
   setActivePreviewTab,
   updatePreviewTab,
   webPreviewTitle,
@@ -29,6 +37,7 @@ import {
 import { DatasetPreviewTabView } from "./DatasetPreviewTabView";
 import { SqlitePreviewTabView } from "./SqlitePreviewTabView";
 import { PreviewKindIcon, PreviewTabStrip } from "./PreviewTabStrip";
+import { PreviewSuggestionList } from "./PreviewSuggestions";
 import { WebPreviewTabView } from "./WebPreviewTabView";
 
 interface Props {
@@ -55,12 +64,23 @@ interface Props {
 export function PreviewWorkspace({ root, projectKey, state, active, isMobile, onChange }: Props) {
   const { t } = useI18n();
   const [candidates, setCandidates] = useState<PreviewCandidate[]>(() => previewCandidates());
+  const [portCandidates, setPortCandidates] = useState<PortCandidate[]>([]);
+  const [portScanState, setPortScanState] = useState<PreviewPortScanState>("idle");
+  const [portScanNonce, setPortScanNonce] = useState(0);
   const lastClosedTabRef = useRef<PreviewTab | null>(null);
 
   useEffect(() => {
     setCandidates(previewCandidates());
     return subscribePreviewCandidates(() => setCandidates(previewCandidates()));
   }, []);
+
+  // Project changes never reuse another project's process candidates.
+  useEffect(() => {
+    setPortCandidates([]);
+    setPortScanState("idle");
+  }, [root]);
+
+  const rescanPorts = useCallback(() => setPortScanNonce((value) => value + 1), []);
 
   // The Agent's `task` tool runs are server-owned, so their output is readable
   // here even though no terminal pane printed it. Poll only while the workspace
@@ -93,6 +113,61 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
     };
   }, [active, root]);
 
+  // Process-port discovery is server-owned and cached per project. Poll only
+  // while this workspace is visible; failures keep the previous list so the
+  // text URL rule and manual input keep working.
+  useEffect(() => {
+    if (!active || !root) return;
+    let disposed = false;
+    let timer: number | null = null;
+    let controller: AbortController | null = null;
+    setPortScanState("scanning");
+    const schedule = () => {
+      if (disposed) return;
+      timer = window.setTimeout(() => void scan(), 4000);
+    };
+    const scan = async () => {
+      controller = new AbortController();
+      try {
+        const query = new URLSearchParams({ cwd: root });
+        const response = await apiFetch(`/api/previews/ports?${query.toString()}`, {
+          lane: "background",
+          timeoutMs: 8000,
+          signal: controller.signal,
+        });
+        if (disposed) return;
+        if (!response.ok) {
+          setPortScanState("error");
+          return;
+        }
+        let body: unknown;
+        try {
+          body = await response.json();
+        } catch {
+          setPortScanState("error");
+          return;
+        }
+        if (disposed) return;
+        const raw = body && typeof body === "object" && "candidates" in body
+          ? (body as { candidates?: unknown }).candidates
+          : [];
+        setPortCandidates(normalizePortCandidates(raw));
+        setPortScanState("ready");
+      } catch {
+        // Discovery is a convenience; keep the previous list and text URLs.
+        if (!disposed) setPortScanState("error");
+      } finally {
+        schedule();
+      }
+    };
+    void scan();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [active, root, portScanNonce]);
+
   const updateWebTab = useCallback((next: WebPreviewTab) => {
     if (!state) return;
     // The strip's label is the address, so a tab that navigated renames itself.
@@ -104,13 +179,15 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
     onChange(updatePreviewTab(withHistory, labelled.id, () => labelled));
   }, [onChange, state]);
 
-  // The blank web tab lists what discovery found, newest first, then the last
-  // targets this project opened (the dev server may be down right now).
-  const suggestions = useMemo(() => {
-    const found = [...candidates].reverse().map((candidate) => candidate.url);
-    const recent = [...(state?.history ?? [])].reverse();
-    return [...new Set([...found, ...recent])].slice(0, MAX_PREVIEW_HISTORY);
-  }, [candidates, state?.history]);
+  // The blank web tab lists printed URLs, discovered HTTP ports and the last
+  // targets this project opened; merging here keeps text paths ahead of a
+  // process candidate for the same loopback service.
+  const suggestions = useMemo(() => mergePreviewSuggestions({
+    text: candidates,
+    port: portCandidates,
+    history: state?.history ?? [],
+    limit: MAX_PREVIEW_SUGGESTIONS,
+  }), [candidates, portCandidates, state?.history]);
 
   const closeActivePreviewTab = useCallback(() => {
     if (!state?.activeTabId) return;
@@ -196,6 +273,12 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
               <span className="preview-empty-card-hint">{t("preview.empty.datasetHint")}</span>
             </button>
           </div>
+          <PreviewSuggestionList
+            suggestions={suggestions}
+            scanState={portScanState}
+            onRescan={rescanPorts}
+            onOpen={(url) => onChange(openWebPreviewTab(state, url))}
+          />
         </div>
       </div>
     );
@@ -232,6 +315,8 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
                 tab={tab}
                 isMobile={isMobile}
                 suggestions={suggestions}
+                scanState={portScanState}
+                onRescan={rescanPorts}
                 onChange={updateWebTab}
               />
             ) : tab.kind === "sqlite" ? (

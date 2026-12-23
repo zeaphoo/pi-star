@@ -24,6 +24,8 @@
 - 允许根校验使用 `state.roots.is_allowed_existing`；项目 `cwd` 路由统一要求目录存在且在允许
   根内。
 
+**依赖评审结论（实现时确认）**：Linux 仅使用 std/`/proc`；macOS 使用系统自带的 `ps`/`lsof`（带 2s 超时与 512 KiB 输出上限，失败静默降级），不引入 libproc 绑定；Windows 在 `crates/pi-star` 的 target 依赖中为 `windows-sys` 启用 IpHelper/WinSock/ToolHelp/Threading features，不引入新的第三方 crate。
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -80,7 +82,7 @@
 | --- | --- | --- | --- |
 | Linux | `/proc/net/tcp`、`/proc/net/tcp6`，仅 `LISTEN` 状态；socket inode 映射到 `/proc/<pid>/fd/*` 的 `socket:[inode]` | `/proc/<pid>/stat` 取 ppid 构造进程树，`/proc/<pid>/comm` 取进程名，`/proc/<pid>/cwd` 取 cwd | 跳过无权限/已退出条目；不同网络命名空间不保证；只扫描当前用户可读进程 |
 | macOS | `lsof -nP -iTCP -sTCP:LISTEN -Fpcn`（或 libproc 等价 API） | `ps -axo pid=,ppid=` 或 libproc 构造进程树；cwd 用 `lsof -a -p <pid> -d cwd -Fn`/libproc | 系统命令设置超时（约 2s）与输出上限；失败降级为任务/终端进程树 |
-| Windows | `GetExtendedTcpTable`（`AF_INET`/`AF_INET6`、`TCP_TABLE_OWNER_PID_LISTENER`） | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` 取 ppid/进程名；cwd 读取不做硬性要求 | 需在 `pi-star-core`（或承载模块）补充 `windows-sys` 的 `Win32_NetworkManagement_IpHelper`/`Win32_Networking_WinSock`/`Win32_System_Diagnostics_ToolHelp` 等 feature；评审依赖体积与许可证 |
+| Windows | `GetExtendedTcpTable`（`AF_INET`/`AF_INET6`、`TCP_TABLE_OWNER_PID_LISTENER`） | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` 取 ppid/进程名；cwd 读取不做硬性要求 | 已在 `crates/pi-star/Cargo.toml` 的 Windows target 下启用 `windows-sys` 的 `Win32_NetworkManagement_IpHelper`/`Win32_Networking_WinSock`/`Win32_System_Diagnostics_ToolHelp`/`Win32_System_Threading` feature；不新增 crate |
 
 数据归一为最小结构：`{ pid, process_name, bind_addr, port }`；不读取/不保存命令行、环境变量
 或打开文件内容。平台枚举失败返回 `Ok(empty)` 或部分结果 + 可选诊断日志（仅服务端日志，不
@@ -161,7 +163,8 @@ GET /api/previews/ports?cwd=<project-root>
     候选：地址（`host:port` 或规范 URL）、可选进程名/状态/标题小标记；点击走现有 `open(url)`
     流程（`POST /api/previews` 注册探活 + 聚焦/新建 Web 标签），不自动打开；列表可刷新/随
     轮询更新，空列表保持现有提示，手动地址输入不变。
-  - `PreviewWorkspace` 空状态保持现有入口卡片；进入 Web 标签后即可看到自动发现列表。为发现
+  - `PreviewWorkspace` 空状态保留现有入口卡片，并在卡片下方（有候选时）显示同一份合并列表；
+    空白 Web 标签也使用同一个 `PreviewSuggestionList`。为发现
     来源提供 locale 文案（如“检测到的服务”“进程端口”），并使用现有设计 token；不新增第二套
     工具栏。
   - 若进程候选在 newly visible 时尚未返回，先显示文本候选/历史，不阻塞标签使用；扫描失败

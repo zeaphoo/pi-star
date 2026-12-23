@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use serde::Deserialize;
@@ -17,6 +17,30 @@ use serde_json::json;
 
 use crate::routes::{bad_request, forbidden, no_store, not_found};
 use crate::state::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct PortsQuery {
+    cwd: Option<String>,
+}
+
+/// `GET /api/previews/ports?cwd=` — HTTP listeners of processes associated with
+/// this project. Only the project path is accepted; there is no host/port/pid
+/// parameter a caller could use to probe arbitrary local services.
+pub async fn ports(State(state): State<Arc<AppState>>, Query(query): Query<PortsQuery>) -> Response {
+    let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
+        return bad_request("cwd is required");
+    };
+    let root = PathBuf::from(&cwd);
+    if !root.is_dir() {
+        return bad_request("cwd must be a directory");
+    }
+    if !state.roots.is_allowed_existing(&root) {
+        return forbidden("Access denied");
+    }
+    let project = root.canonicalize().unwrap_or(root);
+    let scan = state.port_discovery.scan(&state, &project).await;
+    no_store(scan)
+}
 
 #[derive(Debug, Deserialize)]
 pub struct RegisterBody {
