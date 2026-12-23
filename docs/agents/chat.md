@@ -114,6 +114,14 @@ history pages above it, the notices under a turn, and the composer that sends.
   leading partial turn) changes the loaded head entry even though the first
   top-level row stays the same, so the restore waits only when the new head is
   not rendered yet (`waitForHistoryPrepend()` in `lib/chat-lazy-load.ts`).
+- Asynchronous growth of the transcript — an image finishing its decode, a
+  lazily loaded preview, a diagram or a highlighted fence — re-pins a reader
+  who is following the tail (`ResizeObserver` on the transcript rows in
+  `ChatWindow.tsx`, `shouldFollowContentResize` in
+  `lib/chat-lazy-load.ts`). Growth that follows a click or key press inside the
+  transcript, a history prepend, restore or search is suppressed, so fold and
+  header anchors keep winning; a reader who scrolled away is never pulled
+  down.
 - A transcript shorter than its scroll viewport packs against the composer
   (the inner column is a flex column with `min-height: 100%` and
   `justify-content: flex-end`), so a new session, a short conversation, or a

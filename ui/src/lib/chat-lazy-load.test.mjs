@@ -113,6 +113,16 @@ test("any upward scroll detaches live follow even inside the tail tolerance", as
   assert.equal(getLiveFollowAttached(true, 400, 400, 600, 1000), true);
 });
 
+test("follows content growth only for a reader who is still at the tail and not in a suppressed layout", async () => {
+  const { shouldFollowContentResize } = await loadSubject();
+  const grew = { previousHeight: 800, nextHeight: 1040, followingTail: true, suppressed: false };
+  assert.equal(shouldFollowContentResize(grew), true, "an image or diagram finishing its layout pulls the followed tail down");
+  assert.equal(shouldFollowContentResize({ ...grew, followingTail: false }), false, "a reader who scrolled away stays put");
+  assert.equal(shouldFollowContentResize({ ...grew, suppressed: true }), false, "fold and history layout changes keep their own anchor");
+  assert.equal(shouldFollowContentResize({ ...grew, nextHeight: 800.2 }), false, "sub-pixel measurement noise is ignored");
+  assert.equal(shouldFollowContentResize({ ...grew, previousHeight: 1040, nextHeight: 800 }), false, "shrinking content is not a growth");
+});
+
 test("waits for a prepend still hidden above the rendered window, not for an append or a nested prepend", async () => {
   const { waitForHistoryPrepend } = await loadSubject();
   // Appended output below leaves the first row and loaded head unchanged.

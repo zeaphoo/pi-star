@@ -3763,7 +3763,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     showScrollToBottom,
     // Refs
     sessionIdRef, scrollContainerRef,
-    pendingScrollToUserRef, initialScrollDoneRef,
+    isNearBottomRef, pendingScrollToUserRef, initialScrollDoneRef,
     // Actions
     handleSend, handleAbort, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,

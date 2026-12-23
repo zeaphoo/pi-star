@@ -67,6 +67,7 @@ import {
   resolveFoldAnchorScroll,
   resolveHistoryAnchorScroll,
   restoreScrollTop,
+  shouldFollowContentResize,
   waitForHistoryPrepend,
   VISIBLE_PAGE_SIZE,
   type HistoryScrollAnchor,
@@ -677,7 +678,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     isNew,
     editEntryId,
     showScrollToBottom,
-    sessionIdRef, scrollContainerRef,
+    sessionIdRef, scrollContainerRef, isNearBottomRef,
     handleSend, handleAbort, handleFork, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
@@ -1238,6 +1239,58 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       root.style.removeProperty("--chat-scrollbar");
     };
   }, [scrollContainerRef, transcriptShown]);
+  // Asynchronous content - images decoding, lazily loaded previews, diagrams,
+  // highlighted code - grows the transcript after the layout effect that
+  // scrolled a sent prompt (or a freshly loaded session) to its old tail. Keep
+  // a reader who was following the tail pinned as that height lands. Clicks and
+  // key presses inside the transcript are the reader's own disclosures, whose
+  // existing header/clicked anchors must win; history prepends and restores
+  // keep their anchors too.
+  useLayoutEffect(() => {
+    if (!transcriptShown) return;
+    const container = scrollContainerRef.current;
+    const content = messageContentRef.current;
+    if (!container || !content || typeof ResizeObserver === "undefined") return;
+    let height = content.getBoundingClientRect().height;
+    let frame: number | null = null;
+    let lastInteractionAt = 0;
+    const markInteraction = () => {
+      lastInteractionAt = Date.now();
+    };
+    const observer = new ResizeObserver(() => {
+      const previousHeight = height;
+      height = content.getBoundingClientRect().height;
+      const follow = shouldFollowContentResize({
+        previousHeight,
+        nextHeight: height,
+        followingTail: isNearBottomRef.current,
+        suppressed: loadingOlderRef.current
+          || Boolean(pendingScrollRestoreRef.current)
+          || Boolean(searchTarget)
+          || Date.now() - lastInteractionAt < 100,
+      });
+      if (!follow || frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (!isNearBottomRef.current) return;
+        if (loadingOlderRef.current || pendingScrollRestoreRef.current) return;
+        const { scrollTop, clientHeight, scrollHeight } = container;
+        if (isScrollAtTail(scrollTop, clientHeight, scrollHeight)) return;
+        scrollToBottom("auto");
+      });
+    });
+    observer.observe(content);
+    container.addEventListener("click", markInteraction, true);
+    container.addEventListener("keydown", markInteraction, true);
+    container.addEventListener("change", markInteraction, true);
+    return () => {
+      observer.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+      container.removeEventListener("click", markInteraction, true);
+      container.removeEventListener("keydown", markInteraction, true);
+      container.removeEventListener("change", markInteraction, true);
+    };
+  }, [isNearBottomRef, scrollContainerRef, scrollToBottom, searchTarget, transcriptShown]);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   // Only completed results: a streaming bash card changes activeToolResults
   // on every chunk and must not recompute (or republish) the artifact list.

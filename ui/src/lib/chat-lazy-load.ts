@@ -136,3 +136,18 @@ export function shouldShowScrollToLatest(
   if (scrollHeight <= clientHeight) return false;
   return !isScrollAtTail(scrollTop, clientHeight, scrollHeight, tolerance);
 }
+
+/**
+ * Whether an asynchronous content growth should pull a reader who is
+ * following the tail back to the bottom. Only growth counts: shrinking content
+ * keeps its own anchor, and a reader who scrolled away is never moved.
+ */
+export function shouldFollowContentResize(options: {
+  previousHeight: number;
+  nextHeight: number;
+  followingTail: boolean;
+  suppressed: boolean;
+}): boolean {
+  if (options.suppressed || !options.followingTail) return false;
+  return options.nextHeight > options.previousHeight + 0.5;
+}
