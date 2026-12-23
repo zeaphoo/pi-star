@@ -122,5 +122,5 @@
 - [ ] 7.5 手工验收矩阵：浏览器与三平台桌面壳（Linux/macOS/Windows）验证大日志滚动性能、
   2000 行上限提示、搜索/级别筛选高亮、标签切换保留内容、任务过期提示、文件轮转提示与 dock
   预览入口；验证：验收结果记录在变更或 `docs/status.md`
-- [ ] 7.6 确认实现与验收完成后可运行 `openspec archive log-preview`，把 `log-preview` 能力写入
+- [x] 7.6 确认实现与验收完成后可运行 `openspec archive log-preview`，把 `log-preview` 能力写入
   主 specs；验证：归档前全部任务完成且 `openspec validate --all` 通过
