@@ -140,6 +140,14 @@
 
 ### Fixed
 
+- **Custom providers keep only their configured models** — a provider that
+  defines its own endpoint and model list in `models.json` no longer gets padded
+  by every model a catalog refresh fetched for the same provider, so a
+  command-code setup with two models shows and offers two models instead of 118.
+- **Provider details save without opening the advanced editor** — toggling
+  compatibility or editing another `models.json` field from a provider or model
+  detail now shows the same Save and Discard bar as the advanced editor, so a
+  checked compatibility option is clearly saved.
 - **Immediate waiting feedback inside the turn box** — a live turn's bordered process group is now
   present from the waiting state onward, with a spinner, its current phase (waiting for the model,
   responding, compaction or queued messages) and a ticking elapsed time in the header; process
@@ -382,6 +390,11 @@
 
 **修复**
 
+- **自定义 Provider 只显示已配置的模型**：在 `models.json` 中自行定义端点和模型列表的
+  Provider 不再被目录刷新抓取到的同 Provider 其他模型撑大，command-code 配置了两个模型
+  后会显示并使用这两个模型，不再是 118 个。
+- **非高级编辑模式下也能保存 Provider 详情**：在 Provider 或模型详情中勾选兼容性或修改其他
+  `models.json` 字段时，现在会显示与高级编辑相同的保存/放弃操作栏，勾选后能明确保存。
 - **发送后立即在回合框内显示等待反馈**：进行中回合的带边框处理过程组从等待阶段起就一直存在，
   标题栏显示 spinner、当前阶段（等待模型、正在响应、压缩上下文或排队消息）和持续走动的耗时；
   后续过程步骤都在同一个边框内出现，不再先裸显示、等第一步到达后才突然套上外边框，而回答从

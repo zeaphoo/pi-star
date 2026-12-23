@@ -2158,6 +2158,37 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
     return model ? modelSidebarLabel(model) : selection.providerName;
   })();
 
+  // Both the advanced editor and a provider/model detail opened from the
+  // overview edit the same models.json draft, so both need the Save/Discard
+  // bar whenever that draft is dirty.
+  const footer = footerVisible && (
+    <ConfigFooter status={(loadError || saveError) ? (
+      <span style={{ color: "var(--danger)" }}>
+        {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
+      </span>
+    ) : saving ? t("i18n.saving")
+      : dirty ? <>{t("models.unsavedChanges")} {t("models.applyHelp")}</>
+        : savedOk ? t("i18n.saved")
+          : null}>
+      {(dirty || saving || saveError !== null) ? (
+        <>
+          <ConfigButton onClick={discardChanges} disabled={saving || loadError !== null}>
+            {t("models.discardChanges")}
+          </ConfigButton>
+          <ConfigButton
+            variant="primary"
+            onClick={handleSave}
+            disabled={saving || loadError !== null}
+          >
+            <span>{saving ? t("i18n.saving") : t("models.saveChanges")}</span>
+          </ConfigButton>
+        </>
+      ) : (
+        !embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>
+      )}
+    </ConfigFooter>
+  );
+
   return (
     <ConfigPanelShell embedded={embedded} title={t("common.models")} subtitle="~/.pi/agent/models.json" closeLabel={t("i18n.close")} onClose={onClose}>
       {screen === "advanced" ? (
@@ -2399,33 +2430,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
 
         {/* Only models.json drafts need this bar; built-in provider details
             save their credentials and model switches on their own. */}
-          {footerVisible && (
-            <ConfigFooter status={(loadError || saveError) ? (
-              <span style={{ color: "var(--danger)" }}>
-                {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
-              </span>
-            ) : saving ? t("i18n.saving")
-              : dirty ? <>{t("models.unsavedChanges")} {t("models.applyHelp")}</>
-                : savedOk ? t("i18n.saved")
-                  : null}>
-              {(dirty || saving || saveError !== null) ? (
-                <>
-                  <ConfigButton onClick={discardChanges} disabled={saving || loadError !== null}>
-                    {t("models.discardChanges")}
-                  </ConfigButton>
-                  <ConfigButton
-                    variant="primary"
-                    onClick={handleSave}
-                    disabled={saving || loadError !== null}
-                  >
-                    <span>{saving ? t("i18n.saving") : t("models.saveChanges")}</span>
-                  </ConfigButton>
-                </>
-              ) : (
-                !embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>
-              )}
-            </ConfigFooter>
-          )}
+        {footer}
         </>
       ) : screen === "detail" ? (
         <>
@@ -2445,6 +2450,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
               )}
             </ConfigDetailStack>
           </ConfigDetail>
+          {footer}
         </>
       ) : addVisible ? (
         <AddModelService

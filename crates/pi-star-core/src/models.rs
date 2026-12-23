@@ -1391,9 +1391,54 @@ pub fn base_model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
     Ok(defs)
 }
 
+/// A custom provider that lists its own models in models.json is authoritative
+/// for that provider's model ids. A refreshed store entry can contain the
+/// endpoint's whole `/models` listing; showing those extra ids would make the
+/// Models panel count models the custom provider never configured. Built-in
+/// providers keep their refreshed catalogs and models.json only adds/overrides
+/// entries on top.
+fn explicit_custom_model_ids(
+    provider: &str,
+    entry: &Value,
+) -> Option<std::collections::HashSet<String>> {
+    if builtin_provider(provider).is_some()
+        || BUILTIN_CATALOG
+            .keys()
+            .any(|key| key.strip_prefix(provider).is_some_and(|rest| rest.starts_with('/')))
+    {
+        return None;
+    }
+    let models = entry.get("models").and_then(Value::as_array)?;
+    // A provider entry without its own endpoint is an override block for a
+    // catalog/store provider, not a standalone custom endpoint.
+    let has_endpoint = entry
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .is_some_and(|url| !url.trim().is_empty())
+        || models.iter().any(|model| {
+            model
+                .get("baseUrl")
+                .and_then(Value::as_str)
+                .is_some_and(|url| !url.trim().is_empty())
+        });
+    if !has_endpoint {
+        return None;
+    }
+    let ids: std::collections::HashSet<String> = models
+        .iter()
+        .filter_map(|model| model.get("id").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect();
+    (!ids.is_empty()).then_some(ids)
+}
+
 pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
     let mut defs = base_model_defs(config)?;
     let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
+    let models_config = read_json(&config.models_path()).unwrap_or(Value::Null);
+    let custom_models = models_config.get("providers").and_then(Value::as_object);
     if let Some(store) = read_json(&config.agent_dir.join("models-store.json")) {
         if let Some(providers) = store.as_object() {
             for (provider, value) in providers {
@@ -1403,7 +1448,20 @@ pub fn model_defs(config: &Config) -> Result<HashMap<String, ModelDef>> {
                 // A store entry is that provider's whole refreshed catalog, so it
                 // replaces the bundled list instead of adding to it.
                 defs.retain(|_, def| def.provider != *provider);
+                let explicit = custom_models
+                    .and_then(|providers| providers.get(provider))
+                    .and_then(|entry| explicit_custom_model_ids(provider, entry));
                 for model in models {
+                    if let Some(explicit) = &explicit {
+                        let keep = model
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .is_some_and(|id| explicit.contains(id));
+                        if !keep {
+                            continue;
+                        }
+                    }
                     let model = with_known_metadata(provider, model);
                     if let Some(def) = model_from_catalog(provider, &model, &auth) {
                         defs.insert(format!("{}/{}", def.provider, def.id), def);
@@ -2472,6 +2530,93 @@ mod tests {
         let data = load_models(&config, false).unwrap();
         assert_eq!(data.default_thinking_level.as_deref(), Some("high"));
         assert_eq!(data.saved_default_thinking_level.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn an_explicit_custom_provider_model_list_is_not_padded_from_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("models-store.json"),
+            json!({
+                "command-code": {
+                    "models": [
+                        { "id": "model-one", "name": "Fetched One" },
+                        { "id": "model-two", "name": "Fetched Two" },
+                        { "id": "fetched-only", "name": "Fetched Only" }
+                    ]
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("models.json"),
+            json!({
+                "providers": {
+                    "command-code": {
+                        "name": "Command Code",
+                        "api": "openai-completions",
+                        "baseUrl": "https://example.test/v1",
+                        "apiKey": "test-key",
+                        "models": [
+                            { "id": "model-one", "name": "One" },
+                            { "id": "model-two", "name": "Two" }
+                        ]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None).unwrap();
+        let data = load_models(&config, false).unwrap();
+        let ids: Vec<&str> = data
+            .model_list
+            .iter()
+            .filter(|model| model.provider == "command-code")
+            .map(|model| model.id.as_str())
+            .collect();
+        assert_eq!(ids, ["model-one", "model-two"]);
+    }
+
+    #[test]
+    fn a_builtin_provider_keeps_its_refreshed_catalog_with_models_json_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("models-store.json"),
+            json!({
+                "deepseek": {
+                    "models": [
+                        { "id": "flash", "name": "Flash" },
+                        { "id": "pro", "name": "Pro" }
+                    ]
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("models.json"),
+            json!({
+                "providers": {
+                    "deepseek": {
+                        "apiKey": "test-key",
+                        "models": [{ "id": "flash", "name": "Flash Override" }]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let config = crate::config::Config::new(Some(dir.path().to_path_buf()), None).unwrap();
+        let data = load_models(&config, false).unwrap();
+        let ids: Vec<&str> = data
+            .model_list
+            .iter()
+            .filter(|model| model.provider == "deepseek")
+            .map(|model| model.id.as_str())
+            .collect();
+        assert_eq!(ids, ["flash", "pro"]);
     }
 
     #[test]

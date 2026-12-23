@@ -33,6 +33,16 @@ test("overview is the default screen; advanced editor keeps the existing split v
   assert.match(source, /setScreen\("advanced"\)/);
 });
 
+test("a detail opened from the overview shares the models.json Save and Discard footer", () => {
+  assert.match(source, /const footer = footerVisible && \(/);
+  assert.equal((source.match(/\{footer\}/g) ?? []).length, 2);
+  const detailStart = source.indexOf(') : screen === "detail" ? (');
+  const addStart = source.indexOf(') : addVisible ? (');
+  assert.ok(detailStart > 0 && addStart > detailStart, "detail branch found");
+  const detail = source.slice(detailStart, addStart);
+  assert.match(detail, /<ConfigDetail>[\s\S]*?<\/ConfigDetail>\s*\{footer\}/);
+});
+
 test("advanced editor's add action opens the shared in-panel add flow instead of the old modal", () => {
   assert.match(source, /openAddFrom\("advanced"\)/);
   assert.match(source, /<ConfigListAction ref=\{advancedAddButtonRef\}[\s\S]{0,120}openAddFrom\("advanced"\)[\s\S]{0,120}models\.overview\.addService/);

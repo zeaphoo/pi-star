@@ -76,6 +76,11 @@ what a route answered, and a route is the only place that reads or writes a file
   `models.json`, `auth.json` or `models-store.json` changes (writes also
   invalidate it); scoped and all-model views share one parse, and plain JSON
   files take a fast parse path before the JSONC comment stripper.
+- A custom provider in `models.json` that names its own endpoint and model list
+  is authoritative for those model ids: a refreshed `models-store.json` entry
+  may still supply metadata for matching ids, but its extra fetched models do
+  not pad the provider, the overview count or the model selector. Built-in
+  providers keep their refreshed catalog with `models.json` overrides applied.
 - **One add flow.** **Add model service** replaces the modal provider picker:
   Recommended / Local / Custom segments, explicit Login and API key buttons on
   cards (never a whole-card click): unconnected actions share one soft-accent
@@ -123,7 +128,9 @@ what a route answered, and a route is the only place that reads or writes a file
   model rows manually without losing input. Inline validation and sanitized
   errors keep what was typed, and the same Base URL plus API format reuses the
   existing provider. The provider detail keeps the same session affinity switch
-  for providers already written to `models.json`.
+  for providers already written to `models.json`, and both the advanced editor
+  and a provider/model detail opened from the overview show the same Save and
+  Discard footer whenever that `models.json` draft changes.
 - **Single-provider writes.** `POST /api/models-config/connect` takes one
   provider description and merges it under the existing `models.json` write
   lock by id or normalized Base URL, appending only missing models while
