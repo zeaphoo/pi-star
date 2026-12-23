@@ -65,20 +65,21 @@ history pages above it, the notices under a turn, and the composer that sends.
   (`PROCESS_PEEK_MAX_HEIGHT`, `min(35vh, 280px)`) against `expanded`; turns with
   three or fewer message steps omit both pills (and a stored peek renders as
   expanded), since the whole run already fits. Peek is an
-  inner scroll that follows new steps and streaming text while the reader is at
+  inner scroll that follows new steps while the reader is at
   its tail (scrolling up pauses the pin), so clipped steps stay reachable and
   focusable rather than hidden from the keyboard. The live turn's process steps
-  and its still-streaming reply render in the same fold group the settled turn
-  uses, expanded by default, so peeking or collapsing the run keeps newly
-  streamed thinking and text inside its border. The bordered group exists from
-  the waiting state onward: before its first step or streamed token its header
-  shows the live phase (waiting for the model, responding, compaction, queued
-  messages) with a spinner and a ticking elapsed time, and its body appears only
-  once there are steps or a streaming reply. The same border then holds the
-  steps and reply, so waiting feedback is never a separate row that a newly
-  appearing border wraps later, and the composer never shifts. The group
-  stays mounted when the answer lands instead of collapsing the steps the reader
-  just watched. Completed
+  (thinking, tool calls and any text before them) render in the same fold group
+  the settled turn uses, expanded by default, while its still-streaming answer
+  renders outside the border below the group — the answer is not a process
+  detail and streams in its final place from the first token. The bordered group
+  exists from the waiting state onward: before its first step its header shows
+  the live phase (waiting for the model, responding, compaction, queued
+  messages) with a spinner and a ticking elapsed time, and its body appears once
+  there are process steps or a streaming process block. A direct answer with no
+  process steps needs no empty box above it. Waiting feedback is never a
+  separate row that a newly appearing border wraps later, and the composer never
+  shifts. The group stays mounted when the answer lands instead of collapsing
+  the steps the reader just watched. Completed
   turns loaded later still start collapsed, and only an explicit choice is
   remembered (`lib/process-fold.ts`). The canonical key is the session-scoped user
   entry id, or the server context's `leadingTurnAnchorEntryId` when a page starts
@@ -243,7 +244,10 @@ is checked by `lib/stream-outlets.test.mjs`; the
   with their images, and compaction status/result come from both backends'
   events rather than only the requesting page.
 - Auto-compaction is a setting; when on, the composer shows the threshold and the
-  context gauge warns past 90%.
+  context gauge warns past 90%. Manual and automatic compaction both re-read
+  context usage when they finish, so the gauge reflects the compacted context
+  (or the unknown state until a post-compaction reply reports tokens) instead of
+  keeping the pre-compaction percentage.
 
 ## The composer
 

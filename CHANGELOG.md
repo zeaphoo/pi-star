@@ -142,9 +142,9 @@
 
 - **Immediate waiting feedback inside the turn box** — a live turn's bordered process group is now
   present from the waiting state onward, with a spinner, its current phase (waiting for the model,
-  responding, compaction or queued messages) and a ticking elapsed time in the header; steps and
-  streamed text then stay inside the same border instead of appearing bare and later being wrapped
-  by a suddenly appearing box.
+  responding, compaction or queued messages) and a ticking elapsed time in the header; process
+  steps then stay inside the same border instead of appearing bare and later being wrapped by a
+  suddenly appearing box, while the answer streams below it in its final place.
 - **A collapsed thinking block opens on any click** — a lingering text selection elsewhere on the
   page or a double-click no longer keeps a collapsed thinking card from expanding; only an expanded
   card preserves a selection inside its text when collapsing.
@@ -170,11 +170,14 @@
   tool / waiting for model” line disappeared whenever streaming text started and
   reappeared between steps, shifting the composer and duplicating the live step
   already shown in the process group header; it has been removed.
-- **Streaming reply stays inside the live process group** — thinking and answer
-  text arriving while a turn runs now render inside the live fold group instead
-  of below its border, so a collapsed or peeked run no longer shows new content
-  outside the box; the peek view also follows streamed growth until the reader
-  scrolls up.
+- **The streaming answer stays outside the process box** — thinking and tool
+  steps arriving while a turn runs stay inside the live fold group, while the
+  answer streams below its border from the first token instead of sitting inside
+  the process details and jumping out when the turn settles. The peek view still
+  follows new steps until the reader scrolls up.
+- **Context usage updates after compaction** — manual and automatic compaction
+  now re-read the session's context usage, so the gauge reflects the compacted
+  context instead of keeping the pre-compaction percentage.
 - **Recent-steps view follows new progress** — the bounded peek view now keeps
   its tail in view when a new step arrives while the reader is following it, and
   stops following after the reader scrolls up inside it.
@@ -381,7 +384,12 @@
 
 - **发送后立即在回合框内显示等待反馈**：进行中回合的带边框处理过程组从等待阶段起就一直存在，
   标题栏显示 spinner、当前阶段（等待模型、正在响应、压缩上下文或排队消息）和持续走动的耗时；
-  后续步骤和流式文本都在同一个边框内出现，不再先裸显示、等第一步到达后才突然套上外边框。
+  后续过程步骤都在同一个边框内出现，不再先裸显示、等第一步到达后才突然套上外边框，而回答从
+  第一个 token 起就在框外按最终位置流式显示。
+- **流式回答从一开始就在过程框外**：运行中的思考和工具步骤继续留在实时折叠组内，回答则从
+  第一个 token 起显示在过程框下方，不再先出现在过程详情里、等回合结束后才跳到框外。
+- **压缩完成后更新上下文占比**：手动与自动压缩结束后都会重新读取会话上下文用量，占比会反映
+  压缩后的上下文，不再停留在压缩前的数值。
 - **收起状态的思考过程点击即可展开**：页面其他位置残留的文本选区或双击不再阻止收起的思考卡片展开；
   只有展开后的卡片在折叠时会保留卡片内文本选区。
 - **长回合加载更早历史时保持折叠状态**：从长回合中间开始的分页现在使用该回合稳定的锚点身份，

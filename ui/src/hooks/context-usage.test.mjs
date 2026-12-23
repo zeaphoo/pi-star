@@ -139,3 +139,27 @@ test("each event stream connection reads usage, since connecting resumes an idle
     assert.deepEqual(reads, sid ? [sid] : []);
   }
 });
+
+test("compaction_end refreshes context usage after the context is replaced", () => {
+  const compactionEnd = nodes.find((node) => ts.isCaseClause(node) && node.expression.getText(source) === '"compaction_end"');
+  assert.ok(compactionEnd, "missing compaction_end case");
+  const script = new Script(ts.transpileModule(`(() => { switch(event.type) { ${compactionEnd.getText(source)} } })()`, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText);
+  for (const [event, expected] of [
+    [{ type: "compaction_end" }, ["a"]],
+    [{ type: "compaction_end", aborted: true }, []],
+    [{ type: "compaction_end", errorMessage: "failed" }, []],
+  ]) {
+    const reads = [];
+    const loads = [];
+    script.runInNewContext({
+      event,
+      sessionIdRef: { current: "a" },
+      dispatchSession() {},
+      readCompactResult: () => ({ ok: true }),
+      refreshContextUsage: (sid) => reads.push(sid),
+      loadSession: (sid) => loads.push(sid),
+    });
+    assert.deepEqual(reads, expected);
+    assert.deepEqual(loads, expected);
+  }
+});

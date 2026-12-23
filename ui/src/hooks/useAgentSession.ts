@@ -2205,7 +2205,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             ? undefined
             : readCompactResult(event.result, (event.reason as string | undefined) ?? "auto"),
         });
-        if (!error && !aborted && sessionIdRef.current) loadSession(sessionIdRef.current);
+        if (!error && !aborted && sessionIdRef.current) {
+          // Compaction replaces the context; the next usage read is either a
+          // smaller percentage or unknown (no post-compaction reply yet).
+          void refreshContextUsage(sessionIdRef.current);
+          void loadSession(sessionIdRef.current);
+        }
         break;
       }
       case "extension_ui_request":
@@ -2735,7 +2740,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setCompactResult(readCompactResult(result, "manual"));
       // Keep the composer mounted: a loading screen would unmount ChatInput
       // and let its draft state (and the text just sent) come back on mount.
-      if (await loadSession(sid)) promoteNewSession();
+      if (await loadSession(sid)) {
+        // The compaction changed what the context holds; read its new usage
+        // instead of leaving the gauge on the pre-compaction percentage.
+        void refreshContextUsage(sid);
+        promoteNewSession();
+      }
       return true;
     } catch (e) {
       setCompactError(e instanceof Error ? e.message : String(e));
@@ -2744,7 +2754,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } finally {
       setIsCompacting(false);
     }
-  }, [isCompacting, loadSession, promoteNewSession]);
+  }, [isCompacting, loadSession, promoteNewSession, refreshContextUsage]);
 
   // The banner otherwise stays until the next compaction, e.g. "Nothing to compact".
   const dismissCompactError = useCallback(() => setCompactError(null), []);

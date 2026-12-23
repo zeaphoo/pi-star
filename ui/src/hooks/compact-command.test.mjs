@@ -54,7 +54,7 @@ function deferred() {
 }
 
 function hook() {
-  const calls = { notices: [], compacting: [], compactErrors: [], compactResults: [], requests: [], reloads: [], promoted: 0, restored: [] };
+  const calls = { notices: [], compacting: [], compactErrors: [], compactResults: [], requests: [], reloads: [], refreshes: [], promoted: 0, restored: [] };
   const compact = deferred();
   const scope = {
     sessionIdRef: { current: "session-1" },
@@ -71,6 +71,7 @@ function hook() {
       return compact.promise;
     },
     loadSession: async (...args) => { calls.reloads.push(args); return true; },
+    refreshContextUsage: (sid) => { calls.refreshes.push(sid); },
     promoteNewSession: () => { calls.promoted += 1; },
     opts: { chatInputRef: { current: { prependText: (text) => calls.restored.push(text) } } },
   };
@@ -97,6 +98,8 @@ test("/compact completes at once and runs the compaction detached", async () => 
   assert.deepEqual(calls.compactResults, [null, { tokensBefore: 10 }]);
   assert.equal(calls.promoted, 1);
   assert.equal(calls.reloads.length, 1);
+  // A manual compaction changed the context, so the usage gauge must refresh.
+  assert.deepEqual(calls.refreshes, ["session-1"]);
   assert.equal(calls.reloads[0][0], "session-1");
   assert.equal(calls.reloads[0][1] ?? false, false,
     "refreshing compacted history must not unmount the composer with a loading screen");

@@ -41,7 +41,7 @@ import { AnsiText } from "./AnsiText";
 import { useI18n } from "@/hooks/useI18n";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices, type NoticeItem } from "@/hooks/useAgentSession";
-import { selectHasStreamingContent, selectIsStreaming, selectStreamingMessage, useStreamingSelector } from "@/hooks/useStreamingSelector";
+import { selectHasStreamingContent, selectHasStreamingProcessContent, selectIsStreaming, selectStreamingMessage, useStreamingSelector } from "@/hooks/useStreamingSelector";
 import type { StreamingStore } from "@/lib/streaming-message";
 import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -696,6 +696,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // re-render StreamingReply alone.
   const isStreaming = useStreamingSelector(streamingStore, selectIsStreaming);
   const hasStreamingContent = useStreamingSelector(streamingStore, selectHasStreamingContent);
+  const hasStreamingProcessContent = useStreamingSelector(streamingStore, selectHasStreamingProcessContent);
   const getStreamingMessage = useCallback(() => streamingStore.getState().streamingMessage, [streamingStore]);
   const sessionBusy = agentRunning || bashRunning;
   // While this session's run is under way its chime may come with the phone
@@ -1412,14 +1413,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     );
   }
 
-  // The live turn's streaming reply belongs to the same fold group as its
-  // persisted steps. Otherwise a peeked or collapsed group leaves the newly
-  // streaming thinking/text outside its border. The group consumes this
-  // element when it renders the live tail; the fallback below keeps the reply
-  // visible when the turn has no process group yet.
-  const streamingReply = isStreaming && hasStreamingContent ? (
+  // The live turn's process blocks stay in the same fold group as its
+  // persisted steps, while its answer streams outside the border from the
+  // first token — the answer is not a process detail. Both parts subscribe to
+  // the streaming store together, so a chunk re-renders only their own views.
+  const streamingProcessReply = isStreaming && hasStreamingContent ? (
     <StreamingReply
-      key="live-streaming-reply"
+      key="live-streaming-process"
+      part="process"
       store={streamingStore}
       toolResults={toolResultsMap}
       modelNames={modelNames}
@@ -1432,7 +1433,22 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       runningToolCallIds={runningToolCallIds}
     />
   ) : null;
-  let streamingInsideProcessGroup = false;
+  const streamingAnswerReply = isStreaming && hasStreamingContent ? (
+    <StreamingReply
+      key="live-streaming-answer"
+      part="answer"
+      store={streamingStore}
+      toolResults={toolResultsMap}
+      modelNames={modelNames}
+      cwd={messageCwd}
+      onOpenFile={onOpenFile}
+      onOpenSession={onOpenSession}
+      onOpenSubagent={onOpenSubagent}
+      subagentStatuses={subagentStatuses}
+      subagentChildren={subagentChildren}
+      runningToolCallIds={runningToolCallIds}
+    />
+  ) : null;
 
   return (
     <div
@@ -1678,7 +1694,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   const queuedCount = (queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0);
                   const livePhase = agentRunning || isCompacting || isStreaming
                     ? (phaseLabel(agentPhase, t, isCompacting, queuedCount)
-                      ?? t(streamingReply ? "chat.responding" : "chat.waitingModel"))
+                      ?? t(hasStreamingContent ? "chat.responding" : "chat.waitingModel"))
                     : undefined;
                   const liveSince = typeof anchorMessage?.timestamp === "number" ? anchorMessage.timestamp : undefined;
                   const liveKeys = liveTurnKeysRef.current;
@@ -1721,14 +1737,15 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning, showTurnChanges: false }));
                   }
                   // The live turn's bordered process group exists from the
-                  // waiting state onward: waiting feedback, streaming reply and
-                  // steps all render inside the same border instead of a bare
-                  // status row that later gets wrapped when the first step lands.
-                  // Same key as the settled group, so nothing remounts when the
-                  // answer lands and the turn leaves the live tail.
-                  const hasLiveBody = liveProcessViews.length > 0 || Boolean(streamingReply);
-                  if (livePhase || hasLiveBody) {
-                    if (streamingReply) streamingInsideProcessGroup = true;
+                  // waiting state onward: waiting feedback and streaming
+                  // process blocks render inside the same border instead of a
+                  // bare status row that later gets wrapped when the first step
+                  // lands. Same key as the settled group, so nothing remounts
+                  // when the answer lands and the turn leaves the live tail.
+                  const hasLiveBody = liveProcessViews.length > 0 || hasStreamingProcessContent;
+                  // A reply that starts with answer text and has no process
+                  // step yet does not need an empty process box above it.
+                  if (hasLiveBody || (livePhase && !hasStreamingContent)) {
                     rendered.push(
                       <div
                         key={`process-group-${processGroupKey}`}
@@ -1748,7 +1765,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                           t={t}
                         >
                           {liveProcessViews}
-                          {streamingReply}
+                          {streamingProcessReply}
                         </ProcessDetailsGroup>
                       </div>,
                     );
@@ -1908,7 +1925,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 </>
               );
             })()}
-            {!streamingInsideProcessGroup && streamingReply}
+            {streamingAnswerReply}
 
             {bashRunning && !pendingBash && (
               <div className="py-2 text-[13px] text-text-muted">
@@ -2043,8 +2060,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   );
 }
 
-// The reply being streamed: the one part of the chat a chunk re-renders.
-const StreamingReply = memo(function StreamingReply({ store, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses, subagentChildren, runningToolCallIds }: {
+// One part of the reply being streamed: a chunk re-renders only these views,
+// and its process and answer copies keep stable objects while the other part
+// grows so its memoized MessageView can skip the work.
+const StreamingReply = memo(function StreamingReply({ part, store, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onOpenSubagent, subagentStatuses, subagentChildren, runningToolCallIds }: {
+  part: "process" | "answer";
   store: StreamingStore;
   toolResults: Map<string, ToolResultMessage>;
   modelNames: Record<string, string>;
@@ -2058,8 +2078,28 @@ const StreamingReply = memo(function StreamingReply({ store, toolResults, modelN
   runningToolCallIds?: ReadonlySet<string>;
 }) {
   const message = useStreamingSelector(store, selectStreamingMessage);
-  if (!message) return null;
-  return <MessageView message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} />;
+  const copyRef = useRef<{ blocks: AssistantContentBlock[]; message: AssistantMessage } | null>(null);
+  if (!message) {
+    copyRef.current = null;
+    return null;
+  }
+  const split = splitFinalAssistantBlocks(message, { isStreaming: true });
+  const blocks = part === "process" ? split.processBlocks : split.answerBlocks;
+  if (blocks.length === 0) {
+    copyRef.current = null;
+    return null;
+  }
+  const previous = copyRef.current;
+  const unchanged = previous
+    && previous.message.provider === message.provider
+    && previous.message.model === message.model
+    && previous.message.timestamp === message.timestamp
+    && previous.blocks.length === blocks.length
+    && previous.blocks.every((block, index) => block === blocks[index]);
+  if (!unchanged) {
+    copyRef.current = { blocks, message: { ...message, content: blocks } };
+  }
+  return <MessageView message={copyRef.current!.message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} />;
 });
 
 // A one-line notice is exactly as tall as its entrance animation pins it, and

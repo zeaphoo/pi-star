@@ -33,16 +33,21 @@ test("the live turn renders its process steps in the collapsible group, expanded
   assert.match(liveTail, /keyPrefix: "process"/);
 });
 
-test("the live streaming reply renders inside the live process group", () => {
+test("the live streaming process stays inside the group and its answer streams outside", () => {
   const liveTail = source.slice(
     source.indexOf("const isLiveTail ="),
     source.indexOf("const finalViews ="),
   );
-  // A newly streaming reply is part of the live turn's fold group, not a
-  // sibling under its border: peeking or collapsing must include it.
-  assert.match(liveTail, /\{liveProcessViews\}\s*\{streamingReply\}/);
-  assert.match(liveTail, /if \(streamingReply\) streamingInsideProcessGroup = true;/);
-  assert.match(source, /\{!streamingInsideProcessGroup && streamingReply\}/);
+  // Process blocks (thinking, tool calls, pre-tool text) are the fold group's
+  // content; the answer belongs below its border from the first streamed token,
+  // just as it renders once the turn settles.
+  assert.match(liveTail, /\{liveProcessViews\}\s*\{streamingProcessReply\}/);
+  assert.match(source, /\{streamingAnswerReply\}/);
+  assert.doesNotMatch(source, /streamingInsideProcessGroup/);
+  assert.match(source, /part="process"/);
+  assert.match(source, /part="answer"/);
+  assert.match(source, /splitFinalAssistantBlocks\(message, \{ isStreaming: true \}\)/);
+  assert.match(source, /selectHasStreamingProcessContent/);
   assert.doesNotMatch(source, /\{isStreaming && hasStreamingContent && \(\s*<StreamingReply/);
 });
 
@@ -67,9 +72,9 @@ test("peek is a bounded tail view under the two-state header chevron", () => {
 test("the live turn keeps its bordered process group from the waiting state onward", () => {
   assert.match(source, /const livePhase = agentRunning \|\| isCompacting \|\| isStreaming/);
   assert.match(source, /phaseLabel\(agentPhase, t, isCompacting, queuedCount\)/);
-  assert.match(source, /t\(streamingReply \? "chat\.responding" : "chat\.waitingModel"\)/);
-  assert.match(source, /const hasLiveBody = liveProcessViews\.length > 0 \|\| Boolean\(streamingReply\);/);
-  assert.match(source, /if \(livePhase \|\| hasLiveBody\)/);
+  assert.match(source, /t\(hasStreamingContent \? "chat\.responding" : "chat\.waitingModel"\)/);
+  assert.match(source, /const hasLiveBody = liveProcessViews\.length > 0 \|\| hasStreamingProcessContent;/);
+  assert.match(source, /if \(hasLiveBody \|\| \(livePhase && !hasStreamingContent\)\)/);
   assert.match(source, /hasBody=\{hasLiveBody\}/);
   assert.match(source, /liveSince=\{liveSince\}/);
   assert.match(source, /liveStep=\{livePhase\}/);

@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useState } from "react";
 import type { StreamingState, StreamingStore } from "@/lib/streaming-message";
+import { splitFinalAssistantBlocks } from "@/lib/message-display";
 
 /**
  * One value of the streaming store; the component re-renders only when that
@@ -25,3 +26,9 @@ export function useStreamingSelector<T>(store: StreamingStore, select: (state: S
 export const selectIsStreaming = (state: StreamingState) => state.isStreaming;
 export const selectHasStreamingContent = (state: StreamingState) => Boolean(state.streamingMessage?.content.length);
 export const selectStreamingMessage = (state: StreamingState) => state.streamingMessage;
+/** Whether the live reply has process blocks (thinking, tool calls, or text before them). */
+export const selectHasStreamingProcessContent = (state: StreamingState) => {
+  const message = state.streamingMessage;
+  if (!message) return false;
+  return splitFinalAssistantBlocks(message, { isStreaming: true }).processBlocks.length > 0;
+};
