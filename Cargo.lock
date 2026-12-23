@@ -1927,7 +1927,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1964,7 +1964,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star-agent"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star-ai"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star-codemode"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "rquickjs",
  "serde",
@@ -2012,7 +2012,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star-harness"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "pi-star-tools"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
