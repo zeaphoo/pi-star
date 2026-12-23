@@ -89,10 +89,39 @@ impl QueryParams {
 #[derive(Debug, Clone, Default)]
 pub struct TableDataset {
     pub columns: Vec<String>,
+    pub column_types: Vec<Option<ColumnType>>,
     pub rows: Vec<Map<String, Value>>,
     pub row_lines: Vec<usize>,
     pub errors: Vec<RowError>,
     pub truncated: bool,
+}
+
+pub(crate) fn infer_column_types(
+    columns: &[String],
+    rows: &[Map<String, Value>],
+) -> Vec<Option<ColumnType>> {
+    let mut types = vec![None; columns.len()];
+    for row in rows {
+        update_json_types(&mut types, columns, row);
+    }
+    types
+}
+
+/// Rough memory footprint used for the registry's bounded cache budget.
+pub fn estimate_dataset_bytes(dataset: &TableDataset) -> usize {
+    let mut bytes = dataset.columns.iter().map(|column| column.len() + 16).sum::<usize>();
+    for row in &dataset.rows {
+        bytes += 32 + row.len() * 16;
+        for value in row.values() {
+            bytes += match value {
+                Value::String(text) => text.len(),
+                Value::Array(items) => 16 + items.len() * 24,
+                Value::Object(map) => 16 + map.len() * 32,
+                _ => 8,
+            };
+        }
+    }
+    bytes + dataset.errors.iter().map(|error| error.message.len() + 16).sum::<usize>()
 }
 
 /// Query a bounded window of an already-loaded table dataset.
@@ -108,15 +137,33 @@ pub fn query_dataset(
     } else {
         dataset.columns.clone()
     };
+    let mut types = dataset.column_types.clone();
+    types.resize(columns.len(), None);
     let truncated = dataset.truncated || dataset.columns.len() > MAX_COLUMNS;
     check_filter_columns(&columns, &params)?;
-    let sort_column = params.sort.clone();
-    let mut types: Vec<Option<ColumnType>> = vec![None; columns.len()];
-    let search = params.q.as_deref();
-    let mut matched: Vec<(Map<String, Value>, usize)> = Vec::new();
+    let total_rows = dataset.rows.len();
+
+    // Unfiltered, unsorted scrolling is the common continuous-grid path: slice
+    // the requested window directly without scanning or cloning the dataset.
+    if params.q.is_none() && params.filters.is_empty() && params.sort.is_none() {
+        let start = params.offset.min(total_rows);
+        let end = (start + params.limit).min(total_rows);
+        return Ok(build_window_result(
+            dataset,
+            columns,
+            types,
+            (start..end).collect(),
+            total_rows as u64,
+            params.offset,
+            truncated,
+            started,
+        ));
+    }
+
+    let mut matched: Vec<usize> = Vec::new();
     for (index, row) in dataset.rows.iter().enumerate() {
-        if let Some(query) = search {
-            if !json_search_matches(row, query) {
+        if let Some(search) = params.q.as_deref() {
+            if !json_search_matches(row, search) {
                 continue;
             }
         }
@@ -127,37 +174,53 @@ pub fn query_dataset(
         {
             continue;
         }
-        update_json_types(&mut types, &columns, row);
-        let line = dataset
-            .row_lines
-            .get(index)
-            .copied()
-            .unwrap_or(index + 1);
-        matched.push((row.clone(), line));
+        matched.push(index);
     }
-    if let Some(sort) = &sort_column {
+    if let Some(sort) = &params.sort {
         let desc = params.desc;
-        matched.sort_by(|(left, _), (right, _)| {
+        matched.sort_by(|&left, &right| {
             let ord = compare_text(
-                value_text(left.get(sort)).as_deref().unwrap_or(""),
-                value_text(right.get(sort)).as_deref().unwrap_or(""),
+                value_text(dataset.rows[left].get(sort)).as_deref().unwrap_or(""),
+                value_text(dataset.rows[right].get(sort)).as_deref().unwrap_or(""),
             );
             if desc { ord.reverse() } else { ord }
         });
     }
-    let total = matched.len() as u64;
-    let offset = params.offset;
-    let page: Vec<(Map<String, Value>, usize)> = matched
-        .into_iter()
-        .skip(offset)
-        .take(params.limit)
-        .collect();
-    let has_more = (offset + page.len() as usize) < total as usize;
+    let total = matched.len();
+    let start = params.offset.min(total);
+    let end = (start + params.limit).min(total);
+    let page = matched[start..end].to_vec();
+    Ok(build_window_result(
+        dataset,
+        columns,
+        types,
+        page,
+        total as u64,
+        params.offset,
+        truncated,
+        started,
+    ))
+}
+
+fn build_window_result(
+    dataset: &TableDataset,
+    columns: Vec<String>,
+    types: Vec<Option<ColumnType>>,
+    selected: Vec<usize>,
+    total: u64,
+    offset: usize,
+    truncated: bool,
+    started: Instant,
+) -> TableResult {
     let mut rows = Vec::new();
     let mut row_lines_out = Vec::new();
     let mut response_bytes = 0usize;
     let mut response_truncated = false;
-    for (mut row, line) in page {
+    for index in selected {
+        let Some(source) = dataset.rows.get(index) else {
+            continue;
+        };
+        let mut row = source.clone();
         for value in row.values_mut() {
             if let Value::String(text) = value {
                 if text.len() > MAX_CELL_BYTES {
@@ -176,22 +239,30 @@ pub fn query_dataset(
         }
         if size > MAX_RESPONSE_BYTES {
             response_truncated = true;
+            if rows.is_empty() {
+                // Keep progress possible for an oversized single row: emit an
+                // empty placeholder rather than returning a zero-row window that
+                // makes the virtual grid request the same offset forever.
+                rows.push(Map::new());
+                row_lines_out.push(dataset.row_lines.get(index).copied().unwrap_or(index + 1));
+            }
             break;
         }
         response_bytes += size;
         rows.push(row);
-        row_lines_out.push(line);
+        row_lines_out.push(dataset.row_lines.get(index).copied().unwrap_or(index + 1));
     }
-    Ok(TableResult {
+    let has_more = offset + rows.len() < total as usize || response_truncated;
+    TableResult {
         columns: dataset_columns(&columns, &types),
         rows,
         row_lines: row_lines_out,
         total: Some(total),
         truncated: truncated || response_truncated,
-        has_more: has_more || response_truncated,
+        has_more,
         errors: dataset.errors.clone(),
         ms: started.elapsed().as_millis() as u64,
-    })
+    }
 }
 
 pub(crate) fn truncate_row_map(row: &mut Map<String, Value>, truncated: &mut bool) {
@@ -300,8 +371,12 @@ pub fn load_delimited_dataset(
         rows.push(row);
         row_lines.push(raw.line);
     }
+    let column_types = (0..columns.len())
+        .map(|index| types.get(index).and_then(|kind| *kind))
+        .collect();
     Ok(TableDataset {
         columns,
+        column_types,
         rows,
         row_lines,
         errors: Vec::new(),
@@ -383,8 +458,12 @@ pub fn load_json_lines_dataset(path: &Path) -> Result<TableDataset, String> {
         rows.push(row);
         row_lines.push(line_no);
     }
+    let column_types = (0..columns.len())
+        .map(|index| types.get(index).and_then(|kind| *kind))
+        .collect();
     Ok(TableDataset {
         columns,
+        column_types,
         rows,
         row_lines,
         errors,
@@ -1354,6 +1433,21 @@ mod tests {
         .unwrap();
         assert_eq!(filtered.total, Some(1));
         assert_eq!(filtered.rows[0]["name"], json!("Ada"));
+        let window = query_dataset(
+            &dataset,
+            QueryParams {
+                limit: 2,
+                offset: 1,
+                ..QueryParams::default()
+            },
+            Instant::now(),
+        )
+        .unwrap();
+        assert_eq!(window.rows.len(), 2);
+        assert_eq!(window.rows[0]["name"], json!("Bob"));
+        assert_eq!(window.rows[1]["name"], json!("Cy"));
+        assert_eq!(window.total, Some(4));
+        assert!(window.has_more);
     }
 
     #[test]

@@ -147,9 +147,11 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   page buttons: the browser requests 200-row windows around the viewport, keeps
   a window cache and cancels stale requests, and never persists rows. The server
   materializes table files up to 16 MiB once per handle (delimited, JSONL and
-  JSON document nodes) into a bounded per-handle cache keyed by pointer/header,
-  then answers filters/sorts/windows from memory; larger files fall back to the
-  streaming scan. Handles and their caches are replaced on reopen/refresh.
+  JSON document nodes) into a cache keyed by pointer/header, with a 64 MiB
+  total budget, per-handle entry cap and single-flight cache misses, then
+  answers filters/sorts/windows from memory (unfiltered scrolling slices the
+  cached rows directly); larger files fall back to the streaming scan. Handles
+  and their caches are replaced on reopen/refresh.
 - File watching still comes from the existing `file:<path>` stream channel; a
   changed file refreshes the data view (or the viewer's reload action) without
   writing the file. Markdown/HTML/images/PDF/DOCX and the diff tab are unchanged.
@@ -162,15 +164,16 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   back to structure.
 - JSON structures borrow JSON Hero's reading model: the tree shows real key
   names (array indices as `[n]`), type-colored badges and child counts, full-row
-  selection with an inspector panel showing the selected node's type, path,
-  scalar preview or child previews, plus copy-path/copy-value/view-as-table
-  actions. The toolbar offers expand all (budgeted lazy loading), collapse all,
-  filtering of loaded keys/values, and paginated load-more for children beyond
-  the server's 500-node page. Column view is the same data in Miller columns:
-  selecting a container opens its children in the next column, while the
-  inspector stays beside it. Tree rows are keyboard reachable (Enter/Space and
-  Left/Right toggle containers), and actions appear on hover/selection rather
-  than crowding every row.
+  selection with an inspector panel showing the selected node's formatted,
+  syntax-highlighted JSON plus copy-path/copy-value actions. The toolbar offers
+  expand all (budgeted lazy loading), collapse all, filtering of loaded
+  keys/values, and paginated load-more for children beyond the server's 500-node
+  page. Column view is the same data in Miller columns: selecting a container
+  opens its children in the next column, while the inspector stays beside it.
+  Tree rows are keyboard reachable (Enter/Space and Left/Right toggle
+  containers), and actions appear on hover/selection rather than crowding every
+  row. Collapsing a container also drops descendant expansion/loading state and
+  aborts its in-flight node requests.
 - The Source view reads `/api/files/{resolved path}?type=read` and shows the raw
   text with a sticky line-number gutter; a file over the 256 KiB read chunk
   offers Load more. It is available beside Structure/Columns/Table for JSON and

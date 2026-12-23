@@ -160,10 +160,10 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   allowed-root rules and skips dependencies/build output.
 - The server returns bounded windows (500 rows max per response, 1 MiB,
   64 KiB per cell) and one JSON tree page at a time; files up to 16 MiB are
-  materialized into a per-handle table cache (keyed by JSON pointer/header) so
-  virtual-scroll windows, sorts, filters and searches reuse one parse; larger
-  files fall back to scanning within the independent 64 MiB/200k-row/10s scan
-  budget. The React grid requests windows around the viewport, keeps only
+  materialized into a per-handle table cache (keyed by JSON pointer/header,
+  64 MiB total budget, single-flight misses) so virtual-scroll windows, sorts,
+  filters and searches reuse one parse; larger files fall back to scanning
+  within the independent 64 MiB/200k-row/10s scan budget. The React grid requests windows around the viewport, keeps only
   loaded rows in memory, cancels stale requests and never stores rows in
   localStorage.
 - CSV/TSV use the lenient RFC 4180 rules (quoted delimiters/newlines, BOM,
@@ -174,7 +174,7 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   `value` row), and a raw source view with line numbers and chunked load-more.
   Tree children carry their total count and load more on demand with `offset`;
   expand-all is bounded by a node/request budget. Missing keys, null and empty
-  strings are drawn distinctly. Export/copy is current-page only; no route
+  strings are drawn distinctly. Export/copy covers the currently loaded table rows; no route
   edits, executes or writes the file.
 - Handles are capped and evicted by idle TTL; table rows are cached only for
   materialized files up to the 16 MiB limit, and closing/reopening a handle

@@ -485,6 +485,10 @@ export function DatasetViewer({
         controller.signal,
       );
       if (controller.signal.aborted || context.generation !== gridGenerationRef.current) return;
+      if (next.rows.length === 0 && (next.total ?? 0) > offset) {
+        // Avoid retrying the same offset forever when a row cannot be returned.
+        gridCacheRef.current.set(offset, { data: {} });
+      }
       for (let index = 0; index < next.rows.length; index += 1) {
         gridCacheRef.current.set(offset + index, {
           data: next.rows[index],
@@ -806,6 +810,7 @@ export function DatasetViewer({
     onHeaderChange?.(next);
     setSort(null);
     setFilters([]);
+    setHiddenColumns(new Set());
   };
 
   const changeView = (next: DatasetView) => {
@@ -822,21 +827,40 @@ export function DatasetViewer({
   const toggleNode = (node: JsonNode) => {
     const nodePath = node.path;
     if (expanded.has(nodePath)) {
-      const next = new Set(expanded);
-      next.delete(nodePath);
-      setExpanded(next);
+      const isDescendant = (path: string) => path !== nodePath && path.startsWith(`${nodePath}/`);
+      setExpanded((current) => {
+        const next = new Set(current);
+        next.delete(nodePath);
+        for (const path of next) {
+          if (isDescendant(path)) next.delete(path);
+        }
+        return next;
+      });
+      nodeAbortRef.current.forEach((controller, path) => {
+        if (path === nodePath || isDescendant(path)) {
+          controller.abort();
+          nodeAbortRef.current.delete(path);
+        }
+      });
+      setLoadingPaths((current) => {
+        if (current.size === 0) return current;
+        const next = new Set(current);
+        for (const path of next) {
+          if (path === nodePath || isDescendant(path)) next.delete(path);
+        }
+        return next;
+      });
       // Drop descendants so a huge tree does not stay in browser memory.
       setNodes((current) => {
         const kept: Record<string, JsonNode> = {};
         for (const [key, value] of Object.entries(current)) {
-          if (key === nodePath || !key.startsWith(`${nodePath}/`)) kept[key] = value;
+          if (key === nodePath || !isDescendant(key)) kept[key] = value;
         }
         return kept;
       });
       setSelectedPath((current) => {
         if (current === nodePath) return current;
-        const inside = nodePath === "" ? current !== "" : current.startsWith(`${nodePath}/`);
-        return inside ? nodePath : current;
+        return isDescendant(current) ? nodePath : current;
       });
       return;
     }

@@ -102,6 +102,7 @@ export function CustomEndpointPanel({
   const [headerRows, setHeaderRows] = useState<HeaderDraft[]>([]);
   const nextHeaderIdRef = useRef(1);
   const [deepseekCompat, setDeepseekCompat] = useState(false);
+  const [sendSessionAffinityHeaders, setSendSessionAffinityHeaders] = useState(false);
   const [contextOverride, setContextOverride] = useState("");
   const [samplingText, setSamplingText] = useState("");
   const [manualModels, setManualModels] = useState<ManualModelDraft[]>([]);
@@ -151,6 +152,7 @@ export function CustomEndpointPanel({
     apiKey,
     headers: headersToRecord(headerRows),
     deepseekCompat,
+    sendSessionAffinityHeaders,
     contextWindowOverride: contextOverride,
     samplingParamsText: samplingText,
     manualModels,
@@ -633,6 +635,18 @@ export function CustomEndpointPanel({
                 />
                 {t("models.deepSeekThinkingCompat")}
               </label>
+
+              <div>
+                <label className="models-form-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={sendSessionAffinityHeaders}
+                    onChange={(event) => setSendSessionAffinityHeaders(event.target.checked)}
+                  />
+                  {t("models.sendSessionAffinityHeaders")}
+                </label>
+                <p className="models-form-note">{t("models.sendSessionAffinityHeadersHelp")}</p>
+              </div>
 
               <div className="models-form-field">
                 <label className="models-form-label" htmlFor="models-custom-context-override">

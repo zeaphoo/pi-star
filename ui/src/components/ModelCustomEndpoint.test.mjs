@@ -73,4 +73,6 @@ test("custom form reuses shared secret input, validates inline, aborts work, and
   assert.match(source, /models\.setup\.custom\.manualModels/);
   assert.match(source, /models\.setup\.custom\.noModelsTitle/);
   assert.match(source, /models\.setup\.custom\.connectWithManual/);
+  assert.match(source, /sendSessionAffinityHeaders/);
+  assert.match(source, /models\.sendSessionAffinityHeaders/);
 });

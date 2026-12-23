@@ -57,6 +57,7 @@ export interface CustomEndpointInput {
   apiKey: string;
   headers?: Record<string, string>;
   deepseekCompat?: boolean;
+  sendSessionAffinityHeaders?: boolean;
   contextWindowOverride?: string;
   samplingParamsText?: string;
   manualModels?: readonly ManualModelDraft[];
@@ -292,12 +293,14 @@ export function buildCustomConnectRequest(
     if (!key.trim()) continue;
     headers[key.trim()] = value;
   }
-  const compat = options.input.deepseekCompat
-    ? {
-        thinkingFormat: "deepseek",
-        requiresReasoningContentOnAssistantMessages: true,
-      }
-    : undefined;
+  const compat: Record<string, unknown> = {};
+  if (options.input.deepseekCompat) {
+    compat.thinkingFormat = "deepseek";
+    compat.requiresReasoningContentOnAssistantMessages = true;
+  }
+  if (options.input.sendSessionAffinityHeaders) {
+    compat.sendSessionAffinityHeaders = true;
+  }
 
   const apiKey = options.input.apiKey.trim();
   const request: ConnectProviderRequest = {
@@ -309,7 +312,7 @@ export function buildCustomConnectRequest(
     ...(apiKey ? { apiKey } : {}),
     ...(models.length > 0 ? { models } : {}),
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
-    ...(compat ? { compat } : {}),
+    ...(Object.keys(compat).length > 0 ? { compat } : {}),
     ...(Object.keys(modelOverrides).length > 0 ? { modelOverrides } : {}),
   };
   return { ok: true, request, validation };

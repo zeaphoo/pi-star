@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatSqliteBytes } from "@/lib/sqlite-types";
 import type { DatasetPreviewTab } from "@/lib/preview-workspace";
-import { fetchDatasetFiles, type DatasetFile } from "@/lib/dataset-types";
+import { datasetFormatForPath, fetchDatasetFiles, isJsonDocumentFormat, type DatasetFile } from "@/lib/dataset-types";
 import { DatasetViewer } from "./DatasetViewer";
 
 interface Props {
@@ -45,7 +45,9 @@ export function DatasetPreviewTabView({ root, tab, active = true, onChange }: Pr
   const choose = (path: string) => {
     const source = path.trim();
     if (!source) return;
-    onChange({ ...tab, source, title: baseName(source) });
+    const format = datasetFormatForPath(source);
+    const view = format && isJsonDocumentFormat(format) ? "tree" : "table";
+    onChange({ ...tab, source, title: baseName(source), view });
   };
 
   if (!tab.source) {

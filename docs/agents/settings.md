@@ -116,12 +116,14 @@ what a route answered, and a route is the only place that reads or writes a file
 - **Custom endpoints** use progressive disclosure: name (optional, defaults to
   a unique hostname), API format, Base URL and optional API key are visible;
   environment-variable/command entry, custom headers, DeepSeek compatibility,
+  session affinity headers (for Command Code-style per-conversation routing),
   context override, sampling parameters and manual model rows sit in collapsed
   sections. **Connect and fetch models** discovers first, then writes through
   the atomic single-provider route; discovery returning nothing allows adding
   model rows manually without losing input. Inline validation and sanitized
   errors keep what was typed, and the same Base URL plus API format reuses the
-  existing provider.
+  existing provider. The provider detail keeps the same session affinity switch
+  for providers already written to `models.json`.
 - **Single-provider writes.** `POST /api/models-config/connect` takes one
   provider description and merges it under the existing `models.json` write
   lock by id or normalized Base URL, appending only missing models while

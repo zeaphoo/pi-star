@@ -413,8 +413,10 @@ pub fn load_table_dataset(
     for row in &mut rows {
         table::truncate_row_map(row, &mut truncated);
     }
+    let column_types = table::infer_column_types(&columns, &rows);
     Ok(table::TableDataset {
         columns,
+        column_types,
         rows,
         row_lines,
         errors: Vec::new(),
@@ -449,7 +451,11 @@ pub fn table_at(
                     }
                 };
                 for key in row.keys() {
-                    if !columns.iter().any(|name| name == key) && columns.len() < table::MAX_COLUMNS {
+                    if !columns.iter().any(|name| name == key) {
+                        if columns.len() >= table::MAX_COLUMNS {
+                            columns_truncated = true;
+                            continue;
+                        }
                         columns.push(key.clone());
                     }
                 }

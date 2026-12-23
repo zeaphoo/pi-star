@@ -33,6 +33,11 @@
   otherwise Local), while ordinary Models entries still open the overview; the prompt itself
   makes no provider-auth request, and closing Settings refreshes and restores the composer or
   project prompt.
+- **Session affinity header switch** — custom compatible providers can enable session affinity
+  headers in Advanced settings or in their provider detail, writing
+  `compat.sendSessionAffinityHeaders: true` for gateways such as Command Code that require a
+  per-conversation session ID. Reconnecting the same endpoint also merges missing compatibility
+  flags without overwriting existing ones.
 
 
 - **Model lists refresh in the background** — each provider remembers when its list
@@ -44,7 +49,7 @@
   own endpoint are kept, and the list stays readable from the last good snapshot while
   refreshing; a failed fetch backs off instead of replacing it with the models.dev
   catalog, which remains only the fallback for providers without a list endpoint.
-- **Read-only data file previews** — CSV, TSV, JSON, JSONL/NDJSON, JSONC and JSON5 files can now be browsed in a Preview workspace data tab and from the file browser with page-by-page tables, sorting, search, column filters, column hiding and current-page copy/JSON/CSV export. JSON documents also get a lazy structure tree and object-array table view. Large files stay on the server, which returns only bounded pages/nodes; missing fields, nulls, empty strings, truncated values and malformed JSONL lines are shown distinctly.
+- **Read-only data file previews** — CSV, TSV, JSON, JSONL/NDJSON, JSONC and JSON5 files can be browsed in a Preview workspace data tab and from the file browser with a continuously scrolling virtual table, sorting, search, column filters, column hiding, resizable columns and copy/CSV/JSON export of loaded rows. JSON documents add a JSON Hero-style structure tree with type badges, counts, keyboard/filter/expand controls and a selected-node JSON inspector, a Miller-column view, a source view with line numbers, and table views for arrays, objects and scalars. Table data is cached per open file up to a bounded budget server-side; missing fields, nulls, empty strings, truncated values and malformed JSONL lines are shown distinctly.
 - **Unpushed commits at a glance** — History marks every commit that has not reached the remote
   origin yet with an accented “Unpushed” pill, including a branch that has never been pushed.
 - **Independent pi-star data directory** — pi-star's own sidebars, workspace layouts and session
@@ -291,10 +296,13 @@
 - **无模型引导直达添加流程**：没有可用模型时，引导页的「配置模型」按钮会打开设置 › 模型的
   「添加模型服务」视图（有可用推荐时默认推荐，否则默认本地），普通入口打开模型设置仍进入概览；
   引导页本身不请求服务商认证列表，关闭设置后会刷新并恢复输入框或项目提示。
+- **会话亲和性请求头开关**：自定义兼容服务商可在高级设置或服务商详情中开启会话亲和性请求头，
+  自动写入 `compat.sendSessionAffinityHeaders: true`，供 Command Code 等需要按会话携带 ID 的
+  网关使用；重新连接同一端点时也会补全缺失的兼容性字段，同时保留已有配置。
 
 
 - **模型列表会在后台按需更新**：每个提供商记录上次成功获取的时间，并按本地、自定义、网关或官方类型采用不同有效期；应用启动、窗口重新聚焦、网络恢复、打开模型选择器，以及保存凭据或修改配置后，都会在后台刷新已过期的列表，有新模型时自动重新加载界面。刷新会保留提供商自己发布的名称、上下文/输出上限、模态、推理等级和价格；刷新期间继续展示上一份可用列表，获取失败会退避而不是用 models.dev 目录覆盖它（该目录仅作为没有模型列表接口的提供商的兜底）。
-- **只读数据文件预览**：CSV、TSV、JSON、JSONL/NDJSON、JSONC 与 JSON5 文件现在可以在 Preview 工作区的数据标签以及文件浏览器中查看，支持分页表格、排序、搜索、列筛选、列隐藏和当前页复制/CSV/JSON 导出；JSON 文档还提供按需加载的结构树和对象数组表格视图。大文件始终留在服务端，只返回有界分页/节点，缺失字段、null、空字符串、截断值与畸形 JSONL 行都有清晰区分。
+- **只读数据文件预览**：CSV、TSV、JSON、JSONL/NDJSON、JSONC 与 JSON5 文件可以在 Preview 工作区的数据标签以及文件浏览器中查看，支持连续滚动的虚拟表格、排序、搜索、列筛选、列隐藏、列宽调节和已加载行的复制/CSV/JSON 导出。JSON 文档新增 JSON Hero 风格的结构树（类型徽标、数量、键盘/筛选/展开操作和选中节点 JSON 预览）、分栏列视图、带行号的源代码视图，以及数组、对象和标量的表格视图。表格数据按打开文件在服务端有界缓存；缺失字段、null、空字符串、截断值与畸形 JSONL 行都有清晰区分。
 - **未推送提交一目了然**：历史视图会在尚未到达远端 origin 的每个提交上显示醒目的“未推送”
   标记，包括从未推送过的新分支。
 - **pi-star 独立数据目录**：pi-star 自己的侧边栏状态、工作区布局和会话索引缓存改放到独立

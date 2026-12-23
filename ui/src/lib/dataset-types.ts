@@ -2,9 +2,9 @@
  * The read-only dataset API shapes and cell/export helpers shared by the
  * preview workspace dataset tab and the file viewer's data preview.
  *
- * The server only ever returns one bounded page or one JSON tree page; the
- * client never receives a whole file. These helpers keep that page data
- * interpretable without keeping any multi-page cache.
+ * The server returns bounded table windows (up to 500 rows / 1 MiB) or one
+ * JSON tree page; the client keeps only the windows the virtual grid has
+ * loaded and never stores rows in localStorage.
  */
 
 import { apiFetch } from "./api-fetch";

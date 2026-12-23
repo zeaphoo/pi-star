@@ -967,6 +967,24 @@ fn merge_provider_document(
             entry.insert("apiKey".to_string(), Value::String(api_key));
         }
         for (key, value) in input.extra.clone() {
+            if key == "compat" {
+                if entry.get("compat").is_some_and(Value::is_object) {
+                    let existing = entry
+                        .get_mut("compat")
+                        .and_then(Value::as_object_mut)
+                        .expect("compat object");
+                    if let Some(incoming) = value.as_object() {
+                        for (compat_key, compat_value) in incoming {
+                            if existing.get(compat_key).is_none_or(Value::is_null) {
+                                existing.insert(compat_key.clone(), compat_value.clone());
+                            }
+                        }
+                    }
+                } else if entry.get("compat").is_none_or(Value::is_null) {
+                    entry.insert(key, value);
+                }
+                continue;
+            }
             if entry.get(&key).is_none_or(Value::is_null) {
                 entry.insert(key, value);
             }

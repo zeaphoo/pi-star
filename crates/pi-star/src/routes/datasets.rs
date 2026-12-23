@@ -153,6 +153,15 @@ pub async fn table(
             .map(|meta| meta.len() <= MAX_CACHED_TABLE_FILE_BYTES)
             .unwrap_or(false);
         if cacheable {
+            let load_guard = registry.lock_table_load();
+            if let Some(data) = registry.cached_table(&id, &key) {
+                drop(load_guard);
+                return crate::dataset::table::query_dataset(
+                    &data,
+                    params,
+                    std::time::Instant::now(),
+                );
+            }
             let loaded = match format {
                 DatasetFormat::Csv | DatasetFormat::Tsv => {
                     crate::dataset::table::load_delimited_dataset(&path, format, params.header)
@@ -168,13 +177,17 @@ pub async fn table(
                 Ok(dataset) => {
                     let data = Arc::new(dataset);
                     registry.cache_table(&id, key, data.clone());
+                    drop(load_guard);
                     return crate::dataset::table::query_dataset(
                         &data,
                         params,
                         std::time::Instant::now(),
                     );
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    drop(load_guard);
+                    return Err(error);
+                }
             }
         }
         match format {

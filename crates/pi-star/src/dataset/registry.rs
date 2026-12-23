@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::json::{self, JsonNode};
-use super::table::{DatasetColumn, TableDataset};
+use super::table::{estimate_dataset_bytes, DatasetColumn, TableDataset};
 use super::{DatasetFormat, DatasetKind};
 
 pub const MAX_HANDLES: usize = 64;
@@ -21,6 +21,7 @@ pub const HANDLE_TTL: Duration = Duration::from_secs(600);
 /// windowed paging, sorting, filtering and search.
 pub const MAX_CACHED_TABLE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CACHED_TABLES_PER_HANDLE: usize = 4;
+const MAX_CACHED_TABLE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +45,7 @@ pub struct TableCacheKey {
 #[derive(Debug, Clone)]
 struct CachedTable {
     data: Arc<TableDataset>,
+    bytes: usize,
     last_used: Instant,
 }
 
@@ -57,6 +59,7 @@ struct Handle {
 
 pub struct DatasetRegistry {
     handles: Mutex<HashMap<String, Handle>>,
+    table_loads: Mutex<()>,
 }
 
 impl Default for DatasetRegistry {
@@ -69,6 +72,7 @@ impl DatasetRegistry {
     pub fn new() -> Self {
         Self {
             handles: Mutex::new(HashMap::new()),
+            table_loads: Mutex::new(()),
         }
     }
 
@@ -142,9 +146,47 @@ impl DatasetRegistry {
         Some(cached.data.clone())
     }
 
+    /// Serializes materializing a cache miss across concurrent window requests.
+    pub fn lock_table_load(&self) -> MutexGuard<'_, ()> {
+        self.table_loads.lock()
+    }
+
     pub fn cache_table(&self, id: &str, key: TableCacheKey, data: Arc<TableDataset>) {
+        let bytes = estimate_dataset_bytes(&data);
+        if bytes > MAX_CACHED_TABLE_BYTES {
+            return;
+        }
         let mut handles = self.handles.lock();
         handles.retain(|_, handle| handle.last_used.elapsed() < HANDLE_TTL);
+        if !handles.contains_key(id) {
+            return;
+        }
+        // Replace an existing entry for the same query on this handle before budgeting.
+        if let Some(handle) = handles.get_mut(id) {
+            handle.tables.remove(&key);
+        }
+        while total_cached_bytes(&handles) + bytes > MAX_CACHED_TABLE_BYTES {
+            let oldest = handles
+                .iter()
+                .flat_map(|(handle_id, handle)| {
+                    handle
+                        .tables
+                        .iter()
+                        .map(move |(key, entry)| (handle_id.clone(), key.clone(), entry.last_used))
+                })
+                .min_by_key(|(_, _, last_used)| *last_used)
+                .map(|(handle_id, key, _)| (handle_id, key));
+            let Some((handle_id, key)) = oldest else {
+                break;
+            };
+            if let Some(handle) = handles.get_mut(&handle_id) {
+                handle.tables.remove(&key);
+            }
+        }
+        let total_after_eviction = total_cached_bytes(&handles);
+        if total_after_eviction + bytes > MAX_CACHED_TABLE_BYTES {
+            return;
+        }
         let Some(handle) = handles.get_mut(id) else {
             return;
         };
@@ -163,6 +205,7 @@ impl DatasetRegistry {
             key,
             CachedTable {
                 data,
+                bytes,
                 last_used: Instant::now(),
             },
         );
@@ -177,6 +220,14 @@ impl DatasetRegistry {
     pub fn path(&self, id: &str) -> Option<PathBuf> {
         self.get(id).map(|info| PathBuf::from(info.path))
     }
+}
+
+fn total_cached_bytes(handles: &HashMap<String, Handle>) -> usize {
+    handles
+        .values()
+        .flat_map(|handle| handle.tables.values())
+        .map(|entry| entry.bytes)
+        .sum()
 }
 
 fn handle_id(path: &Path) -> String {

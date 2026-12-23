@@ -394,6 +394,20 @@ function ProviderDetail({ name, editingName, provider, onChange, onEditingNameCh
         />
       </Field>
 
+      <Field label={t("models.compatibility")}>
+        <div>
+          <label className="models-form-checkbox-row">
+            <input
+              type="checkbox"
+              checked={provider.compat?.sendSessionAffinityHeaders === true}
+              onChange={(event) => onChange(setCompatFlag(provider, "sendSessionAffinityHeaders", event.target.checked))}
+            />
+            {t("models.sendSessionAffinityHeaders")}
+          </label>
+          <p className="models-form-note">{t("models.sendSessionAffinityHeadersHelp")}</p>
+        </div>
+      </Field>
+
       <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
         {discoveryState.phase !== "success" && (
           <button

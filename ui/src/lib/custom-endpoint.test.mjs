@@ -30,6 +30,7 @@ function input(overrides = {}) {
     apiKey: "",
     headers: {},
     deepseekCompat: false,
+    sendSessionAffinityHeaders: false,
     contextWindowOverride: "",
     samplingParamsText: "",
     manualModels: [],
@@ -134,6 +135,26 @@ test("same Base URL and API format reuse merges instead of creating a duplicate"
     "model-a": { contextWindow: 64000 },
     "model-b": { contextWindow: 64000 },
     "manual-1": { contextWindow: 64000 },
+  });
+});
+
+test("session affinity compatibility is written only when checked and merges with DeepSeek compatibility", () => {
+  const affinityOnly = buildCustomConnectRequest({
+    input: input({ sendSessionAffinityHeaders: true }),
+    discoveredModels: [{ id: "m1" }],
+  });
+  assert.equal(affinityOnly.ok, true);
+  assert.deepEqual(affinityOnly.request.compat, { sendSessionAffinityHeaders: true });
+
+  const both = buildCustomConnectRequest({
+    input: input({ deepseekCompat: true, sendSessionAffinityHeaders: true }),
+    discoveredModels: [{ id: "m1" }],
+  });
+  assert.equal(both.ok, true);
+  assert.deepEqual(both.request.compat, {
+    thinkingFormat: "deepseek",
+    requiresReasoningContentOnAssistantMessages: true,
+    sendSessionAffinityHeaders: true,
   });
 });
 
