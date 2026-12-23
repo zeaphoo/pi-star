@@ -35,6 +35,13 @@
   listed. Discovered services appear in the preview target picker for one-click opening, merge
   with printed URLs without duplicates, and disappear when their port closes. Unrelated
   services and non-HTTP ports are never listed; manual input and printed URLs keep working.
+- **Read-only log preview** — Preview has a `log` tab for project task runs and `*.log` files,
+  with a findable picker for task output and discovered project logs, manual relative paths,
+  bounded cursor-based incremental reads, ANSI-stripped line display, case-insensitive search with
+  highlights, ERROR/WARN/INFO/DEBUG/Other level filters, follow/pause/resume, clear view, and
+  readable notices for truncation, rotation, deleted files and expired task runs. Task output
+  reuses the existing run ring; file reads never load a whole file or modify it, and log content
+  is not stored in workspace state or localStorage.
 - **Model onboarding goes straight to setup** — when no model is available, the Configure model
   button opens Settings › Models directly on the add-service view (Recommended when available,
   otherwise Local), while ordinary Models entries still open the overview; the prompt itself
@@ -316,6 +323,11 @@
   绑定、排除 pi-star 自身端口并做短超时探测，只列出真正响应 HTTP 的服务。发现的服务会出现在
   预览目标选择列表中，一键即可打开，并与终端/任务打印的 URL 自动去重合并；端口关闭后自动消失。
   无关服务和非 HTTP 端口不会被列出，手动输入和已打印 URL 的发现方式保持不变。
+- **只读日志预览**：Preview 新增 `log` 标签，可查看项目任务运行输出与 `*.log` 文件，空白标签会
+  列出当前项目的任务运行和发现的日志文件，也支持手动输入相对路径。读取按游标有界增量进行，
+  支持 ANSI 剥离展示、大小写不敏感搜索与高亮、ERROR/WARN/INFO/DEBUG/其它级别筛选、跟随/暂停/
+  恢复、清空视图，并对截断、轮转、文件删除和任务过期给出清晰提示。任务日志复用现有运行输出环，
+  文件日志不会整文件载入或修改文件，日志内容也不会写入工作区状态或 localStorage。
 - **无模型引导直达添加流程**：没有可用模型时，引导页的「配置模型」按钮会打开设置 › 模型的
   「添加模型服务」视图（有可用推荐时默认推荐，否则默认本地），普通入口打开模型设置仍进入概览；
   引导页本身不请求服务商认证列表，关闭设置后会刷新并恢复输入框或项目提示。

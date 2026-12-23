@@ -49,6 +49,8 @@ interface Props {
   onClose: () => void;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
+  onOpenFile?: (path: string, line?: number, column?: number) => void;
+  onOpenPreview?: (url: string) => void;
   style?: CSSProperties;
 }
 
@@ -84,6 +86,8 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
   onClose,
   onAtMention,
   onMentionLines,
+  onOpenFile,
+  onOpenPreview,
   style,
 }, ref) {
   const { t } = useI18n();
@@ -269,6 +273,8 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
             onClearContent={handleClearContent}
             onAtMention={onAtMention}
             onMentionLines={onMentionLines}
+            onOpenFile={onOpenFile}
+            onOpenPreview={onOpenPreview}
           />
         ) : (
           <div className="dock-empty" role="group" aria-label={t("dock.pickView")}>

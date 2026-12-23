@@ -27,12 +27,12 @@ function card(html, title) {
   return found;
 }
 
-test("the empty state offers web, SQLite and data files as parallel clickable cards", () => {
+test("the empty state offers web, SQLite, data files and logs as parallel clickable cards", () => {
   const html = render();
-  assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 3);
-  // The three cards, plus the Local services Rescan button: no URL field to
+  assert.equal((html.match(/class="preview-empty-card"/g) ?? []).length, 4);
+  // The four cards, plus the Local services Rescan button: no URL field to
   // fill and no hidden form under them.
-  assert.equal((html.match(/<button/g) ?? []).length, 4);
+  assert.equal((html.match(/<button/g) ?? []).length, 5);
   assert.doesNotMatch(html, /preview-url/);
   // Process discovery is visible even when it has nothing to list yet.
   assert.match(html, /class="preview-suggestions"/);
@@ -42,12 +42,15 @@ test("the empty state offers web, SQLite and data files as parallel clickable ca
   const web = card(html, "Web preview");
   const sqlite = card(html, "SQLite database");
   const data = card(html, "Data file");
+  const logs = card(html, "Log viewer");
   assert.match(web, /class="preview-empty-card-hint"/);
   assert.doesNotMatch(web, /SQLite/);
   assert.match(sqlite, /class="preview-empty-card-hint"/);
   assert.doesNotMatch(sqlite, /preview-url/);
   assert.match(data, /class="preview-empty-card-hint"/);
   assert.doesNotMatch(data, /preview-url/);
+  assert.match(logs, /class="preview-empty-card-hint"/);
+  assert.doesNotMatch(logs, /preview-url/);
   // The old stacked globe icon is gone: the cards carry the kind icons.
   assert.doesNotMatch(html, /preview-empty-icon/);
 });

@@ -49,6 +49,8 @@ interface SharedProps {
   onClearContent: (leafId: string) => void;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
+  onOpenFile?: (path: string, line?: number, column?: number) => void;
+  onOpenPreview?: (url: string) => void;
 }
 
 function Sash({
@@ -133,6 +135,7 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
     dock, context, active, isMobile, refreshKey, focusedLeafId, leafCount,
     codeRoot, gitRoot, defaultCwd, projectName,
     onChange, onFocusLeaf, onCloseLeaf, onClearContent, onAtMention, onMentionLines,
+    onOpenFile, onOpenPreview,
   } = shared;
   const focused = leafCount > 1 && focusedLeafId === leaf.id;
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -158,7 +161,15 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
       const state = dock.preview[leaf.id];
       const tab = state?.tabs.find((item) => item.id === state.activeTabId);
       return tab
-        ? tab.title || t(tab.kind === "sqlite" ? "preview.sqlite.untitled" : "preview.tabUntitled")
+        ? tab.title || t(
+          tab.kind === "sqlite"
+            ? "preview.sqlite.untitled"
+            : tab.kind === "dataset"
+              ? "preview.dataset.untitled"
+              : tab.kind === "log"
+                ? "preview.log.untitled"
+                : "preview.tabUntitled",
+        )
         : t("dock.preview");
     }
     const state = dock.terminal[leaf.id];
@@ -278,6 +289,8 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
             active={active}
             isMobile={isMobile}
             onChange={(next) => onChange((current) => setDockLeafPreview(current, leaf.id, next))}
+            onOpenFile={onOpenFile}
+            onOpenPreview={onOpenPreview}
           />
         ) : (
           <TerminalWorkspace

@@ -5,6 +5,7 @@ mod debug_streams;
 #[cfg(test)]
 mod integration_tests;
 mod launcher;
+mod logs;
 mod model_refresh;
 mod pi_rpc;
 mod pi_runtime;

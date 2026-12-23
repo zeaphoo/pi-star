@@ -203,4 +203,58 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
   in the file viewer refresh the shared viewer.
 
 
-Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/preview/ports/mod.rs`, `crates/pi-star/src/preview/ports/linux.rs`, `crates/pi-star/src/preview/ports/macos.rs`, `crates/pi-star/src/preview/ports/windows.rs`, `crates/pi-star/src/preview/ports/fallback.rs`, `ui/src/lib/preview-port-candidates.ts`, `ui/src/components/PreviewSuggestions.tsx`, `ui/e2e/preview-ports.mjs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`
+## Log tab: read-only task output and project logs
+
+- A `log` tab is another preview kind beside web/SQLite/dataset. Its persisted
+  state is only `source` (`""`, `"file"` or `"task"`), a project-relative
+  `path` or task `runId`, and the strip title; log lines, cursors, search,
+  filters and follow state live only in the mounted component and never reach
+  workspace state or localStorage. Duplicate file/task sources focus the
+  existing tab; blank tabs use `log:new` and sources use `log:file:` /
+  `log:task:` ids.
+- The blank tab lists this project's task runs (from the existing
+  `TaskRunner` output rings, never a second log store) and discovered `*.log`
+  files, plus a manual relative path input. Discovery walks at most four
+  levels and 200 files, returning only relative paths/size/mtime and skipping
+  dependency/build/cache directories. Manual paths are canonicalized and must
+  stay inside the allowed project root; `..`, absolute escapes, symlinks out,
+  and non-regular files are rejected.
+- `GET /api/logs/sources?cwd=` returns `{ files, runs }`;
+  `GET /api/logs/file?cwd=&path=&cursor=&tail=&maxLines=` and
+  `GET /api/logs/task/{runId}?cwd=&cursor=&maxLines=` return bounded lines,
+  an optional unterminated `partial`, opaque `cursor`, `truncated`, `eof` and
+  `hasMore`. All routes are GET-only, require the normal authentication,
+  validate allowed roots, run file I/O on the blocking pool and send
+  `Cache-Control: no-store`. No route writes, deletes, rotates, stops tasks or
+  sends task input.
+- File reads seek by cursor; the first/reset window is the last up to 256 KiB
+  or 1000 lines. A single line is capped at 64 KiB on a UTF-8 boundary, NUL or
+  invalid UTF-8 is rejected as non-text, and cursors carry offset plus
+  size/mtime/inode identity: shrink, identity change or a rewound mtime returns
+  `reset: true` with `truncated: true` instead of concatenating. An
+  unterminated trailing line returns `partial` and keeps the cursor at its
+  start, so the next append cannot duplicate or split characters.
+- Task output reads reuse the existing 256 KiB ring. A monotonic logical byte
+  cursor advances inside the output lock; a cursor behind the ring start
+  returns `truncated: true` from the oldest retained byte, a cursor ahead of
+  the stream is a 400, and missing/pruned runs return 404 with `expired: true`.
+  Existing `/api/tasks/*` responses stay unchanged.
+- The log view polls only while the tab is visible, following, unpaused and not
+  finished; requests are sequential (next timer scheduled after the previous
+  response), stale response ids are ignored and timers/AbortControllers are
+  cleaned up on hide/source switch/unmount. Finished tasks stop after their
+  last output; network errors back off up to five retries and offer Retry.
+  Scrolling away from the bottom pauses polling and auto-scroll with a Resume
+  action; switching tabs keeps the loaded lines. Each tab retains at most 2000
+  lines / ~2 MiB and drops oldest lines with a notice.
+- Search is a case-insensitive substring filter over loaded lines with
+  highlights; level detection strips ANSI and recognizes common level tokens
+  after line-start/timestamp/brackets (ERROR/WARN/INFO/DEBUG, otherwise
+  Other). Filtering only covers the loaded window and the scope line says so.
+  Clear view empties only the frontend buffer and keeps the cursor. URLs open
+  through the existing Web preview target flow; `path:line[:col]` opens the
+  relative project file in Code at that line when callbacks are available.
+- The old `preview-expansion` log section is superseded by this change and
+  should be removed in a later docs cleanup.
+
+Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/preview/ports/mod.rs`, `crates/pi-star/src/preview/ports/linux.rs`, `crates/pi-star/src/preview/ports/macos.rs`, `crates/pi-star/src/preview/ports/windows.rs`, `crates/pi-star/src/preview/ports/fallback.rs`, `ui/src/lib/preview-port-candidates.ts`, `ui/src/components/PreviewSuggestions.tsx`, `ui/e2e/preview-ports.mjs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`, `crates/pi-star/src/logs/mod.rs`, `crates/pi-star/src/routes/logs.rs`, `ui/src/components/LogPreviewTabView.tsx`, `ui/src/lib/log-client.ts`, `ui/src/lib/log-level.ts`, `ui/src/lib/log-view.ts`, `ui/src/lib/log-stream.ts`, `ui/e2e/log.mjs`, `ui/src/lib/log-level.test.mjs`, `ui/src/lib/log-view.test.mjs`, `ui/src/lib/log-stream.test.mjs`, `ui/src/lib/log-client.test.mjs`, `ui/src/lib/preview-workspace.log.test.mjs`, `ui/src/components/LogPreviewTabView.test.mjs`.

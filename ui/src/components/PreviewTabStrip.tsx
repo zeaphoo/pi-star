@@ -5,7 +5,7 @@ import { useI18n } from "@/hooks/useI18n";
 import type { PreviewTab, PreviewTabKind } from "@/lib/preview-workspace";
 
 /** The kinds the `+` offers today; HTTP and report join it with their bodies. */
-export type NewPreviewKind = "web" | "sqlite" | "dataset";
+export type NewPreviewKind = "web" | "sqlite" | "dataset" | "log";
 
 interface Props {
   tabs: PreviewTab[];
@@ -68,6 +68,15 @@ export function PreviewKindIcon({ kind, size = 13 }: { kind: PreviewTabKind; siz
           <path d="M3 10h18" />
           <path d="M3 15h18" />
           <path d="M9 4v16" />
+        </svg>
+      );
+    case "log":
+      return (
+        <svg {...common}>
+          <path d="M4 6h16" />
+          <path d="M4 12h16" />
+          <path d="M4 18h10" />
+          <path d="M17 16l2 2-2 2" />
         </svg>
       );
   }
@@ -143,7 +152,9 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
         ? "preview.sqlite.untitled"
         : tab.kind === "dataset"
           ? "preview.dataset.untitled"
-          : "preview.tabUntitled",
+          : tab.kind === "log"
+            ? "preview.log.untitled"
+            : "preview.tabUntitled",
     );
 
   return (
@@ -255,6 +266,15 @@ export function PreviewTabStrip({ tabs, activeTabId, canAdd, onSelect, onClose, 
             >
               <PreviewKindIcon kind="dataset" />
               {t("preview.newDatasetTab")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="preview-new-menu-item"
+              onClick={() => { setMenuOpen(false); onNew("log"); }}
+            >
+              <PreviewKindIcon kind="log" />
+              {t("preview.newLogTab")}
             </button>
           </div>
         )}

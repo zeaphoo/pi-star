@@ -52,6 +52,7 @@ import { PreviewWorkspace } from "./PreviewWorkspace";
 import {
   emptyPreviewWorkspace,
   makePreviewWorkspaceKey,
+  openWebPreviewTab,
   type PreviewWorkspaceState,
 } from "@/lib/preview-workspace";
 import type { ProjectTrustFailure } from "./ProjectTrustDialog";
@@ -1668,6 +1669,34 @@ export function AppShell() {
     if (!previewWorkspaceKey || !gitProjectRoot) return;
     setPreviewWorkspace(previewWorkspaceKey, gitProjectRoot, next);
   }, [gitProjectRoot, previewWorkspaceKey, setPreviewWorkspace]);
+
+  // A log line's `path:line` opens the project-relative file in Code; a URL
+  // opens through the same preview target flow as a printed address.
+  const handleLogOpenFile = useCallback((path: string, line?: number) => {
+    if (!gitProjectRoot) return;
+    const root = normalizeFilePathSlashes(gitProjectRoot).replace(/\/+$/, "");
+    const normalized = normalizeFilePathSlashes(path).replace(/^\.\//, "");
+    const absolute = /^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("/")
+      ? normalized
+      : `${root}/${normalized}`;
+    openCodeFile(
+      absolute,
+      getFileName(absolute),
+      undefined,
+      line && line > 0 ? { start: line, end: line } : undefined,
+    );
+  }, [gitProjectRoot, openCodeFile]);
+
+  const handleLogOpenPreview = useCallback((url: string) => {
+    if (!gitProjectRoot) return;
+    const base = previewWorkspace
+      ?? emptyPreviewWorkspace(activeProjectKey ?? codeProjectIdentity ?? gitProjectRoot, gitProjectRoot);
+    const next = openWebPreviewTab(base, url);
+    if (next !== base) updatePreviewWorkspace(next);
+    setMainView("preview");
+    setPreviewMounted(true);
+    saveMainView("preview");
+  }, [activeProjectKey, codeProjectIdentity, gitProjectRoot, previewWorkspace, updatePreviewWorkspace]);
 
   // ── Right dock ─────────────────────────────────────────────────────────
   // A project's own workbench. Every leaf is an independent instance of Code,
@@ -3685,6 +3714,8 @@ export function AppShell() {
                 active={mainView === "preview"}
                 isMobile={isMobile}
                 onChange={updatePreviewWorkspace}
+                onOpenFile={handleLogOpenFile}
+                onOpenPreview={handleLogOpenPreview}
               />
             </div>
           )}
@@ -3723,6 +3754,8 @@ export function AppShell() {
           onClose={() => setDockOpen(false)}
           onAtMention={handleAtMention}
           onMentionLines={handleFileLineMention}
+          onOpenFile={handleLogOpenFile}
+          onOpenPreview={handleLogOpenPreview}
           style={{ "--dock-width": `${dockResizer.width}px` } as React.CSSProperties}
         />
       )}

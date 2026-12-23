@@ -1058,6 +1058,54 @@ pub struct TaskRunView {
     pub output: String,
 }
 
+/// One line of task output returned by the cursor reader. `truncated` means
+/// the source line was longer than the per-line display cap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskOutputLine {
+    pub text: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+/// A consistent snapshot of a task's output ring for one cursor request.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskOutputRead {
+    pub lines: Vec<TaskOutputLine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial: Option<String>,
+    /// Logical byte offset of the next unread byte in the task's output stream.
+    pub cursor: u64,
+    /// Old output was dropped from the ring or skipped by the tail window.
+    pub truncated: bool,
+    pub eof: bool,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Default)]
+struct OutputRing {
+    text: String,
+    /// Total bytes appended since the run started (after `\r` cleanup).
+    total: u64,
+}
+
+/// The per-line display cap for task output and file logs.
+pub const TASK_OUTPUT_LINE_LIMIT: usize = 64 * 1024;
+
+/// A task run's metadata without its output, for log sources and cursors.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRunSummary {
+    pub id: String,
+    pub task_id: String,
+    pub label: String,
+    pub command: String,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+    pub started_ms: u64,
+}
+
 pub struct TaskRun {
     pub id: String,
     pub task_id: String,
@@ -1068,38 +1116,217 @@ pub struct TaskRun {
     pub root: PathBuf,
     pub started_ms: u64,
     pid: u32,
-    output: Mutex<String>,
+    output: Mutex<OutputRing>,
     exit_code: Mutex<Option<i32>>,
+}
+
+fn display_output_line(line: &str, cap: usize) -> (String, bool) {
+    if line.len() <= cap {
+        return (line.to_string(), false);
+    }
+    let mut end = cap;
+    while end > 0 && !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    (line[..end].to_string(), true)
+}
+
+fn read_tail(
+    text: &str,
+    base: u64,
+    total: u64,
+    max_bytes: usize,
+    max_lines: usize,
+) -> TaskOutputRead {
+    let complete_end = match text.rfind('\n') {
+        Some(index) if !text.ends_with('\n') => index + 1,
+        Some(index) => index + 1,
+        None if text.is_empty() => 0,
+        None => 0,
+    };
+    let partial = if complete_end < text.len() {
+        let raw = &text[complete_end..];
+        let (display, _) = display_output_line(raw, TASK_OUTPUT_LINE_LIMIT);
+        Some(display)
+    } else {
+        None
+    };
+    let complete = if complete_end == 0 {
+        ""
+    } else {
+        text[..complete_end].strip_suffix('\n').unwrap_or(&text[..complete_end])
+    };
+    let mut all = Vec::new();
+    if !complete.is_empty() || (complete_end > 0 && text[..complete_end].ends_with('\n')) {
+        for raw in complete.split('\n') {
+            let (display, truncated) = display_output_line(raw, TASK_OUTPUT_LINE_LIMIT);
+            all.push(TaskOutputLine { text: display, truncated });
+        }
+    }
+    let total_lines = all.len();
+    let mut chosen = Vec::new();
+    let mut used = 0usize;
+    for mut line in all.into_iter().rev() {
+        if chosen.len() >= max_lines {
+            break;
+        }
+        if !chosen.is_empty() && used + line.text.len() > max_bytes {
+            break;
+        }
+        if chosen.is_empty() && line.text.len() > max_bytes {
+            let (text, cut) = display_output_line(&line.text, max_bytes);
+            line.text = text;
+            line.truncated = line.truncated || cut;
+        }
+        used += line.text.len();
+        chosen.push(line);
+    }
+    chosen.reverse();
+    let cursor = base + complete_end as u64;
+    let truncated = base > 0 || chosen.len() < total_lines;
+    let eof = cursor >= total && partial.is_none();
+    TaskOutputRead {
+        lines: chosen,
+        partial,
+        cursor,
+        truncated,
+        eof,
+        has_more: cursor < total,
+    }
 }
 
 impl TaskRun {
     fn append(&self, chunk: &str) {
         let text = chunk.replace('\r', "");
         let mut output = self.output.lock();
-        output.push_str(&text);
-        if output.len() > OUTPUT_LIMIT {
-            let excess = output.len() - OUTPUT_LIMIT;
-            let cut = (excess..output.len())
-                .find(|index| output.is_char_boundary(*index))
-                .unwrap_or(output.len());
-            output.drain(..cut);
+        output.total = output.total.saturating_add(text.len() as u64);
+        output.text.push_str(&text);
+        if output.text.len() > OUTPUT_LIMIT {
+            let excess = output.text.len() - OUTPUT_LIMIT;
+            let cut = (excess..output.text.len())
+                .find(|index| output.text.is_char_boundary(*index))
+                .unwrap_or(output.text.len());
+            output.text.drain(..cut);
         }
     }
 
     fn output_text(&self, tail_lines: usize) -> String {
         let output = self.output.lock();
         if tail_lines == 0 {
-            return output.clone();
+            return output.text.clone();
         }
-        let lines = output.lines().count();
+        let lines = output.text.lines().count();
         if lines <= tail_lines {
-            return output.clone();
+            return output.text.clone();
         }
         output
+            .text
             .lines()
             .skip(lines - tail_lines)
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// Read a bounded snapshot of the output ring from a logical byte cursor.
+    ///
+    /// - `None` returns the current tail window (last `max_lines` complete
+    ///   lines within `max_bytes`).
+    /// - `Some(n)` returns complete lines strictly after byte `n`. A cursor
+    ///   that fell behind the ring start reports `truncated` and continues
+    ///   from the oldest retained byte. A cursor ahead of the stream is an
+    ///   invalid cursor rather than a silent reset.
+    /// - An unterminated trailing line is returned as `partial` and the cursor
+    ///   stays at its start so a later append cannot duplicate or split it.
+    pub fn read_from(
+        &self,
+        cursor: Option<u64>,
+        max_bytes: usize,
+        max_lines: usize,
+    ) -> Result<TaskOutputRead, String> {
+        let max_bytes = max_bytes.max(1);
+        let max_lines = max_lines.max(1);
+        let output = self.output.lock();
+        let total = output.total;
+        let base = total.saturating_sub(output.text.len() as u64);
+
+        let Some(cursor) = cursor else {
+            return Ok(read_tail(&output.text, base, total, max_bytes, max_lines));
+        };
+        if cursor > total {
+            return Err("Invalid cursor".to_string());
+        }
+        let mut start = cursor;
+        let mut truncated = false;
+        if start < base {
+            start = base;
+            truncated = true;
+        }
+        let start_local = (start - base) as usize;
+        let slice = &output.text[start_local..];
+        let mut lines = Vec::new();
+        let mut used = 0usize;
+        let mut pos = 0usize;
+        let mut partial = None;
+        let mut partial_truncated = false;
+        let mut has_more = false;
+        while pos < slice.len() {
+            if lines.len() >= max_lines {
+                has_more = true;
+                break;
+            }
+            let rest = &slice[pos..];
+            let Some(nl) = rest.find('\n') else {
+                let raw = rest;
+                if raw.len() > TASK_OUTPUT_LINE_LIMIT {
+                    partial_truncated = true;
+                }
+                let (text, _) = display_output_line(raw, TASK_OUTPUT_LINE_LIMIT.min(max_bytes));
+                partial = Some(text);
+                break;
+            };
+            let raw_line = &rest[..nl];
+            let remaining = max_bytes.saturating_sub(used);
+            let (full, line_truncated) = display_output_line(raw_line, TASK_OUTPUT_LINE_LIMIT);
+            if !lines.is_empty() && full.len() > remaining {
+                has_more = true;
+                break;
+            }
+            let (text, extra_cut) = if lines.is_empty() && full.len() > max_bytes {
+                display_output_line(&full, max_bytes)
+            } else {
+                (full, false)
+            };
+            used = used.saturating_add(text.len());
+            lines.push(TaskOutputLine {
+                text,
+                truncated: line_truncated || extra_cut,
+            });
+            pos += nl + 1;
+        }
+        let new_cursor = start + pos as u64;
+        let eof = new_cursor >= total && partial.is_none();
+        let has_more = has_more || (!eof && !lines.is_empty() && new_cursor < total);
+        Ok(TaskOutputRead {
+            lines,
+            partial,
+            cursor: new_cursor,
+            truncated: truncated || partial_truncated,
+            eof,
+            has_more,
+        })
+    }
+
+    pub fn summary(&self) -> TaskRunSummary {
+        let exit_code = *self.exit_code.lock();
+        TaskRunSummary {
+            id: self.id.clone(),
+            task_id: self.task_id.clone(),
+            label: self.label.clone(),
+            command: self.command.clone(),
+            running: exit_code.is_none(),
+            exit_code,
+            started_ms: self.started_ms,
+        }
     }
 
     pub fn finished(&self) -> bool {
@@ -1182,6 +1409,19 @@ impl TaskRunner {
         runs
     }
 
+    /// Metadata for this project's runs, oldest first, without their output.
+    pub fn summaries_for(&self, root: &Path) -> Vec<TaskRunSummary> {
+        let mut runs = self
+            .runs
+            .lock()
+            .values()
+            .filter(|run| crate::project::same_path(&run.root, root))
+            .map(|run| run.summary())
+            .collect::<Vec<_>>();
+        runs.sort_by_key(|run| run.started_ms);
+        runs
+    }
+
     /// Start a task. Starting one that is already running restarts it: a dev
     /// server has one instance per project, and that is what restarting means.
     pub async fn start(&self, root: &Path, task: &ProjectTask) -> Result<Arc<TaskRun>> {
@@ -1250,7 +1490,7 @@ impl TaskRunner {
             root: root.to_path_buf(),
             started_ms: now_ms(),
             pid,
-            output: Mutex::new(String::new()),
+            output: Mutex::new(OutputRing::default()),
             exit_code: Mutex::new(None),
         });
         {
@@ -1778,4 +2018,96 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
+
+    fn output_run() -> TaskRun {
+        TaskRun {
+            id: "run".to_string(),
+            task_id: "task".to_string(),
+            label: "task".to_string(),
+            command: "echo".to_string(),
+            cwd: PathBuf::from("/repo"),
+            dir: String::new(),
+            root: PathBuf::from("/repo"),
+            started_ms: 1,
+            pid: 0,
+            output: Mutex::new(OutputRing::default()),
+            exit_code: Mutex::new(None),
+        }
+    }
+
+    #[test]
+    fn task_output_cursor_returns_tail_then_incremental_and_partial() {
+        let run = output_run();
+        run.append("alpha\nbeta\npart");
+        let first = run.read_from(None, 256 * 1024, 100).unwrap();
+        assert_eq!(
+            first.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(),
+            vec!["alpha", "beta"]
+        );
+        assert_eq!(first.partial.as_deref(), Some("part"));
+        assert!(!first.truncated);
+        let cursor = first.cursor;
+
+        run.append("ial\ngamma\n");
+        let next = run.read_from(Some(cursor), 256 * 1024, 100).unwrap();
+        assert_eq!(
+            next.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(),
+            vec!["partial", "gamma"]
+        );
+        assert!(next.partial.is_none());
+        assert!(next.eof);
+
+        let empty = run.read_from(Some(next.cursor), 256 * 1024, 100).unwrap();
+        assert!(empty.lines.is_empty());
+        assert!(empty.eof);
+        assert!(run.read_from(Some(next.cursor + 1), 256 * 1024, 100).is_err());
+    }
+
+    #[test]
+    fn task_output_cursor_reports_ring_truncation_and_long_lines() {
+        let run = output_run();
+        let long = "界".repeat(TASK_OUTPUT_LINE_LIMIT / 3 + 50);
+        run.append(&format!("start\n{long}\nend\n"));
+        let first = run.read_from(None, 256 * 1024, 100).unwrap();
+        assert!(first.lines[1].truncated);
+        assert!(first.lines[1].text.len() <= TASK_OUTPUT_LINE_LIMIT);
+        assert!(first.lines[1].text.chars().all(|ch| ch == '界'));
+
+        // Push the start of the ring past cursor 0.
+        let filler = format!("{}\n", "x".repeat(1000));
+        for _ in 0..300 {
+            run.append(&filler);
+        }
+        let truncated = run.read_from(Some(0), 256 * 1024, 100).unwrap();
+        assert!(truncated.truncated, "cursor before ring start reports truncation");
+        assert!(!truncated.lines.is_empty());
+        let last = run.read_from(None, 256 * 1024, 100).unwrap();
+        assert!(last.truncated);
+    }
+
+    #[test]
+    fn task_output_cursor_snapshot_survives_concurrent_appends() {
+        let run = Arc::new(output_run());
+        let writer = run.clone();
+        let handle = std::thread::spawn(move || {
+            for index in 0..500 {
+                writer.append(&format!("line-{index}\n"));
+            }
+        });
+        let mut cursor = None;
+        let mut lines = Vec::new();
+        while lines.len() < 500 {
+            let read = run.read_from(cursor, 256 * 1024, 1000).unwrap();
+            lines.extend(read.lines.into_iter().map(|line| line.text));
+            cursor = Some(read.cursor);
+            std::thread::yield_now();
+        }
+        handle.join().unwrap();
+        let final_read = run.read_from(cursor, 256 * 1024, 1000).unwrap();
+        lines.extend(final_read.lines.into_iter().map(|line| line.text));
+        assert_eq!(lines.len(), 500, "{lines:?}");
+        assert_eq!(lines[0], "line-0");
+        assert_eq!(lines[499], "line-499");
+    }
+
 }

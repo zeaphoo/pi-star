@@ -54,9 +54,9 @@ export function previewDevice(id: PreviewDeviceId): PreviewDevice {
 }
 
 /** What a preview tab is looking at. One kind per tab, never a mix. */
-export type PreviewTabKind = "web" | "sqlite" | "http" | "report" | "dataset";
+export type PreviewTabKind = "web" | "sqlite" | "http" | "report" | "dataset" | "log";
 
-export const PREVIEW_TAB_KINDS: readonly PreviewTabKind[] = ["web", "sqlite", "http", "report", "dataset"];
+export const PREVIEW_TAB_KINDS: readonly PreviewTabKind[] = ["web", "sqlite", "http", "report", "dataset", "log"];
 
 interface PreviewTabBase {
   id: string;
@@ -106,12 +106,28 @@ export interface DatasetPreviewTab extends PreviewTabBase {
   path?: string;
 }
 
+/** One read-only log source: a project log file or a task run's output ring. */
+export interface LogPreviewTab extends PreviewTabBase {
+  kind: "log";
+  /** Empty means the picker (sources list and manual path input). */
+  source: "" | "file" | "task";
+  /** Relative to the project root when `source === "file"`. */
+  path?: string;
+  /** Task run id when `source === "task"`. */
+  runId?: string;
+}
+
 export type PreviewTab =
   | WebPreviewTab
   | HttpPreviewTab
   | SqlitePreviewTab
   | ReportPreviewTab
-  | DatasetPreviewTab;
+  | DatasetPreviewTab
+  | LogPreviewTab;
+
+export type LogSourceSelection =
+  | { source: "file"; path: string; title?: string }
+  | { source: "task"; runId: string; title?: string };
 
 /** What `POST /api/previews` reports about one target. */
 export interface PreviewTargetInfo {
@@ -278,6 +294,127 @@ export function newDatasetPreviewTab(state: PreviewWorkspaceState): PreviewWorks
   return { ...state, tabs: [...state.tabs, tab], activeTabId: tab.id };
 }
 
+function logFileTitle(path: string): string {
+  return path.replace(/\\/g, "/").split("/").pop() || path;
+}
+
+function logSourceMatches(
+  tab: PreviewTab,
+  selection: LogSourceSelection,
+): boolean {
+  if (tab.kind !== "log") return false;
+  if (selection.source === "file") {
+    return tab.source === "file" && tab.path === selection.path.trim();
+  }
+  return tab.source === "task" && tab.runId === selection.runId.trim();
+}
+
+function logTabFor(selection: LogSourceSelection, id: string): LogPreviewTab {
+  if (selection.source === "file") {
+    const path = selection.path.trim();
+    return {
+      id,
+      kind: "log",
+      title: selection.title?.trim() || logFileTitle(path),
+      source: "file",
+      path,
+    };
+  }
+  const runId = selection.runId.trim();
+  return {
+    id,
+    kind: "log",
+    title: selection.title?.trim() || runId,
+    source: "task",
+    runId,
+  };
+}
+
+/** A log tab with no source yet: its body is the picker. */
+export function newLogPreviewTab(state: PreviewWorkspaceState): PreviewWorkspaceState {
+  if (state.tabs.length >= MAX_PREVIEW_TABS) return state;
+  const tab: LogPreviewTab = {
+    id: uniqueTabId(state.tabs, "log:new"),
+    kind: "log",
+    title: "",
+    source: "",
+  };
+  return { ...state, tabs: [...state.tabs, tab], activeTabId: tab.id };
+}
+
+/** Open a log file, focusing an existing tab for the same path. */
+export function openLogFilePreviewTab(
+  state: PreviewWorkspaceState,
+  path: string,
+  title?: string,
+): PreviewWorkspaceState {
+  const selection: LogSourceSelection = { source: "file", path, title };
+  if (!selection.path.trim()) return state;
+  const existing = state.tabs.find((tab) => logSourceMatches(tab, selection));
+  if (existing) {
+    return state.activeTabId === existing.id ? state : { ...state, activeTabId: existing.id };
+  }
+  if (state.tabs.length >= MAX_PREVIEW_TABS) return state;
+  const id = uniqueTabId(state.tabs, `log:file:${selection.path.trim()}`);
+  const tab = logTabFor(selection, id);
+  return { ...state, tabs: [...state.tabs, tab], activeTabId: tab.id };
+}
+
+/** Open a task run's log, focusing an existing tab for the same run. */
+export function openLogTaskPreviewTab(
+  state: PreviewWorkspaceState,
+  runId: string,
+  title?: string,
+): PreviewWorkspaceState {
+  const selection: LogSourceSelection = { source: "task", runId, title };
+  if (!selection.runId.trim()) return state;
+  const existing = state.tabs.find((tab) => logSourceMatches(tab, selection));
+  if (existing) {
+    return state.activeTabId === existing.id ? state : { ...state, activeTabId: existing.id };
+  }
+  if (state.tabs.length >= MAX_PREVIEW_TABS) return state;
+  const id = uniqueTabId(state.tabs, `log:task:${selection.runId.trim()}`);
+  const tab = logTabFor(selection, id);
+  return { ...state, tabs: [...state.tabs, tab], activeTabId: tab.id };
+}
+
+/**
+ * Change one log tab's source. A duplicate already open elsewhere is focused
+ * instead; a blank picker tab is folded into the duplicate so no empty tab is
+ * left behind. The tab id follows the stable `log:file:` / `log:task:` form.
+ */
+export function setLogPreviewSource(
+  state: PreviewWorkspaceState,
+  tabId: string,
+  selection: LogSourceSelection,
+): PreviewWorkspaceState {
+  if (selection.source === "file" && !selection.path.trim()) return state;
+  if (selection.source === "task" && !selection.runId.trim()) return state;
+  const index = state.tabs.findIndex((tab) => tab.id === tabId);
+  if (index < 0) return state;
+  const current = state.tabs[index];
+  if (current.kind !== "log") return state;
+  const duplicate = state.tabs.find(
+    (tab) => tab.id !== tabId && logSourceMatches(tab, selection),
+  );
+  if (duplicate) {
+    if (current.source === "") {
+      const tabs = state.tabs.filter((tab) => tab.id !== tabId);
+      return { ...state, tabs, activeTabId: duplicate.id };
+    }
+    return { ...state, activeTabId: duplicate.id };
+  }
+  const others = state.tabs.filter((tab) => tab.id !== tabId);
+  const base = selection.source === "file"
+    ? `log:file:${selection.path.trim()}`
+    : `log:task:${selection.runId.trim()}`;
+  const id = uniqueTabId(others, base);
+  const next = logTabFor(selection, id);
+  const tabs = state.tabs.slice();
+  tabs[index] = next;
+  return { ...state, tabs, activeTabId: id };
+}
+
 export function updatePreviewTab(
   state: PreviewWorkspaceState,
   id: string,
@@ -408,6 +545,35 @@ function sanitizeTab(value: unknown): PreviewTab | null {
       };
       if (typeof value.path === "string" && value.path) tab.path = value.path;
       return tab;
+    }
+    case "log": {
+      const source = value.source;
+      if (source === "") {
+        return { id, kind: "log", title, source: "" };
+      }
+      if (source === "file") {
+        const path = typeof value.path === "string" ? value.path.trim() : "";
+        if (!path) return null;
+        return {
+          id,
+          kind: "log",
+          title: title || logFileTitle(path),
+          source: "file",
+          path,
+        };
+      }
+      if (source === "task") {
+        const runId = typeof value.runId === "string" ? value.runId.trim() : "";
+        if (!runId) return null;
+        return {
+          id,
+          kind: "log",
+          title: title || runId,
+          source: "task",
+          runId,
+        };
+      }
+      return null;
     }
     default:
       return null;

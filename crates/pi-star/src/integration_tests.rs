@@ -1,4 +1,6 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -6902,6 +6904,325 @@ async fn preview_port_discovery_is_project_scoped_read_only() {
     )
     .await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn log_routes_are_read_only_and_project_scoped() {
+    let fixture = write_fixture();
+    std::fs::create_dir_all(fixture.cwd.join("logs/sub")).unwrap();
+    std::fs::create_dir_all(fixture.cwd.join("dist")).unwrap();
+    std::fs::create_dir_all(fixture.cwd.join("node_modules/pkg")).unwrap();
+    std::fs::create_dir_all(fixture.cwd.join("other")).unwrap();
+    std::fs::write(fixture.cwd.join("logs/app.log"), "first\nsecond ERROR\n").unwrap();
+    std::fs::write(fixture.cwd.join("dist/build.log"), "ignored\n").unwrap();
+    std::fs::write(fixture.cwd.join("node_modules/pkg/debug.log"), "ignored\n").unwrap();
+    std::fs::write(fixture.cwd.join("binary.log"), [0u8, 1, 2, 3]).unwrap();
+    let outside = fixture.agent_dir.join("outside.log");
+    std::fs::write(&outside, "secret\n").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, fixture.cwd.join("escape.log")).unwrap();
+    }
+
+    let app = router(&fixture).await;
+    let cwd = urlencoding(&fixture.cwd);
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/logs/sources?cwd={cwd}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).and_then(|value| value.to_str().ok()),
+        Some("no-store")
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let paths = value["files"].as_array().unwrap().iter()
+        .filter_map(|file| file["path"].as_str())
+        .collect::<Vec<_>>();
+    assert!(paths.contains(&"logs/app.log"), "{paths:?}");
+    assert!(paths.contains(&"binary.log"), "{paths:?}");
+    assert!(!paths.iter().any(|path| path.contains("dist/")), "{paths:?}");
+    assert!(!paths.iter().any(|path| path.contains("node_modules")), "{paths:?}");
+    assert!(!paths.iter().any(|path| path.contains("outside")), "{paths:?}");
+    assert!(value["runs"].is_array(), "{value}");
+
+    // Initial tail, then incremental append via the opaque cursor.
+    let (status, first) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["source"], "file");
+    assert_eq!(first["path"], "logs/app.log");
+    assert_eq!(first["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(first["lines"][1]["text"], "second ERROR");
+    let cursor = first["cursor"].as_str().unwrap().to_string();
+
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(fixture.cwd.join("logs/app.log"))
+        .unwrap()
+        .write_all(b"third INFO\n")
+        .unwrap();
+    let (status, appended) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log&cursor={cursor}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{appended}");
+    assert_eq!(appended["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(appended["lines"][0]["text"], "third INFO");
+
+    // Truncation/rotation resets rather than concatenating.
+    std::fs::write(fixture.cwd.join("logs/app.log"), "reset\n").unwrap();
+    let (status, reset) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log&cursor={cursor}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reset}");
+    assert_eq!(reset["reset"], true);
+    assert_eq!(reset["truncated"], true);
+    assert_eq!(reset["lines"][0]["text"], "reset");
+
+    // Path and parameter errors.
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=../outside.log"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let outside_path = urlencoding(&outside);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path={outside_path}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    #[cfg(unix)]
+    {
+        let (status, _) = call(
+            app.clone(),
+            Request::builder()
+                .uri(format!("/api/logs/file?cwd={cwd}&path=escape.log"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/sub"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=missing.log"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=binary.log"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log&cursor=not-a-cursor"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let outside_cwd = urlencoding(&fixture.agent_dir);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/file?cwd={outside_cwd}&path=outside.log"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+
+    // Task output: reuse the server runner, read via cursor, reject other roots.
+    let task = pi_star_core::tasks::ProjectTask {
+        id: "package:#echo-log".to_string(),
+        label: "echo-log".to_string(),
+        command: "echo alpha && echo beta".to_string(),
+        repo: None,
+        cwd: fixture.cwd.to_string_lossy().into_owned(),
+        dir: String::new(),
+        source: pi_star_core::tasks::TaskSource::Package,
+        detail: None,
+    };
+    let run = pi_star_core::tasks::runner()
+        .start(&fixture.cwd, &task)
+        .await
+        .unwrap();
+    let _ = pi_star_core::tasks::runner()
+        .wait(&run.id, Duration::from_secs(10), 100)
+        .await
+        .unwrap();
+    let (status, task_log) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/task/{}?cwd={cwd}", run.id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{task_log}");
+    assert_eq!(task_log["source"], "task");
+    assert_eq!(task_log["run"]["label"], "echo-log");
+    let texts = task_log["lines"].as_array().unwrap().iter()
+        .filter_map(|line| line["text"].as_str())
+        .collect::<Vec<_>>();
+    assert!(texts.iter().any(|text| text.contains("alpha")), "{texts:?}");
+    assert!(texts.iter().any(|text| text.contains("beta")), "{texts:?}");
+    let task_cursor = task_log["cursor"].as_str().unwrap();
+    let (status, next_task) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/task/{}?cwd={cwd}&cursor={task_cursor}", run.id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{next_task}");
+    assert!(next_task["lines"].as_array().unwrap().is_empty(), "{next_task}");
+    assert_eq!(next_task["eof"], true);
+
+    let other_cwd = urlencoding(&fixture.cwd.join("other"));
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/task/{}?cwd={other_cwd}", run.id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a run belongs to its project only");
+    let (status, missing) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/task/does-not-exist?cwd={cwd}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(missing["expired"], true);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/task/{}?cwd={cwd}&cursor=bad", run.id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/logs/task/{}?cwd={cwd}", run.id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+
+    // The log file was never changed by reading it (except by the test itself).
+    assert_eq!(
+        std::fs::read_to_string(fixture.cwd.join("logs/app.log")).unwrap(),
+        "reset\n"
+    );
+}
+
+#[tokio::test]
+async fn log_routes_require_auth_and_send_no_store() {
+    use base64::Engine;
+
+    let fixture = write_fixture();
+    std::fs::write(fixture.cwd.join("app.log"), "hello\n").unwrap();
+    let app = router_with_password(&fixture, Some("secret")).await;
+    let cwd = urlencoding(&fixture.cwd);
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/logs/sources?cwd={cwd}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let authorization = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("pi:secret")
+    );
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/logs/file?cwd={cwd}&path=app.log"))
+                .header(header::AUTHORIZATION, authorization)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).and_then(|value| value.to_str().ok()),
+        Some("no-store")
+    );
 }
 
 #[tokio::test]

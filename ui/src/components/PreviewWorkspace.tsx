@@ -24,17 +24,21 @@ import {
   MAX_PREVIEW_TABS,
   closePreviewTab,
   newDatasetPreviewTab,
+  newLogPreviewTab,
   newSqlitePreviewTab,
   newWebPreviewTab,
   openWebPreviewTab,
   setActivePreviewTab,
+  setLogPreviewSource,
   updatePreviewTab,
   webPreviewTitle,
+  type LogPreviewTab,
   type PreviewTab,
   type PreviewWorkspaceState,
   type WebPreviewTab,
 } from "@/lib/preview-workspace";
 import { DatasetPreviewTabView } from "./DatasetPreviewTabView";
+import { LogPreviewTabView } from "./LogPreviewTabView";
 import { SqlitePreviewTabView } from "./SqlitePreviewTabView";
 import { PreviewKindIcon, PreviewTabStrip } from "./PreviewTabStrip";
 import { PreviewSuggestionList } from "./PreviewSuggestions";
@@ -47,6 +51,8 @@ interface Props {
   active: boolean;
   isMobile: boolean;
   onChange: (next: PreviewWorkspaceState) => void;
+  onOpenFile?: (path: string, line?: number, column?: number) => void;
+  onOpenPreview?: (url: string) => void;
 }
 
 /**
@@ -61,7 +67,16 @@ interface Props {
  * Switching tabs only hides the others: a web tab stays mounted, so its page
  * (and its dev server's live state) is still there when the tab comes back.
  */
-export function PreviewWorkspace({ root, projectKey, state, active, isMobile, onChange }: Props) {
+export function PreviewWorkspace({
+  root,
+  projectKey,
+  state,
+  active,
+  isMobile,
+  onChange,
+  onOpenFile,
+  onOpenPreview,
+}: Props) {
   const { t } = useI18n();
   const [candidates, setCandidates] = useState<PreviewCandidate[]>(() => previewCandidates());
   const [portCandidates, setPortCandidates] = useState<PortCandidate[]>([]);
@@ -272,6 +287,17 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
               </span>
               <span className="preview-empty-card-hint">{t("preview.empty.datasetHint")}</span>
             </button>
+            <button
+              type="button"
+              className="preview-empty-card"
+              onClick={() => onChange(newLogPreviewTab(state))}
+            >
+              <span className="preview-empty-card-title">
+                <PreviewKindIcon kind="log" size={14} />
+                {t("preview.newLogTab")}
+              </span>
+              <span className="preview-empty-card-hint">{t("preview.empty.logHint")}</span>
+            </button>
           </div>
           <PreviewSuggestionList
             suggestions={suggestions}
@@ -297,7 +323,9 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
             ? newSqlitePreviewTab(state)
             : kind === "dataset"
               ? newDatasetPreviewTab(state)
-              : newWebPreviewTab(state))}
+              : kind === "log"
+                ? newLogPreviewTab(state)
+                : newWebPreviewTab(state))}
       />
       {state.tabs.map((tab: PreviewTab) => {
         const selected = tab.id === state.activeTabId;
@@ -333,6 +361,16 @@ export function PreviewWorkspace({ root, projectKey, state, active, isMobile, on
                 tab={tab}
                 active={selected}
                 onChange={(next) => onChange(updatePreviewTab(state, next.id, () => next))}
+              />
+            ) : tab.kind === "log" ? (
+              <LogPreviewTabView
+                root={state.root}
+                tab={tab as LogPreviewTab}
+                active={selected && active}
+                onChange={(next) => onChange(updatePreviewTab(state, next.id, () => next))}
+                onSelectSource={(selection) => onChange(setLogPreviewSource(state, tab.id, selection))}
+                onOpenFile={onOpenFile}
+                onOpenPreview={onOpenPreview}
               />
             ) : (
               <div className="preview-empty">{t("preview.tabUnsupported")}</div>
