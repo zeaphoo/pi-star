@@ -1378,11 +1378,14 @@ test("one column names a file section by the file's own path, not by Before and 
 
 test("the layout is the viewport's choice, taken once for both the patch input and the patch result", () => {
   const source = readFileSync(new URL("./MessageView.tsx", import.meta.url), "utf8");
+  const patchSource = readFileSync(new URL("./PatchDiffView.tsx", import.meta.url), "utf8");
 
-  // Both the applied-patch card and a result's patch render through SplitFilesView,
-  // so a phone never gets one of each.
-  assert.match(source, /const layout: PatchDiffLayout = useIsMobile\(\) \? "stacked" : "split";/);
-  assert.equal(countIn(source, "<SplitFilesView"), 2);
+  // The applied-patch card and a result's patch both render through the shared
+  // SplitFilesView in PatchDiffView, so a phone never gets one of each.
+  assert.match(patchSource, /const layout: PatchDiffLayout = useIsMobile\(\) \? "stacked" : "split";/);
+  assert.equal(countIn(patchSource, "<SplitFilesView"), 1);
+  assert.equal(countIn(source, "<SplitFilesView"), 1);
+  assert.equal(countIn(source, "<SplitPatchView"), 1);
 });
 
 test("one column numbers a removed line by the old file and every other line by the new one", () => {

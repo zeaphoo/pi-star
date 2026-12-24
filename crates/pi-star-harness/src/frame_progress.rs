@@ -527,6 +527,7 @@ pub async fn unknown_tool_outcomes(
 /// The synthetic error result that stands in for an interrupted tool call.
 pub fn interrupted_tool_result(outcome: &UnknownToolOutcome, timestamp: i64) -> AgentMessage {
     AgentMessage::ToolResult(Box::new(pi_star_ai::types::ToolResultMessage {
+        duration_ms: None,
         role: pi_star_ai::types::ToolResultRole,
         tool_call_id: outcome.tool_call_id.clone(),
         tool_name: outcome.tool_name.clone(),

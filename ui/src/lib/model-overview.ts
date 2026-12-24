@@ -38,6 +38,8 @@ export interface OverviewProviderEntry {
   api?: string;
   models?: readonly { id?: string }[];
   modelOverrides?: Record<string, unknown>;
+  imageModelOverrides?: Record<string, unknown>;
+  classifierModelOverrides?: Record<string, unknown>;
 }
 
 export interface OverviewDefaultModel {
@@ -108,10 +110,11 @@ export function isLocalProviderEntry(id: string, entry: OverviewProviderEntry): 
 }
 
 function isOverridesOnly(entry: OverviewProviderEntry): boolean {
+  const fields = ["modelOverrides", "imageModelOverrides", "classifierModelOverrides"] as const;
   const keys = Object.keys(entry);
   return keys.length === 1
-    && keys[0] === "modelOverrides"
-    && Object.keys(entry.modelOverrides ?? {}).length > 0;
+    && (fields as readonly string[]).includes(keys[0])
+    && Object.keys(entry[fields.find((field) => field === keys[0])!] ?? {}).length > 0;
 }
 
 function providerViewOf(view: EnabledModelsView | null | undefined, id: string): EnabledModelsProviderView | undefined {

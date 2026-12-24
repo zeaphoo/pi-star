@@ -19,8 +19,8 @@ pi-web 是**参考与移植来源，不是严格意义上的 upstream**：pi-sta
   `side-tab-state.ts`、`side-chat-client.ts`、`favicon-badge.ts`、`html-sandbox-polyfill.ts`、
   `panel-tab-order.ts`，删除 `SubagentViewer.tsx`、`subagent-viewer-state.ts`。
 - 0.15 同时把依赖从 pi 1.4.0 升到 **pi 1.5.0**（Next 16.3.8 → 16.4.4，与 pi-star 无关）。
-  pi-star 现在打包 **pi 1.10.0**（`packaging/pi-runtime.json`），见文末「pi 1.9.1 → 1.10.0」、
-  「pi 1.8.0 → 1.9.1」与「pi 1.5.0 → 1.6.0」三节。
+  pi-star 现在打包 **pi 1.11.0**（`packaging/pi-runtime.json`），见文末「pi 1.10.0 → 1.11.0」、
+  「pi 1.9.1 → 1.10.0」、「pi 1.8.0 → 1.9.1」与「pi 1.5.0 → 1.6.0」四节。
 - 复核方式：把 sync 脚本复制到临时目录，用 `PI_WEB_DIR` 指向 `v0.13.0` / `v0.15.0` 的
   worktree 各跑一次，再 `diff -rq`。结论不依赖上游 git 历史。
 
@@ -258,6 +258,32 @@ pi-star 落地要点：
   优先用 `pi --export`，会随 pi 升级自动受益；Rust 的简化导出没有这段补丁，无需动作。
 - **`lib/extension-ui-theme.ts` 服务端一半**：需要进程内执行 pi 的 TS 扩展；pi-star 的
   `docs/status.zh-CN.md` 已把「Node/TS 扩展执行」列为运行时边界。客户端配色（A.11）可以先上。
+
+## pi 1.10.0 → 1.11.0（已完成）
+
+pi-web 0.24.1 依赖 pi 1.11.0；pi-star 现在同样打包 **pi 1.11.0**（改了 pins 文件并重新生成模型目录：
+43 个 provider、1752 个对话模型，比 1.10.0 多 59 条）。
+
+对 staged 的 1.11.0 运行时核对过的内容：
+
+- RPC：`docs/rpc.md` 与 1.10.0 逐字节一致，`crates/pi-star/src/pi_rpc.rs` 无需改动。
+- pi-star 使用的命令行参数（`--mode`、`--session`、`--session-id`、`--tools`、`--name`、`--model`、
+  `--thinking`、`--extension`、`--append-system-prompt`、`--no-skills`、`--no-extensions`、`--no-mcp`）
+  全部仍在。
+- `engines.node >= 22.19.0` — 内置 Node 22.20.0 满足要求。
+
+涉及 pi-star 的版本变化：
+
+- **文件路径不再带前导 `@`**：pi 1.11 的文件工具按原样使用路径；pi-star 的输入框现在插入普通或
+  带引号的路径（`lib/file-fuzzy.ts` 的 `pathText()`），选完目录或退格回已选文件时菜单仍能继续
+  （`nextAtQuery()`），QuickPI 的 `path_utils::normalize_tool_path` 也不再剥掉前导 `@`。
+- **图片/分类模型覆盖**：`models.json` 里只设置 `imageModelOverrides` 或
+  `classifierModelOverrides` 的 provider 现在会被接受。pi-star 的 `model-provider-check.ts`、
+  `model-overview.ts` 与 `ModelsConfig.tsx` 已把这两个字段纳入检查与保留范围。
+- **provider 默认模型表**：pi-web 登录后的默认模型跟随 pi 1.11 更新的表，包括按账号推荐模型的
+  provider；pi-star 登录时不自动写默认模型，因此除重新生成的模型目录外无需移植。
+
+未覆盖：真实 provider 的流式模型回合、会话导出路径、Windows/macOS 安装包；发布前需要实际跑一遍。
 
 ## pi 1.9.1 → 1.10.0（已完成）
 

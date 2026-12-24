@@ -1497,6 +1497,25 @@ pub async fn tool_result_image(
     AxumPath((id, entry_id)): AxumPath<(String, String)>,
     Query(query): Query<BlockQuery>,
 ) -> Response {
+    session_image(state, id, entry_id, query, "toolResult", "Tool result").await
+}
+
+pub async fn user_image(
+    State(state): State<Arc<AppState>>,
+    AxumPath((id, entry_id)): AxumPath<(String, String)>,
+    Query(query): Query<BlockQuery>,
+) -> Response {
+    session_image(state, id, entry_id, query, "user", "User").await
+}
+
+async fn session_image(
+    state: Arc<AppState>,
+    id: String,
+    entry_id: String,
+    query: BlockQuery,
+    role: &'static str,
+    label: &'static str,
+) -> Response {
     let Some(path) = session_path(state.config.clone(), id.clone()).await else {
         return not_found("Session not found");
     };
@@ -1506,20 +1525,21 @@ pub async fn tool_result_image(
         return not_found("Session not found");
     };
     let Some(entry) = entry else {
-        return not_found("Tool result not found");
+        return not_found(&format!("{label} not found"));
     };
     if entry_type(&entry) != Some("message")
-        || entry.pointer("/message/role").and_then(Value::as_str) != Some("toolResult")
+        || entry.pointer("/message/role").and_then(Value::as_str) != Some(role)
     {
-        return not_found("Tool result not found");
+        return not_found(&format!("{label} not found"));
     }
     let index = query.block_index.unwrap_or(0);
     let Some(block) = entry
         .pointer("/message/content")
         .and_then(Value::as_array)
         .and_then(|blocks| blocks.get(index))
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("image"))
     else {
-        return not_found("Tool result image not found");
+        return not_found(&format!("{label} image not found"));
     };
     let source = block.get("source").cloned().unwrap_or(Value::Null);
     let data = if source.get("type").and_then(Value::as_str) == Some("base64") {
@@ -1530,11 +1550,15 @@ pub async fn tool_result_image(
     let mime = source
         .get("media_type")
         .or_else(|| block.get("mimeType"))
+        .or_else(|| block.get("media_type"))
         .and_then(Value::as_str)
         .unwrap_or("image/png")
         .to_string();
+    if !mime.starts_with("image/") || mime.contains(['\r', '\n']) {
+        return bad_request("Invalid image type");
+    }
     let Some(data) = data else {
-        return not_found("Tool result image not found");
+        return not_found(&format!("{label} image not found"));
     };
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
         return bad_request("Invalid image data");

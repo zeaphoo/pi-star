@@ -122,12 +122,23 @@ test("General is a split view too: Appearance, Terminal, Code and Chat", () => {
   assert.doesNotMatch(appearance, /settings\.fileIcons/);
 
   // Behaving: how a conversation sends, quotes and reports.
+  assert.match(conversation, /settings\.chatBehaviorHeading/);
   assert.match(conversation, /settings\.thinkingExpandedDefault/);
   assert.match(conversation, /settings\.quoteSelection/);
   assert.match(conversation, /settings\.enterSendMode/);
   assert.match(conversation, /settings\.noticesHeading/);
+  assert.match(conversation, /settings\.notificationsHeading/);
+  assert.match(conversation, /settings\.browserNotifications/);
   assert.match(conversation, /settings\.steeringMode/);
   assert.match(conversation, /settings\.followUpMode/);
   assert.match(conversation, /settings\.usePowerShell/);
   assert.doesNotMatch(conversation, /common\.language/);
+});
+
+test("General's groups are divided by heading rules, not boxed cards", () => {
+  assert.match(cssSource, /\.settings-general-section \{[^}]*margin-top: 32px/);
+  assert.match(cssSource, /\.settings-general-heading \{[^}]*padding-bottom: 10px/);
+  assert.match(cssSource, /\.settings-general-heading \{[^}]*border-bottom: 1px solid var\(--border\)/);
+  assert.doesNotMatch(cssSource, /\.settings-general-section \{[^}]*background: var\(--bg-panel\)/);
+  assert.doesNotMatch(cssSource, /\.settings-general-section \{[^}]*border: 1px solid var\(--border\)/);
 });

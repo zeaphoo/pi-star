@@ -21,8 +21,8 @@ only records what was borrowed, adapted or deliberately not adopted.
   `side-tab-state.ts`, `side-chat-client.ts`, `favicon-badge.ts`, `html-sandbox-polyfill.ts`,
   `panel-tab-order.ts`, and removes `SubagentViewer.tsx`, `subagent-viewer-state.ts`.
 - 0.15 also bumps the dependency from pi 1.4.0 to **pi 1.5.0** (Next 16.3.8 → 16.4.4, irrelevant to
-  pi-star). pi-star now packages **pi 1.10.0** (`packaging/pi-runtime.json`); see the
-  "pi 1.9.1 → 1.10.0", "pi 1.8.0 → 1.9.1" and "pi 1.5.0 → 1.6.0" sections at the end.
+  pi-star). pi-star now packages **pi 1.11.0** (`packaging/pi-runtime.json`); see the
+  "pi 1.10.0 → 1.11.0", "pi 1.9.1 → 1.10.0", "pi 1.8.0 → 1.9.1" and "pi 1.5.0 → 1.6.0" sections at the end.
 - How this was verified: copy the sync script to a temporary directory, point `PI_WEB_DIR` at
   worktrees of `v0.13.0` / `v0.15.0`, run it against each, then `diff -rq`. The conclusion does not
   depend on upstream git history.
@@ -297,6 +297,35 @@ Key implementation points for pi-star:
 - **`lib/extension-ui-theme.ts` server half**: requires executing pi's TS extensions in-process;
   pi-star's `docs/status.md` already lists "Node/TS extension execution" as a runtime boundary. The
   client palette (A.11) can land first.
+
+## pi 1.10.0 → 1.11.0 (done)
+
+pi-web 0.24.1 depends on pi 1.11.0; pi-star now packages **pi 1.11.0** too (the pins file changed and
+the model catalog was regenerated: 43 providers, 1752 chat models, +59 from 1.10.0).
+
+What was checked against the staged 1.11.0 runtime:
+
+- RPC: `docs/rpc.md` is byte-identical to 1.10.0, so `crates/pi-star/src/pi_rpc.rs` needs no change.
+- CLI flags `pi-star` passes (`--mode`, `--session`, `--session-id`, `--tools`, `--name`, `--model`,
+  `--thinking`, `--extension`, `--append-system-prompt`, `--no-skills`, `--no-extensions`, `--no-mcp`)
+  all still exist.
+- `engines.node >= 22.19.0` — the bundled Node 22.20.0 satisfies it.
+
+Version-specific points that touch pi-star:
+
+- **No leading `@` in file paths**: pi 1.11's file tools take a path as given; pi-star's composer now
+  inserts plain or quoted paths (`pathText()` in `lib/file-fuzzy.ts`), keeps the menu open inside a
+  picked folder and after a backspace into a picked file (`nextAtQuery()`), and QuickPI's
+  `path_utils::normalize_tool_path` no longer strips a leading `@`.
+- **Image/classifier model overrides**: a `models.json` provider that only sets
+  `imageModelOverrides` or `classifierModelOverrides` is accepted now. pi-star's
+  `model-provider-check.ts`, `model-overview.ts` and `ModelsConfig.tsx` account for both maps.
+- **Provider default-model table**: pi-web's sign-in default follows pi 1.11's updated table, including
+  providers that recommend a model per account; pi-star does not save a default model at sign-in, so
+  there is nothing to port beyond the regenerated catalog.
+
+Not covered by this check: an actual streamed model turn with a real provider, the session export
+path, and the Windows/macOS installers; run those before a release.
 
 ## pi 1.9.1 → 1.10.0 (done)
 

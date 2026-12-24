@@ -1187,7 +1187,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     };
   }, []);
 
-  // Reuse the cached, bounded file index used by @ mentions.
+  // Reuse the cached, bounded file index used by mentions.
   useEffect(() => {
     if (!fileSearchOpen) return;
     const query = searchQuery.trim();

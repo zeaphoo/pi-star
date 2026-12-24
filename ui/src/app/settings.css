@@ -1806,7 +1806,7 @@
 }
 
 .settings-general-section {
-  margin-top: 30px;
+  margin-top: 32px;
 }
 
 .settings-general-section:first-of-type {
@@ -1814,10 +1814,31 @@
 }
 
 .settings-general-heading {
-  margin: 0 0 5px;
+  margin: 0 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
   color: var(--text);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 650;
+  line-height: 1.35;
+}
+
+/* A heading row with actions beside it (the HTTP proxy switch and Save)
+   keeps the rule under the whole row. */
+.settings-proxy-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-proxy-heading-row > .settings-general-heading {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .settings-general-description {
@@ -1825,6 +1846,10 @@
   color: var(--text-dim);
   font-size: 11px;
   line-height: 1.5;
+}
+
+.settings-general-section > :last-child {
+  margin-bottom: 0;
 }
 
 /* The build's versions, pinned to the bottom of General's sidebar. */
@@ -1935,7 +1960,7 @@
 
 /* A note on the options above it, not an introduction to them. */
 .settings-chat-options + .settings-general-description {
-  margin: 6px 0 0;
+  margin: 10px 0 0;
 }
 
 /* Fifteen columns: System spans the first row; then five light themes and five dark ones
@@ -2177,6 +2202,17 @@
   min-height: 28px;
 }
 
+.settings-chat-switch-option.is-nested {
+  margin-left: 10px;
+  padding-left: 14px;
+  border-left: 2px solid var(--border);
+  width: calc(100% - 10px);
+}
+
+.settings-chat-switch-option.is-disabled {
+  opacity: 0.55;
+}
+
 .settings-chat-range-option {
   padding: 0;
 }
@@ -2249,7 +2285,96 @@
   display: block;
   width: 100%;
   margin-top: 2px;
-  accent-color: var(--accent);
+}
+
+/* Range sliders: a thin neutral rail with the filled part in the accent colour
+   and a small ringed thumb instead of the browser's native accent-colour bar. */
+.settings-chat-range-option input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.settings-chat-range-option input[type="range"]:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.settings-chat-range-option input[type="range"]::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--settings-range-progress, 50%),
+    var(--border) var(--settings-range-progress, 50%) 100%
+  );
+}
+
+.settings-chat-range-option input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 18%, transparent);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.settings-chat-range-option input[type="range"]:not(:disabled):hover::-webkit-slider-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.settings-chat-range-option input[type="range"]:focus-visible {
+  outline: none;
+}
+
+.settings-chat-range-option input[type="range"]:focus-visible::-webkit-slider-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.settings-chat-range-option input[type="range"]::-moz-range-track {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.settings-chat-range-option input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.settings-chat-range-option input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 18%, transparent);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.settings-chat-range-option input[type="range"]:not(:disabled):hover::-moz-range-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.settings-chat-range-option input[type="range"]:focus-visible::-moz-range-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .settings-language-options {

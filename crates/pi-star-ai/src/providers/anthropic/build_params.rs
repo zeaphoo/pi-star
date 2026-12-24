@@ -812,6 +812,7 @@ pub fn transform_messages(messages: &[Message], model: &Model) -> Vec<Message> {
         for tc in pending.drain(..) {
             if !existing.contains(&tc.id) {
                 out.push(Message::ToolResult(Box::new(ToolResultMessage {
+                    duration_ms: None,
                     role: crate::types::ToolResultRole,
                     tool_call_id: tc.id.clone(),
                     tool_name: tc.name.clone(),
@@ -2128,6 +2129,7 @@ mod tests {
             Content::tool_call("call", "echo", json!({"text":"hello"})),
         ];
         let result = ToolResultMessage {
+            duration_ms: None,
             role: crate::types::ToolResultRole,
             tool_call_id: "call".into(),
             tool_name: "echo".into(),
@@ -2164,6 +2166,7 @@ mod tests {
             Content::tool_call("call", "echo", json!({"text":"hello"})),
         ];
         let result = ToolResultMessage {
+            duration_ms: None,
             role: crate::types::ToolResultRole,
             tool_call_id: "call".into(),
             tool_name: "echo".into(),
@@ -2212,6 +2215,7 @@ mod tests {
         ];
         let result = |id: &str| {
             Message::ToolResult(Box::new(ToolResultMessage {
+                duration_ms: None,
                 role: crate::types::ToolResultRole,
                 tool_call_id: id.into(),
                 tool_name: "echo".into(),
@@ -2290,6 +2294,7 @@ mod tests {
                             ];
                             if let Some(id) = result_id {
                                 messages.push(Message::ToolResult(Box::new(ToolResultMessage {
+                                    duration_ms: None,
                                     role: crate::types::ToolResultRole,
                                     tool_call_id: id.into(),
                                     tool_name: "echo".into(),
@@ -2427,6 +2432,7 @@ mod tests {
         // A toolResult with added_tool_names=["b"] but no preceding assistant
         // tool call invoking "b" → "b" is deferred.
         let tr = ToolResultMessage {
+            duration_ms: None,
             role: crate::types::ToolResultRole,
             tool_call_id: "t1".into(),
             tool_name: "a".into(),
@@ -2788,6 +2794,7 @@ mod tests {
         let ctx = crate::types::Context {
             system_prompt: None,
             messages: vec![Message::ToolResult(Box::new(ToolResultMessage {
+                duration_ms: None,
                 role: crate::types::ToolResultRole,
                 tool_call_id: "call".into(),
                 tool_name: "loader".into(),

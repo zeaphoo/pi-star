@@ -10,9 +10,16 @@ import { encodeFilePathForApi } from "@/lib/file-paths";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownDocumentRehypePlugins, markdownRehypePlugins, markdownRemarkPlugins, markdownTextLayoutRemarkPlugins, markdownUrlTransform, markdownUserRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
 import { parseFenceBlock, splitMarkdownBlocks } from "@/lib/markdown-blocks";
+import { parseUnifiedPatch } from "@/lib/patch";
 import { ImagePreview } from "./ImagePreview";
-import { MermaidBlock, CodeBlock } from "./MermaidBlock";
+import { MermaidBlock, CodeBlock, PreviewFrame } from "./MermaidBlock";
 import { SvgBlock } from "./SvgBlock";
+import { SplitPatchView } from "./PatchDiffView";
+
+/** True when the fence really holds a unified patch, not prose tagged as diff. */
+function isUnifiedPatch(text: string): boolean {
+  return parseUnifiedPatch(text) !== null;
+}
 
 const MarkdownLinkContext = createContext(false);
 
@@ -145,10 +152,50 @@ const MarkdownBlock = memo(function MarkdownBlock({ markdown, remarkPlugins, url
   );
 });
 
-/** A fenced block: a diagram's block for mermaid and svg, else a code block. */
-function renderFence(lang: string, code: string, isStreaming: boolean | undefined, diagramStreaming = isStreaming) {
-  if (lang === "mermaid") return <MermaidBlock code={code} isStreaming={diagramStreaming} defaultPreview />;
-  if (lang === "svg") return <SvgBlock code={code} isStreaming={diagramStreaming} />;
+
+/**
+ * A diff fence drawn as a patch, in a code block's frame: its language and a
+ * Copy button for the fence's text, which the columns cannot be selected as.
+ */
+function PatchFence({ lang, code }: { lang: string; code: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    copyText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }, () => {});
+  };
+  return (
+    <PreviewFrame
+      lang={lang}
+      actions={(
+        <button type="button" onClick={copy} className="markdown-code-action">
+          {copied ? t("i18n.copied") : t("i18n.copy")}
+        </button>
+      )}
+    >
+      <SplitPatchView text={code} noToolHeader />
+    </PreviewFrame>
+  );
+}
+
+/**
+ * A fenced block: a diagram's block for mermaid and svg, a patch view for a diff, else a
+ * code block. `fenceStreaming`: the fence may still grow (no closing line yet, or a streaming block
+ * that is not the fence alone).
+ */
+function renderFence(lang: string, code: string, isStreaming: boolean | undefined, fenceStreaming = isStreaming) {
+  if (lang === "mermaid") return <MermaidBlock code={code} isStreaming={fenceStreaming} defaultPreview />;
+  if (lang === "svg") return <SvgBlock code={code} isStreaming={fenceStreaming} />;
+  // A unified patch in a reply gets the view an applied edit gets, so an
+  // answer can show a diff instead of describing it. A fence the patch
+  // parser rejects (prose tagged as diff) stays a code block, and so does one
+  // that may still grow, as a diagram keeps its source: a half-written patch
+  // would jump between the two views.
+  if ((lang === "diff" || lang === "patch") && !fenceStreaming && isUnifiedPatch(code)) {
+    return <PatchFence lang={lang} code={code} />;
+  }
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
 

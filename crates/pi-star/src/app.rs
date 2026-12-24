@@ -66,6 +66,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(routes::sessions::tool_result_image),
         )
         .route(
+            "/sessions/{id}/entries/{entry_id}/user-image",
+            get(routes::sessions::user_image),
+        )
+        .route(
             "/sessions/{id}/entries/{entry_id}/thinking",
             get(routes::sessions::thinking),
         )

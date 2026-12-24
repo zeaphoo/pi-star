@@ -4,6 +4,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { FONT_FAMILY_MAX_LENGTH, FONT_WEIGHT_DEFAULT, FONT_WEIGHT_OPTIONS } from "@/lib/font-preferences";
 import { ConfigButton } from "./SettingsUi";
+import { SettingsRange } from "./SettingsRange";
 
 const FONT_FIELDS = [
   { kind: "ui", label: "settings.uiFontFamily", placeholder: "settings.uiFontPlaceholder", reset: "settings.resetUiFont", weightLabel: "settings.uiFontWeight" },
@@ -56,9 +57,8 @@ export function FontSettings() {
             </svg>
           </ConfigButton>
         </div>
-        <input
+        <SettingsRange
           id={`settings-font-${kind}-weight`}
-          type="range"
           min={FONT_WEIGHT_OPTIONS[0].value}
           max={FONT_WEIGHT_OPTIONS[FONT_WEIGHT_OPTIONS.length - 1].value}
           step={100}

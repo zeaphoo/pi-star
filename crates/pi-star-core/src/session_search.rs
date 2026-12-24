@@ -12,11 +12,15 @@ use serde_json::Value;
 
 use crate::session::{SessionInfo, entry_id, entry_type};
 
-const MAX_FILES: usize = 500;
 const MAX_RESULTS: usize = 30;
-const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_LINE_CHARS: usize = 1024 * 1024;
-const TIME_BUDGET: Duration = Duration::from_secs(3);
+// A pasted screenshot or a tool result with an image is megabytes of base64;
+// parsing it costs far less than losing the message (and its session) from search.
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const TIME_BUDGET: Duration = Duration::from_secs(10);
+// The newest sessions are searched whether or not the cache can hold them. Past
+// these, a full cache ends the search instead of reading old sessions on every
+// keystroke.
+const ALWAYS_SEARCHED: usize = 500;
 // 32 Mi characters plus the per-message and per-block allowance below. The
 // newest sessions are the ones every keystroke reuses, so eviction follows the
 // listing's `modified` order rather than insertion order.
@@ -128,13 +132,14 @@ fn cached_scan(path: &str, stamp: Option<(u64, Option<SystemTime>)>) -> Option<C
     Some(entry.clone())
 }
 
+/// Returns false when newer sessions leave no room for this one: the cache is full.
 fn remember_messages(
     path: &str,
     stamp: (u64, Option<SystemTime>),
     modified: &str,
     messages: Vec<SearchMessage>,
     capped: bool,
-) {
+) -> bool {
     let text_chars = messages.iter().fold(0usize, |total, message| {
         total
             .saturating_add(64)
@@ -145,7 +150,7 @@ fn remember_messages(
             }))
     });
     if text_chars > CACHE_TEXT_CHARS {
-        return;
+        return true;
     }
 
     let mut cache = CACHE.lock().expect("search cache poisoned");
@@ -173,7 +178,7 @@ fn remember_messages(
             count += 1;
         }
         if needed > 0 {
-            return;
+            return false;
         }
         for (candidate, _, _) in older.into_iter().take(count) {
             drop_cached(&mut cache, &candidate);
@@ -192,6 +197,7 @@ fn remember_messages(
             capped,
         },
     );
+    true
 }
 
 #[derive(Default)]
@@ -246,10 +252,6 @@ fn read_messages(path: &str, deadline: Instant, flags: &mut ScanFlags) -> Vec<Se
                 flags.truncated = true;
                 break;
             }
-        }
-        if line.len() > MAX_LINE_CHARS {
-            flags.truncated = true;
-            continue;
         }
         let Ok(entry) = serde_json::from_slice::<Value>(&line) else {
             continue;
@@ -490,17 +492,20 @@ pub fn search_sessions(
         .collect();
     candidates.sort_by(|left, right| right.modified.cmp(&left.modified));
 
-    let scoped: Vec<SessionInfo> = candidates.iter().take(MAX_FILES).cloned().collect();
-    let live: HashSet<String> = scoped.iter().map(|session| session.path.clone()).collect();
+    let live: HashSet<String> = candidates.iter().map(|session| session.path.clone()).collect();
     prune_cache(&live);
 
     let mut response = SessionSearchResponse {
         results: Vec::new(),
-        truncated: candidates.len() > scoped.len(),
+        truncated: false,
     };
+    let mut cache_full = false;
 
-    for session in scoped {
-        if response.results.len() >= MAX_RESULTS || Instant::now() >= deadline {
+    for (index, session) in candidates.into_iter().enumerate() {
+        if response.results.len() >= MAX_RESULTS
+            || Instant::now() >= deadline
+            || cache_full
+        {
             response.truncated = true;
             break;
         }
@@ -539,7 +544,9 @@ pub fn search_sessions(
                     break;
                 }
             }
-            if !found && !flags.truncated {
+            // Only a read that reached the end of the file is worth keeping: a
+            // partial scan would report hits the next query should not miss.
+            let stored = if !found && !flags.truncated {
                 // The stamp was taken before the read: an append that lands
                 // during it belongs to the next scan, not to this cache entry.
                 remember_messages(
@@ -548,7 +555,14 @@ pub fn search_sessions(
                     &session.modified,
                     messages,
                     flags.capped,
-                );
+                )
+            } else {
+                true
+            };
+            // A session among the newest ALWAYS_SEARCHED is read every time
+            // anyway; smaller, older sessions may still have cache room.
+            if !stored && index >= ALWAYS_SEARCHED {
+                cache_full = true;
             }
         } else {
             response.truncated = true;
@@ -717,7 +731,50 @@ mod tests {
                 &format!("2026-01-{:03}", index % 28 + 1),
             ));
         }
-        assert!(search_sessions(too_many, "absent").unwrap().truncated);
+        // There is no 500-session cap any more: a miss across all of them is complete.
+        assert!(!search_sessions(too_many, "absent").unwrap().truncated);
+    }
+
+    #[test]
+    fn searches_messages_with_images_and_long_lines() {
+        let image = "A".repeat(3 * 1024 * 1024);
+        let entry = serde_json::json!({
+            "type": "message",
+            "id": "with-image",
+            "message": {
+                "role": "user",
+                "content": [
+                    {"type": "image", "mimeType": "image/png", "data": image},
+                    {"type": "text", "text": "what does this screenshot show"}
+                ]
+            }
+        });
+        let (_dir, info) = fixture(&[entry]);
+        let response = search_sessions(vec![info.clone()], "screenshot").unwrap();
+        assert_eq!(response.results.len(), 1);
+        assert_eq!(response.results[0].entry_id.as_deref(), Some("with-image"));
+        assert_eq!(response.results[0].match_text, "screenshot");
+        assert!(!response.truncated);
+        // The image line was read in full, so a later miss is not reported as partial.
+        assert!(!search_sessions(vec![info], "absent").unwrap().truncated);
+    }
+
+    #[test]
+    fn searches_every_listed_session_past_the_newest_five_hundred() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sessions = Vec::new();
+        for index in 0..501 {
+            let path = dir.path().join(format!("s{index}.jsonl"));
+            let text = if index == 500 { "the oldest says haystack" } else { "filler" };
+            let mut file = File::create(&path).unwrap();
+            writeln!(file, "{}", message("user", text)).unwrap();
+            let modified = format!("2026-01-01T{:02}:{:02}:{:02}Z", index / 3600, (index / 60) % 60, index % 60);
+            sessions.push(session(&path.to_string_lossy(), None, "first", &modified));
+        }
+        let results = search_sessions(sessions, "haystack").unwrap();
+        assert_eq!(results.results.len(), 1);
+        assert_eq!(results.results[0].match_text, "haystack");
+        assert!(!results.truncated);
     }
 
     #[test]

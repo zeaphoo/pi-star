@@ -1708,7 +1708,7 @@ fn entry_to_ui_message(
             }
             let mut message = normalize_message(message);
             if defer_media {
-                message = defer_tool_images(message, session_id, entry_id(entry).as_deref());
+                message = defer_images(message, session_id, entry_id(entry).as_deref());
             }
             if defer_thinking {
                 if let Some(content) = message.get_mut("content").and_then(Value::as_array_mut) {
@@ -1807,12 +1807,27 @@ fn normalize_message(mut message: Value) -> Value {
     message
 }
 
-fn defer_tool_images(mut message: Value, session_id: &str, entry_id: Option<&str>) -> Value {
-    if message.get("role").and_then(Value::as_str) != Some("toolResult") {
+/// Defer base64 images in history reads to authenticated, immutable routes:
+/// user uploads to `/user-image`, tool results to `/tool-result-image`. The
+/// browser loads only images near the viewport instead of every transcript read
+/// carrying megabytes of base64; edit restores the originals before reusing a
+/// message, and `userMessageKey()` matches by type + decoded size.
+fn defer_images(mut message: Value, session_id: &str, entry_id: Option<&str>) -> Value {
+    let role = message
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if role != "user" && role != "toolResult" {
         return message;
     }
     let Some(entry_id) = entry_id else {
         return message;
+    };
+    let route = if role == "user" {
+        "user-image"
+    } else {
+        "tool-result-image"
     };
     let Some(content) = message.get_mut("content").and_then(Value::as_array_mut) else {
         return message;
@@ -1821,33 +1836,74 @@ fn defer_tool_images(mut message: Value, session_id: &str, entry_id: Option<&str
         if block.get("type").and_then(Value::as_str) != Some("image") {
             continue;
         }
-        let Some(source) = block.get_mut("source") else {
-            continue;
-        };
-        let media_type = source
-            .get("media_type")
-            .or_else(|| source.get("mimeType"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let is_base64 = source.get("type").and_then(Value::as_str) == Some("base64");
-        if is_base64
-            && matches!(
-                media_type,
-                "image/png" | "image/jpeg" | "image/webp" | "image/gif"
-            )
-        {
-            *source = json!({
-                "type": "url",
-                "media_type": media_type,
-                "url": format!(
-                    "/api/sessions/{}/entries/{}/tool-result-image?blockIndex={index}",
-                    urlencoding(session_id),
-                    urlencoding(entry_id)
-                ),
-            });
+        let url = format!(
+            "/api/sessions/{}/entries/{}/{}?blockIndex={index}",
+            urlencoding(session_id),
+            urlencoding(entry_id),
+            route
+        );
+        if let Some(source) = block.get_mut("source") {
+            let media_type = source
+                .get("media_type")
+                .or_else(|| source.get("mimeType"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let is_base64 = source.get("type").and_then(Value::as_str) == Some("base64");
+            let Some(data) = source.get("data").and_then(Value::as_str) else {
+                continue;
+            };
+            if is_base64 && is_deferable_image_mime(&media_type) {
+                let upload_bytes = base64_decoded_byte_len(data);
+                *source = json!({
+                    "type": "url",
+                    "media_type": media_type,
+                    "url": url,
+                    "uploadBytes": upload_bytes,
+                });
+            }
+        } else if let Some(data) = block.get("data").and_then(Value::as_str) {
+            // Older flat pi-ai entries carry `data`/`mimeType` directly.
+            let media_type = block
+                .get("mimeType")
+                .or_else(|| block.get("media_type"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if is_deferable_image_mime(&media_type) {
+                let upload_bytes = base64_decoded_byte_len(data);
+                *block = json!({
+                    "type": "image",
+                    "source": {
+                        "type": "url",
+                        "media_type": media_type,
+                        "url": url,
+                        "uploadBytes": upload_bytes,
+                    }
+                });
+            }
         }
     }
     message
+}
+
+fn is_deferable_image_mime(media_type: &str) -> bool {
+    matches!(
+        media_type,
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+    )
+}
+
+fn base64_decoded_byte_len(data: &str) -> usize {
+    let len = data.len();
+    let padding = if data.ends_with("==") {
+        2
+    } else if data.ends_with('=') {
+        1
+    } else {
+        0
+    };
+    (len / 4 * 3).saturating_sub(padding)
 }
 
 fn urlencoding(value: &str) -> String {
@@ -2808,5 +2864,52 @@ mod tests {
             activity.active_spans,
             vec![[base, base + 1000], [base + 3_600_000, base + 3_601_000]]
         );
+    }
+
+    #[test]
+    fn defers_user_and_tool_images_to_routes_with_upload_bytes() {
+        let entries = vec![
+            json!({
+                "type":"message","id":"u1","parentId":null,
+                "message":{"role":"user","content":[
+                    {"type":"text","text":"look"},
+                    {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}},
+                    {"type":"image","data":"BAUG","mimeType":"image/jpeg"}
+                ]}
+            }),
+            json!({
+                "type":"message","id":"t1","parentId":"u1",
+                "message":{"role":"toolResult","toolCallId":"c","toolName":"read","content":[
+                    {"type":"image","source":{"type":"base64","media_type":"image/webp","data":"BwgJ"}}
+                ],"isError":false}
+            }),
+        ];
+        let deferred = build_context("s", &entries, None, 50, None, false, true);
+        let user = &deferred.messages[0]["content"];
+        assert_eq!(user[1]["source"]["type"], "url");
+        assert_eq!(user[1]["source"]["media_type"], "image/png");
+        assert_eq!(
+            user[1]["source"]["url"],
+            "/api/sessions/s/entries/u1/user-image?blockIndex=1"
+        );
+        assert_eq!(user[1]["source"]["uploadBytes"], 3);
+        assert_eq!(user[2]["type"], "image");
+        assert_eq!(user[2]["source"]["type"], "url");
+        assert_eq!(user[2]["source"]["media_type"], "image/jpeg");
+        assert_eq!(
+            user[2]["source"]["url"],
+            "/api/sessions/s/entries/u1/user-image?blockIndex=2"
+        );
+        assert_eq!(user[2]["source"]["uploadBytes"], 3);
+        let tool = &deferred.messages[1]["content"][0];
+        assert_eq!(
+            tool["source"]["url"],
+            "/api/sessions/s/entries/t1/tool-result-image?blockIndex=0"
+        );
+        assert_eq!(tool["source"]["uploadBytes"], 3);
+
+        // Reads that do not ask for deferred media keep the stored base64.
+        let inline = build_context("s", &entries, None, 50, None, false, false);
+        assert_eq!(inline.messages[0]["content"][1]["source"]["type"], "base64");
     }
 }

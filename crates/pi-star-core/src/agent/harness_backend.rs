@@ -2573,12 +2573,14 @@ fn agent_event_to_wire(event: &AgentEvent) -> Option<Value> {
             tool_name,
             result,
             is_error,
+            duration_ms,
         } => json!({
             "type": "tool_execution_end",
             "toolCallId": tool_call_id,
             "toolName": tool_name,
             "result": tool_result_json(result),
             "isError": is_error,
+            "durationMs": duration_ms,
         }),
         AgentEvent::RetryScheduled {
             attempt,
@@ -2628,6 +2630,20 @@ mod tests {
     use super::*;
     use pi_star_ai::providers::faux::{FauxProvider, FauxScript, FauxStep};
     use pi_star_harness::session::types::{SessionCreateOptions, SessionRepo, SessionStorage};
+
+    #[test]
+    fn tool_execution_end_wire_carries_duration_ms() {
+        let value = agent_event_to_wire(&AgentEvent::ToolExecutionEnd {
+            tool_call_id: "call-1".to_string(),
+            tool_name: "bash".to_string(),
+            result: AgentToolResult::text("ok"),
+            is_error: false,
+            duration_ms: Some(42),
+        })
+        .unwrap();
+        assert_eq!(value["type"], "tool_execution_end");
+        assert_eq!(value["durationMs"], json!(42));
+    }
 
     #[test]
     fn provider_models_route_to_their_own_wire_api() {

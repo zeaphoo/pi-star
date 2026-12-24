@@ -2730,7 +2730,7 @@ async fn plugins_discover_resources_and_toggle_in_bulk() {
     assert_eq!(stored["packages"][0]["extensions"], json!([]));
 
     let (status, body) = call(
-        app,
+        app.clone(),
         Request::builder()
             .method("POST")
             .uri("/api/plugins")
@@ -2753,6 +2753,97 @@ async fn plugins_discover_resources_and_toggle_in_bulk() {
     )
     .unwrap();
     assert_eq!(stored["packages"][0], json!("npm:demo-plugin"));
+
+    // A standalone extension listed for the scope switches through the scope's
+    // settings extensions override; unknown paths are refused without writing.
+    let extension_path = fixture
+        .agent_dir
+        .join("extensions/standalone.js")
+        .to_string_lossy()
+        .into_owned();
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/plugins")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "cwd": fixture.cwd,
+                    "action": "disable-extension",
+                    "path": extension_path,
+                    "scope": "global"
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let extension = body["standaloneExtensions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|extension| extension["path"] == extension_path)
+        .expect("standalone extension");
+    assert_eq!(extension["enabled"], false);
+    let stored: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixture.agent_dir.join("settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored["extensions"], json!(["-extensions/standalone.js"]));
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/plugins")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "cwd": fixture.cwd,
+                    "action": "enable-extension",
+                    "path": extension_path,
+                    "scope": "global"
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let extension = body["standaloneExtensions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|extension| extension["path"] == extension_path)
+        .expect("standalone extension");
+    assert_eq!(extension["enabled"], true);
+    let stored: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixture.agent_dir.join("settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored["extensions"], json!(["+extensions/standalone.js"]));
+
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri("/api/plugins")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "cwd": fixture.cwd,
+                    "action": "disable-extension",
+                    "path": fixture.agent_dir.join("extensions/missing.js").to_string_lossy(),
+                    "scope": "global"
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
 #[tokio::test]
@@ -6659,6 +6750,22 @@ async fn quickpi_subagent_runs_end_to_end_with_fake_model() {
         }
     }
     assert!(reported, "the parent should receive the subagent report");
+    let parent_entries = session_entries(&agent_dir)
+        .into_iter()
+        .find(|(id, _)| id == &parent_id)
+        .map(|(_, entries)| entries)
+        .expect("parent session file");
+    let tool_result = parent_entries
+        .iter()
+        .find(|entry| entry.pointer("/message/role").and_then(Value::as_str) == Some("toolResult"))
+        .expect("the parent's subagent tool result");
+    assert!(
+        tool_result
+            .pointer("/message/durationMs")
+            .and_then(Value::as_u64)
+            .is_some(),
+        "QuickPI tool results must record durationMs: {tool_result}"
+    );
 
     // The sidebar lists the child as a completed subagent.
     let (status, list) = call(
@@ -8091,4 +8198,120 @@ async fn checkpoint_list_reports_foreign_store_without_writing_it() {
         0,
         "a foreign store must be left untouched"
     );
+}
+
+#[tokio::test]
+async fn user_images_defer_to_a_private_route_and_return_the_original_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let agent_dir = temp.path().join("agent");
+    let data_dir = temp.path().join("data");
+    let ui_dir = temp.path().join("ui");
+    let cwd = temp.path().join("project");
+    std::fs::create_dir_all(&ui_dir).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::write(ui_dir.join("index.html"), "<!doctype html>").unwrap();
+    let session_id = "image-session-0001";
+    let dir = agent_dir
+        .join("sessions")
+        .join(pi_star_core::config::encode_cwd(&cwd));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lines = [
+        json!({"type":"session","version":3,"id":session_id,"timestamp":"2026-01-01T00:00:00.000Z","cwd":cwd.to_string_lossy()}),
+        json!({
+            "type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z",
+            "message":{"role":"user","content":[
+                {"type":"text","text":"look at these"},
+                {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}},
+                {"type":"image","data":"BAUG","mimeType":"image/jpeg"}
+            ]}
+        }),
+        json!({
+            "type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-01T00:00:02.000Z",
+            "message":{"role":"assistant","content":[{"type":"text","text":"seen"}]}
+        }),
+    ];
+    std::fs::write(
+        dir.join(format!("2026-01-01T00-00-00.000Z_{session_id}.jsonl")),
+        lines.iter().map(|line| line.to_string()).collect::<Vec<_>>().join("\n") + "\n",
+    )
+    .unwrap();
+    let fixture = Fixture {
+        data_dir,
+        agent_dir,
+        ui_dir,
+        session_id: session_id.to_string(),
+        cwd,
+        _temp: temp,
+    };
+    let app = router(&fixture).await;
+
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!(
+                "/api/sessions/{session_id}/context?deferMedia=1"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let user = body["context"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["role"] == "user")
+        .expect("user message");
+    assert_eq!(
+        user["content"][1]["source"]["url"],
+        format!("/api/sessions/{session_id}/entries/u1/user-image?blockIndex=1")
+    );
+    assert_eq!(user["content"][1]["source"]["uploadBytes"], 3);
+    assert_eq!(user["content"][1]["source"]["media_type"], "image/png");
+    assert_eq!(
+        user["content"][2]["source"]["url"],
+        format!("/api/sessions/{session_id}/entries/u1/user-image?blockIndex=2")
+    );
+    assert_eq!(user["content"][2]["source"]["uploadBytes"], 3);
+    assert_eq!(user["content"][2]["source"]["media_type"], "image/jpeg");
+
+    for (index, expected, mime) in [
+        (1, vec![1_u8, 2, 3], "image/png"),
+        (2, vec![4_u8, 5, 6], "image/jpeg"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!(
+                        "/api/sessions/{session_id}/entries/u1/user-image?blockIndex={index}"
+                    ))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers().get(header::CONTENT_TYPE).unwrap(), mime);
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, max-age=31536000, immutable"
+        );
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(bytes.as_ref(), expected.as_slice());
+    }
+
+    // The tool-result route does not serve a user's upload.
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/sessions/{session_id}/entries/u1/tool-result-image?blockIndex=1"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }

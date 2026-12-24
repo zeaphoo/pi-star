@@ -636,6 +636,10 @@ pub struct ToolResultMessage {
     pub added_tool_names: Vec<String>,
     pub is_error: bool,
     pub timestamp: i64,
+    /// How long the tool ran, measured with a monotonic clock, for the UI's
+    /// duration and start-time labels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

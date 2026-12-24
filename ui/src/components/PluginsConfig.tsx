@@ -527,18 +527,60 @@ function PackageDetail({
   );
 }
 
-function StandaloneExtensionDetail({ extension }: { extension: PluginStandaloneExtensionInfo }) {
+function StandaloneExtensionDetail({
+  extension,
+  busyKey,
+  actionError,
+  actionMessage,
+  sessionId,
+  onToggle,
+  onReloadSession,
+}: {
+  extension: PluginStandaloneExtensionInfo;
+  busyKey: string | null;
+  actionError: string | null;
+  actionMessage: string | null;
+  sessionId: string | null;
+  onToggle: (extension: PluginStandaloneExtensionInfo) => void;
+  onReloadSession: () => void;
+}) {
   const { t } = useI18n();
   const status = extension.enabled ? "loaded" : "disabled";
+  const busy = (busyKey?.endsWith(extensionKey(extension)) || busyKey?.startsWith("bulk:")) ?? false;
+  const reloadBusy = busyKey === "reload";
+  const reloadReasonId = useId();
 
   return (
     <ConfigDetailStack>
-      <ConfigDetailHeader>
-        <ConfigDetailHeaderInfo>
-          <ConfigScopeTag scope={extension.scope}>{scopeLabel(extension.scope, t)}</ConfigScopeTag>
-          <ConfigDetailTitle>{extension.name}</ConfigDetailTitle>
-        </ConfigDetailHeaderInfo>
-      </ConfigDetailHeader>
+      <div className="config-detail-heading">
+        <ConfigDetailHeader>
+          <ConfigDetailHeaderInfo>
+            <ConfigScopeTag scope={extension.scope}>{scopeLabel(extension.scope, t)}</ConfigScopeTag>
+            <ConfigDetailTitle>{extension.name}</ConfigDetailTitle>
+          </ConfigDetailHeaderInfo>
+          <ConfigDetailActions>
+            <ConfigButton
+              size="small"
+              onClick={onReloadSession}
+              disabled={!sessionId || reloadBusy || busy}
+              aria-describedby={sessionId ? undefined : reloadReasonId}
+            >
+              {reloadBusy ? t("i18n.reloading") : t("i18n.reloadSession")}
+            </ConfigButton>
+            <ConfigSwitch
+              checked={extension.enabled}
+              loading={busy || reloadBusy}
+              onChange={() => onToggle(extension)}
+              label={extension.enabled ? t("i18n.disableExtension") : t("i18n.enableExtension")}
+            />
+          </ConfigDetailActions>
+        </ConfigDetailHeader>
+        {!sessionId && (
+          <div id={reloadReasonId} className="config-detail-heading-note">
+            {t("i18n.openSessionToReload")}
+          </div>
+        )}
+      </div>
       <ConfigDetailGrid>
         <ConfigDetailGridRow
           label={t("i18n.status")}
@@ -551,6 +593,16 @@ function StandaloneExtensionDetail({ extension }: { extension: PluginStandaloneE
           {shortenPath(extension.path)}
         </ConfigDetailGridRow>
       </ConfigDetailGrid>
+      {actionMessage && (
+        <div style={{ fontSize: 12, color: "var(--success)", whiteSpace: "pre-wrap" }}>
+          {actionMessage}
+        </div>
+      )}
+      {actionError && (
+        <div style={{ fontSize: 12, color: "var(--danger)", whiteSpace: "pre-wrap" }}>
+          {actionError}
+        </div>
+      )}
     </ConfigDetailStack>
   );
 }
@@ -826,6 +878,33 @@ export function PluginsConfig({
     }
   }, [cwd, sessionId, t]);
 
+  // The package switch's flow for one standalone extension: the route writes
+  // pi's own settings extensions override, and the session is reloaded by hand.
+  const toggleExtension = useCallback(async (extension: PluginStandaloneExtensionInfo) => {
+    const action = extension.enabled ? "disable-extension" : "enable-extension";
+    const key = `${action}:${extensionKey(extension)}`;
+    setBusyKey(key);
+    setActionError(null);
+    setActionMessage(null);
+    setGroupStatus(null);
+    try {
+      const res = await fetch("/api/plugins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, path: extension.path, scope: extension.scope, cwd }),
+      });
+      const next = await res.json() as PluginsResponse & { error?: string };
+      if (!res.ok || next.error) throw new Error(next.error ?? `HTTP ${res.status}`);
+      setData(next);
+      const message = t(extension.enabled ? "i18n.extensionDisabled" : "i18n.extensionEnabled");
+      setActionMessage(sessionId ? `${message} ${t("agents.reloadRequired")}` : message);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyKey(null);
+    }
+  }, [cwd, sessionId, t]);
+
   const installPlugin = useCallback(async () => {
     const source = normalizePluginSourceInput(installSource).trim();
     if (!source) return;
@@ -1021,7 +1100,15 @@ export function PluginsConfig({
                 onInstall={installPlugin}
               />
             ) : loading ? null : selectedExtension ? (
-              <StandaloneExtensionDetail extension={selectedExtension} />
+              <StandaloneExtensionDetail
+                extension={selectedExtension}
+                busyKey={busyKey}
+                actionError={actionError}
+                actionMessage={actionMessage}
+                sessionId={sessionId}
+                onToggle={(extension) => void toggleExtension(extension)}
+                onReloadSession={reloadSession}
+              />
             ) : selectedPackage ? (
               <PackageDetail
                 key={packageKey(selectedPackage)}

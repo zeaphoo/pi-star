@@ -131,6 +131,10 @@ history pages above it, the notices under a turn, and the composer that sends.
   and scrolls from the top.
 - The minimap numbers turns from the branch's first, not the loaded page's; a
   loaded turn keeps its number as older pages land.
+  The outline's heading buttons carry each heading's index among all rendered
+  `h1`–`h3` elements, including headings in quotes, lists and raw HTML, while
+  footnote definitions stay at the end (`renderedHeadingIndexes()`), so a jump
+  lands on the heading clicked.
 - The history rail navigates by click and drag and never floats a panel on
   hover. Its turn outline opens from the rail's top toggle, replaces the rail
   inline as a real flex column (so opening it shrinks the chat instead of
@@ -197,6 +201,20 @@ history pages above it, the notices under a turn, and the composer that sends.
   strips those trailing notes, and the editor and copy actions strip them too,
   so the reader sees the image and their own words; an omitted image keeps its
   note, since nothing else says why the picture is missing (`lib/image-notes.ts`).
+- History reads with `deferMedia=1` defer user and tool-result images to the
+  private `/api/sessions/{id}/entries/{entry}/user-image|tool-result-image`
+  routes (`build_context` in `crates/pi-star-core/src/session.rs`); the
+  transcript loads them lazily, and `userMessageKey()` matches the inline and
+  deferred forms by type + decoded size (`uploadBytes`, `lib/prompt-recovery.ts`).
+  Editing from history fetches the deferred originals back first
+  (`lib/history-images.ts`), so the composer still resends real attachments
+  instead of URL placeholders.
+- A thinking block's duration and a tool card's time carry, as their title, when
+  that step started (`lib/step-start.ts`): a thinking block uses the response's
+  request timestamp; a tool call uses its result's timestamp minus `durationMs`,
+  with parallel batches sharing their earliest start (`toolCallStartTimes()`).
+  QuickPI records `durationMs` on each persisted tool result and on its
+  `tool_execution_end` wire event; the RPC engine gets it from pi.
 
 ## Streaming
 
@@ -291,6 +309,20 @@ is checked by `lib/stream-outlets.test.mjs`; the
 - `MarkdownBody` renders `mermaid` fences as diagrams (preview by default) and
   `svg` fences as images; every other fence is `CodeBlock` with the same
   highlighter, and an unfinished stream re-parses only its last block.
+- A complete `diff` or `patch` fence that `parseUnifiedPatch()` accepts renders as
+  the same two-column/one-column `SplitPatchView` an edit card uses, inside the
+  code block's `PreviewFrame` so its language label and Copy button stay; a patch
+  parser rejection or an unfinished streaming fence stays a code block. A reply's
+  one-file patch names its `---` / `+++` paths above the columns (`noToolHeader`),
+  with git's side-specific `a/` / `b/` prefix dropped and `/dev/null` shown as
+  New file / Deleted file. Patch parsing also accepts blank context lines written
+  without a leading space, keeps an empty patch ending line out of the last hunk,
+  and gives a patch without `@@` headers no made-up line numbers.
+- Markdown images at Windows drive paths (`D:/…`) are rewritten to `file:///D:/…`
+  before sanitizing, allowed as `file:` image sources, and served through the file
+  API like relative paths. `normalizeDisplayMath()` treats a triple-backtick code
+  span and a fence opening on a list marker's line as fences, and stays linear on
+  a line of spaced list markers.
 - ANSI text (extension widgets, tool output) goes through `AnsiText`: `ansi_up`
   with class-based 16-colour output, HTML escaped, OSC 8 links opened in a new tab,
   and the TUI's cursor marker (`ESC_pi:c BEL`) stripped before rendering.
@@ -308,6 +340,14 @@ is checked by `lib/stream-outlets.test.mjs`; the
   Enter is chosen on that browser it sends there too (`effectiveEnterSendMode`,
   stored `unset` kept apart from an explicit `enter`). A `/` or `#` menu without
   rows still takes Esc but leaves the arrow keys to the caret.
+- `@` only opens the file menu and never stays in the inserted text, as in pi
+  1.11's TUI: menu picks, file-tree/line mentions, drops and uploads insert plain
+  paths through `pathText()` (quoted when they contain whitespace, `./!date` for
+  a leading `!`, quoted `/export` at the root to avoid slash-command syntax).
+  With no `@` left, the menu keeps following a picked folder and reopens on a
+  backspace into a picked file (`nextAtQuery()`, `pickedFileRef`), and the slash
+  menu stays closed while `/Users/` continues a folder pick. QuickPI's
+  `normalize_tool_path` no longer strips a leading `@`.
 - `@` tokens naming a directory (`./`, `../`, `~/`, absolute, Windows) list that
   directory through `/api/file-index/browse` (debounced with `useDebouncedQuery`)
   instead of filtering the project index; names match by the TUI's ladder,
@@ -337,4 +377,4 @@ is checked by `lib/stream-outlets.test.mjs`; the
   final; an extension's custom panel Close sends Esc (the key extensions close
   on), not Ctrl+C.
 
-Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `crates/pi-star-core/src/session.rs`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/thinking-block-click.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `crates/pi-star-core/src/session.rs`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/history-images.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/thinking-block-click.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`, `ui/src/lib/step-start.ts`, `ui/src/lib/file-fuzzy.ts`, `ui/src/lib/patch.ts`, `ui/src/components/PatchDiffView.tsx`

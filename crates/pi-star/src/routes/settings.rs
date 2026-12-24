@@ -3584,6 +3584,82 @@ struct PackageToggle {
     scope: String,
 }
 
+/// The override pattern pi's `pi config` records for one top-level extension:
+/// its path relative to the scope's base directory when inside it, else the
+/// absolute path (which pi-star's resolver matches by its path spelling).
+fn standalone_extension_pattern(resource: &pi_star_core::resources::ResourcePath) -> String {
+    if resource.metadata.source == "builtin" {
+        return resource.path.to_string_lossy().replace('\\', "/");
+    }
+    resource
+        .path
+        .strip_prefix(&resource.metadata.base_dir)
+        .ok()
+        .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+        .filter(|relative| !relative.is_empty())
+        .unwrap_or_else(|| resource.path.to_string_lossy().replace('\\', "/"))
+}
+
+/// Replace earlier `+`/`-`/`!` overrides of one extension with a single
+/// `+pattern` or `-pattern`. Plain entries stay: a plain settings path is what
+/// lists an extension, so dropping it would leave nothing to switch back on.
+fn set_extension_override(settings: &mut Value, pattern: &str, enabled: bool) -> Result<(), String> {
+    let object = settings
+        .as_object_mut()
+        .ok_or_else(|| "settings.json is not an object".to_string())?;
+    let mut entries: Vec<Value> = object
+        .remove("extensions")
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default();
+    entries.retain(|entry| {
+        let Some(value) = entry.as_str() else {
+            return false;
+        };
+        let override_target = value
+            .strip_prefix('!')
+            .or_else(|| value.strip_prefix('+'))
+            .or_else(|| value.strip_prefix('-'));
+        override_target != Some(pattern)
+    });
+    entries.push(Value::String(format!("{}{}", if enabled { "+" } else { "-" }, pattern)));
+    object.insert("extensions".to_string(), Value::Array(entries));
+    Ok(())
+}
+
+/// Switch one standalone extension listed for `scope` the way pi's config UI
+/// does. Returns false when the scope does not list that path.
+fn set_standalone_extension_enabled(
+    state: &AppState,
+    cwd: Option<&Path>,
+    path: &str,
+    scope: &str,
+    enabled: bool,
+) -> Result<bool, String> {
+    let resolved_cwd = cwd.unwrap_or_else(|| Path::new(""));
+    let resolved = pi_star_core::resources::resolve_resources(&state.config, resolved_cwd);
+    let Some(resource) = resolved.extensions.iter().find(|resource| {
+        resource.metadata.origin == "top-level"
+            && api_scope(&resource.metadata.scope) == scope
+            && resource.path == Path::new(path)
+    }) else {
+        return Ok(false);
+    };
+    let pattern = standalone_extension_pattern(resource);
+    let settings_path = settings_path_for_scope(state, cwd, scope)?;
+    let _guard = pi_star_core::settings::settings_lock();
+    pi_star_core::file_lock::with_lock(&settings_path, false, || {
+        let mut settings: Value = std::fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_else(|| json!({}));
+        set_extension_override(&mut settings, &pattern, enabled)
+            .map_err(anyhow::Error::msg)?;
+        pi_star_core::settings::write_json_atomic(&settings_path, &settings, 0o600)
+    })
+    .map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
 pub async fn plugins_post(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
     let action = body.get("action").and_then(Value::as_str).unwrap_or("");
     let scope = body
@@ -3592,6 +3668,77 @@ pub async fn plugins_post(State(state): State<Arc<AppState>>, Json(body): Json<V
         .unwrap_or("global");
     let source = body.get("source").and_then(Value::as_str).unwrap_or("");
     let cwd = body.get("cwd").and_then(Value::as_str).map(PathBuf::from);
+    if matches!(action, "enable-extension" | "disable-extension") {
+        let Some(extension_path) = body
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+        else {
+            return bad_request("path is required");
+        };
+        let target_scope = if scope == "project" { "project" } else { "global" };
+        if target_scope == "project" {
+            let Some(cwd_path) = cwd.as_deref() else {
+                return bad_request("cwd is required for a project extension");
+            };
+            let config = state.config.clone();
+            let trust_cwd = cwd_path.to_path_buf();
+            let trusted = match blocking(move || {
+                pi_star_core::settings::project_trust(&config, &trust_cwd).trusted
+            })
+            .await
+            {
+                Ok(trusted) => trusted,
+                Err(response) => return response,
+            };
+            if !trusted {
+                return forbidden(
+                    "Project resources must be trusted before modifying project plugins",
+                );
+            }
+        }
+        let state_for = state.clone();
+        let toggle_cwd = cwd.clone();
+        let toggle_path = extension_path.to_string();
+        let toggle_scope = target_scope.to_string();
+        let enabled = action == "enable-extension";
+        let found = match blocking(move || {
+            set_standalone_extension_enabled(
+                &state_for,
+                toggle_cwd.as_deref(),
+                &toggle_path,
+                &toggle_scope,
+                enabled,
+            )
+        })
+        .await
+        {
+            Ok(Ok(found)) => found,
+            Ok(Err(error)) => return internal(error),
+            Err(response) => return response,
+        };
+        if !found {
+            return not_found(&format!(
+                "No matching extension found for {}",
+                extension_path
+            ));
+        }
+        state.invalidate_models();
+        let state_for = state.clone();
+        let view_cwd = cwd.clone();
+        let view = match blocking(move || {
+            plugin_view(
+                &state_for,
+                view_cwd.as_deref().and_then(|path| path.to_str()),
+            )
+        })
+        .await
+        {
+            Ok(view) => view,
+            Err(response) => return response,
+        };
+        return no_store(view);
+    }
     if matches!(action, "install" | "update") {
         if scope == "project" {
             let Some(cwd_path) = cwd.as_deref() else {
@@ -4521,5 +4668,42 @@ pub async fn set_http_proxy(
         }
         Ok(Err(error)) => internal(error),
         Err(response) => response,
+    }
+}
+
+#[cfg(test)]
+mod plugin_override_tests {
+    use super::*;
+
+    #[test]
+    fn replaces_overrides_for_one_pattern_and_keeps_plain_entries() {
+        let mut settings = json!({
+            "packages": ["npm:demo"],
+            "extensions": [
+                "extensions/foo.ts",
+                "!extensions/foo.ts",
+                "+extensions/foo.ts",
+                "-extensions/other.ts"
+            ]
+        });
+        set_extension_override(&mut settings, "extensions/foo.ts", false).unwrap();
+        assert_eq!(
+            settings["extensions"],
+            json!([
+                "extensions/foo.ts",
+                "-extensions/other.ts",
+                "-extensions/foo.ts"
+            ])
+        );
+        set_extension_override(&mut settings, "extensions/foo.ts", true).unwrap();
+        assert_eq!(
+            settings["extensions"],
+            json!([
+                "extensions/foo.ts",
+                "-extensions/other.ts",
+                "+extensions/foo.ts"
+            ])
+        );
+        assert_eq!(settings["packages"], json!(["npm:demo"]));
     }
 }

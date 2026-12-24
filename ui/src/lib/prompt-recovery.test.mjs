@@ -13,7 +13,7 @@ test("builds stable keys for matching optimistic text messages", () => {
   assert.notEqual(userMessageKey(textMessage("first")), userMessageKey(textMessage("second")));
 });
 
-test("includes attached images in optimistic message keys", () => {
+test("matches inline and deferred images by type and decoded size", () => {
   const submitted = {
     role: "user",
     content: [
@@ -22,12 +22,28 @@ test("includes attached images in optimistic message keys", () => {
     ],
     timestamp: 1,
   };
-  const differentImage = {
+  const deferred = {
     ...submitted,
     content: [
       { type: "text", text: "inspect" },
-      { type: "image", source: { type: "base64", media_type: "image/png", data: "BAUG" } },
+      {
+        type: "image",
+        source: {
+          type: "url",
+          media_type: "image/png",
+          url: "/api/sessions/s/entries/u/user-image?blockIndex=1",
+          uploadBytes: 3,
+        },
+      },
     ],
   };
-  assert.notEqual(userMessageKey(submitted), userMessageKey(differentImage));
+  const differentSize = {
+    ...submitted,
+    content: [
+      { type: "text", text: "inspect" },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "BAUGBA==" } },
+    ],
+  };
+  assert.equal(userMessageKey(submitted), userMessageKey(deferred));
+  assert.notEqual(userMessageKey(submitted), userMessageKey(differentSize));
 });

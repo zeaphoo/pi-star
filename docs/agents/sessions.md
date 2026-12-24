@@ -26,7 +26,9 @@ that open one session from another.
   both respect running sessions and carry the same undo.
 - Unread markers and the favicon badge derive from the same counts
   (`lib/favicon-badge.ts`); a session that finished while the tab was hidden stays
-  badged until the tab is opened.
+  badged until the tab is opened. The unread dot breathes three times and rests so
+  an idle page stops drawing frames; the awaiting-input dot keeps breathing until
+  answered.
 - Listing sessions must stay incremental: the route reads live child state from
   the in-memory subagent controller (`live_run`), never `get`, whose persisted
   fallback resolves and parses each child transcript on every poll (hundreds of

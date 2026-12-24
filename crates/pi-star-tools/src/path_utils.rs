@@ -2,8 +2,8 @@
 //! normalization + resolution, including the read tool's fuzzy-existence lookup
 //! of typographic variants the model commonly emits.
 //!
-//! `resolve_tool_path` (write/edit) normalizes unicode spaces + strips a leading
-//! `@`, then delegates to `env.absolute_path`. `resolve_read_tool_path` (read)
+//! `resolve_tool_path` (write/edit) normalizes unicode spaces, then delegates
+//! to `env.absolute_path`. `resolve_read_tool_path` (read)
 //! additionally tries NFKC-ish/typographic variants (smart quotes, narrow spaces
 //! in AM/PM timestamps, NFD decomposition) and returns the first that actually
 //! exists on disk — falling back to the original resolved path when none do.
@@ -23,17 +23,12 @@ const UNICODE_SPACES: &[char] = &[
 /// The narrow no-break space (U+202F) used in AM/PM timestamp variants.
 const NARROW_NO_BREAK_SPACE: char = '\u{202F}';
 
-/// Replace unicode spaces with ASCII space and strip a leading `@`. Mirrors
-/// `normalizeToolPath`.
+/// Replace unicode spaces with ASCII space. Mirrors pi 1.11's
+/// `normalizeToolPath`: a path is taken as given, never stripped of a leading `@`.
 pub fn normalize_tool_path(path: &str) -> String {
-    let mut out: String = path
-        .chars()
+    path.chars()
         .map(|c| if UNICODE_SPACES.contains(&c) { ' ' } else { c })
-        .collect();
-    if out.starts_with('@') {
-        out.remove(0);
-    }
-    out
+        .collect()
 }
 
 /// Resolve a tool path for write/edit: normalize, then `env.absolute_path`.
@@ -153,11 +148,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalize_strips_at_and_unicode_spaces() {
-        assert_eq!(normalize_tool_path("@/foo/bar"), "/foo/bar");
+    fn normalize_keeps_at_and_replaces_unicode_spaces() {
+        assert_eq!(normalize_tool_path("@/foo/bar"), "@/foo/bar");
         assert_eq!(normalize_tool_path("\u{00A0}foo"), " foo");
         assert_eq!(normalize_tool_path("a\u{2003}b"), "a b");
-        // No leading @ → unchanged.
         assert_eq!(normalize_tool_path("foo/bar"), "foo/bar");
     }
 

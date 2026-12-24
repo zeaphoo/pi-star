@@ -1085,7 +1085,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   // Images attach to the prompt. Other files go through the file explorer's
   // upload into the working directory, never replacing a file already there,
-  // and come back as @mentions. The composer's attach button takes the same
+  // and come back as path mentions. The composer's attach button takes the same
   // path, for phones that cannot drop files.
   const uploadDroppedFiles = useCallback(async (items: DroppedItem[]) => {
     const cwd = session?.cwd ?? newSessionCwd;

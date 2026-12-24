@@ -24,6 +24,7 @@ import {
   type TerminalCursorStyle,
 } from "@/lib/terminal-appearance";
 import { ConfigButton, ConfigSwitch } from "./SettingsUi";
+import { SettingsRange } from "./SettingsRange";
 
 function useResolvedTerminalType() {
   const appearance = useTerminalAppearance();
@@ -159,9 +160,8 @@ export function TerminalTypographySettings() {
           </span>
           <output htmlFor="settings-terminal-font-size">{t("settings.terminalFontSizeValue", { size: fontSize })}</output>
         </div>
-        <input
+        <SettingsRange
           id="settings-terminal-font-size"
-          type="range"
           min={TERMINAL_FONT_SIZE_MIN}
           max={TERMINAL_FONT_SIZE_MAX}
           step={1}
@@ -181,9 +181,8 @@ export function TerminalTypographySettings() {
           <label htmlFor="settings-terminal-line-height">{t("settings.terminalLineHeight")}</label>
           <output htmlFor="settings-terminal-line-height">{t("settings.terminalLineHeightValue", { value: appearance.lineHeight.toFixed(2) })}</output>
         </div>
-        <input
+        <SettingsRange
           id="settings-terminal-line-height"
-          type="range"
           min={TERMINAL_LINE_HEIGHT_MIN}
           max={TERMINAL_LINE_HEIGHT_MAX}
           step={0.05}
@@ -222,9 +221,8 @@ export function TerminalTypographySettings() {
             <label htmlFor="settings-terminal-letter-spacing">{t("settings.terminalLetterSpacing")}</label>
             <output htmlFor="settings-terminal-letter-spacing">{t("settings.terminalLetterSpacingValue", { value: appearance.letterSpacing.toFixed(1) })}</output>
           </div>
-          <input
+          <SettingsRange
             id="settings-terminal-letter-spacing"
-            type="range"
             min={TERMINAL_LETTER_SPACING_MIN}
             max={TERMINAL_LETTER_SPACING_MAX}
             step={0.5}
@@ -238,9 +236,8 @@ export function TerminalTypographySettings() {
             <label htmlFor="settings-terminal-contrast">{t("settings.terminalMinimumContrast")}</label>
             <output htmlFor="settings-terminal-contrast">{t("settings.terminalContrastValue", { value: appearance.minimumContrastRatio })}</output>
           </div>
-          <input
+          <SettingsRange
             id="settings-terminal-contrast"
-            type="range"
             min={TERMINAL_CONTRAST_MIN}
             max={TERMINAL_CONTRAST_MAX}
             step={1}

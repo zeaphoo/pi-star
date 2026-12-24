@@ -35,7 +35,7 @@ test("mentions follow the drop order and only name files now in the working dire
   const items = fileUploadItems([file("b.txt"), file("my notes.md"), file("failed.log"), file("a.txt")]);
   assert.equal(
     dropMentionText(items, ["a.txt", "my notes.md", "b.txt"]),
-    '@b.txt @"my notes.md" @a.txt ',
+    'b.txt "my notes.md" a.txt ',
   );
   assert.equal(dropMentionText(items, []), "");
 });
@@ -53,7 +53,7 @@ test("a folder's files are mentioned once, as their top folder", () => {
   ]);
   assert.equal(
     dropMentionText(items, items.map((item) => item.path)),
-    "@pkg/ @c.txt ",
+    "pkg/ c.txt ",
   );
 });
 

@@ -28,6 +28,8 @@ export interface ImageContent {
     media_type?: string;
     data?: string;
     url?: string;
+    /** Decoded size of a history upload deferred to its user-image URL; matches the inline image's key. */
+    uploadBytes?: number;
   };
 }
 

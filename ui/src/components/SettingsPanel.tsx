@@ -55,6 +55,7 @@ import {
   isThinkingExpandedByDefault,
   setThinkingExpandedByDefault,
 } from "@/lib/thinking-expansion-preference";
+import { setNotificationPreference, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import {
   CONCRETE_THINKING_LEVEL_IDS,
   DEFAULT_THINKING_LEVEL,
@@ -83,6 +84,7 @@ import {
   type ConfigDetailNavigation,
 } from "./SettingsUi";
 import { FontSettings } from "./FontSettings";
+import { SettingsRange } from "./SettingsRange";
 import { SettingsSectionIcon } from "./SettingsSectionIcon";
 
 interface Props {
@@ -107,6 +109,10 @@ interface Props {
 
 /** pi's `steeringMode` / `followUpMode` values, in its /settings order. */
 const QUEUE_MODE_CHOICES: QueueModeValue[] = ["one-at-a-time", "all"];
+const NOTIFICATION_KIND_SWITCHES = [
+  ["turnComplete", "settings.notifyTurnComplete"],
+  ["needsInput", "settings.notifyNeedsInput"],
+] as const;
 
 function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, onQuoteSelectionChange }: Pick<Props, "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange">) {
   const { locale, setLocale, supportedLocales, t } = useI18n();
@@ -128,6 +134,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const [notices, setNotices] = useState<NoticeSettings | null>(null);
   const [noticeSaving, setNoticeSaving] = useState<NoticeSettingKey | null>(null);
   const [noticesError, setNoticesError] = useState<string | null>(null);
+  const notificationPreferences = useNotificationPreferences();
   const [queueModes, setQueueModes] = useState<QueueModesSetting | null>(null);
   const [queueModeSaving, setQueueModeSaving] = useState<"steeringMode" | "followUpMode" | null>(null);
   const [queueModeError, setQueueModeError] = useState<string | null>(null);
@@ -410,9 +417,8 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 </svg>
               </ConfigButton>
             </div>
-            <input
+            <SettingsRange
               id="settings-chat-content-font-size"
-              type="range"
               min={CHAT_CONTENT_FONT_SIZE_MIN}
               max={CHAT_CONTENT_FONT_SIZE_MAX}
               step={1}
@@ -438,9 +444,8 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 </svg>
               </ConfigButton>
             </div>
-            <input
+            <SettingsRange
               id="settings-chat-content-width"
-              type="range"
               min={CHAT_CONTENT_WIDTH_MIN}
               max={CHAT_CONTENT_WIDTH_MAX}
               step={10}
@@ -457,9 +462,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const conversation = (
     <>
       <section className="settings-general-section" aria-label={t("settings.defaultThinkingLevel")}>
+        <h3 className="settings-general-heading">{t("settings.defaultThinkingLevel")}</h3>
         <div className="settings-chat-options">
-          <div className="settings-chat-option settings-chat-switch-option">
-            <label htmlFor="settings-default-thinking">{t("settings.defaultThinkingLevel")}</label>
+          <div className="settings-chat-option">
             <select
               id="settings-default-thinking"
               value={defaultThinkingLevel}
@@ -490,7 +495,8 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         {thinkingLevelError && <p role="alert" className="settings-general-error">{thinkingLevelError}</p>}
       </section>
 
-      <section className="settings-general-section" aria-label={t("settings.chat")}>
+      <section className="settings-general-section" aria-label={t("settings.chatBehaviorHeading")}>
+        <h3 className="settings-general-heading">{t("settings.chatBehaviorHeading")}</h3>
         <div className="settings-chat-options">
           <div className="settings-chat-option settings-chat-switch-option">
             <span>{t("settings.thinkingExpandedDefault")}</span>
@@ -539,6 +545,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
             </div>
           </div>
         </div>
+      </section>
+
+      <section className="settings-general-section" aria-label={t("settings.queueModesHeading")}>
         <h3 className="settings-general-heading">{t("settings.queueModesHeading")}</h3>
         <div className="settings-chat-options">
           <div className="settings-chat-option settings-chat-switch-option" role="radiogroup" aria-label={t("settings.steeringMode")}>
@@ -582,7 +591,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         </div>
         <p id="settings-queue-modes-description" className="settings-general-description">{t("settings.queueModesDescription")}</p>
         {queueModeError && <p role="alert" className="settings-general-error">{queueModeError}</p>}
+      </section>
 
+      <section className="settings-general-section" aria-label={t("settings.noticesHeading")}>
         <h3 className="settings-general-heading">{t("settings.noticesHeading")}</h3>
         <div className="settings-chat-options">
           {NOTICE_SETTING_KEYS.map((key) => (
@@ -600,6 +611,35 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         </div>
         <p id="settings-notices-description" className="settings-general-description">{t("settings.noticesDescription")}</p>
         {noticesError && <p role="alert" className="settings-general-error">{noticesError}</p>}
+      </section>
+
+      <section className="settings-general-section" aria-label={t("settings.notificationsHeading")}>
+        <h3 className="settings-general-heading">{t("settings.notificationsHeading")}</h3>
+        <div className="settings-chat-options">
+          <div className="settings-chat-option settings-chat-switch-option">
+            <span>{t("settings.browserNotifications")}</span>
+            <ConfigSwitch
+              checked={notificationPreferences.enabled}
+              label={t("settings.browserNotifications")}
+              onChange={(on) => setNotificationPreference("enabled", on)}
+            />
+          </div>
+          {NOTIFICATION_KIND_SWITCHES.map(([kind, label]) => (
+            <div
+              key={kind}
+              className={`settings-chat-option settings-chat-switch-option is-nested${notificationPreferences.enabled ? "" : " is-disabled"}`}
+            >
+              <span>{t(label)}</span>
+              <ConfigSwitch
+                checked={notificationPreferences[kind]}
+                disabled={!notificationPreferences.enabled}
+                label={t(label)}
+                onChange={(on) => setNotificationPreference(kind, on)}
+              />
+            </div>
+          ))}
+        </div>
+        <p className="settings-general-description">{t("settings.notificationsDescription")}</p>
       </section>
 
       <section className="settings-general-section" aria-label={t("settings.builtinTools")}>
@@ -642,7 +682,6 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
       <section className="settings-general-section">
         <HttpProxyForm label={t("settings.httpProxy")} />
       </section>
-
     </>
   );
 

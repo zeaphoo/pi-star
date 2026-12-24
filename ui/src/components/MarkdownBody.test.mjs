@@ -319,6 +319,16 @@ test("opens markdown images in the shared image preview", () => {
   assert.match(remoteHtml, /<img[^>]+src="https:\/\/example\.com\/logo\.png"/);
 });
 
+test("shows an image at a Windows drive path through the file API (#2159)", () => {
+  for (const props of [{ cwd: "D:/repro" }, { cwd: "D:/repro", onOpenFile: undefined }]) {
+    const html = renderMarkdown("![rel](image.png)\n\n![abs](<D:/repro/image.png>)", props);
+    const sources = [...html.matchAll(/<img[^>]+src="([^"]*)"/g)].map((match) => match[1]);
+    assert.equal(sources.length, 2);
+    assert.equal(sources[1], sources[0]);
+    assert.match(sources[1], /^\/api\/files\/.+\?type=read$/);
+  }
+});
+
 test("keeps linked markdown images as links instead of nested preview buttons", () => {
   const html = renderMarkdown("[![diagram](docs/tmp/diagram.png)](https://example.com/docs)");
 
@@ -535,4 +545,97 @@ test("renders bracket display math inside a blockquote", () => {
   assert.match(html, /<blockquote[ >]/);
   assert.match(html, /class="katex-display"/);
   assert.doesNotMatch(html, /katex-error/);
+});
+
+
+const DIFF_PATCH = `--- a/components/ChatInput.tsx
++++ b/components/ChatInput.tsx
+@@ -10,7 +10,7 @@
+ function useDraft() {
+-  const [draft, setDraft] = useState("");
++  const [draft, setDraft] = useState("x");
+   return { draft, setDraft };
+ }`;
+
+function diffHtml(markdown, props = {}) {
+  return renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(MarkdownBody, { cwd: "/home/me/project", onOpenFile() {}, ...props }, markdown)),
+  );
+}
+
+function hasSplitGrid(html) {
+  return /grid-template-columns:minmax\(0, 1fr\) minmax\(0, 1fr\)/.test(html);
+}
+
+test("a diff fence renders as the two-column patch view used by tool results", () => {
+  const html = diffHtml("```diff\n" + DIFF_PATCH + "\n```");
+  assert.ok(hasSplitGrid(html), "expected the two-column grid");
+  assert.ok(html.includes("rgba(34,197,94,0.12)"));
+  assert.ok(html.includes("rgba(248,113,113,0.13)"));
+  assert.ok(html.includes("useState(&quot;x&quot;)"));
+});
+
+test("a one-file diff fence names the file above both columns", () => {
+  const html = diffHtml("```diff\n" + DIFF_PATCH + "\n```");
+  assert.equal(html.split('title="components/ChatInput.tsx"').length - 1, 2);
+  assert.ok(!html.includes("a/components/"));
+  assert.ok(!html.includes("b/components/"));
+});
+
+test("a diff fence without --- / +++ lines shows no path header", () => {
+  const hunkOnly = DIFF_PATCH.split("\n").slice(2).join("\n");
+  const html = diffHtml("```diff\n" + hunkOnly + "\n```");
+  assert.ok(hasSplitGrid(html));
+  assert.ok(!html.includes("ChatInput.tsx"));
+  assert.ok(!html.includes('title="Before"'));
+});
+
+test("a new file's /dev/null side is labeled, not shown as a path", () => {
+  const html = diffHtml("```diff\n--- /dev/null\n+++ b/notes.md\n@@ -0,0 +1 @@\n+hello\n```");
+  assert.ok(html.includes('title="New file"'));
+  assert.ok(html.includes('title="notes.md"'));
+  assert.ok(!html.includes("/dev/null"));
+});
+
+test("a deleted file's /dev/null side is labeled, not shown as a path", () => {
+  const html = diffHtml("```diff\n--- a/notes.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-hello\n```");
+  assert.ok(html.includes('title="notes.md"'));
+  assert.ok(html.includes('title="Deleted file"'));
+  assert.ok(!html.includes("/dev/null"));
+});
+
+test("a patch fence renders the same way", () => {
+  assert.ok(hasSplitGrid(diffHtml("```patch\n" + DIFF_PATCH + "\n```")));
+});
+
+test("prose tagged as diff stays a plain code block", () => {
+  const html = diffHtml("```diff\njust some text about git\n```");
+  assert.ok(!hasSplitGrid(html));
+  assert.ok(html.includes("just some text about git"));
+});
+
+test("inline code is never treated as a patch", () => {
+  assert.ok(!hasSplitGrid(diffHtml("a line with `--- a` and `+++ b` in it")));
+});
+
+test("a diff fence still streaming stays a code block until its closing line arrives", () => {
+  const open = diffHtml("```diff\n" + DIFF_PATCH, { isStreaming: true });
+  assert.ok(!hasSplitGrid(open));
+  assert.ok(open.includes("markdown-code-block"));
+  const closed = diffHtml("```diff\n" + DIFF_PATCH + "\n```", { isStreaming: true });
+  assert.ok(hasSplitGrid(closed));
+});
+
+test("a diff fence inside a streaming block with text waits for the reply to finish", () => {
+  const markdown = "Here is the fix:\n```diff\n" + DIFF_PATCH + "\n```";
+  assert.ok(!hasSplitGrid(diffHtml(markdown, { isStreaming: true })));
+  assert.ok(hasSplitGrid(diffHtml(markdown)));
+});
+
+test("a diff fence drawn as a patch keeps its language label and a Copy button", () => {
+  const html = diffHtml("```diff\n" + DIFF_PATCH + "\n```");
+  assert.ok(hasSplitGrid(html));
+  assert.ok(html.includes("markdown-code-block"));
+  assert.match(html, /class="markdown-code-lang">diff</);
+  assert.match(html, /class="markdown-code-action">Copy</);
 });

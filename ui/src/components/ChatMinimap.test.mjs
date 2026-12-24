@@ -21,6 +21,8 @@ const jiti = createJiti(import.meta.url, {
   tsconfigPaths: true,
 });
 const { AssistantOutline, countToolCalls } = await jiti.import("./ChatMinimap.tsx");
+const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 test("renders math in headings without disabling heading navigation", () => {
   const html = renderToStaticMarkup(
@@ -67,3 +69,25 @@ test("counts no tool calls for non-assistant or string-content messages", () => 
   assert.equal(countToolCalls({ role: "assistant" }), 0);
 });
 
+
+test("an outline heading names its own place among the headings the reply renders", () => {
+  const text = (html) => html.replace(/<[^>]*>/g, "");
+  for (const markdown of [
+    "# One\n\n## Two\n\n#### Deep\n\n### Three",
+    "> ## Quoted\n\n## Real one\n\n## Real two",
+    "- item\n\n  ## In a list\n\n## Real one",
+    "<h2>Raw</h2>\n\n## Real one",
+    "text <h3>inline</h3>\n\n## Real one",
+    "<!-- <h2>gone</h2> -->\n\n## Real one",
+    "```html\n<h2>code</h2>\n```\n\n## Real one",
+    "note[^1]\n\n[^1]: ## Footnote\n\n## Real one",
+  ]) {
+    const outline = renderToStaticMarkup(React.createElement(AssistantOutline, { markdown, onHeadingClick() {} }));
+    const reply = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(MarkdownBody, null, markdown)));
+    // What a jump counts: the rendered reply's h1-h3 elements.
+    const rendered = [...reply.matchAll(/<h([1-3])\b[^>]*>(.*?)<\/h\1>/g)].map((match) => text(match[2]));
+    const buttons = [...outline.matchAll(/data-preview-heading-index="(\d+)"[^>]*>(.*?)<\/button>/g)];
+    assert.ok(buttons.length > 0, markdown);
+    for (const [, index, label] of buttons) assert.equal(rendered[Number(index)], text(label), markdown);
+  }
+});

@@ -3017,6 +3017,7 @@ impl AgentHarness {
                 let mut content = result.clone().into_content();
                 content.push(Content::text(crate::tool_recovery::REPLAYED_TOOL_RESULT));
                 AgentMessage::ToolResult(Box::new(pi_star_ai::types::ToolResultMessage {
+                    duration_ms: None,
                     role: pi_star_ai::types::ToolResultRole,
                     tool_call_id: outcome.tool_call_id.clone(),
                     tool_name: outcome.tool_name.clone(),
@@ -3030,6 +3031,7 @@ impl AgentHarness {
             }
             Err(error) => {
                 AgentMessage::ToolResult(Box::new(pi_star_ai::types::ToolResultMessage {
+                    duration_ms: None,
                     role: pi_star_ai::types::ToolResultRole,
                     tool_call_id: outcome.tool_call_id.clone(),
                     tool_name: outcome.tool_name.clone(),

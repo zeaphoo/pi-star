@@ -74,6 +74,12 @@ fn text_of(message: &Value) -> String {
 }
 
 /// Flatten a session into the transcript the title model reads.
+///
+/// What an extension sent (`custom_message` or a `custom` message) is not the
+/// user's words: loaded context, notices and subagent reports would use up the
+/// budget and set the title's language. A visible one still names a session that
+/// has nothing from the user, such as one an extension command started; a hidden
+/// one never does.
 pub fn build_transcript(entries: &[Value]) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut last_assistant = None;
@@ -87,12 +93,29 @@ pub fn build_transcript(entries: &[Value]) -> String {
             last_assistant = Some(entry.get("message").unwrap_or(entry).clone());
         }
     }
+    let has_user_words = entries.iter().any(|entry| {
+        let kind = entry.get("type").and_then(Value::as_str);
+        entry.pointer("/message/role").and_then(Value::as_str) == Some("user")
+            || matches!(kind, Some("compaction" | "branch_summary"))
+    });
     for entry in entries {
         if let Some(summary) = entry.get("summary").and_then(Value::as_str) {
             if !summary.trim().is_empty() {
                 lines.push(format!("[Earlier summary] {}", clip(summary.trim(), 600)));
                 continue;
             }
+        }
+        let kind = entry.get("type").and_then(Value::as_str);
+        if kind == Some("custom_message") {
+            let hidden = entry.get("display").and_then(Value::as_bool) == Some(false);
+            if has_user_words || hidden {
+                continue;
+            }
+            let text = text_of(entry).trim().to_string();
+            if !text.is_empty() {
+                lines.push(format!("[Extension message] {}", clip(&text, 800)));
+            }
+            continue;
         }
         let Some(message) = entry.get("message") else {
             continue;
@@ -116,9 +139,14 @@ pub fn build_transcript(entries: &[Value]) -> String {
                 }
             }
             "custom" => {
+                let hidden = entry.get("display").and_then(Value::as_bool) == Some(false)
+                    || message.get("display").and_then(Value::as_bool) == Some(false);
+                if has_user_words || hidden {
+                    continue;
+                }
                 let text = text_of(message).trim().to_string();
                 if !text.is_empty() {
-                    lines.push(format!("User: {}", clip(&text, 800)));
+                    lines.push(format!("[Extension message] {}", clip(&text, 800)));
                 }
             }
             "bashExecution" => {
@@ -328,6 +356,39 @@ mod tests {
         assert!(transcript.contains("line 0 "));
         assert!(transcript.contains("line 39 "));
         assert!(transcript.contains("[…]"));
+    }
+
+    #[test]
+    fn extension_messages_do_not_shape_a_session_with_user_words() {
+        let entries = vec![
+            json!({"type":"message","message":{"role":"user","content":"Fix the login bug"}}),
+            json!({"type":"custom_message","customType":"hook","content":"Loaded project rules and checks","display":true}),
+            json!({"type":"message","message":{"role":"custom","content":"Hidden extension note","display":false}}),
+            json!({"type":"message","message":{"role":"assistant","content":"I fixed it"}}),
+        ];
+        let transcript = build_transcript(&entries);
+        assert!(transcript.contains("User: Fix the login bug"), "{transcript}");
+        assert!(transcript.contains("Assistant: I fixed it"), "{transcript}");
+        assert!(!transcript.contains("Loaded project rules"), "{transcript}");
+        assert!(!transcript.contains("Hidden extension note"), "{transcript}");
+        assert!(!transcript.contains("[Extension message]"), "{transcript}");
+    }
+
+    #[test]
+    fn a_visible_extension_message_names_a_session_without_user_words_but_a_hidden_one_does_not() {
+        let visible = vec![
+            json!({"type":"custom_message","customType":"command","content":"Review this pull request","display":true}),
+            json!({"type":"message","message":{"role":"assistant","content":"On it"}}),
+        ];
+        let transcript = build_transcript(&visible);
+        assert!(transcript.contains("[Extension message] Review this pull request"), "{transcript}");
+        assert!(!transcript.contains("User:"), "{transcript}");
+
+        let hidden = vec![
+            json!({"type":"custom_message","customType":"hook","content":"Internal check output","display":false}),
+            json!({"type":"message","message":{"role":"custom","content":"Another hidden note","display":false}}),
+        ];
+        assert!(build_transcript(&hidden).trim().is_empty());
     }
 
     #[test]

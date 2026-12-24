@@ -102,26 +102,26 @@ export function HttpProxyForm({ label }: { label: string }) {
       event.preventDefault();
       if (changed) void saveProxy({ enabled: true, httpProxy: address.trim() });
     }}>
-      <div className="settings-chat-options">
-        <div className="settings-chat-option settings-chat-switch-option">
-          <h3 className="settings-general-heading">{label}</h3>
-          <ConfigDetailActions>
-            {checked && changed && (
-              <ConfigButton type="submit" size="small" disabled={saving}>
-                {t("i18n.save")}
-              </ConfigButton>
-            )}
-            <ConfigSwitch
-              checked={checked}
-              disabled={!settings}
-              loading={saving || (!settings && !error)}
-              label={label}
-              describedBy={sourceNote ? "settings-proxy-source" : undefined}
-              onChange={toggle}
-            />
-          </ConfigDetailActions>
-        </div>
-        {checked && (
+      <div className="settings-proxy-heading-row">
+        <h3 className="settings-general-heading">{label}</h3>
+        <ConfigDetailActions>
+          {checked && changed && (
+            <ConfigButton type="submit" size="small" disabled={saving}>
+              {t("i18n.save")}
+            </ConfigButton>
+          )}
+          <ConfigSwitch
+            checked={checked}
+            disabled={!settings}
+            loading={saving || (!settings && !error)}
+            label={label}
+            describedBy={sourceNote ? "settings-proxy-source" : undefined}
+            onChange={toggle}
+          />
+        </ConfigDetailActions>
+      </div>
+      {checked && (
+        <div className="settings-chat-options">
           <input
             ref={inputRef}
             className="config-add-source-input"
@@ -142,8 +142,8 @@ export function HttpProxyForm({ label }: { label: string }) {
               setError(null);
             }}
           />
-        )}
-      </div>
+        </div>
+      )}
       {sourceNote && <p id="settings-proxy-source" className="settings-general-description">{sourceNote}</p>}
       {error && <p id="settings-proxy-error" role="alert" className="settings-general-error">{t(ERROR_KEYS[error])}</p>}
     </form>

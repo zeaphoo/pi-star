@@ -13,6 +13,11 @@ what a route answered, and a route is the only place that reads or writes a file
 - Settings keeps every visited section mounted (hidden), so its state survives a
   section switch; a section whose answer depends on project trust reloads **in
   place** when that trust changes, rather than remounting and dropping a draft.
+- General views divide their settings into flat sections (`.settings-general-section`,
+  32px gaps) whose heading sits above a full-width hairline rule with generous
+  space below, rather than boxed cards; General › Chat splits default reasoning,
+  replies and input, queue modes, notices and browser notifications into separate
+  sections.
 - The sidebar footer carries **Models** and **Settings** only; Skills, Agents,
   Plugins and MCP are section tabs inside Settings. The plain **Settings** button
   opens **General**, the Models button opens Models, and a shortcut such as
@@ -31,6 +36,13 @@ what a route answered, and a route is the only place that reads or writes a file
   Escape in the capture phase to step back one state (auth/connecting/error →
   choose, all-services → recommended, choose → overview), leaving the empty
   overview root and detail/advanced views to let Settings handle it.
+- **Browser notification switches** live under Settings › General › Chat
+  (`lib/notification-preferences.ts`, `hooks/useNotificationPreferences.ts`):
+  a master switch and separate Turn completion / Needs input switches, all on by
+  default and stored per browser in `localStorage`. Page notifications check them
+  before showing anything or requesting permission, and the master off disables
+  the kind switches; they do not affect the completion sound, favicon badge,
+  sidebar unread dots or any server-side push (pi-star has no push service).
 - The version line at the bottom of the sidebar reads `GET /api/health` when the
   sheet opens: `version` is the binary that answered, `piVersion` the pi it found
   on disk (`null` for a system `pi`). `lib/build-versions.ts` holds the bundle's
@@ -131,6 +143,10 @@ what a route answered, and a route is the only place that reads or writes a file
   for providers already written to `models.json`, and both the advanced editor
   and a provider/model detail opened from the overview show the same Save and
   Discard footer whenever that `models.json` draft changes.
+- A provider entry that only overrides managed models — `modelOverrides`,
+  `imageModelOverrides` or `classifierModelOverrides` — is accepted as a valid
+  `models.json` provider (`model-provider-check.ts`) and preserved by the models
+  overview and editor, matching pi 1.11's rules.
 - **Single-provider writes.** `POST /api/models-config/connect` takes one
   provider description and merges it under the existing `models.json` write
   lock by id or normalized Base URL, appending only missing models while
@@ -165,6 +181,13 @@ what a route answered, and a route is the only place that reads or writes a file
 - A plugin (a pi extension package) is installed, enabled, disabled and removed.
   Disabling a package with resource filters would drop those filters, so its own
   switch is the way; a bulk switch says which packages it left on for that reason.
+- A standalone top-level extension (not in a package) is listed in the
+  Extensions group and has its own switch plus Reload session. The route writes
+  the scope's settings `extensions` override (`+relative-path` / `-relative-path`),
+  replacing earlier `!`/`+`/`-` overrides of that pattern while keeping plain
+  entries; only a path the scope's resolver lists is accepted, and a project
+  extension needs project trust. QuickPI does not execute TS extensions, so the
+  switch affects the standard RPC engine.
 - Agents configures the built-in subagent profiles: model, tools, parallelism and
   the read-only or chat-only modes. A profile that needs extensions cannot start
   on QuickPI, and the panel says so.
@@ -182,6 +205,11 @@ what a route answered, and a route is the only place that reads or writes a file
 
 - Every label is an i18n key (see `i18n.md`); a key chosen at run time lives in a
   literal map typed `Record<X, MessageKey>`, so a missing translation fails `tsc`.
+- Range controls (font weights, chat size/width and terminal typography) use
+  `components/SettingsRange.tsx`, which exposes the filled portion as
+  `--settings-range-progress`; `settings.css` draws a thin neutral rail, accent
+  filled range and small ringed thumb (WebKit and Firefox pseudo-elements) rather
+  than the browser's native accent-colour slider.
 - Settings styles are `.settings-*` / `.config-*` in `app/settings.css`; the
   shared blocks (`SettingsUi`) are the only place a row, switch or detail grid is
   defined. New Models/add-flow styles use only palette tokens (no literal
@@ -240,4 +268,4 @@ what a route answered, and a route is the only place that reads or writes a file
   `ProjectTrustDialog` load on demand in `AppShell`, with `SettingsSectionIcon` and
   `DebugPanelBoundary` in their own modules.
 
-Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/ModelsOverview.tsx`, `ui/src/components/AddModelService.tsx`, `ui/src/components/ModelAuthPanels.tsx`, `ui/src/components/ModelLocalProviders.tsx`, `ui/src/components/ModelCustomEndpoint.tsx`, `ui/src/components/ModelFormFields.tsx`, `ui/src/components/ModelRegionSelect.tsx`, `ui/src/components/ModelOnboarding.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/components/ChatWindow.tsx`, `ui/src/lib/model-onboarding.ts`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/provider-catalog.ts`, `ui/src/lib/model-add-flow.ts`, `ui/src/lib/model-setup.ts`, `ui/src/lib/model-overview.ts`, `ui/src/lib/local-providers.ts`, `ui/src/lib/custom-endpoint.ts`, `ui/src/lib/provider-endpoint.ts`, `ui/src/lib/model-connect-api.ts`, `ui/src/app/settings.css`, `ui/src/lib/i18n/messages/en.ts`, `ui/src/lib/i18n/messages/zh-CN.ts`, `ui/src/lib/i18n/messages/zh-TW.ts`, `ui/src/lib/i18n/messages/ko.ts`, `ui/src/lib/i18n/messages/ru.ts`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `crates/pi-star/src/routes/settings.rs`, `crates/pi-star/src/routes/local_providers.rs`, `crates/pi-star/src/routes/mod.rs`, `crates/pi-star/src/app.rs`, `crates/pi-star/src/integration_tests.rs`, `crates/pi-star-core/src/project_settings.rs`, `crates/pi-star/src/routes/project_settings.rs`, `ui/src/lib/project-settings.ts`, `ui/src/hooks/useProjectSettings.ts`, `ui/src/components/ProjectSettingsDialog.tsx`
+Files: `ui/src/components/SettingsPanel.tsx`, `ui/src/components/SettingsUi.tsx`, `ui/src/components/ModelsConfig.tsx`, `ui/src/components/ModelsOverview.tsx`, `ui/src/components/AddModelService.tsx`, `ui/src/components/ModelAuthPanels.tsx`, `ui/src/components/ModelLocalProviders.tsx`, `ui/src/components/ModelCustomEndpoint.tsx`, `ui/src/components/ModelFormFields.tsx`, `ui/src/components/ModelRegionSelect.tsx`, `ui/src/components/ModelOnboarding.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/components/ChatWindow.tsx`, `ui/src/lib/model-onboarding.ts`, `ui/src/lib/settings-navigation.ts`, `ui/src/lib/provider-catalog.ts`, `ui/src/lib/model-add-flow.ts`, `ui/src/lib/model-setup.ts`, `ui/src/lib/model-overview.ts`, `ui/src/lib/local-providers.ts`, `ui/src/lib/custom-endpoint.ts`, `ui/src/lib/provider-endpoint.ts`, `ui/src/lib/model-connect-api.ts`, `ui/src/app/settings.css`, `ui/src/lib/i18n/messages/en.ts`, `ui/src/lib/i18n/messages/zh-CN.ts`, `ui/src/lib/i18n/messages/zh-TW.ts`, `ui/src/lib/i18n/messages/ko.ts`, `ui/src/lib/i18n/messages/ru.ts`, `ui/src/components/EnabledModelsSection.tsx`, `ui/src/components/ModelContextWindow.tsx`, `ui/src/components/McpConfig.tsx`, `ui/src/components/McpAddServer.tsx`, `ui/src/components/McpSignIn.tsx`, `ui/src/components/OAuthPastePanel.tsx`, `ui/src/components/SkillsConfig.tsx`, `ui/src/components/PluginsConfig.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/components/ProjectTrustDialog.tsx`, `ui/src/components/HttpProxyForm.tsx`, `ui/src/hooks/useNotificationPreferences.ts`, `ui/src/lib/notification-preferences.ts`, `ui/src/lib/model-provider-check.ts`, `ui/src/components/TerminalSettings.tsx`, `ui/src/components/SystemPromptPanel.tsx`, `ui/src/components/ToolDefinitionsPanel.tsx`, `ui/src/lib/model-catalog.ts`, `ui/src/lib/model-context.ts`, `ui/src/lib/model-discovery.ts`, `ui/src/lib/models-cache.ts`, `ui/src/lib/enabled-models.ts`, `ui/src/lib/mcp-secrets.ts`, `ui/src/lib/mcp-server-display.ts`, `ui/src/lib/mcp-import.ts`, `ui/src/lib/mcp-tool-display.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/draft-store.ts`, `ui/src/lib/model-sampling-params.ts`, `crates/pi-star-codemode/src/lib.rs`, `crates/pi-star-core/src/agent/codemode_tool.rs`, `crates/pi-star/src/routes/settings.rs`, `crates/pi-star/src/routes/local_providers.rs`, `crates/pi-star/src/routes/mod.rs`, `crates/pi-star/src/app.rs`, `crates/pi-star/src/integration_tests.rs`, `crates/pi-star-core/src/project_settings.rs`, `crates/pi-star/src/routes/project_settings.rs`, `ui/src/lib/project-settings.ts`, `ui/src/hooks/useProjectSettings.ts`, `ui/src/components/ProjectSettingsDialog.tsx`

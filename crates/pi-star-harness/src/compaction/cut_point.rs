@@ -229,6 +229,7 @@ mod tests {
             Entry::Message(MessageEntry {
                 base: base(3),
                 message: AgentMessage::ToolResult(Box::new(pi_star_ai::types::ToolResultMessage {
+                    duration_ms: None,
                     role: pi_star_ai::types::ToolResultRole,
                     tool_call_id: "c1".into(),
                     tool_name: "read".into(),

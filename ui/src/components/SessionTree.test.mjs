@@ -659,6 +659,11 @@ test("delete confirmation never cuts an emoji in half", () => {
   assert.doesNotMatch(html, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 });
 
+test("the unread dot rests after three pulses, the awaiting-input dot breathes until answered", () => {
+  assert.match(cssRule(".session-tree-unread::after"), /animation: session-tree-status-pulse 1\.6s ease-in-out 3;/);
+  assert.match(cssRule(".session-tree-awaiting::after"), /animation: session-tree-status-pulse 1\.6s ease-in-out infinite;/);
+});
+
 test("an unnamed session's title from its first message never ends in half an emoji", () => {
   // 49 letters, then an emoji whose two UTF-16 halves straddle the 50th place.
   const title = sessionRowTitle(session("e", { firstMessage: `${"a".repeat(49)}\u{1F680} and the rest` }));

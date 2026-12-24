@@ -211,6 +211,7 @@ struct FinalizedToolCall {
     tool_call: ToolCall,
     result: AgentToolResult,
     is_error: bool,
+    duration_ms: Option<i64>,
 }
 
 /// A batch of executed tool calls: the per-call `ToolResultMessage`s (in source
@@ -835,10 +836,11 @@ async fn fail_tool_calls_from_truncated_message(
                 tool_name: tool_call.name.clone(),
                 result: result.clone(),
                 is_error: true,
+                duration_ms: None,
             },
         )
         .await;
-        let trm = create_tool_result_message(tool_call, &result, true);
+        let trm = create_tool_result_message(tool_call, &result, true, None);
         emit_tool_result_message(emit, &trm).await;
         messages.push(trm);
     }
@@ -892,12 +894,13 @@ async fn execute_tool_calls_sequential(
     for tool_call in tool_calls {
         if let Some(reason) = invalid_tool_call_reason(tool_call) {
             let finalized = FinalizedToolCall {
+                duration_ms: None,
                 tool_call: tool_call.clone(),
                 result: create_error_tool_result(&reason),
                 is_error: true,
             };
             emit_tool_execution_end(emit, &finalized).await;
-            let trm = create_tool_result_message(tool_call, &finalized.result, true);
+            let trm = create_tool_result_message(tool_call, &finalized.result, true, None);
             emit_tool_result_message(emit, &trm).await;
             messages.push(trm);
             finalized_calls.push(finalized);
@@ -917,8 +920,12 @@ async fn execute_tool_calls_sequential(
             run_one_tool_call(current_context, assistant_message, tool_call, config, emit).await?;
 
         emit_tool_execution_end(emit, &finalized).await;
-        let trm =
-            create_tool_result_message(&finalized.tool_call, &finalized.result, finalized.is_error);
+        let trm = create_tool_result_message(
+            &finalized.tool_call,
+            &finalized.result,
+            finalized.is_error,
+            finalized.duration_ms,
+        );
         emit_tool_result_message(emit, &trm).await;
         finalized_calls.push(finalized);
         messages.push(trm);
@@ -972,6 +979,7 @@ async fn execute_tool_calls_parallel(
     for tool_call in tool_calls {
         if let Some(reason) = invalid_tool_call_reason(tool_call) {
             let finalized = FinalizedToolCall {
+                duration_ms: None,
                 tool_call: tool_call.clone(),
                 result: create_error_tool_result(&reason),
                 is_error: true,
@@ -993,6 +1001,7 @@ async fn execute_tool_calls_parallel(
         match prepare_tool_call(current_context, assistant_message, tool_call, config).await {
             Prepared::Immediate { result, is_error } => {
                 let finalized = FinalizedToolCall {
+                    duration_ms: None,
                     tool_call: tool_call.clone(),
                     result,
                     is_error,
@@ -1024,6 +1033,7 @@ async fn execute_tool_calls_parallel(
                             tool_call: tc,
                             result: executed.result,
                             is_error: executed.is_error,
+                            duration_ms: executed.duration_ms,
                         },
                     }
                 });
@@ -1053,6 +1063,7 @@ async fn execute_tool_calls_parallel(
             // Last one: just await it directly.
             let (i, h) = pending.remove(0);
             let finalized = h.await.unwrap_or_else(|_| FinalizedToolCall {
+                duration_ms: None,
                 tool_call: panicked_tool_call(),
                 result: create_error_tool_result("tool task panicked"),
                 is_error: true,
@@ -1072,6 +1083,7 @@ async fn execute_tool_calls_parallel(
         for (i, h) in pending.drain(..) {
             if resolved.is_none() && h.is_finished() {
                 let finalized = h.await.unwrap_or_else(|_| FinalizedToolCall {
+                    duration_ms: None,
                     tool_call: panicked_tool_call(),
                     result: create_error_tool_result("tool task panicked"),
                     is_error: true,
@@ -1102,8 +1114,12 @@ async fn execute_tool_calls_parallel(
     let mut finalized_calls: Vec<FinalizedToolCall> = Vec::new();
     for slot in finalized_by_index.into_iter() {
         let finalized = slot.expect("every tool call finalized");
-        let trm =
-            create_tool_result_message(&finalized.tool_call, &finalized.result, finalized.is_error);
+        let trm = create_tool_result_message(
+            &finalized.tool_call,
+            &finalized.result,
+            finalized.is_error,
+            finalized.duration_ms,
+        );
         emit_tool_result_message(emit, &trm).await;
         messages.push(trm);
         finalized_calls.push(finalized);
@@ -1139,6 +1155,7 @@ async fn race_one_and_collect(
     for (i, h) in indexed {
         boxed.push(Box::pin(async move {
             let f = h.await.unwrap_or_else(|_| FinalizedToolCall {
+                duration_ms: None,
                 tool_call: panicked_tool_call(),
                 result: create_error_tool_result("tool task panicked"),
                 is_error: true,
@@ -1167,6 +1184,7 @@ async fn run_one_tool_call(
 ) -> Result<FinalizedToolCall, AgentError> {
     match prepare_tool_call(current_context, assistant_message, tool_call, config).await {
         Prepared::Immediate { result, is_error } => Ok(FinalizedToolCall {
+            duration_ms: None,
             tool_call: tool_call.clone(),
             result,
             is_error,
@@ -1327,7 +1345,8 @@ fn invalid_tool_call_reason(tool_call: &ToolCall) -> Option<String> {
 
 #[cfg(test)]
 mod invalid_tool_call_tests {
-    use super::invalid_tool_call_reason;
+    use super::{create_tool_result_message, invalid_tool_call_reason};
+    use crate::types::AgentToolResult;
     use pi_star_ai::types::{ToolCall, ToolCallType};
 
     fn call(id: &str, name: &str) -> ToolCall {
@@ -1346,6 +1365,19 @@ mod invalid_tool_call_tests {
         assert!(invalid_tool_call_reason(&call("", "bash")).is_some());
         assert!(invalid_tool_call_reason(&call("call-1", "")).is_some());
         assert!(invalid_tool_call_reason(&call("call-1", "bash")).is_none());
+    }
+
+    #[test]
+    fn tool_result_records_the_execution_duration() {
+        let msg = create_tool_result_message(
+            &call("call-1", "bash"),
+            &AgentToolResult::text("ok"),
+            false,
+            Some(42),
+        );
+        assert_eq!(msg.duration_ms, Some(42));
+        let wire = serde_json::to_value(&msg).unwrap();
+        assert_eq!(wire["durationMs"], serde_json::json!(42));
     }
 }
 
@@ -1390,7 +1422,8 @@ async fn execute_prepared_tool_call(
     };
 
     let child_token = config.signal.child_token();
-    let execute_started = agent_diagnostics_enabled().then(Instant::now);
+    let execute_started = Instant::now();
+    let diagnostics_enabled = agent_diagnostics_enabled();
     let outcome = match tool
         .execute(&tool_call.id, args.clone(), child_token, on_update)
         .await
@@ -1400,6 +1433,9 @@ async fn execute_prepared_tool_call(
             ExecutedToolCallOutcome {
                 result,
                 is_error: false,
+                duration_ms: Some(
+                    execute_started.elapsed().as_millis().min(i64::MAX as u128) as i64
+                ),
             }
         }
         Err(e) => {
@@ -1407,16 +1443,19 @@ async fn execute_prepared_tool_call(
             ExecutedToolCallOutcome {
                 result: create_error_tool_result(&e.to_string()),
                 is_error: true,
+                duration_ms: Some(
+                    execute_started.elapsed().as_millis().min(i64::MAX as u128) as i64
+                ),
             }
         }
     };
-    if let Some(started) = execute_started {
+    if diagnostics_enabled {
         eprintln!(
             "RPI_TOOL_DIAGNOSTICS tool={} call_id={} is_error={} execute_ns={}",
             diagnostic_tool_name,
             tool_call.id,
             outcome.is_error,
-            started.elapsed().as_nanos().min(u64::MAX as u128),
+            execute_started.elapsed().as_nanos().min(u64::MAX as u128),
         );
     }
     outcome
@@ -1427,6 +1466,7 @@ async fn execute_prepared_tool_call(
 struct ExecutedToolCallOutcome {
     result: AgentToolResult,
     is_error: bool,
+    duration_ms: Option<i64>,
 }
 
 /// Apply `after_tool_call` overrides. Mirrors TS `finalizeExecutedToolCall`.
@@ -1438,6 +1478,7 @@ async fn finalize_executed_tool_call(
     executed: ExecutedToolCallOutcome,
     config: &AgentLoopConfig,
 ) -> FinalizedToolCall {
+    let duration_ms = executed.duration_ms;
     let mut result = executed.result;
     let mut is_error = executed.is_error;
 
@@ -1476,6 +1517,7 @@ async fn finalize_executed_tool_call(
         tool_call: tool_call.clone(),
         result,
         is_error,
+        duration_ms,
     }
 }
 
@@ -1502,6 +1544,7 @@ fn create_tool_result_message(
     tool_call: &ToolCall,
     result: &AgentToolResult,
     is_error: bool,
+    duration_ms: Option<i64>,
 ) -> ToolResultMessage {
     ToolResultMessage {
         role: ToolResultRole,
@@ -1513,6 +1556,7 @@ fn create_tool_result_message(
         added_tool_names: result.added_tool_names.clone(),
         is_error,
         timestamp: crate::clock::now_ms(),
+        duration_ms,
     }
 }
 
@@ -1525,6 +1569,7 @@ async fn emit_tool_execution_end(emit: &Arc<dyn AgentEmitter>, finalized: &Final
             tool_name: finalized.tool_call.name.clone(),
             result: finalized.result.clone(),
             is_error: finalized.is_error,
+            duration_ms: finalized.duration_ms,
         },
     )
     .await;

@@ -77,7 +77,7 @@ test("the attach button sends picked files down the chat drop path (#1101)", asy
   // Images attach to the prompt; the rest are uploaded like a drop: never replacing a file, then mentioned.
   assert.deepEqual(mixed.images, [photo]);
   assert.deepEqual(mixed.uploads, [["/project", ["report.pdf", "server.log"], "skip"]]);
-  assert.deepEqual(mixed.mentions, ["@report.pdf @server.log "]);
+  assert.deepEqual(mixed.mentions, ["report.pdf server.log "]);
   assert.deepEqual(mixed.notices, [
     ["success", 'chat.dropUploaded {"count":1}'],
     ["warning", 'chat.dropAlreadyExists {"names":"server.log"}'],

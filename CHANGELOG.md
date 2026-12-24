@@ -8,6 +8,79 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Standalone extension switches** — Settings › Plugins lists top-level
+  extensions outside packages with an enable/disable switch and Reload session;
+  toggling writes the scope's settings `extensions` override and keeps plain
+  settings entries.
+- **User images load lazily in history** — reads with deferred media serve
+  user-uploaded images through a private immutable route and lazy-load them in
+  the transcript; editing a message restores the original images first, and
+  optimistic message keys match inline and deferred images by type and size.
+- **Session titles ignore extension messages** — hidden and extension-authored
+  custom messages no longer enter the title transcript when the user wrote
+  anything; a visible extension message still names a session with no user text.
+- **Session search covers every session, images and large files** — removed the
+  500-session and 1 MB-line caps, raised the file window to 64 MB, and let the
+  search cache keep the newest sessions while stopping only past the newest 500
+  when it is full.
+- **Unread dot rests after three pulses** — an idle sidebar no longer keeps
+  animating unread dots; the awaiting-input dot keeps pulsing until answered.
+- **Patch fences and cleaner patch previews** — a completed `diff` or `patch`
+  Markdown fence that parses as a unified patch now renders as the same split
+  patch view as an edit card, keeping its language label and Copy button; file
+  paths drop git's side prefixes, added/deleted files are labelled New file /
+  Deleted file, blank context lines without a leading space are kept, and
+  patches without `@@` headers no longer show invented line numbers.
+- **Windows image paths, math fences and minimap headings** — Markdown images at
+  Windows drive paths (`D:/…`) load through the file API like relative paths;
+  display math after a triple-backtick code span or a fence opening on a list
+  marker's line no longer swallows the rest of the reply; and minimap outline
+  heading jumps count headings in quotes, lists and raw HTML so they land on the
+  heading clicked.
+- **Step start times on duration labels** — hovering a thinking block's duration
+  or a tool card's time shows when that step started, accounting for parallel
+  tool batches. QuickPI now records `durationMs` on persisted tool results and
+  tool-execution-end events, so both engines show tool timings.
+- **Browser notification switches** — Settings › General › Chat adds a master
+  switch and separate Turn completion / Needs input switches for page
+  notifications, stored per browser and checked before showing a notification or
+  prompting for permission; they leave the completion sound, badge and unread
+  dots untouched.
+- **Plain-path file mentions and pi 1.11** — the `@` file menu, file-tree and
+  line mentions, drops and uploads now insert plain paths instead of `@path`
+  (quoted when needed, with `./!date` and quoted `/export` exceptions), and the
+  menu keeps following folder picks and backspaces; QuickPI no longer strips a
+  leading `@` from tool paths. The bundled pi runtime is updated to 1.11.0 with
+  a regenerated model catalog (43 providers, 1752 chat models), and model
+  configuration accepts image/classifier-only override entries.
+- **Clearer General settings sections** — General views separate settings
+  groups with a heading and hairline rule plus generous whitespace instead of
+  boxed cards, and General › Chat splits reasoning, replies and input, queue
+  modes, notices and browser notifications into distinct sections.
+- **Themed sliders in General settings** — font-weight, chat size/width and
+  terminal range controls now share a thin neutral rail, accent filled portion
+  and small ringed thumb through `SettingsRange`, replacing the browser's chunky
+  native accent-colour slider.
+
+### 中文
+
+**新增**
+
+- **独立扩展开关**：设置 › 插件会列出不属于插件包的顶层扩展，提供启用/停用开关和重新加载会话；切换会写入对应 scope 的 `extensions` 覆盖项，并保留普通设置条目。
+- **历史用户图片按需加载**：延迟媒体读取会通过私有不可变路由提供用户上传的图片，并在对话中按需加载；编辑历史消息时会先取回原图，乐观消息 key 按图片类型和大小匹配内联与延迟形式。
+- **生成会话标题时排除扩展消息**：有真实用户文本时，隐藏及扩展写入的 custom 消息不再进入标题摘要；没有用户文本但存在可见扩展消息时仍会生成标题。
+- **会话搜索覆盖所有会话、图片消息和大文件**：移除 500 个会话与 1 MB 单行上限，文件读取窗口提高到 64 MB，并让最新会话优先进缓存，只有在超过最新 500 个会话且缓存已满时才提前结束搜索。
+- **未读圆点闪烁三次后停止**：侧栏空闲时不再持续重绘；等待输入的圆点仍持续闪烁直到得到回答。
+- **补丁围栏与更干净的补丁预览**：已闭合的 `diff` / `patch` Markdown 围栏若能被解析为 unified patch，会像编辑卡片一样显示拆分补丁视图并保留语言标签与复制按钮；文件路径去掉 git 的侧前缀，新增/删除文件显示为「新文件 / 已删除文件」，保留缺少前导空格的空白上下文行，没有 `@@` 头的补丁不再显示编造的行号。
+- **Windows 图片路径、数学围栏与小地图标题**：Markdown 中 Windows 盘符路径的图片（`D:/…`）像相对路径一样通过文件 API 加载；三反引号代码段之后或列表标记行上的围栏之后的显示数学不再吞掉后文；小地图大纲标题跳转会计入引用、列表和原始 HTML 中的标题，点击后准确跳到对应标题。
+- **时长标签显示步骤开始时间**：悬停思考块的时长或工具卡的时间会显示该步骤开始的时间，并正确处理并行工具批次。QuickPI 现在会在持久化的工具结果和 `tool_execution_end` 事件中记录 `durationMs`，两个引擎都能显示工具耗时。
+- **浏览器通知开关**：设置 › 通用 › 对话新增页面通知总开关以及「回合完成」「需要输入」两个分类开关，按浏览器保存，在显示通知或请求权限前检查；不影响完成音效、角标与未读圆点。
+- **路径引用去掉 `@` 并升级 pi 1.11**：`@` 文件菜单、文件树与行引用、拖放和上传现在插入普通路径（必要时加引号，`./!date` 与带引号的 `/export` 例外），选完目录或退格回已选文件时菜单仍继续；QuickPI 不再剥掉工具路径的前导 `@`。内置 pi 运行时升级到 1.11.0 并重新生成模型目录（43 个 provider、1752 个对话模型），模型配置也接受仅含图片/分类模型覆盖的条目。
+- **通用设置分区更清晰**：通用设置改用标题 + 细分隔线和大间距区分分组，不再使用带边框卡片；通用 › 对话将默认推理、回复与输入、排队消息、提示和浏览器通知拆成清晰分区。
+- **通用设置滑块主题化**：字体粗细、对话字号/宽度和终端范围的滑块统一使用细轨道、强调色已填充部分和小圆环滑块（`SettingsRange`），替代浏览器默认的粗重原生滑块。
+
 ## [0.10.0] - 2026-12-23
 
 ### Added

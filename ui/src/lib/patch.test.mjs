@@ -682,3 +682,66 @@ test("one arrow press opens a step of its own side, or the whole run", async () 
   // Pressing again does not mutate the map that was handed in.
   assert.equal(new Map().size, 0);
 });
+
+
+test("keeps blank context lines written without their leading space", async () => {
+  const { parseUnifiedPatch, unifiedDiffLines } = await loadSubject();
+  const files = parseUnifiedPatch([
+    "--- a/note.txt",
+    "+++ b/note.txt",
+    "@@ -2,5 +2,5 @@",
+    "",
+    " three",
+    "",
+    "-five",
+    "+FIVE",
+    " six",
+    "",
+  ].join("\n"));
+  assert.ok(files);
+  assert.deepEqual(
+    unifiedDiffLines(files[0])
+      .filter((line) => line.type === "context" || line.type === "removed" || line.type === "added")
+      .map((line) => [line.oldLineNo, line.newLineNo, line.text]),
+    [
+      [2, 2, ""],
+      [3, 3, "three"],
+      [4, 4, ""],
+      [5, null, "five"],
+      [null, 5, "FIVE"],
+      [6, 6, "six"],
+    ],
+  );
+});
+
+test("an empty line outside a hunk is no context line", async () => {
+  const { parseUnifiedPatch } = await loadSubject();
+  const files = parseUnifiedPatch(`--- a/one.ts
++++ b/one.ts
+@@ -1 +1 @@
+-a
++b
+
+--- a/two.ts
++++ b/two.ts
+@@ -1,2 +1,2 @@
+ c
+-d
++e
+`);
+  assert.deepEqual(files.map((file) => file.rows.filter((row) => row.type === "line").length), [1, 2]);
+  // A patch cut off inside a hunk gains no line from the line break it ends with.
+  const cut = parseUnifiedPatch("--- a/x\n+++ b/x\n@@ -1,9 +1,9 @@\n one\n");
+  assert.equal(cut[0].rows.filter((row) => row.type === "line").length, 1);
+});
+
+test("a patch without @@ headers gives its lines no made-up numbers", async () => {
+  const { parseUnifiedPatch } = await loadSubject();
+  const files = parseUnifiedPatch("--- a/x.ts\n+++ b/x.ts\n-old\n+new\n");
+  assert.equal(files?.length, 1);
+  for (const row of files[0].rows) {
+    if (row.type !== "line") continue;
+    assert.equal(row.left.lineNo, null);
+    assert.equal(row.right.lineNo, null);
+  }
+});

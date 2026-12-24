@@ -84,6 +84,7 @@ pub enum AgentEvent {
         tool_name: String,
         result: AgentToolResult,
         is_error: bool,
+        duration_ms: Option<i64>,
     },
 }
 
