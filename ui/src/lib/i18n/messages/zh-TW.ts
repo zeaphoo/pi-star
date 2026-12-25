@@ -1208,6 +1208,7 @@ export const zhTWLocale = {
     "chat.command.cloned": "已複製目前工作階段分支",
     "chat.tokensSaved": "已節省 {saved}",
     "chatMinimap.earlierTurns": "更早的 {count} 輪尚未載入，點擊載入",
+    "chatMinimap.loadingEarlier": "正在載入較早的輪次…",
     "chatMinimap.locateAssistant": "定位助理訊息",
     "chatMinimap.toolCalls": "本輪 {count} 次工具呼叫",
     "chatMinimap.outline": "目錄",

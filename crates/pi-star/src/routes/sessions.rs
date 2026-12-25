@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use pi_star_core::models;
 use pi_star_core::session::{
-    self, append_lines, append_session_info, build_context, build_tree, compute_stats,
+    self, append_lines, append_session_info, build_context, build_context_turns, build_tree, compute_stats,
     create_session_file, entry_id, entry_type, is_tool_selection_type, read_session,
     read_session_repairing_interruptions, session_active_spans, slice_active_branch,
 };
@@ -139,6 +139,7 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
 #[derive(Debug, Deserialize, Default)]
 pub struct SessionQuery {
     tail: Option<usize>,
+    turns: Option<usize>,
     before: Option<String>,
     tree: Option<String>,
     #[serde(rename = "deferThinking")]
@@ -159,6 +160,7 @@ pub async fn get_session(
     let read_path = path.clone();
     let build_id = id.clone();
     let tail_query = query.tail;
+    let turns_query = query.turns;
     let before = query.before.clone();
     let defer_thinking = query.defer_thinking.clone();
     let defer_media = query.defer_media.clone();
@@ -190,15 +192,28 @@ pub async fn get_session(
         let tail = tail_query
             .unwrap_or(session::DEFAULT_TAIL)
             .clamp(1, session::MAX_TAIL);
-        let mut context = build_context(
-            &build_id,
-            entries,
-            leaf_id.as_deref(),
-            tail,
-            before.as_deref(),
-            defer_thinking.as_deref().is_some_and(|value| value != "0"),
-            defer_media.as_deref().is_some_and(|value| value != "0"),
-        );
+        let defer_thinking = defer_thinking.as_deref().is_some_and(|value| value != "0");
+        let defer_media = defer_media.as_deref().is_some_and(|value| value != "0");
+        let mut context = match turns_query {
+            Some(turns) => build_context_turns(
+                &build_id,
+                entries,
+                leaf_id.as_deref(),
+                turns,
+                before.as_deref(),
+                defer_thinking,
+                defer_media,
+            ),
+            None => build_context(
+                &build_id,
+                entries,
+                leaf_id.as_deref(),
+                tail,
+                before.as_deref(),
+                defer_thinking,
+                defer_media,
+            ),
+        };
         attach_transcript_notices(
             &mut context,
             entries,
@@ -789,6 +804,7 @@ pub struct ContextQuery {
     #[serde(rename = "leafId")]
     leaf_id: Option<String>,
     tail: Option<usize>,
+    turns: Option<usize>,
     before: Option<String>,
     #[serde(rename = "deferThinking")]
     defer_thinking: Option<String>,
@@ -899,6 +915,7 @@ pub async fn context(
     let read_path = path.clone();
     let build_id = id.clone();
     let tail_query = query.tail;
+    let turns_query = query.turns;
     let leaf_id = query.leaf_id.clone();
     let before = query.before.clone();
     let defer_thinking = query.defer_thinking.clone();
@@ -920,15 +937,28 @@ pub async fn context(
         let tail = tail_query
             .unwrap_or(session::DEFAULT_TAIL)
             .clamp(1, session::MAX_TAIL);
-        let mut context = build_context(
-            &build_id,
-            &session.entries,
-            leaf_id.as_deref(),
-            tail,
-            before.as_deref(),
-            defer_thinking.as_deref().is_some_and(|value| value != "0"),
-            defer_media.as_deref().is_some_and(|value| value != "0"),
-        );
+        let defer_thinking = defer_thinking.as_deref().is_some_and(|value| value != "0");
+        let defer_media = defer_media.as_deref().is_some_and(|value| value != "0");
+        let mut context = match turns_query {
+            Some(turns) => build_context_turns(
+                &build_id,
+                &session.entries,
+                leaf_id.as_deref(),
+                turns,
+                before.as_deref(),
+                defer_thinking,
+                defer_media,
+            ),
+            None => build_context(
+                &build_id,
+                &session.entries,
+                leaf_id.as_deref(),
+                tail,
+                before.as_deref(),
+                defer_thinking,
+                defer_media,
+            ),
+        };
         let leaf = leaf_id
             .clone()
             .or_else(|| session.entries.last().and_then(entry_id));

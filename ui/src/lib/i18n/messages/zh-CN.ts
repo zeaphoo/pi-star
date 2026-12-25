@@ -1208,6 +1208,7 @@ export const zhCNLocale = {
     "chat.command.cloned": "已克隆当前会话分支",
     "chat.tokensSaved": "节省 {saved}",
     "chatMinimap.earlierTurns": "更早的 {count} 轮还没加载，点击加载",
+    "chatMinimap.loadingEarlier": "正在加载更早的轮次…",
     "chatMinimap.locateAssistant": "定位助手消息",
     "chatMinimap.toolCalls": "本轮 {count} 次工具调用",
     "chatMinimap.outline": "目录",

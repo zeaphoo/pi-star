@@ -76,6 +76,16 @@
   it with a faint warning surface wash; focusing adds the accent focus ring
   without flipping the edge from yellow to blue, and Bash mode keeps its subtle
   surface wash.
+- **Compaction entries in the turn outline read as compaction** — the outline
+  labels a compacted-conversation anchor as "Conversation compacted" instead of
+  previewing its raw summary Markdown.
+- **Loading earlier turns from the outline no longer scrolls the chat** — the
+  outline's earlier-turns control now loads complete earlier turns directly,
+  shows a loading state, and keeps the reader's current transcript position;
+  all transcript history loading now pages by complete turns (five turns per
+  page, ending on turn boundaries instead of an arbitrary message count),
+  including the initial session load, branch switches, scroll restoration,
+  search fallback, the top scroll sentinel and the subagent viewer.
 
 ### 中文
 
@@ -98,6 +108,8 @@
 
 - **压缩期间发送的消息直接进入排队**：压缩进行中发送消息时，会立即在排队列表中显示，不再先闪现为聊天气泡；覆盖普通发送、带图片、重复排队文本、自动压缩期间的引导/后续消息，以及压缩在请求到达前结束的情况。
 - **输入框的运行业态与聚焦态不再争抢同一条边框**：运行或压缩时输入框保持中性边框，改用很淡的警示底色表达；聚焦时叠加主题色焦点环，不再出现边缘从黄色突然变成蓝色；Bash 模式保留柔和的工具底色。
+- **轮次目录把压缩节点显示为压缩**：目录中的会话压缩节点现在显示为“会话已压缩”，不再直接预览压缩摘要的 Markdown 原文。
+- **目录加载更早轮次时不再滚动对话**：目录顶部的“更早轮次”按钮现在按完整轮次直接加载历史并显示加载状态，同时保持当前对话的阅读位置；所有对话历史加载现在都按完整轮次分页（每页 5 轮，以轮次边界切页，而不是任意消息数量），包括初始会话加载、分支切换、滚动恢复、搜索回退、滚动到顶部和子代理查看器。
 
 ## [0.10.0] - 2026-12-23
 

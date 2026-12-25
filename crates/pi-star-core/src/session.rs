@@ -14,6 +14,7 @@ use crate::project::{project_key, resolve_project};
 
 pub const DEFAULT_TAIL: usize = 50;
 pub const MAX_TAIL: usize = 1000;
+pub const MAX_TURNS: usize = 50;
 const MIN_RAW_WINDOW_ENTRIES: usize = 200;
 
 /// A standard PI subagent child that is still running: its session id and the
@@ -1594,6 +1595,60 @@ pub fn slice_active_branch(
         .collect()
 }
 
+/// Walk the active branch back to the requested number of turn anchors,
+/// returning complete turns (root first). Unlike a message-count tail this
+/// never starts a page in the middle of a turn unless a single turn exceeds
+/// the raw-entry safety cap.
+fn slice_active_branch_turns_refs<'a>(
+    entries: &'a [Value],
+    leaf_id: Option<&str>,
+    turns: usize,
+    exclude_leaf: bool,
+) -> Vec<&'a Value> {
+    let turns = turns.clamp(1, MAX_TURNS);
+    let by_id: HashMap<&str, &Value> = entries
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .get("id")
+                .and_then(Value::as_str)
+                .map(|id| (id, entry))
+        })
+        .collect();
+    let mut leaf = leaf_id
+        .and_then(|id| by_id.get(id).copied())
+        .or_else(|| entries.last());
+    if exclude_leaf {
+        leaf = leaf
+            .and_then(entry_parent_id)
+            .and_then(|id| by_id.get(id.as_str()).copied());
+    }
+    let Some(mut current) = leaf else {
+        return Vec::new();
+    };
+    let mut chain = Vec::new();
+    let mut anchors = 0usize;
+    let raw_cap = MIN_RAW_WINDOW_ENTRIES
+        .max(turns.saturating_mul(200))
+        .min(MAX_TAIL.saturating_mul(6));
+    loop {
+        chain.push(current);
+        if is_turn_anchor_entry(current) {
+            anchors += 1;
+        }
+        if anchors >= turns || chain.len() >= raw_cap {
+            break;
+        }
+        let Some(parent) = entry_parent_id(current).and_then(|id| by_id.get(id.as_str()).copied())
+        else {
+            break;
+        };
+        current = parent;
+    }
+    chain.reverse();
+    chain
+}
+
 fn counts_toward_tail(entry: &Value) -> bool {
     if entry_type(entry) == Some("compaction") {
         return true;
@@ -1613,6 +1668,24 @@ fn is_context_entry(entry: &Value) -> bool {
     )
 }
 
+#[derive(Clone, Copy)]
+enum ContextWindow {
+    Messages(usize),
+    Turns(usize),
+}
+
+fn slice_context_window<'a>(
+    entries: &'a [Value],
+    leaf: Option<&str>,
+    window: ContextWindow,
+    exclude_leaf: bool,
+) -> Vec<&'a Value> {
+    match window {
+        ContextWindow::Messages(tail) => slice_active_branch_refs(entries, leaf, tail.clamp(1, MAX_TAIL), exclude_leaf),
+        ContextWindow::Turns(turns) => slice_active_branch_turns_refs(entries, leaf, turns, exclude_leaf),
+    }
+}
+
 pub fn build_context(
     session_id: &str,
     entries: &[Value],
@@ -1622,7 +1695,49 @@ pub fn build_context(
     defer_thinking: bool,
     defer_media: bool,
 ) -> SessionContext {
-    let tail = tail.clamp(1, MAX_TAIL);
+    build_context_window(
+        session_id,
+        entries,
+        leaf_id,
+        ContextWindow::Messages(tail),
+        before,
+        defer_thinking,
+        defer_media,
+    )
+}
+
+/// Like `build_context`, but pages the active branch by complete turns. Used
+/// by the outline's earlier-turns control so a click adds whole turns instead
+/// of an arbitrary number of messages.
+pub fn build_context_turns(
+    session_id: &str,
+    entries: &[Value],
+    leaf_id: Option<&str>,
+    turns: usize,
+    before: Option<&str>,
+    defer_thinking: bool,
+    defer_media: bool,
+) -> SessionContext {
+    build_context_window(
+        session_id,
+        entries,
+        leaf_id,
+        ContextWindow::Turns(turns),
+        before,
+        defer_thinking,
+        defer_media,
+    )
+}
+
+fn build_context_window(
+    session_id: &str,
+    entries: &[Value],
+    leaf_id: Option<&str>,
+    window: ContextWindow,
+    before: Option<&str>,
+    defer_thinking: bool,
+    defer_media: bool,
+) -> SessionContext {
     let (leaf, exclude) = match before {
         Some(before) => (Some(before.to_string()), true),
         None => (
@@ -1633,7 +1748,7 @@ pub fn build_context(
         ),
     };
     let mut branch_leaf = leaf;
-    let mut sliced = slice_active_branch_refs(entries, branch_leaf.as_deref(), tail, exclude);
+    let mut sliced = slice_context_window(entries, branch_leaf.as_deref(), window, exclude);
     // Older sub-agent files appended their status/result custom entries with a
     // null parentId. That made the last entry look like its own one-node branch:
     // the trace (raw entries) still showed the run while `/context` projected no
@@ -1647,7 +1762,7 @@ pub fn build_context(
             .and_then(entry_id);
         if let Some(fallback) = fallback {
             branch_leaf = Some(fallback.clone());
-            sliced = slice_active_branch_refs(entries, Some(&fallback), tail, false);
+            sliced = slice_context_window(entries, Some(&fallback), window, false);
         }
     }
     let by_id: HashMap<&str, &Value> = entries
@@ -2769,6 +2884,50 @@ mod tests {
         assert_eq!(context.entry_ids, vec!["u9", "a9"]);
         assert_eq!(context.leading_turn_anchor_entry_id.as_deref(), Some("u9"));
         assert_eq!(context.turns_before, 9);
+    }
+
+    #[test]
+    fn turn_pages_end_on_turn_boundaries_and_complete_a_mid_turn_start() {
+        let mut entries = Vec::new();
+        for turn in 0..5 {
+            let user = format!("u{turn}");
+            let a1 = format!("a{turn}1");
+            let a2 = format!("a{turn}2");
+            entries.push(json!({
+                "type": "message", "id": user,
+                "parentId": if turn == 0 { Value::Null } else { Value::String(format!("a{}2", turn - 1)) },
+                "message": { "role": "user", "content": "x" }
+            }));
+            entries.push(json!({
+                "type": "message", "id": a1, "parentId": user,
+                "message": { "role": "assistant", "content": "x" }
+            }));
+            entries.push(json!({
+                "type": "message", "id": a2, "parentId": a1,
+                "message": { "role": "assistant", "content": "x" }
+            }));
+        }
+        // The latest message page starts mid-turn: only a4's two assistants.
+        let tail = build_context("s", &entries, Some("a42"), 2, None, false, false);
+        assert_eq!(tail.entry_ids, vec!["a41", "a42"]);
+        assert_eq!(tail.turns_before, 5, "the leading partial turn counts as earlier");
+        assert_eq!(tail.leading_turn_anchor_entry_id.as_deref(), Some("u4"));
+
+        // One turn page from that cursor completes u4 and adds no older turn yet.
+        let completed = build_context_turns("s", &entries, Some("a42"), 1, Some("a41"), false, false);
+        assert_eq!(completed.entry_ids, vec!["u4"]);
+        assert_eq!(completed.turns_before, 4);
+        assert!(completed.has_more);
+
+        // Two turn pages from an anchor boundary land on complete turns.
+        let page = build_context_turns("s", &entries, Some("a42"), 2, Some("u4"), false, false);
+        assert_eq!(page.entry_ids, vec!["u2", "a21", "a22", "u3", "a31", "a32"]);
+        assert_eq!(page.turns_before, 2);
+        assert_eq!(page.leading_turn_anchor_entry_id.as_deref(), Some("u2"));
+        let rest = build_context_turns("s", &entries, Some("a42"), 2, Some("u2"), false, false);
+        assert_eq!(rest.entry_ids, vec!["u0", "a01", "a02", "u1", "a11", "a12"]);
+        assert_eq!(rest.turns_before, 0);
+        assert!(!rest.has_more);
     }
 
     #[test]

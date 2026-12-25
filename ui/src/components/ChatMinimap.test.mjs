@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import React from "react";
@@ -20,7 +21,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { AssistantOutline, countToolCalls } = await jiti.import("./ChatMinimap.tsx");
+const { AssistantOutline, countToolCalls, getUserPreview } = await jiti.import("./ChatMinimap.tsx");
 const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
@@ -69,6 +70,20 @@ test("counts no tool calls for non-assistant or string-content messages", () => 
   assert.equal(countToolCalls({ role: "assistant" }), 0);
 });
 
+
+test("a compaction anchor is labelled as compacted instead of showing summary markdown", () => {
+  const t = (key) => ({ "i18n.conversationCompacted": "Conversation compacted" }[key] ?? key);
+  const summary = { role: "custom", customType: "compaction", display: true, content: "## Goal\n用户要求..." };
+  assert.equal(getUserPreview(summary, t), "Conversation compacted");
+  assert.equal(getUserPreview({ role: "user", content: "plain **text**" }, t), "plain **text**");
+});
+
+test("the outline loads earlier turns directly instead of scrolling the transcript", () => {
+  const source = readFileSync(new URL("./ChatMinimap.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /scrollTo\(\{ top: 0/, "the earlier-turns control must not scroll the chat to the top");
+  assert.match(source, /onClick=\{\(\) => onLoadEarlier\?\.\(\)\}/);
+  assert.match(source, /disabled=\{loadingEarlier \|\| !onLoadEarlier\}/);
+});
 
 test("an outline heading names its own place among the headings the reply renders", () => {
   const text = (html) => html.replace(/<[^>]*>/g, "");

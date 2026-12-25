@@ -56,6 +56,7 @@ import {
 import {
   CHAT_SCROLL_REATTACH_TOLERANCE,
   CHAT_SCROLL_TAIL_TOLERANCE,
+  HISTORY_TURN_PAGE_SIZE,
   isScrollAtTail,
   shouldShowScrollToLatest,
 } from "@/lib/chat-lazy-load";
@@ -1108,7 +1109,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const readSeq = ++sessionReadSeqRef.current;
     try {
       if (showLoading) setLoading(true);
-      const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", tree: "summary" });
+      const params = new URLSearchParams({
+        deferThinking: "1",
+        deferMedia: "1",
+        tree: "summary",
+        turns: String(HISTORY_TURN_PAGE_SIZE),
+      });
       if (options?.force) params.set("force", "1");
       const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}?${params}`);
       if (res.status === 404) {
@@ -1293,14 +1299,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     loadFlightsRef.current.delete(`force:${sid}`);
   };
 
-  const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
+  const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; turns?: number; signal?: AbortSignal }) => {
     try {
       const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1" });
       if (leafId) params.set("leafId", leafId);
-      // Page upward: ask the server for the `tail` ancestors preceding `before`,
-      // then prepend them. Omitting `before` fetches the most-recent `tail`.
+      // Page upward: ask the server for the `tail` messages or `turns` complete
+      // turns preceding `before`, then prepend them. Omitting `before` fetches
+      // the most-recent page.
       if (before) params.set("before", before);
-      if (options?.tail) params.set("tail", String(options.tail));
+      if (options?.turns) params.set("turns", String(options.turns));
+      else if (options?.tail) params.set("tail", String(options.tail));
+      else params.set("turns", String(HISTORY_TURN_PAGE_SIZE));
       const url = `/api/sessions/${encodeURIComponent(sid)}/context?${params}`;
       const res = await fetch(url, { signal: options?.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

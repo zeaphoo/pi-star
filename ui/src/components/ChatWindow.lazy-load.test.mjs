@@ -19,7 +19,8 @@ assert.ok(effect, "missing the sentinel observer effect");
 const [body] = effect.arguments;
 const script = compile(body);
 const loadOlderPage = compile(hook("useCallback", "requestedCursorRef.current = before").arguments[0]);
-const forgetCursor = compile(hook("useEffect", "requestedCursorRef.current = null").arguments[0]);
+const loadEarlierPage = compile(hook("useCallback", "void loadOlderPage(sid, oldestId, options).then((context)").arguments[0]);
+const forgetCursor = compile(hook("useLayoutEffect", "requestedCursorRef.current = null").arguments[0]);
 
 // Mounts the observer effect with the given history state; `reachTop()` is the
 // sentinel coming into view, `render(cursor)` the next cursor rendering.
@@ -33,12 +34,14 @@ function mount({ hasEarlierMessages, landed = true }) {
     loadingOlderRef: { current: false }, prevScrollDistanceRef: { current: null }, prevScrollAnchorRef: { current: null }, prevScrollHeadRef: { current: null }, requestedCursorRef: { current: null },
     searchHistoryRef: { current: { entryIds: ["head"] } },
     hasEarlierMessages, historyCursor: "older", session: { id: "a" }, sessionIdRef: { current: "a" }, activeLeafId: "leaf",
-    captureScrollDistance, getNextVisibleCount, captureDomHistoryAnchor: () => null,
+    captureScrollDistance, getNextVisibleCount, captureDomHistoryAnchor: () => null, HISTORY_TURN_PAGE_SIZE: 5,
     setVisibleCount: (update) => { calls.visibleCount = update(calls.visibleCount); },
+    setLoadingEarlier() {},
     loadContext: (...args) => { calls.loads.push(args); return Promise.resolve(landed ? { oldestEntryId: "oldest" } : undefined); },
     IntersectionObserver: class { constructor(callback) { observed = callback; } observe() {} disconnect() {} },
   });
   context.loadOlderPage = loadOlderPage.runInContext(context);
+  context.loadEarlierPage = loadEarlierPage.runInContext(context);
   const run = () => script.runInContext(context)();
   run();
   return {
@@ -71,7 +74,10 @@ test("with every message loaded, reaching the top widens the window over rows st
 test("with older history on the server, reaching the top fetches the previous page", async () => {
   const { visibleCount, loads } = await reachTop({ hasEarlierMessages: true });
   assert.equal(visibleCount, 50);
-  assert.deepEqual(loads.map((args) => [...args]), [["a", "leaf", "older", undefined]]);
+  assert.deepEqual(
+    loads.map(([sid, leaf, before, options]) => [sid, leaf, before, options ? { ...options } : undefined]),
+    [["a", "leaf", "older", { turns: 5 }]],
+  );
 });
 
 test("a report before the next cursor renders does not fetch the landed page again", async () => {

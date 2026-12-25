@@ -115,6 +115,10 @@ history pages above it, the notices under a turn, and the composer that sends.
   leading partial turn) changes the loaded head entry even though the first
   top-level row stays the same, so the restore waits only when the new head is
   not rendered yet (`waitForHistoryPrepend()` in `lib/chat-lazy-load.ts`).
+  Transcript history paging is turn-based everywhere — initial session load,
+  branch switch, saved-position restore, scroll-up sentinel, outline control,
+  search fallback and the subagent viewer all request `turns=5` complete turns,
+  ending on turn anchors rather than a message-count slice.
 - Asynchronous growth of the transcript — an image finishing its decode, a
   lazily loaded preview, a diagram or a highlighted fence — re-pins a reader
   who is following the tail (`ResizeObserver` on the transcript rows in
@@ -130,7 +134,12 @@ history pages above it, the notices under a turn, and the composer that sends.
   above the composer. Once rows exceed the viewport the column grows normally
   and scrolls from the top.
 - The minimap numbers turns from the branch's first, not the loaded page's; a
-  loaded turn keeps its number as older pages land.
+  loaded turn keeps its number as older pages land. A compaction anchor shows
+  the localized "Conversation compacted" label, not the summary's Markdown. Its
+  earlier-turns control requests the next older page directly and keeps the
+  transcript's current scroll anchor rather than scrolling the chat to the top.
+  Both that control and the top scroll sentinel page history by complete turns
+  (`turns=5`, ending on turn anchors rather than a message-count slice).
   The outline's heading buttons carry each heading's index among all rendered
   `h1`–`h3` elements, including headings in quotes, lists and raw HTML, while
   footnote definitions stay at the end (`renderedHeadingIndexes()`), so a jump

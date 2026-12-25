@@ -143,6 +143,17 @@
   background: color-mix(in srgb, var(--text) 4%, var(--bg));
 }
 
+.earlier:disabled {
+  color: var(--text-dim);
+  cursor: default;
+  opacity: 0.7;
+}
+
+.earlier:disabled:hover {
+  color: var(--text-dim);
+  background: transparent;
+}
+
 .turn {
   position: relative;
   display: grid;

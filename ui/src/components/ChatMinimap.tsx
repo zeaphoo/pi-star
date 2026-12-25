@@ -24,6 +24,9 @@ interface Props {
   onRevealHistory: () => void;
   /** Turns of the branch the server has not sent yet: numbers continue from it (#791). */
   turnsBefore: number;
+  /** Load the next older page directly, without scrolling the transcript. */
+  onLoadEarlier?: () => void;
+  loadingEarlier?: boolean;
 }
 
 const MINIMAP_WIDTH = 36;
@@ -53,10 +56,14 @@ interface NodeInfo {
   index: number;
 }
 
-function getUserPreview(message: UserMessage | CustomMessage): string {
+export function getUserPreview(
+  message: UserMessage | CustomMessage,
+  t: (key: string) => string = (key) => key,
+): string {
   // A subagent notice's text is model-facing (an instruction prefix and a run
   // header). The outline wants the run's name, not that wrapper.
   if (message.role === "custom") {
+    if (message.customType === "compaction") return t("i18n.conversationCompacted");
     const label = subagentNotificationLabel(message);
     if (label) return label;
   }
@@ -282,6 +289,8 @@ export const ChatMinimap = memo(function ChatMinimap({
   messageRefs,
   onRevealHistory,
   turnsBefore,
+  onLoadEarlier,
+  loadingEarlier = false,
 }: Props) {
   const { t } = useI18n();
   const [visible, setVisible] = useState(false);
@@ -689,10 +698,13 @@ export const ChatMinimap = memo(function ChatMinimap({
                 type="button"
                 className={styles.earlier}
                 data-minimap-preview-earlier=""
-                // The chat's top sentinel pages the older history in.
-                onClick={() => scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" })}
+                disabled={loadingEarlier || !onLoadEarlier}
+                aria-busy={loadingEarlier || undefined}
+                onClick={() => onLoadEarlier?.()}
               >
-                {t("chatMinimap.earlierTurns", { count: turnsBefore })}
+                {loadingEarlier
+                  ? t("chatMinimap.loadingEarlier")
+                  : t("chatMinimap.earlierTurns", { count: turnsBefore })}
               </button>
             )}
             {allNodes.map((node) => (
@@ -719,7 +731,7 @@ export const ChatMinimap = memo(function ChatMinimap({
                     }}
                   >
                     <span className={styles.userText}>
-                      {getUserPreview(node.targetTurn.userMessage)}
+                      {getUserPreview(node.targetTurn.userMessage, t)}
                     </span>
                   </button>
 

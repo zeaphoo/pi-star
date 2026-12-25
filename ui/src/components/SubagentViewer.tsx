@@ -10,6 +10,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { isActiveSubagentStatus } from "@/lib/session-family";
 import type { SessionInfo } from "@/lib/types";
 import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
+import { HISTORY_TURN_PAGE_SIZE } from "@/lib/chat-lazy-load";
 
 interface Props {
   sessionId: string;
@@ -24,10 +25,13 @@ interface Props {
 }
 
 const POLL_MS = 2000;
-const TAIL = 100;
 
 function contextUrl(sessionId: string, before?: string): string {
-  const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", tail: String(TAIL) });
+  const params = new URLSearchParams({
+    deferThinking: "1",
+    deferMedia: "1",
+    turns: String(HISTORY_TURN_PAGE_SIZE),
+  });
   if (before) params.set("before", before);
   return `/api/sessions/${encodeURIComponent(sessionId)}/context?${params}`;
 }

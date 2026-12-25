@@ -1208,6 +1208,7 @@ export const ruLocale = {
     "chat.command.cloned": "Текущая ветвь сессии клонирована",
     "chat.tokensSaved": "сохранено {saved}",
     "chatMinimap.earlierTurns": "Более ранние ходы не загружены: {count}. Нажмите, чтобы загрузить",
+    "chatMinimap.loadingEarlier": "Загрузка предыдущих ходов…",
     "chatMinimap.locateAssistant": "Найти сообщение ассистента",
     "chatMinimap.toolCalls": "Вызовов инструментов в этом ходе: {count}",
     "chatMinimap.outline": "Содержание",

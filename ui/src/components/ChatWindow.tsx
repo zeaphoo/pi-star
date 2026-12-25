@@ -63,6 +63,7 @@ import {
   captureScrollDistance,
   getNextVisibleCount,
   getVisibleRenderWindow,
+  HISTORY_TURN_PAGE_SIZE,
   isScrollAtTail,
   resolveFoldAnchorScroll,
   resolveHistoryAnchorScroll,
@@ -731,6 +732,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // Only render the last N messages initially. When the user scrolls to the
   // top, load another page while keeping the scroll position stable.
   const [visibleCount, setVisibleCount] = useState(VISIBLE_PAGE_SIZE);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   // State, not a ref: the sentinel can appear with nothing else changing (a
   // finished turn regrouped into more rows), and must get an observer then.
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
@@ -756,17 +758,52 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // renders: the page lands, and loadingOlderRef clears, a moment before that
   // render, and an observer report in between still holds this cursor.
   const requestedCursorRef = useRef<string | null>(null);
-  const loadOlderPage = useCallback(async (sid: string, before: string, options?: { tail?: number; signal?: AbortSignal }) => {
+  const loadOlderPage = useCallback(async (sid: string, before: string, options?: { tail?: number; turns?: number; signal?: AbortSignal }) => {
     requestedCursorRef.current = before;
     const context = await loadContext(sid, activeLeafId, before, options);
     // Nothing landed, so the same page may be asked for again.
     if (!context && requestedCursorRef.current === before) requestedCursorRef.current = null;
     return context;
   }, [activeLeafId, loadContext]);
-  useEffect(() => {
-    // A reloaded history can come back to a cursor asked for before.
+  useLayoutEffect(() => {
+    // A reloaded history can come back to a cursor asked for before. Clear it
+    // before paint so a quick outline click is not swallowed by the old cursor.
     if (historyCursor !== requestedCursorRef.current) requestedCursorRef.current = null;
   }, [historyCursor]);
+
+  // Load the next older page while holding the reader's current row in place.
+  // Shared by the top sentinel and the minimap outline's earlier-turns control,
+  // so clicking that control loads directly instead of scrolling to the top.
+  const loadEarlierPage = useCallback((sid: string, oldestId: string, options?: { tail?: number; turns?: number }) => {
+    if (loadingOlderRef.current) return;
+    const container = scrollContainerRef.current;
+    if (container) {
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+      prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
+      prevScrollHeadRef.current = searchHistoryRef.current.entryIds[0] ?? null;
+    }
+    loadingOlderRef.current = true;
+    setLoadingEarlier(true);
+    void loadOlderPage(sid, oldestId, options).then((context) => {
+      if (context) return;
+      prevScrollDistanceRef.current = null;
+      prevScrollAnchorRef.current = null;
+      prevScrollHeadRef.current = null;
+    }).finally(() => {
+      loadingOlderRef.current = false;
+      setLoadingEarlier(false);
+    });
+  }, [loadOlderPage, scrollContainerRef]);
+
+  const loadEarlierForMinimap = useCallback(() => {
+    const sid = session?.id ?? sessionIdRef.current;
+    const oldestId = historyCursor;
+    if (!sid || !oldestId || !hasEarlierMessages || loadingOlderRef.current) return;
+    if (oldestId === requestedCursorRef.current) return;
+    // The outline is turn-based: each click loads complete earlier turns, never
+    // an arbitrary message-count slice that can stop in the middle of a turn.
+    loadEarlierPage(sid, oldestId, { turns: HISTORY_TURN_PAGE_SIZE });
+  }, [hasEarlierMessages, historyCursor, loadEarlierPage, session?.id, sessionIdRef]);
 
   useLayoutEffect(() => {
     const sessionId = session?.id;
@@ -819,7 +856,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       let hasMore = initialHistory.hasEarlierMessages;
       try {
         while (hasMore && before && !controller.signal.aborted) {
-          const context = await loadOlderPage(sessionId, before, { signal: controller.signal });
+          const context = await loadOlderPage(sessionId, before, { turns: HISTORY_TURN_PAGE_SIZE, signal: controller.signal });
           if (controller.signal.aborted) return;
           if (!context) {
             scrollToBottom("instant");
@@ -884,10 +921,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
           prevScrollHeadRef.current = searchHistoryRef.current.entryIds[0] ?? null;
         }
-        // ponytail: one extra page of 200 entries; deeper or other-branch hits just open the session.
-        const context = await loadOlderPage(searchTarget.sessionId, history.historyCursor, { tail: 200, signal: controller.signal });
+        // Look up to four turn pages deep; deeper or other-branch hits just open the session.
+        let cursor: string | null = history.historyCursor;
+        for (let pages = 0; pages < 4 && cursor && !found && !controller.signal.aborted; pages++) {
+          const context = await loadOlderPage(searchTarget.sessionId, cursor, {
+            turns: HISTORY_TURN_PAGE_SIZE,
+            signal: controller.signal,
+          });
+          if (!context) break;
+          found = context.entryIds.includes(searchTarget.entryId);
+          cursor = context.oldestEntryId;
+          if (!context.hasMore) break;
+        }
         loadingOlderRef.current = false;
-        found = Boolean(context?.entryIds.includes(searchTarget.entryId));
       }
       if (controller.signal.aborted) return;
       if (found) {
@@ -948,24 +994,15 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         if (!oldestId || oldestId === requestedCursorRef.current) return;
         const sid = session?.id ?? sessionIdRef.current;
         if (!sid) return;
-        loadingOlderRef.current = true;
-        prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-        prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
-        prevScrollHeadRef.current = searchHistoryRef.current.entryIds[0] ?? null;
-        void loadOlderPage(sid, oldestId).then((context) => {
-          if (context) return;
-          prevScrollDistanceRef.current = null;
-          prevScrollAnchorRef.current = null;
-          prevScrollHeadRef.current = null;
-        }).finally(() => {
-          loadingOlderRef.current = false;
-        });
+        // Scrolling to the top pages history by complete turns, the same way
+        // the outline does, instead of an arbitrary message-count slice.
+        loadEarlierPage(sid, oldestId, { turns: HISTORY_TURN_PAGE_SIZE });
       },
       { root: container, threshold: 0 }
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [active, sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadOlderPage, sessionIdRef, scrollContainerRef]);
+  }, [active, sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadEarlierPage, sessionIdRef, scrollContainerRef]);
 
   // Keep the rendered window at least as large as what's loaded, so prepended
   // (older) pages stay visible instead of being sliced off the top. A layout
@@ -2034,6 +2071,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           scrollContainer={scrollContainerRef}
           messageRefs={messageRefs}
           onRevealHistory={revealHistoryForMinimap}
+          onLoadEarlier={hasEarlierMessages && historyCursor ? loadEarlierForMinimap : undefined}
+          loadingEarlier={loadingEarlier}
           turnsBefore={earlierTurnCount}
         />
       )}

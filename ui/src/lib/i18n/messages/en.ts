@@ -1208,6 +1208,7 @@ export const enLocale = {
     "chat.command.cloned": "Cloned current session branch",
     "chat.tokensSaved": "{saved} saved",
     "chatMinimap.earlierTurns": "Earlier turns not loaded: {count}. Click to load",
+    "chatMinimap.loadingEarlier": "Loading earlier turns…",
     "chatMinimap.locateAssistant": "Locate assistant message",
     "chatMinimap.toolCalls": "Tool calls this turn: {count}",
     "chatMinimap.outline": "Outline",

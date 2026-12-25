@@ -1208,6 +1208,7 @@ export const koLocale = {
     "chat.command.cloned": "현재 세션 브랜치를 복제했습니다",
     "chat.tokensSaved": "{saved} 절감",
     "chatMinimap.earlierTurns": "이전 턴 {count}개 더 있음 · 클릭해 불러오기",
+    "chatMinimap.loadingEarlier": "이전 턴 불러오는 중…",
     "chatMinimap.locateAssistant": "해당 답변 위치로 이동",
     "chatMinimap.toolCalls": "도구 호출 {count}회",
     "chatMinimap.outline": "목차",

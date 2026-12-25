@@ -1,4 +1,6 @@
 export const VISIBLE_PAGE_SIZE = 50;
+/** Complete turns per history page (initial load, scroll-up and outline). */
+export const HISTORY_TURN_PAGE_SIZE = 5;
 export const CHAT_SCROLL_TAIL_TOLERANCE = 8;
 export const CHAT_SCROLL_REATTACH_TOLERANCE = 96;
 
