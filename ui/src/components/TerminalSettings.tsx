@@ -12,16 +12,20 @@ import { TerminalThemePicker } from "./TerminalThemePicker";
 export function TerminalSettings() {
   const { t } = useI18n();
   return (
-    <section className="settings-general-section" aria-label={t("settings.terminal")}>
-      <p className="settings-general-description">
-        {t("settings.terminalThemeDescription")}
-      </p>
-      <TerminalAppearancePreview />
-      <h4 className="settings-general-subheading">{t("settings.terminalThemeHeading")}</h4>
-      <TerminalThemePicker />
-      <h4 className="settings-general-subheading">{t("settings.terminalTypographyHeading")}</h4>
-      <p className="settings-general-description">{t("settings.terminalFontDescription")}</p>
-      <TerminalTypographySettings />
-    </section>
+    <>
+      <section className="settings-general-section" aria-label={t("settings.terminalTheme")}>
+        <h3 className="settings-general-heading">{t("settings.terminalThemeHeading")}</h3>
+        <p className="settings-general-description">
+          {t("settings.terminalThemeDescription")}
+        </p>
+        <TerminalAppearancePreview />
+        <TerminalThemePicker />
+      </section>
+      <section className="settings-general-section" aria-label={t("settings.terminalTypographyHeading")}>
+        <h3 className="settings-general-heading">{t("settings.terminalTypographyHeading")}</h3>
+        <p className="settings-general-description">{t("settings.terminalFontDescription")}</p>
+        <TerminalTypographySettings />
+      </section>
+    </>
   );
 }

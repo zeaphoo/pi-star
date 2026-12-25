@@ -220,7 +220,9 @@ history pages above it, the notices under a turn, and the composer that sends.
 
 - A reply streams through `lib/streaming-message.ts`, and one socket per browser profile
 is checked by `lib/stream-outlets.test.mjs`; the
-  view keeps a stable token rate rather than recomputing on every chunk.
+  view keeps a stable token rate rather than recomputing on every chunk. The
+  live token count and speed badge render once: on the answer copy when its
+  blocks exist, otherwise on the process copy.
 - Live user entries and tool results come from `message-keys.ts` /
   `message-display.ts`, so a message's React identity never changes mid-run.
 - The streaming state lives in the mount, so switching sessions ends it

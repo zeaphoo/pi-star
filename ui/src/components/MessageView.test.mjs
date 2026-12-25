@@ -96,6 +96,7 @@ test("streaming headers preserve counts and speed without showing empty metrics"
   const complete = renderMessage(message);
   assert.doesNotMatch(complete, /Estimated token count while streaming/);
   assert.match(renderMessage(message, { isStreaming: true }), /Estimated token count while streaming/);
+  assert.doesNotMatch(renderMessage(message, { isStreaming: true, showStreamingMetrics: false }), /Estimated token count while streaming/);
 });
 
 test("matches response model aliases and otherwise includes the provider", () => {

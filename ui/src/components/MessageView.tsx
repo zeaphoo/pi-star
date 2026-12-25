@@ -215,6 +215,12 @@ interface Props {
   message: AgentMessage;
   isStreaming?: boolean;
   /**
+   * Whether this streaming view owns the reply's live token count and speed.
+   * The live reply is split into process and answer views; only the answer
+   * view (or the process view while no answer block exists yet) shows them.
+   */
+  showStreamingMetrics?: boolean;
+  /**
    * The message belongs to the turn that is still under way. Its tool calls
    * without a result are running, not left behind by an interrupted run.
    * Separate from `isStreaming`, which also drives token/timer estimates for
@@ -333,12 +339,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, liveToolCalls, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, subagentChildren, runningToolCallIds, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, showStreamingMetrics = true, liveToolCalls, toolResults, modelNames, cwd, onOpenFile, onOpenSession, missingWrittenPaths, onOpenSubagent, subagentStatuses, subagentChildren, runningToolCallIds, entryId, forkEntryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, onQuote, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnCheckpoint, onOpenTurnFile, onOpenArtifacts, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} onQuote={onQuote} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} liveToolCalls={liveToolCalls} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} showStreamingMetrics={showStreamingMetrics} liveToolCalls={liveToolCalls} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} missingWrittenPaths={missingWrittenPaths} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} forkEntryId={forkEntryId} onFork={onFork} onQuote={onQuote} searchBlock={searchBlock} writtenFiles={writtenFiles} turnCheckpoint={turnCheckpoint} onOpenTurnFile={onOpenTurnFile} onOpenArtifacts={onOpenArtifacts} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -364,6 +370,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, liv
 }, (prev, next) => {
   return prev.message === next.message
     && prev.isStreaming === next.isStreaming
+    && prev.showStreamingMetrics === next.showStreamingMetrics
     && prev.liveToolCalls === next.liveToolCalls
     && haveSameRelevantToolResults(prev.message, prev.toolResults, next.toolResults)
     && prev.modelNames === next.modelNames
@@ -816,6 +823,7 @@ export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = n
 function AssistantMessageView({
   message,
   isStreaming,
+  showStreamingMetrics,
   liveToolCalls,
   toolResults,
   modelNames,
@@ -845,6 +853,7 @@ function AssistantMessageView({
 }: {
   message: AssistantMessage;
   isStreaming?: boolean;
+  showStreamingMetrics: boolean;
   liveToolCalls?: boolean;
   toolResults?: Map<string, ToolResultMessage>;
   modelNames?: Record<string, string>;
@@ -1034,6 +1043,7 @@ function AssistantMessageView({
         return changed ? next : prev;
       });
 
+      if (!showStreamingMetrics) return;
       const tokens = estimatedTokensRef.current;
       if (tokens === 0) return;
       streamStartRef.current ??= streamRateStart(streamRateKeyRef.current, tokens, now);
@@ -1042,7 +1052,7 @@ function AssistantMessageView({
     };
     const id = setInterval(tick, 300);
     return () => clearInterval(id);
-  }, [isStreaming]);
+  }, [isStreaming, showStreamingMetrics]);
 
   if (blocks.length === 0 && !isStreaming && !providerError && !truncated) return null;
 
@@ -1058,8 +1068,8 @@ function AssistantMessageView({
     >
       <AssistantMessageHeader
         modelName={message.provider ? getModelDisplayName(message.provider, message.model, modelNames) : undefined}
-        estimatedTokens={isStreaming ? Math.round(estimatedTokens) : 0}
-        tps={isStreaming ? tps : null}
+        estimatedTokens={isStreaming && showStreamingMetrics ? Math.round(estimatedTokens) : 0}
+        tps={isStreaming && showStreamingMetrics ? tps : null}
       />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

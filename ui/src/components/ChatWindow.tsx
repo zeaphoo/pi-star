@@ -2099,7 +2099,11 @@ const StreamingReply = memo(function StreamingReply({ part, store, toolResults, 
   if (!unchanged) {
     copyRef.current = { blocks, message: { ...message, content: blocks } };
   }
-  return <MessageView message={copyRef.current!.message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} />;
+  // The reply's token count and rate are one set of live metrics: once answer
+  // blocks exist the answer view carries them and the process view drops them,
+  // so a streaming answer does not show two counters and speed badges.
+  const showStreamingMetrics = part === "answer" || split.answerBlocks.length === 0;
+  return <MessageView message={copyRef.current!.message} toolResults={toolResults} isStreaming showStreamingMetrics={showStreamingMetrics} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onOpenSubagent={onOpenSubagent} subagentStatuses={subagentStatuses} subagentChildren={subagentChildren} runningToolCallIds={runningToolCallIds} />;
 });
 
 // A one-line notice is exactly as tall as its entrance animation pins it, and

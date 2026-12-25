@@ -62,7 +62,10 @@ export function TerminalThemePicker() {
         title={t("settings.terminalThemeAuto")}
       >
         <span className="terminal-theme-card-name">{t("settings.terminalThemeAuto")}</span>
-        <span className="terminal-theme-card-auto-preview" aria-hidden="true" />
+        <span className="terminal-theme-card-auto-preview" aria-hidden="true">
+          <span className="terminal-theme-card-auto-chip is-dark">❯</span>
+          <span className="terminal-theme-card-auto-chip is-light">❯</span>
+        </span>
         <span className="terminal-theme-card-hint">{t("settings.terminalThemeAutoHint")}</span>
       </button>
 

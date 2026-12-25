@@ -51,6 +51,11 @@ test("the live streaming process stays inside the group and its answer streams o
   assert.doesNotMatch(source, /\{isStreaming && hasStreamingContent && \(\s*<StreamingReply/);
 });
 
+test("streaming a reply shows its token count and speed once", () => {
+  assert.match(source, /const showStreamingMetrics = part === "answer" \|\| split\.answerBlocks\.length === 0;/);
+  assert.match(source, /showStreamingMetrics=\{showStreamingMetrics\}/);
+});
+
 test("peek is a bounded tail view under the two-state header chevron", () => {
   assert.match(source, /const PROCESS_PEEK_MAX_HEIGHT = "min\(35vh, 280px\)";/);
   assert.match(source, /const peekLabel = fold === "peek" \? t\("chat\.processShowAll"\) : t\("chat\.processPeek"\);/);

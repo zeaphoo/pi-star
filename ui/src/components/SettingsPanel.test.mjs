@@ -73,10 +73,29 @@ test("Terminal sits under General › Appearance in the sidebar", () => {
   assert.doesNotMatch(terminalSource, /settings\.typography/);
 });
 
+test("Terminal divides its sections with the same heading rules as other settings", () => {
+  assert.equal((terminalSource.match(/<section className="settings-general-section"/g) ?? []).length, 2);
+  assert.equal((terminalSource.match(/<h3 className="settings-general-heading">/g) ?? []).length, 2);
+  assert.match(terminalSource, /<h3 className="settings-general-heading">\{t\("settings\.terminalThemeHeading"\)\}<\/h3>/);
+  assert.match(terminalSource, /<h3 className="settings-general-heading">\{t\("settings\.terminalTypographyHeading"\)\}<\/h3>/);
+  assert.doesNotMatch(terminalSource, /settings-general-subheading/);
+  assert.doesNotMatch(cssSource, /\.settings-general-subheading/);
+});
+
 test("Settings closes from its close button or Escape, not an outside click", () => {
   assert.doesNotMatch(panelSource, /onClick=\{\(event\) => \{ if \(event\.target === event\.currentTarget\) onClose\(\); \}\}/);
   assert.match(panelSource, /className="config-close-button settings-dialog-close"/);
   assert.match(panelSource, /listenForPanelEscape\(document, onClose\)/);
+});
+
+test("provider usage bars use theme tokens with restrained corners", () => {
+  const bar = cssSource.match(/\.provider-usage-bar \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(bar, /border-radius: 3px/);
+  assert.match(bar, /background: var\(--border\)/);
+  assert.doesNotMatch(bar, /999px|rgba\(/);
+  const fill = cssSource.match(/\.provider-usage-bar-fill \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(fill, /background: var\(--accent\)/);
+  assert.doesNotMatch(fill, /#22c55e|var\(--success\)/i);
 });
 
 test("General is a split view too: Appearance, Terminal, Code and Chat", () => {
