@@ -407,6 +407,37 @@ test("the composer stays editable while compacting and says messages queue", () 
   assert.match(html, /placeholder="Compacting… messages queue until it finishes"/);
 });
 
+test("composer busy state lives beside the focus border, not on it", () => {
+  const render = (props) => renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, isStreaming: false, ...props,
+    })),
+  );
+  const stateOf = (html) => html.match(/data-chat-composer=""[^>]*data-state="([^"]+)"/)?.[1];
+
+  const idle = render({});
+  assert.equal(stateOf(idle), "idle");
+  assert.doesNotMatch(idle, /data-chat-composer=""[^>]*style="[^"]*border/);
+  assert.equal(stateOf(render({ isStreaming: true, onSteer() {}, onFollowUp() {} })), "streaming");
+  assert.equal(stateOf(render({ isCompacting: true })), "compacting");
+  assert.match(render({ compact: true }), /data-chat-composer=""[^>]*data-compact="true"/);
+
+  setDraft("composer-state-test", { value: "!ls", images: [] });
+  try {
+    assert.equal(stateOf(render({ draftKey: "composer-state-test" })), "bash");
+  } finally {
+    clearDraft("composer-state-test");
+  }
+
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const busy = css.match(/\[data-chat-composer\]\[data-state="streaming"\],\s*\[data-chat-composer\]\[data-state="compacting"\] \{([^}]*)\}/)?.[1] ?? "";
+  assert.doesNotMatch(busy, /border/, "busy state never recolours the card border");
+  assert.match(busy, /--composer-surface: color-mix\(in srgb, var\(--warning\)/);
+  const focus = css.match(/\[data-chat-composer\]:has\(\.chat-input-textarea:focus-visible\) \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(focus, /border-color: var\(--accent\);/, "focus draws the accent border");
+  assert.doesNotMatch(focus, /!important|--warning/, "focus neither fights nor replaces the busy state");
+});
+
 test("ignores a pointer click that reaches Stop's slot just as the run ends", () => {
   assert.equal(isRunEndStrayClick(1, 0), true);
   assert.equal(isRunEndStrayClick(2, RUN_END_CLICK_GUARD_MS - 1), true);

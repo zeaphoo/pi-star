@@ -202,6 +202,54 @@ function normalizeQueuedMessages(q?: { steering?: string[]; followUp?: string[] 
   return { steering: q?.steering ?? [], followUp: q?.followUp ?? [] };
 }
 
+/** A sent prompt shown in the queue before the server's queue_update confirms it. */
+type PendingQueuedMessage = { id: number; text: string; kind: keyof QueuedMessages };
+
+function countQueuedTexts(items: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1);
+  return counts;
+}
+
+/** Drop optimistic rows the server's latest queue snapshot now accounts for. */
+function reconcilePendingQueued(
+  pending: readonly PendingQueuedMessage[],
+  previous: QueuedMessages,
+  next: QueuedMessages,
+): PendingQueuedMessage[] {
+  const added: Record<keyof QueuedMessages, Map<string, number>> = {
+    steering: new Map(),
+    followUp: new Map(),
+  };
+  for (const kind of ["steering", "followUp"] as const) {
+    const before = countQueuedTexts(previous[kind]);
+    const after = countQueuedTexts(next[kind]);
+    for (const [text, count] of after) {
+      const increase = count - (before.get(text) ?? 0);
+      if (increase > 0) added[kind].set(text, increase);
+    }
+  }
+  const remaining: PendingQueuedMessage[] = [];
+  for (const item of pending) {
+    const count = added[item.kind].get(item.text) ?? 0;
+    if (count > 0) added[item.kind].set(item.text, count - 1);
+    else remaining.push(item);
+  }
+  return remaining;
+}
+
+function mergeQueuedMessages(server: QueuedMessages, pending: readonly PendingQueuedMessage[]): QueuedMessages {
+  if (pending.length === 0) return server;
+  return {
+    steering: [...server.steering, ...pending.filter((item) => item.kind === "steering").map((item) => item.text)],
+    followUp: [...server.followUp, ...pending.filter((item) => item.kind === "followUp").map((item) => item.text)],
+  };
+}
+
+function isQueuedPromptAck(ack: { queued?: boolean; disposition?: string } | null | undefined): boolean {
+  return ack?.queued === true || ack?.disposition === "queued";
+}
+
 type ExtensionUiDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" }>;
 type ExtensionUiCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
 export type NoticeType = "info" | "success" | "warning" | "error";
@@ -641,8 +689,42 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
+  const [pendingQueued, setPendingQueued] = useState<PendingQueuedMessage[]>([]);
+  const queuedMessagesRef = useRef(queuedMessages);
+  const pendingQueuedRef = useRef(pendingQueued);
+  const pendingQueuedIdRef = useRef(0);
+  queuedMessagesRef.current = queuedMessages;
+  pendingQueuedRef.current = pendingQueued;
+  const setPendingQueuedList = useCallback((next: PendingQueuedMessage[]) => {
+    pendingQueuedRef.current = next;
+    setPendingQueued(next);
+  }, []);
+  const addPendingQueued = useCallback((text: string, kind: keyof QueuedMessages) => {
+    const entry = { id: ++pendingQueuedIdRef.current, text, kind };
+    setPendingQueuedList([...pendingQueuedRef.current, entry]);
+    return entry.id;
+  }, [setPendingQueuedList]);
+  const removePendingQueued = useCallback((id: number) => {
+    const pending = pendingQueuedRef.current;
+    if (!pending.some((entry) => entry.id === id)) return;
+    setPendingQueuedList(pending.filter((entry) => entry.id !== id));
+  }, [setPendingQueuedList]);
+  const applyQueuedMessages = useCallback((q?: { steering?: string[]; followUp?: string[] } | null) => {
+    const next = normalizeQueuedMessages(q);
+    const previous = queuedMessagesRef.current;
+    queuedMessagesRef.current = next;
+    setQueuedMessages(next);
+    const pending = pendingQueuedRef.current;
+    if (pending.length === 0) return;
+    const remaining = reconcilePendingQueued(pending, previous, next);
+    if (remaining.length !== pending.length) setPendingQueuedList(remaining);
+  }, [setPendingQueuedList]);
+  const visibleQueuedMessages = useMemo(
+    () => mergeQueuedMessages(queuedMessages, pendingQueued),
+    [queuedMessages, pendingQueued],
+  );
   const backendIdle = !agentRunning && !bashRunning && !isCompacting
-    && queuedMessages.steering.length === 0 && queuedMessages.followUp.length === 0;
+    && visibleQueuedMessages.steering.length === 0 && visibleQueuedMessages.followUp.length === 0;
   const backendCanApplyRef = useRef(true);
   backendCanApplyRef.current = backendIdle;
 
@@ -1177,10 +1259,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (liveState.systemPrompt !== undefined) setSystemPrompt(liveState.systemPrompt ?? null);
           if (liveState.extensionStatuses !== undefined) setExtensionStatuses(liveState.extensionStatuses ?? []);
           if (liveState.extensionWidgets !== undefined) setExtensionWidgets(liveState.extensionWidgets ?? []);
-          if (liveState.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(liveState.queuedMessages));
+          if (liveState.queuedMessages !== undefined) applyQueuedMessages(liveState.queuedMessages);
           if (liveState.autoCompactionEnabled !== undefined) setAutoCompactionEnabled(liveState.autoCompactionEnabled ?? true);
         } else if (!agentState.running) {
-          setQueuedMessages({ steering: [], followUp: [] });
+          applyQueuedMessages({ steering: [], followUp: [] });
         }
         return agentState;
       } catch (e) {
@@ -1199,7 +1281,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
     return await flight;
-  }, [applyLiveUsage, setToolPresetState, syncBackendFromServer, syncLiveModel]);
+  }, [applyLiveUsage, applyQueuedMessages, setToolPresetState, syncBackendFromServer, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
   // A run's end makes every read already out stale: the end's own read, and any
@@ -1839,7 +1921,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // (wrapper destroyed) means nothing is compacting.
       setIsCompacting(state?.isCompacting ?? false);
       setAutoCompactionEnabled(state?.autoCompactionEnabled ?? true);
-      setQueuedMessages(normalizeQueuedMessages(state?.queuedMessages));
+      applyQueuedMessages(state?.queuedMessages);
       const busy = data.running && state
         && (state.isStreaming || state.isPromptRunning || state.isCompacting);
       if (busy) {
@@ -1864,7 +1946,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } catch {
       // Network still down — the next poll / visibility / online tick retries.
     }
-  }, [applyLiveUsage, finishPromptWithoutStream, syncLiveModel]);
+  }, [applyLiveUsage, applyQueuedMessages, finishPromptWithoutStream, syncLiveModel]);
 
   // Recovery net for missed SSE events: while the agent is running, verify
   // against the server periodically and whenever the tab returns to the
@@ -1969,7 +2051,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
               if (d.state?.extensionWidgets !== undefined) setExtensionWidgets(d.state.extensionWidgets ?? []);
               // Aborted turns can leave messages queued in pi (delivered with the
               // next turn); dead wrapper (no state) means the queue is gone.
-              setQueuedMessages(normalizeQueuedMessages(d.state?.queuedMessages));
+              applyQueuedMessages(d.state?.queuedMessages);
             })
             .catch(() => {});
         }
@@ -2176,7 +2258,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       case "queue_update":
         markPromptLanded();
-        setQueuedMessages({
+        applyQueuedMessages({
           steering: [...((event.steering as string[] | undefined) ?? [])],
           followUp: [...((event.followUp as string[] | undefined) ?? [])],
         });
@@ -2220,7 +2302,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
         break;
     }
-  }, [addNotice, applyLiveUsage, cancelEventStreamGrace, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyLiveUsage, applyQueuedMessages, cancelEventStreamGrace, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleBackendChange = useCallback((next: string) => {
@@ -2283,6 +2365,76 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     void pending;
   }, [addNotice, closeEvents, maintainEventsConnected, selectBackend, session?.id, translate]);
 
+  const sendPromptWhileCompacting = useCallback(async (
+    sid: string,
+    expandedMessage: string,
+    originalMessage: string,
+    images: AttachedImage[] | undefined,
+    isSlashCommandPrompt: boolean,
+  ) => {
+    const promptRunId = ++promptRunIdRef.current;
+    const pendingId = addPendingQueued(expandedMessage, "steering");
+    const imageBlocks = images?.map((img) => ({ type: "image" as const, source: { type: "base64" as const, media_type: img.mimeType, data: img.data } }));
+    const userMsg: AgentMessage = {
+      role: "user",
+      content: imageBlocks?.length
+        ? [...(originalMessage.trim() ? [{ type: "text" as const, text: originalMessage }] : []), ...imageBlocks]
+        : originalMessage,
+      timestamp: Date.now(),
+    };
+    const userKey = userMessageKey(userMsg);
+    const savedViewIds = entryIdsRef.current;
+    const sameTextAfterSend = countUserMessages(messagesRef.current.slice(savedViewIds.length), userKey);
+    const piImages = images?.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }));
+    try {
+      const queuedAck = await sendAgentCommand<{ queued?: boolean }>(sid, {
+        type: "prompt",
+        message: expandedMessage,
+        ...(piImages?.length ? { images: piImages } : {}),
+      });
+      if (queuedAck?.queued === true) return;
+      removePendingQueued(pendingId);
+      // The compaction ended before the server accepted this prompt: it began
+      // a normal run instead. Show its optimistic prompt now, unless the run's
+      // events already delivered or settled it while the request was out.
+      if (
+        notifiedPromptRunIdRef.current === promptRunId
+        || (landedPromptRunIdRef.current === promptRunId && !agentRunningRef.current)
+      ) {
+        void loadSession(sid);
+        return;
+      }
+      const delivered = countUserMessages(messagesRef.current.slice(savedViewIds.length), userKey) > sameTextAfterSend;
+      cancelEventStreamGrace();
+      rpcPromptPendingRef.current = true;
+      if (!delivered) {
+        dispatchSession({ type: "messages/append", message: userMsg });
+        optimisticUserMessageKeyRef.current = userKey;
+        pendingScrollToUserRef.current = true;
+        isNearBottomRef.current = true;
+      } else {
+        optimisticUserMessageKeyRef.current = null;
+      }
+      agentRunningRef.current = true;
+      dispatchSession({
+        type: "run/started",
+        phase: isSlashCommandPrompt ? { kind: "running_command" } : { kind: "waiting_model" },
+      });
+      dispatch({ type: "start" });
+      void waitForPromptSettlement(sid, promptRunId);
+    } catch (e) {
+      removePendingQueued(pendingId);
+      console.error("Failed to submit prompt while compacting:", e);
+      restoreSubmission(originalMessage, images, composerDraftKey);
+      if (e instanceof AgentCommandError && e.missingCwd) {
+        setPromptMissingCwd(e.missingCwd);
+        return;
+      }
+      if (isPromptRejectedError(e)) addNotice({ type: "error", message: e.message });
+      else addUnconfirmedSendNotice();
+    }
+  }, [addNotice, addPendingQueued, addUnconfirmedSendNotice, cancelEventStreamGrace, composerDraftKey, dispatch, loadSession, removePendingQueued, restoreSubmission, waitForPromptSettlement]);
+
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
     const trimmedMessage = message.trim();
     if (!trimmedMessage && !images?.length) return;
@@ -2324,6 +2476,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const pendingBackendSwitch = backendSwitchPromiseRef.current;
     if (pendingBackendSwitch && !(await pendingBackendSwitch)) {
       restoreSubmission(message, images, composerDraftKey);
+      return;
+    }
+
+    // While standalone compaction runs, prompts park in the server's queue and
+    // flush when it ends. Show them there at once instead of as a sent bubble
+    // that would disappear on the queued acknowledgement.
+    const compactingSid = sessionIdRef.current ?? session?.id ?? null;
+    if (isCompactingRef.current && compactingSid) {
+      await sendPromptWhileCompacting(compactingSid, expandedMessage, message, images, isSlashCommandPrompt);
       return;
     }
 
@@ -2404,7 +2565,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           message: expandedMessage,
           ...(piImages?.length ? { images: piImages } : {}),
         });
-        if (queuedAck?.queued) settleQueuedPrompt();
+        if (isQueuedPromptAck(queuedAck)) settleQueuedPrompt();
         promoteNewSession(1, message);
       } else if (session) {
         sentSessionId = session.id;
@@ -2415,7 +2576,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           message: expandedMessage,
           ...(piImages?.length ? { images: piImages } : {}),
         });
-        if (queuedAck?.queued) settleQueuedPrompt();
+        if (isQueuedPromptAck(queuedAck)) settleQueuedPrompt();
       } else {
         throw new Error("No active session for the prompt");
       }
@@ -2477,7 +2638,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       dispatchSession({ type: "run/idle" });
       dispatch({ type: "end" });
     }
-  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit]);
+  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, sendPromptWhileCompacting]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (agentRunningRef.current || bashRunningRef.current) return;
@@ -2532,11 +2693,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
     try {
       // Prompts parked behind a compaction come back for the composer, as Recall's do.
-      restoreRecalledPrompts(await sendAgentCommand<RecalledPrompts | null>(sid, { type: "abort" }));
+      const recalled = await sendAgentCommand<RecalledPrompts | null>(sid, { type: "abort" });
+      setPendingQueuedList([]);
+      restoreRecalledPrompts(recalled);
     } catch (e) {
       console.error("Failed to abort:", e);
     }
-  }, [restoreRecalledPrompts]);
+  }, [restoreRecalledPrompts, setPendingQueuedList]);
 
   const handleFork = useCallback(async (entryId: string) => {
     if (bashRunningRef.current) return;
@@ -3082,14 +3245,22 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       return;
     }
     const piImages = images?.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }));
+    const expandedMessage = await expandSessionReferences(message, fetchSessionReference).catch(() => message);
+    // A prompt sent while auto-compaction runs is parked in the queue too;
+    // show its row at once, then reconcile it with the server's queue state.
+    const pendingId = isCompactingRef.current
+      ? addPendingQueued(expandedMessage, behavior === "followUp" ? "followUp" : "steering")
+      : null;
     try {
-      await sendAgentCommand(sid, {
+      const queuedAck = await sendAgentCommand<{ queued?: boolean; disposition?: string }>(sid, {
         type: "prompt",
-        message: await expandSessionReferences(message, fetchSessionReference).catch(() => message),
+        message: expandedMessage,
         streamingBehavior: behavior,
         ...(piImages?.length ? { images: piImages } : {}),
       });
+      if (pendingId !== null && !isQueuedPromptAck(queuedAck)) removePendingQueued(pendingId);
     } catch (e) {
+      if (pendingId !== null) removePendingQueued(pendingId);
       console.error("Failed to submit streaming prompt:", e);
       restore();
       // A transport failure after dispatch is ambiguous: the server may have
@@ -3102,7 +3273,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (isPromptRejectedError(e)) addNotice({ type: "error", message: e.message });
       else addUnconfirmedSendNotice();
     }
-  }, [addNotice, addUnconfirmedSendNotice, composerDraftKey, editEntryId, restoreSubmission]);
+  }, [addNotice, addPendingQueued, addUnconfirmedSendNotice, composerDraftKey, editEntryId, removePendingQueued, restoreSubmission]);
 
   const handleSteer = useCallback(async (message: string, images?: AttachedImage[]) => {
     await sendStreamingPrompt(message, "steer", images);
@@ -3137,13 +3308,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const result = await sendAgentCommand<RecalledPrompts>(sid, { type: "clear_queue" });
       // clearQueue also emits an empty queue_update, but that only reaches us
       // while SSE is connected — clear locally so idle recalls update the UI.
-      setQueuedMessages({ steering: [], followUp: [] });
+      setPendingQueuedList([]);
+      applyQueuedMessages(undefined);
       restoreRecalledPrompts(result);
     } catch (e) {
       console.error("Failed to recall queued messages:", e);
       addNotice({ type: "error", message: translate("chat.notice.recallQueuedFailed") });
     }
-  }, [addNotice, restoreRecalledPrompts]);
+  }, [addNotice, applyQueuedMessages, restoreRecalledPrompts, setPendingQueuedList]);
 
   const handleThinkingLevelChange = useCallback(async (level: ThinkingLevelOption) => {
     if (level === "auto") {
@@ -3327,9 +3499,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (agentState.state.systemPrompt !== undefined) setSystemPrompt(agentState.state.systemPrompt ?? null);
       if (agentState.state.extensionStatuses !== undefined) setExtensionStatuses(agentState.state.extensionStatuses ?? []);
       if (agentState.state.extensionWidgets !== undefined) setExtensionWidgets(agentState.state.extensionWidgets ?? []);
-      if (agentState.state.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(agentState.state.queuedMessages));
+      if (agentState.state.queuedMessages !== undefined) applyQueuedMessages(agentState.state.queuedMessages);
     }
-  }, [dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);
+  }, [applyQueuedMessages, dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);
 
   // A run that settled while the stream was down sent its end to nobody:
   // confirm with a fresh status read, then settle it as a missed end would.
@@ -3758,7 +3930,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     agentRunning, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
-    slashCommands, slashCommandsLoading, queuedMessages,
+    slashCommands, slashCommandsLoading, queuedMessages: visibleQueuedMessages,
     notices: noticeState.visible, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,

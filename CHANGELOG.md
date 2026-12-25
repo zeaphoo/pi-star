@@ -64,6 +64,19 @@
   and small ringed thumb through `SettingsRange`, replacing the browser's chunky
   native accent-colour slider.
 
+### Fixed
+
+- **Prompts sent during compaction go straight to the queue** — sending while a
+  compaction is running now shows the message as a queued row immediately
+  instead of flashing it as a chat bubble first, covering normal sends, images,
+  duplicate queued text, steer/follow-up during auto-compaction, and the case
+  where compaction ends before the request arrives.
+- **Busy and focused composer states no longer fight over one border** — the
+  composer keeps a neutral border while a run or compaction is active, showing
+  it with a faint warning surface wash; focusing adds the accent focus ring
+  without flipping the edge from yellow to blue, and Bash mode keeps its subtle
+  surface wash.
+
 ### 中文
 
 **新增**
@@ -80,6 +93,11 @@
 - **路径引用去掉 `@` 并升级 pi 1.11**：`@` 文件菜单、文件树与行引用、拖放和上传现在插入普通路径（必要时加引号，`./!date` 与带引号的 `/export` 例外），选完目录或退格回已选文件时菜单仍继续；QuickPI 不再剥掉工具路径的前导 `@`。内置 pi 运行时升级到 1.11.0 并重新生成模型目录（43 个 provider、1752 个对话模型），模型配置也接受仅含图片/分类模型覆盖的条目。
 - **通用设置分区更清晰**：通用设置改用标题 + 细分隔线和大间距区分分组，不再使用带边框卡片；通用 › 对话将默认推理、回复与输入、排队消息、提示和浏览器通知拆成清晰分区。
 - **通用设置滑块主题化**：字体粗细、对话字号/宽度和终端范围的滑块统一使用细轨道、强调色已填充部分和小圆环滑块（`SettingsRange`），替代浏览器默认的粗重原生滑块。
+
+**修复**
+
+- **压缩期间发送的消息直接进入排队**：压缩进行中发送消息时，会立即在排队列表中显示，不再先闪现为聊天气泡；覆盖普通发送、带图片、重复排队文本、自动压缩期间的引导/后续消息，以及压缩在请求到达前结束的情况。
+- **输入框的运行业态与聚焦态不再争抢同一条边框**：运行或压缩时输入框保持中性边框，改用很淡的警示底色表达；聚焦时叠加主题色焦点环，不再出现边缘从黄色突然变成蓝色；Bash 模式保留柔和的工具底色。
 
 ## [0.10.0] - 2026-12-23
 

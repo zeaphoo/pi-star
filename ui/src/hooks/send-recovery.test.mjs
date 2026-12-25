@@ -139,6 +139,7 @@ async function setup({ fresh = false, context } = {}) {
 }
 
 async function withSetup(options, body) {
+  const expectedPrompts = options?.expectedPrompts ?? 1;
   const originalError = console.error;
   console.error = () => {};
   const env = await setup(options);
@@ -146,7 +147,7 @@ async function withSetup(options, body) {
     setDraft("B", { value: "draft in B", images: [] });
     await body(env);
     assert.equal(getDraft("B").value, "draft in B", "another session's draft is left alone");
-    assert.equal(env.prompts.filter(({ message }) => message !== "previous").length, 1, "nothing is sent again");
+    assert.equal(env.prompts.filter(({ message }) => message !== "previous").length, expectedPrompts, "nothing is sent again");
   } finally {
     console.error = originalError;
     env.teardown();
@@ -256,6 +257,133 @@ test("normal send: a queued ack drops the bubble and leaves no optimistic run ac
     assert.equal(env.hook.result.agentPhase, null);
     assert.equal(getDraft("A").value, "second draft");
     assert.deepEqual(env.notices(), []);
+  });
+});
+
+test("compacting send shows a queued row at once, never a chat bubble", async () => {
+  await withSetup({}, async (env) => {
+    await env.emit({ type: "compaction_start" });
+    assert.equal(env.hook.result.isCompacting, true);
+    const sending = env.hook.result.handleSend("first submission", [image]);
+    await settle();
+    env.hook.flush();
+    assert.equal(env.prompts.length, 1, "the prompt request is out");
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: ["first submission"], followUp: [] });
+    assert.ok(!env.bubble(), "no optimistic chat bubble");
+    assert.equal(env.hook.result.agentRunning, false, "a parked prompt starts no run");
+
+    await env.emit({ type: "queue_update", steering: ["first submission"], followUp: [] });
+    await env.answer("queued");
+    await sending;
+    env.hook.flush();
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: ["first submission"], followUp: [] });
+    assert.ok(!env.bubble());
+    assert.equal(env.hook.result.agentRunning, false);
+    assert.deepEqual(env.notices(), []);
+  });
+});
+
+test("compacting sends queue in order, including duplicate text and images", async () => {
+  await withSetup({ expectedPrompts: 3 }, async (env) => {
+    await env.emit({ type: "compaction_start" });
+    const first = env.hook.result.handleSend("same");
+    const second = env.hook.result.handleSend("same");
+    const third = env.hook.result.handleSend("with image", [image]);
+    await settle();
+    env.hook.flush();
+    assert.equal(env.prompts.length, 3);
+    assert.deepEqual(env.hook.result.queuedMessages, {
+      steering: ["same", "same", "with image"],
+      followUp: [],
+    });
+    assert.ok(!env.bubble());
+
+    // The server confirms one of the identical rows before the other.
+    await env.emit({ type: "queue_update", steering: ["same"], followUp: [] });
+    assert.deepEqual(env.hook.result.queuedMessages, {
+      steering: ["same", "same", "with image"],
+      followUp: [],
+    }, "the unconfirmed duplicate stays visible beside the server row");
+    await env.emit({ type: "queue_update", steering: ["same", "same", "with image"], followUp: [] });
+    assert.deepEqual(env.hook.result.queuedMessages, {
+      steering: ["same", "same", "with image"],
+      followUp: [],
+    });
+    await env.answer("queued");
+    await Promise.all([first, second, third]);
+    env.hook.flush();
+    assert.deepEqual(env.hook.result.queuedMessages, {
+      steering: ["same", "same", "with image"],
+      followUp: [],
+    });
+    assert.ok(!env.bubble());
+  });
+});
+
+test("compacting send that compacts elsewhere before the request starts becomes a normal optimistic run", async () => {
+  await withSetup({}, async (env) => {
+    await env.emit({ type: "compaction_start" });
+    const sending = env.hook.result.handleSend("first submission", [image]);
+    await settle();
+    env.hook.flush();
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: ["first submission"], followUp: [] });
+    assert.ok(!env.bubble());
+
+    // The compaction ended first, so the server started a normal run: the
+    // queued row goes and the prompt appears as a normal optimistic bubble.
+    await env.answer("accepted");
+    await sending;
+    env.hook.flush();
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: [], followUp: [] });
+    assert.ok(env.bubble(), "the now-running prompt shows in the transcript");
+    assert.equal(env.hook.result.agentRunning, true);
+
+    await env.emit({ type: "agent_start" });
+    await env.emit({ type: "prompt_done", aborted: false });
+    await env.emit({ type: "agent_settled", aborted: false });
+    assert.equal(env.hook.result.agentRunning, false);
+  });
+});
+
+for (const [outcome, expectedNotice] of [
+  ["rejected", ["error", "Rejected by the server"]],
+  ["network", ["warning", "chat.sendUnconfirmed"]],
+]) {
+  test(`compacting send, ${outcome}: the queued row goes and the text comes back`, async () => {
+    await withSetup({}, async (env) => {
+      await env.emit({ type: "compaction_start" });
+      const sending = env.hook.result.handleSend("first submission", [image]);
+      await settle();
+      env.hook.flush();
+      setDraft("A", { value: "second draft", images: [] });
+      assert.deepEqual(env.hook.result.queuedMessages, { steering: ["first submission"], followUp: [] });
+      await env.answer(outcome);
+      await sending;
+      env.hook.flush();
+      assert.deepEqual(env.hook.result.queuedMessages, { steering: [], followUp: [] });
+      assert.ok(!env.bubble());
+      assert.equal(getDraft("A").value, "first submission\n\nsecond draft");
+      assert.deepEqual(getDraft("A").images, restoredImages);
+      assert.deepEqual(env.notices(), [expectedNotice]);
+    });
+  });
+}
+
+test("a steer sent while compacting shows its queued row at once", async () => {
+  await withSetup({}, async (env) => {
+    await env.emit({ type: "compaction_start" });
+    const sending = env.hook.result.handleSteer("first submission", [image]);
+    await settle();
+    env.hook.flush();
+    assert.equal(env.prompts.length, 1);
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: ["first submission"], followUp: [] });
+    assert.ok(!env.bubble());
+    await env.emit({ type: "queue_update", steering: ["first submission"], followUp: [] });
+    await env.answer("queued");
+    await sending;
+    env.hook.flush();
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: ["first submission"], followUp: [] });
+    assert.ok(!env.bubble());
   });
 });
 

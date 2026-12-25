@@ -51,10 +51,42 @@
   box-shadow: none !important;
 }
 
-/* The composer card is the control; its textarea stays borderless inside it. */
+/* The composer card is the control; its textarea stays borderless inside it.
+   Its neutral border stays put while a run or compaction shows a faint surface
+   wash, so focus adds the accent ring instead of replacing the busy colour on
+   the same edge. */
+[data-chat-composer] {
+  --composer-surface: var(--bg);
+  position: relative;
+  background: var(--composer-surface);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10);
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+[data-chat-composer][data-state="streaming"],
+[data-chat-composer][data-state="compacting"] {
+  --composer-surface: color-mix(in srgb, var(--warning) 4%, var(--bg));
+  background: var(--composer-surface);
+}
+
+[data-chat-composer][data-state="bash"] {
+  --composer-surface: color-mix(in srgb, var(--tool-bg) 70%, var(--bg));
+  background: var(--composer-surface);
+}
+
+[data-chat-composer][data-compact="true"] {
+  --composer-surface: var(--bg);
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  box-shadow: none;
+}
+
 [data-chat-composer]:has(.chat-input-textarea:focus-visible) {
-  border-color: var(--accent) !important;
-  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg), 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10) !important;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--composer-surface), 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10);
 }
 
 /* JetBrains Mono ships with the app (public/fonts, SIL OFL 1.1) instead of

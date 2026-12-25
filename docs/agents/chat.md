@@ -257,12 +257,17 @@ is checked by `lib/stream-outlets.test.mjs`; the
   and restoring what was just sent. A reply cut at the output limit carries its
   own Compact context button.
 - A prompt sent while compaction runs is parked server-side instead of being
-  shown as a sent message and then bounced back when pi refuses it. It appears
-  in the composer's queue rows, and is flushed FIFO at `compaction_end` (a plain
-  prompt as a steer so it starts or joins a run); a refusal from another
-  compaction puts it back in the queue. Recall and Stop take parked prompts back
-  with their images, and compaction status/result come from both backends'
-  events rather than only the requesting page.
+  shown as a sent message and then bounced back when pi refuses it. While
+  compaction is known, a prompt skips the optimistic transcript bubble and its
+  queue row appears before the acknowledgement (steer/follow-up during
+  auto-compaction do the same); optimistic rows reconcile with the server's
+  queue snapshots, including duplicate text, and give way to the normal
+  optimistic send if compaction ends before the request arrives. The prompt is
+  flushed FIFO at `compaction_end` (a plain prompt as a steer so it starts or
+  joins a run); a refusal from another compaction puts it back in the queue.
+  Recall and Stop take parked prompts back with their images, and compaction
+  status/result come from both backends' events rather than only the requesting
+  page.
 - Auto-compaction is a setting; when on, the composer shows the threshold and the
   context gauge warns past 90%. Manual and automatic compaction both re-read
   context usage when they finish, so the gauge reflects the compacted context
@@ -277,6 +282,11 @@ is checked by `lib/stream-outlets.test.mjs`; the
   **Configure model** button opens Settings › Models directly in the add-service
   view (recommended when available, otherwise local); the prompt itself makes no
   auth-provider request.
+- The composer card's neutral border is reserved for focus and never changes for
+  a run: `data-state` (`streaming` / `compacting`) draws a faint warning surface
+  wash, while `bash` uses a subtle tool-surface wash. Focusing the textarea adds
+  the accent border and inner focus ring on top without replacing the busy cue,
+  and a compact composer hides the busy cue.
 - `/` commands, `@` file index (with server search when the index is truncated),
   `#` session references, paste/drop images and files, and Enter-to-send are
   decided in the input's own handlers; a menu's highlighted item is kept while the
