@@ -27,7 +27,7 @@ function ThemeCard({
         background: preset.xterm.background,
         color: preset.xterm.foreground,
         borderColor: selected ? preset.xterm.blue : preset.chrome.border,
-        boxShadow: selected ? `0 0 0 2px ${preset.xterm.blue}` : undefined,
+        boxShadow: selected ? `inset 0 0 0 2px ${preset.xterm.blue}` : undefined,
       }}
     >
       <span className="terminal-theme-card-name">{preset.name}</span>

@@ -19,6 +19,44 @@
   --font-mono-font: var(--font-mono);
 }
 
+/* Keyboard focus stays in the control instead of drawing an outer ring:
+   highlight its own border and thicken that border by one inset pixel. */
+:where(
+  button,
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  input:not([type="range"], [type="checkbox"], [type="radio"], [type="hidden"], [type="file"])
+):focus-visible {
+  outline: none !important;
+  border-color: var(--focus-border, var(--accent)) !important;
+  box-shadow: var(--focus-shadow, inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg)) !important;
+}
+
+/* Inline links cannot carry a control border: thicken the link underline. */
+:where(a):focus-visible {
+  outline: none !important;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+/* Controls whose wrapper already draws the focus border. */
+.web-login-form input:focus-visible,
+.chat-input-textarea:focus-visible,
+.trace-search input:focus-visible {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* The composer card is the control; its textarea stays borderless inside it. */
+[data-chat-composer]:has(.chat-input-textarea:focus-visible) {
+  border-color: var(--accent) !important;
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg), 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10) !important;
+}
+
 /* JetBrains Mono ships with the app (public/fonts, SIL OFL 1.1) instead of
    being looked up on the system, so code renders the same on every machine and
    in the desktop shell. One variable file covers every weight the font
@@ -1026,7 +1064,7 @@ html.dark {
 
 .web-login-composer:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), 0 8px 24px -12px rgba(15, 23, 42, 0.10);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10);
 }
 
 .web-login-label {
@@ -1093,8 +1131,9 @@ html.dark .web-login-error {
 }
 
 .web-login-form button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .web-login-form button:disabled {
@@ -1331,6 +1370,11 @@ html.dark .web-login-error {
   color: var(--terminal-strong);
   background: var(--terminal-hover-bg);
   outline: none;
+}
+
+.terminal-task-repo:focus-visible {
+  --focus-border: var(--terminal-accent, var(--accent));
+  --focus-shadow: inset 0 0 0 1px var(--terminal-accent, var(--accent)), inset 0 0 0 2px var(--terminal-bg, var(--bg));
 }
 .terminal-task-repo option {
   background: var(--terminal-panel);
@@ -1796,8 +1840,9 @@ button.extension-widget-trigger:hover,
 }
 
 button.extension-widget-trigger:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .extension-widget-placement {
@@ -1913,8 +1958,9 @@ button.extension-widget-trigger:focus-visible {
 }
 
 .extension-status-command:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .extension-status-command:disabled {
@@ -2462,8 +2508,9 @@ pre, code {
   opacity: 0.85;
 }
 .mermaid-preview-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* A ```svg fence's <img> (components/SvgBlock.tsx). An SVG with neither a
@@ -2605,8 +2652,9 @@ pre, code {
 }
 
 .image-preview-tool:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .image-preview-zoom-value {
@@ -2646,8 +2694,7 @@ pre, code {
 }
 
 .image-preview-close:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  --focus-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg), 0 2px 10px rgba(0, 0, 0, 0.28);
 }
 
 @media (pointer: coarse) {
@@ -2756,8 +2803,9 @@ pre, code {
 }
 .mermaid-zoom-stepper button:focus-visible,
 .mermaid-zoom-icon-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .mermaid-zoom-value {
   min-width: 48px;
@@ -2925,6 +2973,12 @@ pre, code {
   border-color: var(--border);
 }
 
+.process-fold-pill:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .chat-scroll-to-bottom {
   display: inline-flex;
   align-items: center;
@@ -2972,8 +3026,9 @@ pre, code {
 }
 
 .chat-scroll-to-bottom:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3071,8 +3126,7 @@ pre, code {
 }
 
 .model-onboarding-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
 }
 
 .new-session-brand {
@@ -3153,8 +3207,9 @@ pre, code {
 
 /* The ring inside the box, clear of the "→" and "·" beside it. */
 .new-session-update:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .new-session-update svg {
@@ -3186,8 +3241,9 @@ pre, code {
   color: var(--text);
 }
 .project-context:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .project-context-name {
   min-width: 0;
@@ -3453,8 +3509,9 @@ pre, code {
 }
 
 .project-picker-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .project-picker-icon,
@@ -3645,13 +3702,15 @@ pre, code {
 
 .file-viewer-mode-button:focus-visible,
 .file-viewer-icon-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .directory-picker-path:focus-visible {
+  outline: none;
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .directory-picker-option {
@@ -3671,8 +3730,9 @@ pre, code {
 }
 
 .directory-picker-sort:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .directory-picker-sort:disabled {
@@ -3704,9 +3764,9 @@ pre, code {
 }
 
 .directory-picker-home-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .directory-picker-option:hover {
@@ -3715,8 +3775,9 @@ pre, code {
 }
 
 .directory-picker-option:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .directory-picker-option input:disabled {
@@ -4052,8 +4113,9 @@ span.token.table {
 
 .session-context-tab:focus-visible,
 .session-context-refresh:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 @media (max-width: 640px) {
@@ -4186,8 +4248,9 @@ span.token.table {
   background: var(--bg-hover);
 }
 .git-repo-picker:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .git-repo-picker:disabled {
   color: var(--text-dim);
@@ -4457,8 +4520,9 @@ span.token.table {
 .artifacts-row-action:focus-visible,
 .artifacts-home:focus-visible,
 .artifacts-header-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .artifacts-button-count {
   position: absolute;
@@ -4678,8 +4742,9 @@ span.token.table {
 .dock-leaf-action:focus-visible,
 .dock-empty-choice:focus-visible,
 .dock-split-menu-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .dock-body {
   display: flex;
@@ -5213,8 +5278,9 @@ span.token.table {
 }
 
 .session-title-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .session-title-input:disabled {
@@ -5493,8 +5559,9 @@ span.token.table {
 }
 
 .preview-icon-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-icon-button:disabled {
@@ -5516,8 +5583,9 @@ span.token.table {
 }
 
 .preview-url:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-url[data-invalid="true"] {
@@ -5541,8 +5609,9 @@ span.token.table {
 }
 
 .preview-open:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-open:disabled {
@@ -5562,8 +5631,9 @@ span.token.table {
 }
 
 .preview-device select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-surface {
@@ -5708,8 +5778,9 @@ span.token.table {
 }
 
 .preview-suggestions-rescan:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-suggestions-rescan:disabled {
@@ -5796,8 +5867,9 @@ span.token.table {
 }
 
 .preview-suggestion:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* The proxy's console drawer: the page's own console, forwarded by the one
@@ -5940,8 +6012,9 @@ span.token.table {
 }
 
 .preview-tab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-tab-icon {
@@ -6015,8 +6088,9 @@ span.token.table {
 }
 
 .preview-new-tab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-new-tab:disabled {
@@ -6068,8 +6142,9 @@ span.token.table {
 }
 
 .preview-empty-card:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .preview-empty-card-title {
@@ -6190,8 +6265,9 @@ span.token.table {
 }
 
 .sqlite-file:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-file-name {
@@ -6298,8 +6374,9 @@ span.token.table {
 }
 
 .sqlite-page-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-bar-button {
@@ -6324,8 +6401,9 @@ span.token.table {
 }
 
 .sqlite-bar-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-body {
@@ -6359,8 +6437,9 @@ span.token.table {
 }
 
 .sqlite-tree-search:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-tree-group {
@@ -6409,8 +6488,9 @@ span.token.table {
 }
 
 .sqlite-tree-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-tree-empty {
@@ -6458,8 +6538,9 @@ span.token.table {
 }
 
 .sqlite-filter-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-filter-bar {
@@ -6495,8 +6576,9 @@ span.token.table {
 
 .sqlite-filter-select:focus-visible,
 .sqlite-filter-value:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-filter-chips {
@@ -6541,8 +6623,9 @@ span.token.table {
 }
 
 .sqlite-filter-chip button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-page-size,
@@ -6558,8 +6641,9 @@ span.token.table {
 
 .sqlite-page-size:focus-visible,
 .sqlite-history-select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-history-select {
@@ -6596,8 +6680,9 @@ span.token.table {
 }
 
 .sqlite-action-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-columns-menu {
@@ -6728,8 +6813,9 @@ span.token.table {
 }
 
 .sqlite-grid-wrap:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-grid {
@@ -6957,8 +7043,9 @@ span.token.table {
 }
 
 .sqlite-query-editor:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-query-editor-cm {
@@ -6981,8 +7068,9 @@ span.token.table {
 }
 
 .sqlite-query-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sqlite-query-actions {
@@ -7073,9 +7161,10 @@ span.token.table {
 }
 
 .sqlite-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
 }
 
 /* The cell inspector overlays the right edge of the main pane. */
@@ -7371,8 +7460,8 @@ html.dark {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
 }
 .project-color-swatch:hover { background: var(--bg-hover); border-color: var(--border); }
-.project-color-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.project-color-swatch[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.project-color-swatch:focus-visible { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.project-color-swatch[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .project-color-swatch[aria-checked="true"]::after {
   content: "";
   position: absolute;
@@ -7887,8 +7976,9 @@ html.dark {
 }
 
 .dataset-tree-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .dataset-tree-children {
@@ -7917,8 +8007,9 @@ html.dark {
 }
 
 .dataset-tree-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .dataset-tree-spacer {
@@ -8020,8 +8111,9 @@ html.dark {
 }
 
 .dataset-tree-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .dataset-tree-more {
@@ -8135,8 +8227,9 @@ html.dark {
 }
 
 .dataset-column-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .dataset-column-summary {
@@ -8356,8 +8449,9 @@ html.dark {
 }
 
 .dataset-detail-child:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .dataset-detail-child-value {
@@ -8574,8 +8668,9 @@ html.dark {
 }
 
 .log-level-select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .log-tools .preview-icon-button {
@@ -8657,8 +8752,9 @@ html.dark {
 }
 
 .log-banner-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .log-scope {
@@ -8679,8 +8775,9 @@ html.dark {
 }
 
 .log-body:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .log-line {
@@ -8742,8 +8839,9 @@ html.dark {
 }
 
 .log-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .log-match {

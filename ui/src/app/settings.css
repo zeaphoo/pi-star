@@ -93,6 +93,11 @@
   outline: none;
 }
 
+.config-close-button:focus-visible {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .config-split-view {
   display: flex;
   flex: 1;
@@ -215,8 +220,9 @@
 }
 
 .config-sidebar-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .config-sidebar-item[aria-current="page"] {
@@ -273,8 +279,9 @@
 }
 
 .models-sidebar-sort-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-sidebar-sort-button:disabled {
@@ -532,12 +539,17 @@
 }
 
 .model-context-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .model-context-input::placeholder { color: var(--text-dim); }
 .model-context-input[aria-invalid="true"] { border-color: var(--danger); }
+.model-context-input[aria-invalid="true"]:focus-visible {
+  --focus-border: var(--danger);
+  --focus-shadow: inset 0 0 0 1px var(--danger), inset 0 0 0 2px var(--bg);
+}
 .model-context-input:disabled { opacity: 0.6; }
 
 .enabled-models-row-text {
@@ -863,8 +875,9 @@
 }
 
 .config-scope-switch-option:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .config-scope-switch-option:disabled {
@@ -1339,8 +1352,9 @@
 }
 
 .config-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .config-button:disabled {
@@ -1438,9 +1452,11 @@
 }
 
 .config-switch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
+
 
 .config-list-action {
   flex-shrink: 0;
@@ -1484,8 +1500,9 @@
 }
 
 .config-sidebar-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .config-sidebar-action:disabled {
@@ -1518,6 +1535,11 @@
   background: var(--bg-hover);
   color: var(--text);
   outline: none;
+}
+
+.config-list-action-button:focus-visible {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .config-list-action-button[aria-current="page"] {
@@ -1672,8 +1694,9 @@
   color: var(--text);
 }
 
-.settings-section-tab:focus-visible[aria-current="page"] {
+.settings-section-tab:focus-visible {
   outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .settings-section-icon {
@@ -2055,17 +2078,50 @@
   white-space: nowrap;
 }
 
-.settings-theme-option:not(:has(input:checked)):hover {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--border);
+.settings-theme-option:not(:has(input:checked)):hover .settings-theme-swatch {
+  border-color: var(--text-muted);
 }
 
-.settings-theme-option:has(input:checked) {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+.settings-theme-option:has(input:checked) .settings-theme-swatch {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* A selected palette is legible at a glance, not only by its ring. */
+.settings-theme-option:has(input:checked)::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg);
+  pointer-events: none;
+}
+
+.settings-theme-option:has(input:checked)::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 3px;
+  border-left: 1.5px solid var(--accent-contrast);
+  border-bottom: 1.5px solid var(--accent-contrast);
+  transform: rotate(-45deg);
+  pointer-events: none;
 }
 
 .settings-theme-option:has(input:focus-visible) {
-  outline: 2px dashed var(--accent);
-  outline-offset: 6px;
+  outline: none;
+}
+
+.settings-theme-option:has(input:focus-visible) .settings-theme-swatch {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 /* Code highlighting: the palette's three roles, then the picker. The swatch
@@ -2169,8 +2225,9 @@
 }
 
 .settings-font-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 @media (max-width: 640px) {
@@ -2267,8 +2324,9 @@
 }
 
 .settings-send-mode-option:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .settings-send-mode-label {
@@ -2340,7 +2398,7 @@
 
 .settings-chat-range-option input[type="range"]:focus-visible::-webkit-slider-thumb {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 1px 2px color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 .settings-chat-range-option input[type="range"]::-moz-range-track {
@@ -2374,7 +2432,7 @@
 
 .settings-chat-range-option input[type="range"]:focus-visible::-moz-range-thumb {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 1px 2px color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 .settings-language-options {
@@ -2408,6 +2466,10 @@
 .settings-language-option:focus-visible {
   background: var(--bg-hover);
   outline: none;
+}
+
+.settings-language-option:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .settings-language-radio {
@@ -3249,6 +3311,7 @@ select.mcp-add-input {
   .terminal-theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .terminal-theme-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3264,9 +3327,38 @@ select.mcp-add-input {
   filter: brightness(1.06);
 }
 .terminal-theme-card.is-selected {
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.terminal-theme-card.is-selected::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg);
+  pointer-events: none;
+}
+.terminal-theme-card.is-selected::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 3px;
+  border-left: 1.5px solid var(--accent-contrast);
+  border-bottom: 1.5px solid var(--accent-contrast);
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
+.terminal-theme-card:focus-visible {
+  --focus-shadow: inset 0 0 0 1px var(--bg), inset 0 0 0 3px var(--accent);
 }
 .terminal-theme-card-name {
+  padding-right: 16px;
   font-family: var(--font-ui);
   font-size: 12px;
   font-weight: 600;
@@ -3481,8 +3573,9 @@ select.mcp-add-input {
 }
 
 .models-topbar-back:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-topbar-title {
@@ -3534,8 +3627,9 @@ select.mcp-add-input {
 }
 
 .models-region-select select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-region-effective {
@@ -3908,8 +4002,9 @@ select.mcp-add-input {
 }
 
 .models-more-card:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-more-card-plus {
@@ -3938,8 +4033,9 @@ select.mcp-add-input {
 }
 
 .models-add-search:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-search-group {
@@ -4041,8 +4137,9 @@ select.mcp-add-input {
 }
 
 .models-auth-external-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-auth-status-line {
@@ -4527,8 +4624,9 @@ select.mcp-add-input {
 }
 
 .secret-text-input-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-form-input,
@@ -4557,14 +4655,22 @@ select.mcp-add-input {
 .models-form-input:focus-visible,
 .models-form-select:focus-visible,
 .models-form-textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-form-input[aria-invalid="true"],
 .models-form-select[aria-invalid="true"],
 .models-form-textarea[aria-invalid="true"] {
   border-color: var(--danger);
+}
+
+.models-form-input[aria-invalid="true"]:focus-visible,
+.models-form-select[aria-invalid="true"]:focus-visible,
+.models-form-textarea[aria-invalid="true"]:focus-visible {
+  --focus-border: var(--danger);
+  --focus-shadow: inset 0 0 0 1px var(--danger), inset 0 0 0 2px var(--bg);
 }
 
 .models-form-error {
@@ -4634,8 +4740,9 @@ select.mcp-add-input {
 }
 
 .models-disclosure-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-disclosure-text {
@@ -4712,8 +4819,9 @@ select.mcp-add-input {
 }
 
 .models-form-checkbox-row input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .models-manual-models {

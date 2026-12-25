@@ -135,7 +135,8 @@
 }
 
 .trace-search:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg);
 }
 
 .trace-search input {

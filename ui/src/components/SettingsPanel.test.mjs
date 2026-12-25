@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -86,6 +87,33 @@ test("Settings closes from its close button or Escape, not an outside click", ()
   assert.doesNotMatch(panelSource, /onClick=\{\(event\) => \{ if \(event\.target === event\.currentTarget\) onClose\(\); \}\}/);
   assert.match(panelSource, /className="config-close-button settings-dialog-close"/);
   assert.match(panelSource, /listenForPanelEscape\(document, onClose\)/);
+});
+
+test("focus highlights the control border instead of drawing an outer ring", () => {
+  const globals = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(globals, /:where\([\s\S]*?\):focus-visible \{[^}]*outline: none !important;[^}]*border-color: var\(--focus-border, var\(--accent\)\) !important;[^}]*box-shadow: var\(--focus-shadow, inset 0 0 0 1px var\(--accent\), inset 0 0 0 2px var\(--bg\)\) !important;/);
+  const files = ["globals.css", "settings.css", "sidebar.css", "sidebar-menu.css", "shortcuts.css", "trace.css"];
+  for (const file of files) {
+    const css = readFileSync(new URL(`../app/${file}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const match of css.matchAll(/([^{}]*focus[^{}]*)\{([^{}]*)\}/g)) {
+      const selector = match[1].trim();
+      const body = match[2];
+      assert.doesNotMatch(body, /outline:\s*(?:\d|var)/, `${file} ${selector} draws an outline`);
+      assert.doesNotMatch(body, /box-shadow:\s*(?:0 0 0 [2-9]px|var\([^)]*\)\s*0 0 0 [2-9]px)/, `${file} ${selector} draws an outer shadow ring`);
+      assert.doesNotMatch(body, /outline-offset:/, `${file} ${selector} offsets an outline`);
+    }
+  }
+  // Selected theme tiles and terminal cards mark the current choice inside the
+  // tile, never with an outer ring around it.
+  assert.match(cssSource, /\.settings-theme-option:has\(input:checked\) \.settings-theme-swatch \{[^}]*box-shadow: inset/);
+  assert.doesNotMatch(cssSource, /\.settings-theme-option:has\(input:checked\) \{[^}]*box-shadow: 0 0 0/);
+  assert.match(cssSource, /\.settings-theme-option:has\(input:checked\)::after \{[^}]*border-radius: 50%/);
+  assert.match(cssSource, /\.settings-theme-option:has\(input:checked\)::before \{[^}]*rotate\(-45deg\)/);
+  assert.match(cssSource, /\.terminal-theme-card\.is-selected \{[^}]*box-shadow: inset/);
+  assert.match(cssSource, /\.terminal-theme-card\.is-selected::after \{[^}]*border-radius: 50%/);
+  assert.match(cssSource, /\.terminal-theme-card\.is-selected::before \{[^}]*rotate\(-45deg\)/);
+  // The terminal theme cards carry inline colours; focus still wins with an inset ring.
+  assert.match(cssSource, /\.terminal-theme-card:focus-visible \{[^}]*--focus-shadow: inset/);
 });
 
 test("provider usage bars use theme tokens with restrained corners", () => {

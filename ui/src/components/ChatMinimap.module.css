@@ -329,15 +329,17 @@
 .user:focus-visible,
 .heading:focus-visible,
 .paragraph:focus-visible {
-  outline: 0;
+  outline: none;
+  border-color: var(--accent);
   background: var(--bg-hover);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--text-muted) 65%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg);
 }
 
 .assistantJump:focus-visible,
 .panelClose:focus-visible,
 .outlineToggle:focus-visible,
 .earlier:focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--text-muted) 65%, transparent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg);
 }

@@ -271,7 +271,9 @@
 }
 
 .sidebar-menu-filter-input:focus {
+  outline: none;
   border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg);
 }
 
 .sidebar-menu-empty {
@@ -609,8 +611,9 @@ html[data-keyboard-open] .sidebar-sheet {
 }
 
 .sidebar-sheet-cancel:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* Undo toast: in place at the bottom of the sidebar root (position: relative). */
@@ -717,8 +720,9 @@ html[data-keyboard-open] .sidebar-sheet {
 
 .sidebar-toast-action:focus-visible,
 .sidebar-toast-dismiss:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 @media (pointer: coarse) {
@@ -832,8 +836,9 @@ html[data-keyboard-open] .sidebar-sheet {
 .sidebar-worktree-create:focus-visible,
 .sidebar-worktree-force:focus-visible,
 .sidebar-worktree-cancel:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* A worktree menu's removal body (components/ProjectWorktreePicker.tsx): what Force would do. */
@@ -922,8 +927,9 @@ html[data-keyboard-open] .sidebar-sheet {
 
 .sidebar-menu-question-confirm:focus-visible,
 .sidebar-menu-question-cancel:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sidebar-sheet .sidebar-menu-question {

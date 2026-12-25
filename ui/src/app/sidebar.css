@@ -91,8 +91,9 @@
 
 .session-tree button:focus-visible,
 .session-tree a.session-tree-main:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /*
@@ -1129,8 +1130,9 @@ a.session-tree-main {
 .sidebar-search-toggle:focus-visible,
 .sidebar-archive-back:focus-visible,
 .sidebar-archive-menu-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .sidebar-panel {
@@ -1163,7 +1165,9 @@ a.session-tree-main {
 }
 
 .sidebar-search-input:focus {
-  outline: 2px solid var(--accent);
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg);
 }
 
 /* The tree and the archive view under the search, in one cell: the archive

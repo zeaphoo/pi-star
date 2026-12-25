@@ -2644,6 +2644,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           })()}
           <div
             className={stackedComposer ? undefined : "chat-composer-row"}
+            data-chat-composer=""
             style={{
               minWidth: 0,
               display: "flex",
