@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
@@ -131,6 +131,9 @@ pub struct AppState {
     pub desktop_beats: Mutex<HashMap<String, crate::routes::desktop::Beat>>,
     pub(crate) oauth_flows: Mutex<HashMap<String, PendingOAuth>>,
     pub(crate) mcp_signins: Mutex<HashMap<String, crate::routes::mcp_oauth::McpSignInFlow>>,
+    /// Ids deleted in this process (newest last, bounded): a page still on one
+    /// is told `session_ended` instead of retrying a missing session.
+    deleted_sessions: Mutex<VecDeque<String>>,
     server_port: AtomicU16,
 }
 
@@ -256,6 +259,7 @@ impl AppState {
             desktop_beats: Mutex::new(HashMap::new()),
             oauth_flows: Mutex::new(HashMap::new()),
             mcp_signins: Mutex::new(HashMap::new()),
+            deleted_sessions: Mutex::new(VecDeque::new()),
             server_port: AtomicU16::new(
                 std::env::var("PORT")
                     .ok()
@@ -279,6 +283,25 @@ impl AppState {
 
     pub fn session_path(&self, id: &str) -> Option<PathBuf> {
         pi_star_core::session::resolve_session_path(&self.config, id)
+    }
+
+    /// Remember a deleted session id for the life of this server process.
+    /// Bounded to the newest 1000, as pi-web's in-process record is.
+    pub fn remember_session_deleted(&self, id: &str) {
+        let mut ids = self.deleted_sessions.lock();
+        if ids.iter().any(|existing| existing == id) {
+            return;
+        }
+        ids.push_back(id.to_string());
+        while ids.len() > 1000 {
+            ids.pop_front();
+        }
+    }
+
+    /// Whether this process deleted `id`. A missing file alone is not proof:
+    /// a restored backup or a new session before its file exists is not deleted.
+    pub fn was_session_deleted(&self, id: &str) -> bool {
+        self.deleted_sessions.lock().iter().any(|existing| existing == id)
     }
 
     /// The registry a live wrapper belongs to, if one exists. Subagent

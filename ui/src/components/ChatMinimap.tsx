@@ -7,7 +7,7 @@ import {
   normalizeDisplayMath,
   rehypeMath,
 } from "@/lib/markdown";
-import { isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
+import { isHiddenMessage, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
 import { loadMinimapOutlineOpen, saveMinimapOutlineOpen } from "@/lib/minimap-outline";
 import { listenForPanelEscape } from "@/lib/stacked-dialog";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
@@ -15,6 +15,7 @@ import { subagentNotificationLabel } from "@/lib/subagent-report";
 import { useI18n } from "@/hooks/useI18n";
 import { useMathPlugins } from "@/hooks/useMathPlugins";
 import styles from "./ChatMinimap.module.css";
+import { EntryLabelIcon } from "./EntryLabel";
 
 interface Props {
   messages: AgentMessage[];
@@ -28,6 +29,8 @@ interface Props {
   /** Load the next older page directly, without scrolling the transcript. */
   onLoadEarlier?: () => void;
   loadingEarlier?: boolean;
+  /** Each message's entry labels, index for index with `messages`. */
+  messageLabels?: readonly (readonly string[] | undefined)[];
 }
 
 const MINIMAP_WIDTH = 36;
@@ -49,6 +52,8 @@ interface TurnInfo {
   scrollTop: number | null;
   /** Tool calls issued anywhere in this turn's assistant replies. */
   toolCount: number;
+  /** pi's entry labels on this turn's messages, in order. */
+  labels: string[];
 }
 
 interface NodeInfo {
@@ -293,6 +298,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   turnsBefore,
   onLoadEarlier,
   loadingEarlier = false,
+  messageLabels,
 }: Props) {
   const { t } = useI18n();
   const [visible, setVisible] = useState(false);
@@ -321,6 +327,8 @@ export const ChatMinimap = memo(function ChatMinimap({
 
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  const messageLabelsRef = useRef(messageLabels);
+  messageLabelsRef.current = messageLabels;
 
   const nodeLayout = useMemo(
     () => layoutNodes(allNodes, minimapHeight),
@@ -388,11 +396,17 @@ export const ChatMinimap = memo(function ChatMinimap({
       const allMessages: (AgentMessage | Partial<AgentMessage>)[] = streamingMessage
         ? [...messagesRef.current, streamingMessage]
         : messagesRef.current;
-      for (const message of allMessages) {
+      const messageLabels = messageLabelsRef.current;
+      for (const [messageIndex, message] of allMessages.entries()) {
         const isAnchor = isMessageGroupAnchor(message);
-        if (!isAnchor && message.role !== "assistant") continue;
-        const element = refs?.[refIndex];
-        refIndex++;
+        const labels = messageLabels?.[messageIndex];
+        if (!isAnchor && message.role !== "assistant") {
+          // Its labels count in its turn (a reply, a tool result, a custom notice).
+          if (labels && currentTurn) currentTurn.labels.push(...labels);
+          continue;
+        }
+        const element = isHiddenMessage(message) ? null : refs?.[refIndex];
+        if (!isHiddenMessage(message)) refIndex++;
 
         if (isAnchor) {
           currentTurn = null;
@@ -404,12 +418,14 @@ export const ChatMinimap = memo(function ChatMinimap({
               ? elementRect.top - containerRect.top + scrollEl.scrollTop
               : null,
             toolCount: 0,
+            labels: labels ? [...labels] : [],
           };
           turns.push(currentTurn);
           continue;
         }
 
         if (!currentTurn) continue;
+        if (labels) currentTurn.labels.push(...labels);
         currentTurn.toolCount += countToolCalls(message);
         const answerMarkdown = getAssistantAnswerMarkdown(message);
         if (answerMarkdown) {
@@ -496,7 +512,7 @@ export const ChatMinimap = memo(function ChatMinimap({
       updateScroll();
     }, 50);
     return () => clearTimeout(timeout);
-  }, [messages.length, measureNodes, updateScroll]);
+  }, [messages.length, messageLabels, measureNodes, updateScroll]);
 
   const scrollToNode = useCallback((node: NodeInfo, behavior: ScrollBehavior) => {
     const scrollEl = scrollContainer.current;
@@ -737,6 +753,13 @@ export const ChatMinimap = memo(function ChatMinimap({
                     </span>
                   </button>
 
+                  {node.targetTurn.labels.map((label, labelIndex) => (
+                    <div key={labelIndex} className={styles.entryLabel} data-turn-label="" title={t("chat.entryLabel", { label })}>
+                      <EntryLabelIcon size={10} />
+                      <span dir="auto">{label}</span>
+                    </div>
+                  ))}
+
                   {node.targetTurn.toolCount > 0 && (
                     <div
                       className={styles.toolMeta}
@@ -823,12 +846,14 @@ export const ChatMinimap = memo(function ChatMinimap({
         {positionedNodes.map((node) => {
           const isHovered = hoveredIndex === node.index;
           const isActive = activeIndex === node.index;
+          const labelled = node.targetTurn.labels.length > 0;
 
           return (
             <div
               key={node.index}
               data-minimap-node-index={node.index}
               data-minimap-node-active={isActive ? "" : undefined}
+              data-minimap-node-labelled={labelled ? "" : undefined}
               style={{
                 position: "absolute",
                 top: `${node.topRatio * 100}%`,
@@ -848,8 +873,8 @@ export const ChatMinimap = memo(function ChatMinimap({
                   width: 8,
                   height: 8,
                   borderRadius: 4,
-                  background: isActive ? "var(--text-muted)" : "var(--bg)",
-                  border: `1.5px solid ${isActive ? "var(--text-muted)" : "var(--text-dim)"}`,
+                  background: labelled ? "var(--accent)" : isActive ? "var(--text-muted)" : "var(--bg)",
+                  border: `1.5px solid ${labelled ? "var(--accent)" : isActive ? "var(--text-muted)" : "var(--text-dim)"}`,
                   boxShadow: isActive ? "0 0 0 2px var(--bg)" : "none",
                   transition: "transform 0.1s, background 0.1s, border-color 0.1s",
                   transform: isHovered ? "scale(1.3)" : isActive ? "scale(1.15)" : "scale(1)",

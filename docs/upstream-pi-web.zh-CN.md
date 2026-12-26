@@ -283,6 +283,30 @@ pi-star 落地要点：
 组件，而不是逐文件照搬上游；`registry.ts` 保留给同步测试。文档与现有测试已更新
 （`docs/agents/i18n.md`、`chat.md`、`chrome.md`、`ui/UPSTREAM.md`）。
 
+0.25 中需要 Rust / 后端配合的部分也已落地：
+
+- **文件名自然排序**（`3867e832`）：Rust 目录列表与 UI 文件搜索树按数字和大小写不敏感方式比较名称
+  （`compare_file_names` / `compareFileNames`），比较相等时按码位兜底。
+- **条目标签**（`066c1577`）：`GET /api/sessions/{id}` 解析 pi 的 label 条目并返回 `labels`；
+  对话、小地图目录与分支面板显示标签（工具结果的标签归到发起调用的助手卡片），视图缓存也保存标签。
+- **长会话深处搜索命中**（`84d9074e`）：`/context` 接受 `through=<entry>`，从旧页游标向上直接到达
+  命中条目，不受普通窗口上限限制；命中在另一分支时返回 `context: null`（`branch_holds`）。
+- **其他标签页删除会话**（`36547760`）：进程内记住已删除的会话 id，其 agent 通道返回一次
+  `session_ended`；页面离开已删除会话，回到新输入框并带走已输入草稿。
+- **工具输出增量与重复内容**（`e67ea2be`、`cb9f708f`）：stream bus 为 agent 订阅协商
+  `outputDeltas`，Rust 按订阅发送变化，UI 还原完整 partial result；浏览器副本去掉截断副本和
+  已有 `patch` 时的重复 `diff`（`tool_result_display.rs`），覆盖历史读取与实时事件。
+- **移回与停止带回排队图片**（`e61e4d90`）：两个引擎都会把排队引导/后续消息的图片随文本返回，
+  包括压缩期间暂存的提示。
+- **空白试探提示**（`7609ffa5`）：空白用户提示紧跟空 `stop` 回复时，从上下文、轮次计数、标题与
+  实时 `message_end` 处理中排除；有真实回答的空白提示仍隐藏保留。
+- **通知失败状态**（`4d973f20`）：引擎在结束事件上标记 `failed: true`，页面使用侧栏会话标题并以
+  “任务因错误中止。”作为正文；pi-star 没有服务端 Web Push 层，因此只覆盖页面浏览器通知。
+
+本地差异：这些能力由 Rust 实现（stream bus 按订阅计算增量、环形缓冲保留全量事件、agent 流上的
+`session_ended`、`session::entry_labels()`）；上游的 SSE `?outputDeltas=1` 参数和服务端
+`lib/entry-labels.ts` 在 pi-star 没有直接对应物。细节见 `docs/agents/` 与 `ui/UPSTREAM.md`。
+
 ## pi 1.10.0 → 1.11.0（已完成）
 
 pi-web 0.24.1 依赖 pi 1.11.0；pi-star 现在同样打包 **pi 1.11.0**（改了 pins 文件并重新生成模型目录：

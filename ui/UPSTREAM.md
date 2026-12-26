@@ -42,6 +42,17 @@ These are intentional and must be re-applied after a re-sync:
 - **Toast close and timing fixes are forward-ported from pi-web 0.25.** The notice queue lives in
   `lib/notice-queue.ts` / `hooks/useNoticeQueue.ts`, with `hooks/usePageHidden.ts` for the hidden-page
   hold; `useAgentSession` re-exports `NoticeItem`/`NoticeType` for existing callers.
+- **The Rust/backend half of pi-web 0.25 is forward-ported.** Entry labels
+  (`lib/entry-labels.ts`, `components/EntryLabel.tsx`), tool-output deltas
+  (`lib/tool-output-delta.ts`), blank-message display helpers (`message-display.ts`),
+  natural name order (`search-tree.ts`) and the moved-label/blank/label/notification
+  UI hooks are newer than the 0.15 baseline; the matching server paths live in Rust
+  (`session::entry_labels`, `branch_holds`/`build_context_*_with_through`,
+  `tool_result_display.rs`, `stream/tool_output_delta.rs`, `session_ended` sources
+  and delete tracking, RPC/QuickPI queued image recall and failed-run flags).
+  Re-apply these over any re-sync; `ui/src/lib/agent-event-connection.ts` and
+  `stream-bus.ts`/`stream-relay.ts` carry the local stream-bus delta negotiation
+  instead of upstream's SSE `?outputDeltas=1`.
 - **Side chats (`/side`) are not ported.** Upstream v0.15's `SessionChatPanel`, `side-tab-state`,
   `side-chat-client`, `session-family` side helpers, and the side-chat branches in `AppShell`,
   `ChatWindow`, `ChatInput`, `useAgentSession`, `AgentSessionPanel`, `SessionSidebar`, `TabBar`

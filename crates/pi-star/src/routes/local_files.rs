@@ -116,7 +116,7 @@ fn local_file_stat(path: &Path) -> anyhow::Result<LocalStat> {
                 });
             }
         }
-        entries.sort_by(|left, right| left.name.cmp(&right.name));
+        entries.sort_by(|left, right| files::compare_file_names(&left.name, &right.name));
         Ok(LocalStat {
             kind: "dir",
             name,

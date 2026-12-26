@@ -18,6 +18,20 @@ history pages above it, the notices under a turn, and the composer that sends.
   to `GET /api/agent/running` only while the stream bus is unavailable or
   reconnecting, and reload the catalog only for a version jump without a
   matching delta.
+- A running tool's output rides the agent channel as a change when the page
+  asks (`subscribeBus(…, { outputDeltas: true })`; the server's `SubEntry`
+  keeps a per-subscriber `ToolOutputEncoder` and the page's
+  `ToolOutputDecoder` restores the whole `partialResult.content` before
+  `useAgentSession` reads it). The first update for a tool is whole for each
+  subscriber and ring replay stores full events; a second tab on the same
+  relay stream resubscribes so its decoder also starts from a whole update. The
+  server strips `details.truncation.content` (when the text carries the kept
+  kind) and an edit's repeated `diff` from browser copies, while sessions files,
+  the model and exports keep them (`tool_result_display.rs`).
+- A session stream for an id deleted in this server process answers one
+  `session_ended` event instead of reopening or 404-looping (`EndedAgentSource`
+  in `stream/sources.rs`); the page closes its connection for that session and
+  the shell leaves it for a fresh composer, carrying the draft.
 - The agent channel carries a `seq`; the bus remembers the last one so a
   re-subscription resumes rather than repeats. Commands go back over the same
   connection (`sendCommand`), which is why an agent command and its answer cannot
@@ -118,7 +132,11 @@ history pages above it, the notices under a turn, and the composer that sends.
   Transcript history paging is turn-based everywhere — initial session load,
   branch switch, saved-position restore, scroll-up sentinel, outline control,
   search fallback and the subagent viewer all request `turns=5` complete turns,
-  ending on turn anchors rather than a message-count slice.
+  ending on turn anchors rather than a message-count slice. A search hit far
+  above the loaded window asks `/context` with `through=<entry>`: the server
+  walks from the cursor through the hit without the normal window cap, then
+  continues the requested turns above it; a hit on another branch returns
+  `context: null` (`branch_holds()` in `session.rs`).
 - Asynchronous growth of the transcript — an image finishing its decode, a
   lazily loaded preview, a diagram or a highlighted fence — re-pins a reader
   who is following the tail (`ResizeObserver` on the transcript rows in
@@ -156,6 +174,27 @@ history pages above it, the notices under a turn, and the composer that sends.
   open until its close button or Esc; it keeps the active turn in view.
 - The scroll position is saved per session and restored when it is opened again
   (`lib/chat-scroll-position.ts`). Loading history does not move the reader.
+- pi's entry labels (`lib/entry-labels.ts`, `EntryLabel.tsx`) come from the
+  session read as `labels` (newest label entry wins; empty clears; labels on any
+  branch count). `labelsByMessage()` puts a tool result's label on the assistant
+  call card; `ChatWindow` draws labels above each message (and above a process
+  group for its steps), `ChatMinimap` marks labelled turns on the rail and lists
+  labels under the prompt in the outline, and `BranchNavigator` shows the labels
+  of every entry a compressed row stands for. The view cache stores `labels`.
+- Blank `/context` probe prompts (`isBlankUserMessage()`) paired with an empty
+  `stop` reply are left out of transcript pages, turn counts and minimap rows
+  (`blank_exchanges()` in Rust and `getBlankExchanges()` in the UI); a blank
+  prompt with a real answer stays as its turn's hidden opener. Live blank user
+  `message_end` events are ignored, and hidden messages do not consume a
+  transcript/minimap ref.
+- A run that ends on an error (`failed: true` on `agent_settled`/`prompt_done`,
+  set by the engines from the final assistant `stopReason === "error"`) notifies
+  "Task stopped with an error." through the same switches; the notification
+  title uses the sidebar's session title (`sessionNotificationTitle()`), with
+  the generic title only when neither a name nor a first message exists.
+- Recall (`clear_queue`) and Stop (`abort`) return queued steers/follow-ups'
+  images with their texts; QuickPI clears its lane queue before abort, and RPC
+  mirrors pi's native queued prompt images until `queue_update` or a clear.
 - A tool call still executing while the message streams is drawn as running: a
   spinner, a neutral card (not the finished green) and, for `Agent` and
   `get_subagent_result`, a "Waiting for sub-agent…" label. A card whose result
@@ -417,4 +456,4 @@ is checked by `lib/stream-outlets.test.mjs`; the
   final; an extension's custom panel Close sends Esc (the key extensions close
   on), not Ctrl+C.
 
-Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `crates/pi-star-core/src/session.rs`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/history-images.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/thinking-block-click.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`, `ui/src/lib/step-start.ts`, `ui/src/lib/file-fuzzy.ts`, `ui/src/lib/patch.ts`, `ui/src/components/PatchDiffView.tsx`, `ui/src/hooks/useMathPlugins.ts`, `ui/src/lib/markdown-math.test.mjs`, `ui/src/lib/notice-queue.ts`, `ui/src/hooks/useNoticeQueue.ts`, `ui/src/hooks/usePageHidden.ts`
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `crates/pi-star-core/src/session.rs`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/history-images.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/thinking-block-click.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`, `ui/src/lib/step-start.ts`, `ui/src/lib/file-fuzzy.ts`, `ui/src/lib/patch.ts`, `ui/src/components/PatchDiffView.tsx`, `ui/src/hooks/useMathPlugins.ts`, `ui/src/lib/markdown-math.test.mjs`, `ui/src/lib/notice-queue.ts`, `ui/src/hooks/useNoticeQueue.ts`, `ui/src/hooks/usePageHidden.ts`, `ui/src/lib/entry-labels.ts`, `ui/src/lib/entry-labels.test.mjs`, `ui/src/components/EntryLabel.tsx`, `ui/src/lib/tool-output-delta.ts`, `ui/src/lib/tool-output-delta.test.mjs`, `ui/src/lib/message-display.ts`, `ui/src/hooks/useAgentSession.ts`, `ui/src/lib/session-view-cache.ts`, `crates/pi-star-core/src/tool_result_display.rs`, `crates/pi-star/src/stream/tool_output_delta.rs`

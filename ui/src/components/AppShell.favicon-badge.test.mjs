@@ -27,6 +27,7 @@ function runHandleAgentEnd({ end, selectedSession, attention }) {
     shouldShowBrowserNotification: () => attention,
     deliverSessionNotification: (notice) => notifications.push(notice),
     translate: (key) => key,
+    sessionNotificationTitle: (session) => session?.name || session?.firstMessage || undefined,
     hiddenFinishedSessionIds: new Set(),
     setHiddenFinishedSessionIds: (updater) => {
       context.hiddenFinishedSessionIds = updater(context.hiddenFinishedSessionIds);
@@ -72,4 +73,23 @@ test("opening the tab drops the hidden finishes (#1484)", () => {
   assert.match(source, /document\.addEventListener\("visibilitychange", clearIfSeen\);/);
   assert.match(source, /window\.addEventListener\("focus", clearIfSeen\);/);
   assert.match(source, /setHiddenFinishedSessionIds\(\(prev\) => \(prev\.size === 0 \? prev : new Set\(\)\)\);/);
+});
+
+test("a run ending on an error says so, with the session's own title", () => {
+  const selectedSession = { id: "open", name: "Parser work", firstMessage: "Fix the parser" };
+  const { notifications } = runHandleAgentEnd({
+    end: { aborted: false, failed: true },
+    selectedSession,
+    attention: true,
+  });
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].title, "Parser work");
+  assert.equal(notifications[0].body, "i18n.taskFailed");
+  const unnamed = runHandleAgentEnd({
+    end: { aborted: false },
+    selectedSession: { id: "open", firstMessage: "Fix the parser" },
+    attention: true,
+  }).notifications[0];
+  assert.equal(unnamed.title, "Fix the parser");
+  assert.equal(unnamed.body, "i18n.taskFinished");
 });

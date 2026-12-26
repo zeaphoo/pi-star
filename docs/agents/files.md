@@ -21,6 +21,14 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
 - `rewriteFileTabPaths()` compares and writes normalized paths; `moveFileDraft()`
   follows the same event, so an edited draft moves with its tab.
 
+## Listing order
+
+- Names in a folder listing (`crates/pi-star-core/src/files.rs`), the file
+  search and changes trees (`compareFileNames()` in `lib/search-tree.ts`) and
+  the folder picker sort naturally and case-blindly: `step2` comes before
+  `step10`, folders stay first, and names the collator holds equal (`README` /
+  `readme`, `01` / `1`) fall back to code units so the order is stable.
+
 ## The recent file tabs stay mounted
 
 - The eight most recently shown file tabs keep their viewer mounted and hidden

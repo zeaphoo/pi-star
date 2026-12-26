@@ -359,9 +359,9 @@ fn backend_command_data(data: Value, command: &Value, backend: BackendKind) -> V
     }
 }
 
-pub(crate) fn filter_event(event: Value) -> Option<Value> {
-    let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
-    if matches!(kind, "turn_start" | "turn_end" | "entry_appended") {
+pub(crate) fn filter_event(mut event: Value) -> Option<Value> {
+    let kind = event.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+    if matches!(kind.as_str(), "turn_start" | "turn_end" | "entry_appended") {
         return None;
     }
     if kind == "message_start" || kind == "message_end" {
@@ -377,8 +377,30 @@ pub(crate) fn filter_event(event: Value) -> Option<Value> {
                 return Some(json!({"type":"message_start","message":{"role":role}}));
             }
         }
-    }
-    if kind == "agent_end" {
+        if kind == "message_end"
+            && let Some(message) = event.get_mut("message")
+        {
+            pi_star_core::tool_result_display::strip_repeated_tool_details(message);
+        }
+    } else if kind == "tool_execution_update" {
+        let tool_name = event
+            .get("toolName")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if let Some(partial) = event.get_mut("partialResult") {
+            pi_star_core::tool_result_display::strip_repeated_partial_details(&tool_name, partial);
+        }
+    } else if kind == "tool_execution_end" {
+        let tool_name = event
+            .get("toolName")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if let Some(result) = event.get_mut("result") {
+            pi_star_core::tool_result_display::strip_repeated_result_details(&tool_name, result);
+        }
+    } else if kind == "agent_end" {
         return Some(json!({"type":"agent_end"}));
     }
     Some(event)

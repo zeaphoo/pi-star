@@ -16,6 +16,7 @@ import type {
   UserMessage,
 } from "@/lib/types";
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
+import { isBlankUserMessage } from "@/lib/message-display";
 import { normalizeToolCalls } from "@/lib/normalize";
 import { AgentCommandError, agentStatusUrl, isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
 import { clampThinkingLevel } from "@/lib/thinking-levels";
@@ -34,6 +35,7 @@ import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { CheckpointFileChange, TurnCheckpointSummary } from "@/lib/git-types";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
 import { userMessageKey } from "@/lib/prompt-recovery";
+import type { EntryLabels } from "@/lib/entry-labels";
 import { carryMessageKeys, messageRenderKeys } from "@/lib/message-keys";
 import { AgentEventConnection } from "@/lib/agent-event-connection";
 import type { DebugClientSession, DebugEventConnectionSnapshot, DebugStreamCloseReason } from "@/lib/debug-types";
@@ -88,6 +90,8 @@ export interface SessionData {
   snapshotRevision?: string | null;
   /** "summary" when `tree` carries the body-free navigation format. */
   treeFormat?: "summary";
+  /** pi's entry labels, by the id of the entry each marks; absent when the session has none. */
+  labels?: EntryLabels;
   context: {
     messages: AgentMessage[];
     entryIds: string[];
@@ -277,6 +281,8 @@ export type BuiltinSlashCommandResult =
 export interface AgentEndInfo {
   /** The run was stopped (Esc, Stop, another client's abort), not finished: nothing to announce. */
   aborted: boolean;
+  /** The run ended on an error (a refused key, a quota, retries used up): announce it as failed. */
+  failed?: boolean;
   /**
    * Subagents of this session are still at work and will report back with a run of their own:
    * the task is not done yet, so nothing to announce either (#1434).
@@ -284,21 +290,32 @@ export interface AgentEndInfo {
   subagentsActive?: boolean;
 }
 
+/** How the run behind a `prompt_done` or `agent_settled` ended, as the server marked it. */
+function agentEndInfo(event: AgentEvent): AgentEndInfo {
+  return {
+    aborted: event.aborted === true,
+    ...(event.failed === true ? { failed: true } : {}),
+    ...(event.subagentsActive === true ? { subagentsActive: true } : {}),
+  };
+}
+
 export interface UseAgentSessionOptions {
   session: SessionInfo | null;
   sessionRunning?: boolean;
   newSessionCwd: string | null;
   newSessionDraftKey: string | null;
-  /** A run ended; `aborted` when it was stopped rather than finished (pi's `agent_settled.aborted`). */
+  /** A run ended; `aborted` when it was stopped rather than finished (pi's `agent_settled.aborted`), `failed` when it ended on an error. */
   onAgentEnd?: (end: AgentEndInfo) => void;
   /** A top-level tool call finished; the files it touched may have changed. */
   onToolEnd?: (toolName: string) => void;
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string) => void;
+  /** The session ended on the server (deleted in another tab): leave it for a fresh composer. */
+  onSessionEnded?: (sessionId: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
+  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean, labels: EntryLabels | undefined) => void;
   onSystemPromptChange?: (prompt: string | null) => void;
   onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
   /** Registers an action that lazily starts the session and loads its prompt and tools. */
@@ -450,7 +467,7 @@ type UnconfirmedSend = {
   /** A slash command: an extension command or template need not become that user message. */
   command: boolean;
 };
-/** `clear_queue` and `abort`: queued texts, plus the images of prompts parked behind a compaction. */
+/** `clear_queue` and `abort`: queued texts and the images of queued steers, follow-ups and parked prompts. */
 type RecalledPrompts = { steering?: string[]; followUp?: string[]; images?: Array<{ data: string; mimeType: string }> };
 type ModelEntry = { id: string; name: string; provider: string; providerName: string };
 type ModelsResponse = {
@@ -473,7 +490,7 @@ type SlashCommandsResponse = {
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionDraftKey, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
+    session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     onOpenSettings, onDebugSnapshotReaderChange,
   } = opts;
@@ -733,6 +750,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // Latest settled view state, readable from the unmount cleanup without
   // re-subscribing it. Assigned every render like sessionPropIdRef below.
   const dataRef = useRef<SessionData | null>(null);
+  const endedSessionRef = useRef<string | null>(null);
   const messagesRef = useRef<AgentMessage[]>([]);
   const entryIdsRef = useRef<string[]>([]);
   const activeLeafIdRef = useRef<string | null>(null);
@@ -808,6 +826,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           readyState = 1;
           source.onmessage?.({ data: JSON.stringify(data) } as MessageEvent<string>);
         }, {
+          outputDeltas: true,
           onError: (error) => {
             if (readyState === 2) return;
             if (error.code === "unknown_channel") readyState = 2;
@@ -1118,6 +1137,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           hasMore: hasEarlierMessagesRef.current,
           turnsBefore: earlierTurnCountRef.current,
           summaryTree: d.tree,
+          ...(d.labels ? { labels: d.labels } : {}),
           thinkingLevel: d.context.thinkingLevel,
           model: d.context.model,
           stats: d.stats,
@@ -1155,6 +1175,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           hasMore: d.context.hasMore,
           turnsBefore: d.context.turnsBefore ?? 0,
           summaryTree: d.tree,
+          ...(d.labels ? { labels: d.labels } : {}),
           thinkingLevel: d.context.thinkingLevel,
           model: d.context.model,
           stats: d.stats,
@@ -1228,36 +1249,38 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     loadFlightsRef.current.delete(`force:${sid}`);
   };
 
-  const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; turns?: number; signal?: AbortSignal }) => {
+  const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; turns?: number; through?: string; signal?: AbortSignal }) => {
     try {
       const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1" });
       if (leafId) params.set("leafId", leafId);
       // Page upward: ask the server for the `tail` messages or `turns` complete
       // turns preceding `before`, then prepend them. Omitting `before` fetches
-      // the most-recent page.
+      // the most-recent page. `through` reaches a search hit far above the window.
       if (before) params.set("before", before);
       if (options?.turns) params.set("turns", String(options.turns));
       else if (options?.tail) params.set("tail", String(options.tail));
       else params.set("turns", String(HISTORY_TURN_PAGE_SIZE));
+      if (options?.through) params.set("through", options.through);
       const url = `/api/sessions/${encodeURIComponent(sid)}/context?${params}`;
       const res = await fetch(url, { signal: options?.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const d = await res.json() as { context: SessionData["context"] };
-      if (sessionIdRef.current !== sid || options?.signal?.aborted || !sessionHookMountedRef.current) return;
-      setHistoryCursor(d.context.oldestEntryId);
-      setHasEarlierMessages(d.context.hasMore);
-      setEarlierTurnCount(d.context.turnsBefore ?? 0);
+      // No context: `through` is not on this branch.
+      const { context: page } = await res.json() as { context: SessionData["context"] | null };
+      if (sessionIdRef.current !== sid || options?.signal?.aborted || !sessionHookMountedRef.current || !page) return;
+      setHistoryCursor(page.oldestEntryId);
+      setHasEarlierMessages(page.hasMore);
+      setEarlierTurnCount(page.turnsBefore ?? 0);
       setData((prev) => {
         if (!prev || prev.sessionId !== sid) return prev;
         const context = before ? {
           ...prev.context,
-          messages: [...d.context.messages, ...prev.context.messages],
-          entryIds: [...d.context.entryIds, ...prev.context.entryIds],
-          oldestEntryId: d.context.oldestEntryId,
-          leadingTurnAnchorEntryId: d.context.leadingTurnAnchorEntryId ?? null,
-          hasMore: d.context.hasMore,
-          turnsBefore: d.context.turnsBefore,
-        } : d.context;
+          messages: [...page.messages, ...prev.context.messages],
+          entryIds: [...page.entryIds, ...prev.context.entryIds],
+          oldestEntryId: page.oldestEntryId,
+          leadingTurnAnchorEntryId: page.leadingTurnAnchorEntryId ?? null,
+          hasMore: page.hasMore,
+          turnsBefore: page.turnsBefore,
+        } : page;
         return { ...prev, context };
       });
       // Prepend an older page, or replace the window, in one reducer action so
@@ -1265,10 +1288,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       dispatchSession({
         type: "messages/context",
         mode: before ? "prepend" : "replace",
-        messages: d.context.messages,
-        entryIds: d.context.entryIds ?? [],
+        messages: page.messages,
+        entryIds: page.entryIds ?? [],
       });
-      return d.context;
+      return page;
     } catch (e) {
       if (!options?.signal?.aborted) console.error("Failed to load context:", e);
     }
@@ -1667,10 +1690,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     return wasRunning;
   }, [dispatch]);
 
-  const notifyPromptStage = useCallback((runId: number, aborted = false, subagentsActive = false) => {
+  const notifyPromptStage = useCallback((runId: number, end: AgentEndInfo = { aborted: false }) => {
     if (notifiedPromptRunIdRef.current === runId) return false;
     notifiedPromptRunIdRef.current = runId;
-    onAgentEnd?.({ aborted, ...(subagentsActive ? { subagentsActive } : {}) });
+    onAgentEnd?.(end);
     return true;
   }, [onAgentEnd]);
 
@@ -1903,7 +1926,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [agentRunning]);
 
   const handleAgentEvent = useCallback((event: AgentEvent) => {
+    if (endedSessionRef.current) return;
     switch (event.type) {
+      case "session_ended": {
+        const sid = sessionIdRef.current;
+        if (!sid || event.sessionId !== sid) break;
+        // The owner leaves the session (a fresh composer) and this view
+        // unmounts; nothing may reconnect in the meantime.
+        endedSessionRef.current = sid;
+        cancelEventStreamGrace();
+        closeEvents("session_ended");
+        deleteSessionViewSnapshot(sid);
+        onSessionEnded?.(sid);
+        break;
+      }
       case "connected": {
         // A fresh channel cannot replay what this view missed; the answer it
         // already holds is still the newest thing known while the server says a
@@ -1998,7 +2034,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           scheduleEventStreamClose(sid);
         }
         if (wasRunning) {
-          onAgentEnd?.({ aborted: event.aborted === true, ...(event.subagentsActive === true ? { subagentsActive: true } : {}) });
+          onAgentEnd?.(agentEndInfo(event));
         }
         break;
       }
@@ -2009,7 +2045,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const promptWasPending = rpcPromptPendingRef.current;
           rpcPromptPendingRef.current = false;
           optimisticUserMessageKeyRef.current = null;
-          const firstNotification = notifyPromptStage(runId, event.aborted === true, event.subagentsActive === true);
+          const firstNotification = notifyPromptStage(runId, agentEndInfo(event));
           if (!promptWasPending && !firstNotification) break;
 
           const sid = sessionIdRef.current;
@@ -2093,6 +2129,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (!agentRunningRef.current) break;
         if (isSystemMessageEvent(event)) break;
         const completed = event.message as AgentMessage | undefined;
+        // Nothing to show, and not the prompt the bubble waits for: `/context`
+        // starts such a run while its own bubble is up (#2222).
+        if (completed && isBlankUserMessage(completed)) break;
         if (completed && completed.role === "user") {
           // Delivered steering/follow-up messages surface here as user
           // messages. The run's initial prompt also emits one, but handleSend
@@ -2228,7 +2267,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
         break;
     }
-  }, [addNotice, applyLiveUsage, applyQueuedMessages, cancelEventStreamGrace, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyLiveUsage, applyQueuedMessages, cancelEventStreamGrace, closeEvents, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleBackendChange = useCallback((next: string) => {
@@ -2599,7 +2638,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [addNotice, composerDraftKey, ensureNewSession, loadSession, promoteNewSession, restoreSubmission, session]);
   executeBashRef.current = executeBash;
 
-  /** Recall's and Stop's queued texts, and the images of prompts parked behind a compaction, back in the composer. */
+  /** Recall's and Stop's queued texts and images, back in the composer. */
   const restoreRecalledPrompts = useCallback((recalled: RecalledPrompts | null | undefined) => {
     const text = [...(recalled?.steering ?? []), ...(recalled?.followUp ?? [])].join("\n\n");
     if (recalled?.images?.length) restoreSubmission(text, recalled.images, composerDraftKey);
@@ -3469,6 +3508,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           totalActiveMs: cached.totalActiveMs ?? 0,
           tree: cached.summaryTree as SessionData["tree"],
           leafId: cached.leafId,
+          ...(cached.labels ? { labels: cached.labels } : {}),
           context: {
             messages: cached.messages,
             entryIds: cached.entryIds,
@@ -3524,6 +3564,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             hasMore: hasEarlierMessagesRef.current,
             turnsBefore: earlierTurnCountRef.current,
             summaryTree: currentData.tree,
+            ...(currentData.labels ? { labels: currentData.labels } : {}),
             thinkingLevel: currentData.context.thinkingLevel,
             model: currentData.context.model,
             stats: currentData.stats,
@@ -3605,8 +3646,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const branchSwitchLocked = agentRunning || bashRunning || isCompacting;
   useEffect(() => {
     if (!onBranchDataChange) return;
-    onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange, branchSwitchLocked);
-  }, [data?.tree, activeLeafId, handleLeafChange, branchSwitchLocked, onBranchDataChange]);
+    onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange, branchSwitchLocked, data?.labels);
+  }, [data?.tree, data?.labels, activeLeafId, handleLeafChange, branchSwitchLocked, onBranchDataChange]);
 
   useEffect(() => {
     const container = scrollContainerRef.current;

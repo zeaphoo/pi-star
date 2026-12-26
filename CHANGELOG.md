@@ -25,6 +25,14 @@
   clicked toast's text focus no longer holds it, a tap or keyboard focus still
   does, and a hidden page pauses the countdown so background notices wait to be
   read.
+- **Entry labels in the chat, minimap and Branches** — pi's `label` entries now
+  ride on the session read (newest wins, an empty label clears it) and show above
+  the message they mark, on the minimap's turn and under its outline row, and on
+  every Branches row that stands for the labelled entries; a tool result's label
+  goes on the assistant call card. The view cache keeps labels with the window.
+- **Natural file-name order** — the file tree, file search, changes tree and folder
+  picker now sort names numerically and case-blindly (`step2` before `step10`),
+  with a stable code-unit fallback for ties (`README`/`readme`, `01`/`1`).
 - **Standalone extension switches** — Settings › Plugins lists top-level
   extensions outside packages with an enable/disable switch and Reload session;
   toggling writes the scope's settings `extensions` override and keeps plain
@@ -81,6 +89,32 @@
 
 ### Fixed
 
+- **A search hit far up a long session opens at the message** — search results
+  older than the loaded page ask the server for one `through=<entry>` page down
+  to the hit, even during a run; a hit on another branch still opens the session
+  at its end. Older pages continue to page by complete turns.
+- **A session deleted in another tab leaves its open page** — the server
+  remembers ids it deleted and answers a missing deleted session's event channel
+  with `session_ended` instead of retrying a 404; the page falls back to a fresh
+  composer in the same folder and carries the typed draft across.
+- **Tool output travels as changes and cut output is sent once** — a running
+  tool's `tool_execution_update` is sent as a delta against the last output the
+  page has (the stream starts whole per subscriber and ring replay keeps full
+  events), and `details.truncation.content` / an edit's repeated `diff` are left
+  out of browser copies while session files, the model and exports keep them.
+- **Blank probe prompts no longer appear as empty turns** — a user message with
+  no text or image followed by an empty reply is left out of transcript pages,
+  turn counts, minimap rows, titles and live `message_end` handling; `/context`
+  probes and their empty replies no longer show as empty bubbles.
+- **Notifications say when a run failed and which session it was** — a run that
+  ends on an error (a refused key, quota or exhausted retries) notifies "Task
+  stopped with an error." instead of "Task finished.", and both engines report
+  the failure; the notification title is the session's sidebar title rather than
+  only a stored name.
+- **Recall and Stop return queued images too** — steered/follow-up images still
+  queued in either engine come back with the texts into the composer, including
+  prompts parked behind a compaction; QuickPI clears its lane queue before abort
+  and pi's native queue is cleared before abort.
 - **The transcript stays at the bottom while the composer grows** — when the
   input area gets taller and shrinks the chat history viewport, a reader who
   was following the tail remains pinned to the latest message instead of
@@ -118,6 +152,8 @@
 - **KaTeX 与语言包按需加载**：KaTeX 只在消息首次出现公式时加载，非英语语言包只在阅读者使用该语言时加载；英语及不含数学的内容不会请求这些额外分块。设置页和首屏不再把全部语言包与数学渲染器打进主包。
 - **Android 返回键关闭浮层**：在触摸设备上，系统返回键会先关闭最上层浮层而不是离开页面，包括移动端抽屉与产物面板、顶栏菜单、侧栏菜单与底部面板、对话框、目录选择器、Models 步骤、快速打开、命令面板、快捷键帮助和查找栏；设置页仍先逐级返回手机层级，桌面端 Esc 行为不变。
 - **Toast 可手动关闭与计时修正**：每条浮动提示都有 `×` 可立即关闭，且不会重置剩余最旧提示的倒计时；点击提示文本产生的焦点不再把它留住，键盘焦点或手机点击仍会暂停，页面隐藏时也不计时，后台提示等读者回来再看。
+- **对话、小地图与分支显示条目标签**：pi 的 `label` 条目随会话读取返回（最后写入者生效，空标签清除），并显示在被标记消息上方、小地图轮次与目录行中，以及分支面板中该行代表的所有条目标签；工具结果的标签归到发起调用的助手卡片。视图缓存会与消息窗口一起保存标签。
+- **文件名自然排序**：文件树、文件搜索、变更树和目录选择器现在按数字与大小写不敏感方式排序（`step2` 在 `step10` 前），比较相等时用稳定的码位兜底（`README`/`readme`、`01`/`1`）。
 - **独立扩展开关**：设置 › 插件会列出不属于插件包的顶层扩展，提供启用/停用开关和重新加载会话；切换会写入对应 scope 的 `extensions` 覆盖项，并保留普通设置条目。
 - **历史用户图片按需加载**：延迟媒体读取会通过私有不可变路由提供用户上传的图片，并在对话中按需加载；编辑历史消息时会先取回原图，乐观消息 key 按图片类型和大小匹配内联与延迟形式。
 - **生成会话标题时排除扩展消息**：有真实用户文本时，隐藏及扩展写入的 custom 消息不再进入标题摘要；没有用户文本但存在可见扩展消息时仍会生成标题。
@@ -133,6 +169,12 @@
 
 **修复**
 
+- **长会话深处的搜索命中会直接打开到消息位置**：早于当前已加载页面的搜索结果会以一次 `through=<entry>` 请求让服务端返回到命中条目的页面（运行中也可用）；命中在另一分支时仍在会话末尾打开。更早历史继续按完整轮次分页。
+- **其他标签页删除会话后，已打开的页面会离开该会话**：服务端记住本进程删除过的会话 id，对文件已不存在的已删除会话事件通道返回 `session_ended` 而不是持续重试；页面回到同一目录下的新输入框，并把已输入草稿带过去。
+- **工具输出按变化发送，截断内容只发送一次**：运行中工具的 `tool_execution_update` 只发送相对于页面已有输出的变化（每个订阅首个更新发全量，环形缓冲回放保留全量事件）；浏览器副本会去掉 `details.truncation.content` 以及已有 `patch` 时重复的 `diff`，会话文件、模型上下文与导出保持原样。
+- **空白试探提示不再显示为空轮次**：没有文本也没有图片的用户消息紧跟空回复时，会从对话页、轮次计数、小地图行、标题和实时 `message_end` 处理中排除；`/context` 的试探提示及其空回复不再出现为空气泡。
+- **通知会说明运行因错误结束及所属会话**：运行以错误结束（密钥被拒、额度用尽、重试耗尽）时通知“任务因错误中止。”而不是“任务已完成。”，两个引擎都会上报失败状态；通知标题使用侧栏中的会话标题，而不只是保存的名称。
+- **移回与停止也会带回排队图片**：两个引擎中仍在队列里的引导/后续消息图片会随文本一起回到输入框，包括压缩期间暂存的提示；QuickPI 在停止前清空队列，pi 原生队列也在停止前清空。
 - **输入区变高时对话保持贴底**：输入区随草稿换行或提示条增加而变高、压缩对话历史视口时，原本跟随末尾的读者会继续停在最新消息处，不再让最后几行被遮住；主动向上滚动后仍保持原阅读位置。
 - **含 Markdown 链接的行内数学**：同一行同时含有 Markdown 链接、URL 或原始 HTML 标签时，`\(…\)` 现在仍会转换为行内数学，而真正的链接目标、URL 和标签内部的数学样式转义保持原样；大量未闭合括号只线性扫描一遍。
 - **压缩期间发送的消息直接进入排队**：压缩进行中发送消息时，会立即在排队列表中显示，不再先闪现为聊天气泡；覆盖普通发送、带图片、重复排队文本、自动压缩期间的引导/后续消息，以及压缩在请求到达前结束的情况。

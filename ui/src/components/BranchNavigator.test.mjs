@@ -262,3 +262,23 @@ test("a branch label cut at 40 characters never cuts an emoji in half", () => {
   assert.match(html, new RegExp(`${"x".repeat(39)}\u{1F680}\u2026`, "u"));
   assert.doesNotMatch(html, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 });
+
+test("a branch row shows the labels of every entry it stands for", () => {
+  const tree = [node(msg("u1", "user", "question"), [
+    { entry: msg("a1", "assistant", "first answer"), children: [], compressedEntryIds: ["u2"] },
+    node(msg("a2", "assistant", "second answer")),
+  ])];
+  const html = renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(BranchTreeMenuContent, {
+      tree,
+      activeLeafId: "a1",
+      onLeafChange() {},
+      hasSession: true,
+      labels: { u2: "side quest", a1: "answer" },
+    }),
+  ));
+  assert.match(html, /data-branch-entry-labels=""/);
+  assert.match(html, /side quest · answer/);
+});

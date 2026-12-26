@@ -354,3 +354,21 @@
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg);
 }
+
+/* pi's entry labels on the turn, under its prompt: the accent the transcript's mark and the rail's node take. */
+.entryLabel {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 3px 4px;
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.entryLabel span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

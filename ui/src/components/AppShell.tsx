@@ -100,6 +100,8 @@ import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initia
 import { clearTabOpen, clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
 import { getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
+import { sessionNotificationTitle } from "@/lib/session-fork-name";
+import type { EntryLabels } from "@/lib/entry-labels";
 import {
   contextForCwd,
   type NewSessionContext,
@@ -757,13 +759,15 @@ export function AppShell() {
   // Branch navigator state — populated by ChatWindow via onBranchDataChange
   const [branchTree, setBranchTree] = useState<SessionTreeNode[]>([]);
   const [branchActiveLeafId, setBranchActiveLeafId] = useState<string | null>(null);
+  const [branchLabels, setBranchLabels] = useState<EntryLabels | undefined>(undefined);
   const [branchSwitchLocked, setBranchSwitchLocked] = useState(false);
   const branchLeafChangeFnRef = useRef<((leafId: string | null) => void) | null>(null);
   const sessionHasBranches = hasSessionBranches(branchTree);
 
-  const handleBranchDataChange = useCallback((tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => {
+  const handleBranchDataChange = useCallback((tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean, labels: EntryLabels | undefined) => {
     setBranchTree(tree);
     setBranchActiveLeafId(activeLeafId);
+    setBranchLabels(labels);
     setBranchSwitchLocked(locked);
     branchLeafChangeFnRef.current = onLeafChange;
   }, []);
@@ -1519,8 +1523,8 @@ export function AppShell() {
     deliverSessionNotification({
       kind: "turnComplete",
       targetSession,
-      title: targetSession?.name ?? translate("i18n.sessionComplete"),
-      body: translate("i18n.taskFinished"),
+      title: (targetSession && sessionNotificationTitle(targetSession)) || translate("i18n.sessionComplete"),
+      body: translate(end.failed ? "i18n.taskFailed" : "i18n.taskFinished"),
       tag: targetSession ? `pi-session-complete:${targetSession.id}` : "pi-session-complete",
     });
   }, [deliverSessionNotification, selectedSession, translate]);
@@ -1767,6 +1771,7 @@ export function AppShell() {
       setSessionKey((k) => k + 1);
       setBranchTree([]);
       setBranchActiveLeafId(null);
+      setBranchLabels(undefined);
       setBranchSwitchLocked(false);
       setSystemPrompt(null);
       setSystemTools(null);
@@ -1775,6 +1780,19 @@ export function AppShell() {
       router.replace(cwd ? `?cwd=${encodeURIComponent(cwd)}` : (typeof window !== "undefined" ? window.location.pathname : "/"), { scroll: false });
     }
   }, [invalidateWorkspaceRestore, router]);
+
+  // A session deleted in another tab (or ended by an extension): leave it as a
+  // delete does, keeping what the user typed there for the fresh composer.
+  const handleSessionEnded = useCallback((sessionId: string) => {
+    const shown = selectedSessionRef.current?.id === sessionId;
+    handleSessionDeleted(sessionId);
+    const draftKey = activeNewSessionDraftKeyRef.current;
+    if (shown && draftKey) {
+      const input = chatInputRef.current;
+      if (input) input.rekeyDraft(sessionId, draftKey);
+      else rekeyDraft(sessionId, draftKey);
+    }
+  }, [handleSessionDeleted]);
 
   // Show chat area if a session is selected, or if we have a cwd to start a new session in
   const effectiveNewSessionCwd = newSessionCwd ?? (selectedSession === null && activeCwd ? activeCwd : null);
@@ -3472,6 +3490,7 @@ export function AppShell() {
               onLeafChange={handleBranchLeafChange}
               hasSession={showChat}
               locked={branchSwitchLocked}
+              labels={branchLabels}
             />
           </BarMenu>
           <BarMenu id="debug" title={translate("debug.title")}>
@@ -3536,6 +3555,7 @@ export function AppShell() {
               onAttentionNeeded={handleAttentionNeeded}
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
+              onSessionEnded={handleSessionEnded}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onBranchDataChange={handleBranchDataChange}

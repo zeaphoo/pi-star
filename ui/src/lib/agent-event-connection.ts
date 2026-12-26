@@ -1,4 +1,5 @@
 import type { AgentEventLike } from "./agent-event-wire";
+import { ToolOutputDecoder } from "./tool-output-delta";
 import type { DebugEventConnectionSnapshot, DebugStreamCloseReason } from "./debug-types";
 
 export interface AgentEventSourceLike {
@@ -86,6 +87,8 @@ export class AgentEventConnection {
   private lastClose: DebugEventConnectionSnapshot["lastClose"] = null;
   /** The session whose live stream dropped; its next `connected` resumes it (`onResumed`). */
   private lostSessionId: string | null = null;
+  /** A session that ended on the server (deleted elsewhere): never reconnect it. */
+  private endedSessionId: string | null = null;
 
   constructor(private readonly options: AgentEventConnectionOptions) {}
 
@@ -125,7 +128,7 @@ export class AgentEventConnection {
   }
 
   maintain(sessionId: string): void {
-    if (!this.options.shouldMaintain(sessionId)) return;
+    if (this.endedSessionId === sessionId || !this.options.shouldMaintain(sessionId)) return;
     const retryGeneration = this.retryGeneration;
     void this.ensureConnected(sessionId).catch((error) => {
       if (retryGeneration !== this.retryGeneration) return;
@@ -139,6 +142,7 @@ export class AgentEventConnection {
   }
 
   async ensureConnected(sessionId: string): Promise<void> {
+    if (this.endedSessionId === sessionId) throw new AgentEventConnectionError("closed");
     while (true) {
       let connection = this.current;
       if (!connection || connection.sessionId !== sessionId) {
@@ -219,6 +223,8 @@ export class AgentEventConnection {
       events: 0,
     };
     this.current = connection;
+    // One per stream, as on the server: a new stream starts with whole outputs again.
+    const toolOutputs = new ToolOutputDecoder();
 
     source.onmessage = (message) => {
       if (this.current !== connection) return;
@@ -230,8 +236,20 @@ export class AgentEventConnection {
         return;
       }
 
+      if (event.type === "session_ended" && event.sessionId === sessionId) {
+        this.endedSessionId = sessionId;
+        this.close("session_ended");
+        this.options.onEvent(event);
+        return;
+      }
       if (event.type === "heartbeat") {
         connection.lastHeartbeatAt = connection.lastSeenAt;
+        return;
+      }
+      if (event.type === "connected" && connection.attempt.ready) {
+        // A resubscription triggered by another tab (or a fresh server
+        // baseline) while this connection stays ready: the next update will be
+        // whole for the fresh encoder; no second UI handshake is needed.
         return;
       }
       if (event.type === "connected") {
@@ -255,7 +273,9 @@ export class AgentEventConnection {
         return;
       }
       connection.events += 1;
-      this.options.onEvent(event);
+      const decoded = toolOutputs.decode(event);
+      if (!decoded) return;
+      this.options.onEvent(decoded);
       if (event.type === "connected" && this.lostSessionId === sessionId && this.current === connection) {
         this.lostSessionId = null;
         this.options.onResumed?.(sessionId);

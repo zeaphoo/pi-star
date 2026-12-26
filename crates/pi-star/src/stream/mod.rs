@@ -12,6 +12,7 @@
 //! Frames are JSON text; see [`ws`] for the operations a client may send.
 
 pub mod sources;
+mod tool_output_delta;
 pub mod ws;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -288,6 +289,8 @@ struct SubEntry {
     tx: tokio::sync::mpsc::Sender<(u64, String)>,
     /// Frames this subscriber could not accept, awaiting a gap notice.
     pending_gap: Option<(u64, u64)>,
+    /// Per-subscriber running tool output, for subscribers that asked for deltas.
+    tool_outputs: Option<tool_output_delta::ToolOutputEncoder>,
 }
 
 struct ChannelState {
@@ -389,18 +392,18 @@ impl Channel {
             self.total.fetch_sub((-delta) as usize, Ordering::Relaxed);
         }
         if deliver {
-            let frame = self.frame_ev(seq, &payload);
             for sub in st.subs.values_mut() {
-                self.send_to_sub(sub, &frame, seq);
+                self.send_to_sub(sub, seq, &payload);
             }
         }
         seq
     }
 
     /// Sends one live frame to one subscriber, applying the channel's drop
-    /// policy. Terminal and file frames may be skipped and marked with a gap;
-    /// agent frames never are: a stuck consumer is disconnected instead.
-    fn send_to_sub(&self, sub: &mut SubEntry, frame: &str, seq: u64) {
+    /// policy and any per-subscriber output-delta encoding. Terminal and file
+    /// frames may be skipped and marked with a gap; agent frames never are: a
+    /// stuck consumer is disconnected instead.
+    fn send_to_sub(&self, sub: &mut SubEntry, seq: u64, payload: &Arc<str>) {
         if let Some((from, to)) = sub.pending_gap.take() {
             let gap = self.frame_gap(from, to, true);
             if sub.tx.try_send((seq, gap)).is_err() {
@@ -408,7 +411,15 @@ impl Channel {
                 return;
             }
         }
-        if sub.tx.try_send((seq, frame.to_string())).is_err() {
+        let encoded;
+        let payload: &str = if let Some(encoder) = sub.tool_outputs.as_mut() {
+            encoded = encoder.encode_payload(payload);
+            &encoded
+        } else {
+            payload
+        };
+        let frame = self.frame_ev(seq, payload);
+        if sub.tx.try_send((seq, frame)).is_err() {
             match self.kind {
                 ChannelKind::Terminal | ChannelKind::File | ChannelKind::Sessions => {
                     sub.pending_gap = Some((seq, seq));
@@ -809,15 +820,16 @@ impl Hub {
         conn: &ConnHandle,
         key: &str,
         cursor: Option<Value>,
+        output_deltas: bool,
     ) -> Result<Attach, SubError> {
         let existing = self.channels.lock().get(key).cloned();
         if let Some(channel) = existing {
-            return self.attach(&channel, conn, cursor);
+            return self.attach(&channel, conn, cursor, output_deltas);
         }
         let _guard = self.creating.lock().await;
         let existing = self.channels.lock().get(key).cloned();
         if let Some(channel) = existing {
-            return self.attach(&channel, conn, cursor);
+            return self.attach(&channel, conn, cursor, output_deltas);
         }
         let source = sources::open(state, key).await?;
         let channel = Channel::new(
@@ -832,7 +844,7 @@ impl Hub {
                 .insert(key.to_string(), channel.clone());
             channel.start(self.clone());
         }
-        self.attach(&channel, conn, cursor)
+        self.attach(&channel, conn, cursor, output_deltas)
     }
 
     fn attach(
@@ -840,6 +852,7 @@ impl Hub {
         channel: &Arc<Channel>,
         conn: &ConnHandle,
         cursor: Option<Value>,
+        output_deltas: bool,
     ) -> Result<Attach, SubError> {
         let mut st = channel.state.lock();
         if st.subs.contains_key(&conn.id) {
@@ -896,6 +909,8 @@ impl Hub {
             SubEntry {
                 tx,
                 pending_gap: None,
+                tool_outputs: (output_deltas && matches!(channel.kind, ChannelKind::Agent))
+                    .then(tool_output_delta::ToolOutputEncoder::default),
             },
         );
         drop(st);
@@ -1275,7 +1290,7 @@ mod tests {
         // A remounted terminal carries the cursor of its old mount; the new
         // channel has no history, so it must answer with a snapshot rather
         // than replaying nothing.
-        let attached = hub.attach(&channel, &conn, Some(json!(1234))).unwrap();
+        let attached = hub.attach(&channel, &conn, Some(json!(1234)), false).unwrap();
         assert_eq!(attached, Attach::Subscribed);
         match rx.try_recv().expect("a frame") {
             Outbound::Text(text) => assert!(text.contains("snapshot"), "{text}"),
@@ -1308,7 +1323,7 @@ mod tests {
             .insert("agent:s1".into(), channel.clone());
         hub.note_channel(conn.id, "agent:s1");
         assert_eq!(
-            hub.attach(&channel, &conn, None).unwrap(),
+            hub.attach(&channel, &conn, None, false).unwrap(),
             Attach::Subscribed
         );
 

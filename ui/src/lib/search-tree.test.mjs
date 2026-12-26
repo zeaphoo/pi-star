@@ -89,3 +89,12 @@ test("treats a lone segment as a root file, not a directory", async () => {
   assert.equal(tree[0].path, "single.txt");
   assert.deepEqual(tree[0].children, []);
 });
+
+test("sorts names naturally and settles collator ties by code unit", async () => {
+  const { buildSearchTree, compareFileNames } = await loadSubject();
+  assert.ok(compareFileNames("step2", "step10") < 0);
+  assert.ok(compareFileNames("README", "readme") < 0);
+  assert.ok(compareFileNames("01", "1") < 0);
+  const tree = buildSearchTree(["step10.ts", "step2.ts", "dir10/a.ts", "dir2/a.ts"]);
+  assert.deepEqual(names(tree), ["dir2", "dir10", "step2.ts", "step10.ts"]);
+});

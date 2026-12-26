@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -117,11 +118,59 @@ pub fn list_directory(dir: &Path, show_hidden: bool) -> Result<FileList> {
             outside_link_encloses: None,
         });
     }
-    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
+    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| compare_file_names(&a.name, &b.name)));
     Ok(FileList {
         entries,
         path: dir.to_string_lossy().into_owned(),
     })
+}
+
+/// Natural, case-blind file name order, matching the browser's
+/// `compareFileNames()`: digit runs compare by value (`step2` before `step10`),
+/// other text ignores case, and names the comparison holds equal (`README` and
+/// `readme`, `01` and `1`) fall back to their code units.
+pub fn compare_file_names(a: &str, b: &str) -> Ordering {
+    let mut left = 0;
+    let mut right = 0;
+    while left < a.len() && right < b.len() {
+        let (left_digits, left_chunk) = next_name_chunk(a, &mut left);
+        let (right_digits, right_chunk) = next_name_chunk(b, &mut right);
+        let order = match (left_digits, right_digits) {
+            (true, true) => {
+                let left_num = left_chunk.trim_start_matches('0');
+                let right_num = right_chunk.trim_start_matches('0');
+                left_num
+                    .len()
+                    .cmp(&right_num.len())
+                    .then_with(|| left_num.cmp(right_num))
+            }
+            (false, false) => left_chunk
+                .chars()
+                .flat_map(char::to_lowercase)
+                .cmp(right_chunk.chars().flat_map(char::to_lowercase)),
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+    a.cmp(b)
+}
+
+fn next_name_chunk<'a>(name: &'a str, index: &mut usize) -> (bool, &'a str) {
+    let rest = &name[*index..];
+    let digits = rest.chars().next().is_some_and(|ch| ch.is_ascii_digit());
+    let mut end = 0;
+    for ch in rest.chars() {
+        if ch.is_ascii_digit() == digits {
+            end += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    *index += end;
+    (digits, &rest[..end])
 }
 
 fn is_hidden_name(name: &str) -> bool {
@@ -1950,4 +1999,25 @@ mod tests {
             0o750
         );
     }
+    #[test]
+    fn file_names_sort_naturally_and_case_blindly() {
+        assert_eq!(compare_file_names("step2", "step10"), Ordering::Less);
+        assert_eq!(compare_file_names("step10", "step2"), Ordering::Greater);
+        assert_eq!(compare_file_names("README", "readme"), Ordering::Less);
+        assert_eq!(compare_file_names("01", "1"), Ordering::Less);
+        assert_eq!(compare_file_names("a2", "a10"), Ordering::Less);
+        assert_eq!(compare_file_names("a10", "a2"), Ordering::Greater);
+        assert_eq!(compare_file_names("same", "same"), Ordering::Equal);
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(root.join("step10.txt"), "x").unwrap();
+        std::fs::write(root.join("step2.txt"), "x").unwrap();
+        std::fs::create_dir(root.join("Folder10")).unwrap();
+        std::fs::create_dir(root.join("folder2")).unwrap();
+        let list = list_directory(root, false).unwrap();
+        let names: Vec<&str> = list.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["folder2", "Folder10", "step2.txt", "step10.txt"]);
+    }
+
 }

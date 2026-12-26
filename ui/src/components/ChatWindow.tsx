@@ -7,7 +7,7 @@ import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
 import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
-import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBlocks, hasAssistantAnswer, isHiddenCustomMessage, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
+import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBlocks, hasAssistantAnswer, isHiddenCustomMessage, isHiddenMessage, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { collectSessionArtifacts, type SessionArtifact } from "@/lib/session-artifacts";
 import type { CheckpointDiffSource } from "@/lib/git-types";
@@ -33,6 +33,8 @@ import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle, type SessionChoice } from "./ChatInput";
 import { ModelOnboarding } from "./ModelOnboarding";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { EntryLabelMark } from "./EntryLabel";
+import { labelsByMessage, type EntryLabels } from "@/lib/entry-labels";
 import { newSessionModelView } from "@/lib/model-onboarding";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
@@ -97,9 +99,11 @@ interface Props {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string) => void;
+  /** The session ended on the server (deleted elsewhere): leave it for a fresh composer. */
+  onSessionEnded?: (sessionId: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
+  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean, labels: EntryLabels | undefined) => void;
   onSystemPromptChange?: (prompt: string | null) => void;
   onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
   onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
@@ -609,7 +613,7 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
 /** Whether this page has already put the caret in the main composer once (#1973). */
 let composerFocusedOnPageLoad = false;
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, familyUsage, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnFile, onOpenArtifacts, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, subagentStatuses, subagentChildren, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSessionEnded, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, familyUsage, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnFile, onOpenArtifacts, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, subagentStatuses, subagentChildren, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -662,6 +666,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, []);
 
   const {
+    data: sessionData,
     loading, error, messages, activeToolResults, entryIds, liveUserEntryIds, messageKeys, historyCursor, leadingTurnAnchorEntryId, hasEarlierMessages, earlierTurnCount, streamingStore,
     turnCheckpoints,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
@@ -689,7 +694,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, handleBackendChange, loadSlashCommands, loadAllModels,
     loadContext, activeLeafId, scrollToBottom, scrollToLatest, scrollToMessage,
   } = useAgentSession({
-    session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
+    session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
     modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     onOpenSettings, onDebugSnapshotReaderChange, t,
     deferInitialScroll: Boolean(pendingScrollRestore),
@@ -701,6 +706,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const hasStreamingProcessContent = useStreamingSelector(streamingStore, selectHasStreamingProcessContent);
   const getStreamingMessage = useCallback(() => streamingStore.getState().streamingMessage, [streamingStore]);
   const sessionBusy = agentRunning || bashRunning;
+  // pi's entry labels on the messages they mark (lib/entry-labels.ts): a mark
+  // above each in the transcript, and on its turn in the minimap.
+  const messageLabels = useMemo(
+    () => labelsByMessage(messages, entryIds, sessionData?.labels),
+    [messages, entryIds, sessionData?.labels],
+  );
   // While this session's run is under way its chime may come with the phone
   // locked, where a suspended context cannot start again (#1157).
   useEffect(() => {
@@ -759,7 +770,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // renders: the page lands, and loadingOlderRef clears, a moment before that
   // render, and an observer report in between still holds this cursor.
   const requestedCursorRef = useRef<string | null>(null);
-  const loadOlderPage = useCallback(async (sid: string, before: string, options?: { tail?: number; turns?: number; signal?: AbortSignal }) => {
+  const loadOlderPage = useCallback(async (sid: string, before: string, options?: { tail?: number; turns?: number; through?: string; signal?: AbortSignal }) => {
     requestedCursorRef.current = before;
     const context = await loadContext(sid, activeLeafId, before, options);
     // Nothing landed, so the same page may be asked for again.
@@ -911,45 +922,60 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useEffect(() => {
     if (!searchTarget || loading) return;
     const controller = new AbortController();
+    // An aborted page never lands (loadContext() drops it), so the abort lets go of history at once.
+    let holdsHistory = false;
+    const letGo = () => {
+      if (holdsHistory) loadingOlderRef.current = false;
+      holdsHistory = false;
+    };
     const locate = async () => {
       const history = searchHistoryRef.current;
       let found = history.entryIds.includes(searchTarget.entryId);
-      if (!found && !sessionBusy && history.hasEarlierMessages && history.historyCursor && !loadingOlderRef.current) {
+      let loaded = 0;
+      if (!found && history.hasEarlierMessages && history.historyCursor && !loadingOlderRef.current) {
         loadingOlderRef.current = true;
+        holdsHistory = true;
         const container = scrollContainerRef.current;
         if (container) {
           prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
           prevScrollAnchorRef.current = captureDomHistoryAnchor(container, messageContentRef.current);
           prevScrollHeadRef.current = searchHistoryRef.current.entryIds[0] ?? null;
         }
-        // Look up to four turn pages deep; deeper or other-branch hits just open the session.
-        let cursor: string | null = history.historyCursor;
-        for (let pages = 0; pages < 4 && cursor && !found && !controller.signal.aborted; pages++) {
-          const context = await loadOlderPage(searchTarget.sessionId, cursor, {
-            turns: HISTORY_TURN_PAGE_SIZE,
+        try {
+          // One page down through the hit, however far up it is; none when it is on another branch.
+          const context = await loadOlderPage(searchTarget.sessionId, history.historyCursor, {
+            through: searchTarget.entryId,
             signal: controller.signal,
           });
-          if (!context) break;
-          found = context.entryIds.includes(searchTarget.entryId);
-          cursor = context.oldestEntryId;
-          if (!context.hasMore) break;
+          found = Boolean(context?.entryIds.includes(searchTarget.entryId));
+          loaded = context?.entryIds.length ?? 0;
+          if (!context) {
+            prevScrollDistanceRef.current = null;
+            prevScrollAnchorRef.current = null;
+            prevScrollHeadRef.current = null;
+          }
+        } finally {
+          letGo();
         }
-        loadingOlderRef.current = false;
       }
       if (controller.signal.aborted) return;
       if (found) {
         prevScrollDistanceRef.current = null;
         prevScrollAnchorRef.current = null;
         prevScrollHeadRef.current = null;
-        setVisibleCount((current) => Math.max(current, (searchHistoryRef.current.entryIds.length + 200) * 2));
+        // Rows from the hit to the end: an answer and its thinking are two.
+        setVisibleCount((current) => Math.max(current, (history.entryIds.length + loaded) * 2));
         setPendingSearchScroll(searchTarget);
       } else {
         onSearchTargetHandled?.(searchTarget);
       }
     };
     void locate();
-    return () => controller.abort();
-  }, [searchTarget, loading, sessionBusy, loadOlderPage, onSearchTargetHandled, scrollContainerRef]);
+    return () => {
+      controller.abort();
+      letGo();
+    };
+  }, [searchTarget, loading, loadOlderPage, onSearchTargetHandled, scrollContainerRef]);
 
   useLayoutEffect(() => {
     if (!pendingSearchScroll || pendingSearchScroll !== searchTarget) return;
@@ -1188,7 +1214,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop, onDropError);
 
-  const visibleMessages = messages.filter((m) => isMessageGroupAnchor(m) || m.role === "assistant");
+  const visibleMessages = messages.filter((m) => (isMessageGroupAnchor(m) || m.role === "assistant") && !isHiddenMessage(m));
   // Stable Map identity: `messages` doesn't change during streaming updates
   // (the streaming message lives in streamingStore), so memoized MessageViews
   // skip re-rendering on every message_update event. An inline `new Map()`
@@ -1593,13 +1619,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               // still-streaming segment.
               let lastAnchorIdx = -1;
               for (let i = messages.length - 1; i >= 0; i--) {
-                if (isMessageGroupAnchor(messages[i])) { lastAnchorIdx = i; break; }
+                if (isMessageGroupAnchor(messages[i]) && !isHiddenMessage(messages[i])) { lastAnchorIdx = i; break; }
               }
 
               const visibleRefIndexByMessage = new Map<number, number>();
               let refIdx = 0;
               messages.forEach((msg, idx) => {
-                if (isMessageGroupAnchor(msg) || msg.role === "assistant") {
+                if ((isMessageGroupAnchor(msg) || msg.role === "assistant") && !isHiddenMessage(msg)) {
                   visibleRefIndexByMessage.set(idx, refIdx++);
                 }
               });
@@ -1608,9 +1634,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 messageRefs.current[refIndex] = el;
               };
 
-              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean; liveToolCalls?: boolean; showTurnChanges?: boolean } = {}): ReactNode => {
+              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean; withLabels?: boolean; liveToolCalls?: boolean; showTurnChanges?: boolean } = {}): ReactNode => {
                 const msg = options.messageOverride ?? messages[idx];
-                if (isHiddenCustomMessage(msg)) return null;
+                if (isHiddenMessage(msg)) return null;
                 // pi's notices.* (#1265): read from the stored message, not a turn view's copy.
                 const notices = options.withNotices === false ? [] : getTranscriptNotices(messages[idx]);
                 const isVisible = isMessageGroupAnchor(msg) || msg.role === "assistant";
@@ -1685,10 +1711,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   />
                 );
                 const noticeLines = notices.length > 0 ? <TranscriptNoticeLines key={`${keyPrefix}-notices-${messageKey}`} notices={notices} /> : null;
+                const labels = options.withLabels === false ? undefined : messageLabels?.[idx];
+                const labelMark = labels ? <EntryLabelMark key={`${keyPrefix}-labels-${messageKey}`} labels={labels} align={msg.role === "user" ? "end" : "start"} /> : null;
                 // One shape with or without notices, so lines arriving on a reload do not remount the view.
-                if (!isVisible || currentRefIdx === undefined) return <Fragment key={`${keyPrefix}-${messageKey}`}>{view}{noticeLines}</Fragment>;
+                if (!isVisible || currentRefIdx === undefined) return <Fragment key={`${keyPrefix}-${messageKey}`}>{labelMark}{view}{noticeLines}</Fragment>;
                 return (
                   <div key={`${keyPrefix}-${messageKey}`} data-entry-id={entryIds[idx]} ref={options.attachRef === false ? undefined : attachVisibleRef(idx, currentRefIdx)}>
+                    {labelMark}
                     {view}
                     {noticeLines}
                   </div>
@@ -1860,6 +1889,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 let processToolCount = 0;
                 let processRefIdx: number | undefined;
                 let revealProcess = false;
+                // The steps' labels show above the fold, folded or not; the
+                // final message's go above its answer.
+                const processLabels: string[] = [];
 
                 for (let processIdx = userIdx + 1; processIdx <= finalAssistantIdx; processIdx++) {
                   const processMessage = messages[processIdx];
@@ -1868,13 +1900,18 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     if (isHiddenCustomMessage(processMessage)) continue;
                     revealProcess ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[processIdx]);
                     processMessageCount += 1;
-                    processViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process", showTurnChanges: false }));
+                    processLabels.push(...(messageLabels?.[processIdx] ?? []));
+                    processViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process", withLabels: false, showTurnChanges: false }));
                     continue;
                   }
-                  if (processMessage.role !== "assistant") continue;
+                  if (processMessage.role !== "assistant") {
+                    processLabels.push(...(messageLabels?.[processIdx] ?? []));
+                    continue;
+                  }
                   const message = processIdx === finalAssistantIdx ? finalViews.process : processMessage;
                   // The final message's notices go under its answer when it has one.
                   const withNotices = processIdx !== finalAssistantIdx || !finalAnswerMessage;
+                  if (withNotices) processLabels.push(...(messageLabels?.[processIdx] ?? []));
                   const blocks = getDisplayableAssistantBlocks(message);
                   if (blocks.length === 0) {
                     const notices = withNotices ? getTranscriptNotices(processMessage) : [];
@@ -1891,13 +1928,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     messageOverride: message,
                     showTimestamp: false,
                     withNotices,
+                    withLabels: false,
                     showTurnChanges: false,
                   }));
                 }
 
+                const processLabelMark = processLabels.length > 0
+                  ? <EntryLabelMark key={`process-labels-${messageKeys[groupStartIdx]}`} labels={processLabels} align="start" />
+                  : null;
                 // Only notice lines, from steps that show nothing else: no fold for them.
-                if (processMessageCount === 0) rendered.push(...processViews);
-                else if (processViews.length > 0) {
+                if (processMessageCount === 0) {
+                  if (processLabelMark) rendered.push(processLabelMark);
+                  rendered.push(...processViews);
+                } else if (processViews.length > 0) {
                   const answered = collapsesProcessDetails(finalAnswerMessage);
                   const processCacheMisses = summarizeCacheMisses(messages.slice(userIdx + 1, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1));
                   const wasLive = liveTurnKeysRef.current.has(foldKey);
@@ -1906,6 +1949,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                       key={`process-group-${processGroupKey}`}
                       ref={processRefIdx === undefined ? undefined : (el) => { messageRefs.current[processRefIdx] = el; }}
                     >
+                      {processLabelMark}
                       <ProcessDetailsGroup
                         turnKey={foldKey}
                         legacyTurnKey={groupKey}
@@ -2086,6 +2130,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           onLoadEarlier={hasEarlierMessages && historyCursor ? loadEarlierForMinimap : undefined}
           loadingEarlier={loadingEarlier}
           turnsBefore={earlierTurnCount}
+          messageLabels={messageLabels}
         />
       )}
       {forkPickerOpen && (

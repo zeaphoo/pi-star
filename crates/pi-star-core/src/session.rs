@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -260,18 +260,21 @@ impl SessionFile {
             .find(|entry| {
                 entry_type(entry) == Some("message")
                     && entry.pointer("/message/role").and_then(Value::as_str) == Some("user")
+                    && !entry_is_blank_user(entry)
             })
             .map(message_text)
             .unwrap_or_default()
     }
 
-    /// True once the transcript holds a user entry, even one without text
-    /// (an image-only message). A file without one is a brand-new session
-    /// whose title is still to come, not a settled "(no messages)" row.
+    /// True once the transcript holds a real user entry, even one without text
+    /// (an image-only message). A blank prompt is not one; a file without one
+    /// is a brand-new session whose title is still to come, not a settled
+    /// "(no messages)" row.
     pub fn has_user_entry(&self) -> bool {
         self.entries.iter().any(|entry| {
             entry_type(entry) == Some("message")
                 && entry.pointer("/message/role").and_then(Value::as_str) == Some("user")
+                && !entry_is_blank_user(entry)
         })
     }
 
@@ -623,6 +626,7 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
                         && trimmed.contains("\"role\":\"user\"")
                         && let Ok(value) = serde_json::from_str::<Value>(trimmed)
                         && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
+                        && !entry_is_blank_user(&value)
                     {
                         first_message = Some(message_text(&value));
                     }
@@ -654,6 +658,7 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
                 message_count += 1;
                 if first_message.is_none()
                     && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
+                    && !entry_is_blank_user(&value)
                 {
                     first_message = Some(message_text(&value));
                 }
@@ -1249,6 +1254,64 @@ pub fn message_text(entry: &Value) -> String {
     }
 }
 
+/// A user message with no text and no image, which pi's TUI draws nothing for
+/// (an extension's `/context` probe starts such a run). An image-bearing or
+/// other non-text block means it is not blank.
+pub fn is_blank_user_message(message: &Value) -> bool {
+    if message.get("role").and_then(Value::as_str) != Some("user") {
+        return false;
+    }
+    match message.get("content") {
+        Some(Value::String(text)) => text.trim().is_empty(),
+        Some(Value::Array(blocks)) => blocks.iter().all(|block| {
+            block.get("type").and_then(Value::as_str) == Some("text")
+                && block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty()
+        }),
+        _ => false,
+    }
+}
+
+fn entry_is_blank_user(entry: &Value) -> bool {
+    entry_type(entry) == Some("message")
+        && is_blank_user_message(entry.get("message").unwrap_or(entry))
+}
+
+/// A reply that ended normally with nothing in it: the chat, like pi's TUI,
+/// shows no line for it.
+pub fn is_empty_reply(message: &Value) -> bool {
+    message.get("role").and_then(Value::as_str) == Some("assistant")
+        && message.get("stopReason").and_then(Value::as_str) == Some("stop")
+        && message
+            .get("content")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+}
+
+fn entry_is_empty_reply(entry: &Value) -> bool {
+    entry_type(entry) == Some("message")
+        && is_empty_reply(entry.get("message").unwrap_or(entry))
+}
+
+/// Which messages are a blank user prompt and the empty reply right after it:
+/// a run that said nothing on either side. The chat leaves both out, so they
+/// take no turn and no minimap row. A blank prompt the model did answer stays:
+/// it opens the answer's turn, hidden.
+pub fn blank_exchanges(messages: &[Value]) -> Vec<bool> {
+    let mut blank = vec![false; messages.len()];
+    for index in 1..messages.len() {
+        if is_empty_reply(&messages[index]) && is_blank_user_message(&messages[index - 1]) {
+            blank[index - 1] = true;
+            blank[index] = true;
+        }
+    }
+    blank
+}
+
 /// Internal build node: the navigation-only fields of an entry. Keeping these
 /// as strings instead of building a JSON `Value` per entry avoids allocating
 /// five thousand maps just to throw most of them away in `project_tree`. The
@@ -1538,8 +1601,9 @@ fn slice_active_branch_refs<'a>(
     leaf_id: Option<&str>,
     tail: usize,
     exclude_leaf: bool,
+    through: Option<&str>,
 ) -> Vec<&'a Value> {
-    if tail == 0 {
+    if tail == 0 && through.is_none() {
         return entries.iter().collect();
     }
     let by_id: HashMap<&str, &Value> = entries
@@ -1565,12 +1629,24 @@ fn slice_active_branch_refs<'a>(
     let mut chain = Vec::new();
     let mut visible = 0usize;
     let raw_cap = MIN_RAW_WINDOW_ENTRIES.max(tail.saturating_mul(6));
+    // With `through`, the page reaches that entry however far up it is, and
+    // the tail counts from there so the hit and its turn arrive with context.
+    let mut reached = through.is_none();
+    let mut window_start = 0usize;
     loop {
+        if through.is_some() && entry_id(current).as_deref() == through {
+            reached = true;
+            visible = 0;
+            window_start = chain.len();
+        }
         chain.push(current);
         if counts_toward_tail(current) {
             visible += 1;
         }
-        if visible >= tail || chain.len() >= raw_cap {
+        // Never between an empty reply and what it answers: blank_exchanges()
+        // reads the two together.
+        let splits_exchange = entry_is_empty_reply(current);
+        if reached && (visible >= tail || chain.len() - window_start >= raw_cap) && !splits_exchange {
             break;
         }
         let Some(parent) = entry_parent_id(current).and_then(|id| by_id.get(id.as_str()).copied())
@@ -1589,10 +1665,40 @@ pub fn slice_active_branch(
     tail: usize,
     exclude_leaf: bool,
 ) -> Vec<Value> {
-    slice_active_branch_refs(entries, leaf_id, tail, exclude_leaf)
+    slice_active_branch_refs(entries, leaf_id, tail, exclude_leaf, None)
         .into_iter()
         .cloned()
         .collect()
+}
+
+/// Whether `entry_id` is `from_id` or one of its ancestors on the session's
+/// stored tree. A search hit outside this branch returns no context page.
+pub fn branch_holds(entries: &[Value], from_id: Option<&str>, entry_id: &str) -> bool {
+    let by_id: HashMap<&str, &Value> = entries
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .get("id")
+                .and_then(Value::as_str)
+                .map(|id| (id, entry))
+        })
+        .collect();
+    let mut current = from_id.map(str::to_owned).or_else(|| {
+        entries
+            .last()
+            .and_then(|entry| entry.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    while let Some(id) = current {
+        if id == entry_id {
+            return true;
+        }
+        current = by_id
+            .get(id.as_str())
+            .and_then(|entry| entry_parent_id(entry));
+    }
+    false
 }
 
 /// Walk the active branch back to the requested number of turn anchors,
@@ -1604,6 +1710,7 @@ fn slice_active_branch_turns_refs<'a>(
     leaf_id: Option<&str>,
     turns: usize,
     exclude_leaf: bool,
+    through: Option<&str>,
 ) -> Vec<&'a Value> {
     let turns = turns.clamp(1, MAX_TURNS);
     let by_id: HashMap<&str, &Value> = entries
@@ -1631,12 +1738,25 @@ fn slice_active_branch_turns_refs<'a>(
     let raw_cap = MIN_RAW_WINDOW_ENTRIES
         .max(turns.saturating_mul(200))
         .min(MAX_TAIL.saturating_mul(6));
+    let mut reached = through.is_none();
+    let mut since_through = 0usize;
     loop {
+        if through.is_some() && entry_id(current).as_deref() == through {
+            reached = true;
+            anchors = 0;
+            since_through = 0;
+        }
         chain.push(current);
+        if reached {
+            since_through += 1;
+        }
         if is_turn_anchor_entry(current) {
             anchors += 1;
         }
-        if anchors >= turns || chain.len() >= raw_cap {
+        // Never between an empty reply and what it answers: blank_exchanges()
+        // reads the two together.
+        let splits_exchange = entry_is_empty_reply(current);
+        if reached && (anchors >= turns || since_through >= raw_cap) && !splits_exchange {
             break;
         }
         let Some(parent) = entry_parent_id(current).and_then(|id| by_id.get(id.as_str()).copied())
@@ -1679,10 +1799,23 @@ fn slice_context_window<'a>(
     leaf: Option<&str>,
     window: ContextWindow,
     exclude_leaf: bool,
+    through: Option<&str>,
 ) -> Vec<&'a Value> {
     match window {
-        ContextWindow::Messages(tail) => slice_active_branch_refs(entries, leaf, tail.clamp(1, MAX_TAIL), exclude_leaf),
-        ContextWindow::Turns(turns) => slice_active_branch_turns_refs(entries, leaf, turns, exclude_leaf),
+        ContextWindow::Messages(tail) => slice_active_branch_refs(
+            entries,
+            leaf,
+            tail.clamp(1, MAX_TAIL),
+            exclude_leaf,
+            through,
+        ),
+        ContextWindow::Turns(turns) => slice_active_branch_turns_refs(
+            entries,
+            leaf,
+            turns,
+            exclude_leaf,
+            through,
+        ),
     }
 }
 
@@ -1701,6 +1834,31 @@ pub fn build_context(
         leaf_id,
         ContextWindow::Messages(tail),
         before,
+        None,
+        defer_thinking,
+        defer_media,
+    )
+}
+
+/// `build_context` reaching a search hit even when it is far above the loaded
+/// page: everything from the page down through `through`, plus the tail.
+pub fn build_context_with_through(
+    session_id: &str,
+    entries: &[Value],
+    leaf_id: Option<&str>,
+    tail: usize,
+    before: Option<&str>,
+    through: Option<&str>,
+    defer_thinking: bool,
+    defer_media: bool,
+) -> SessionContext {
+    build_context_window(
+        session_id,
+        entries,
+        leaf_id,
+        ContextWindow::Messages(tail),
+        before,
+        through,
         defer_thinking,
         defer_media,
     )
@@ -1724,6 +1882,29 @@ pub fn build_context_turns(
         leaf_id,
         ContextWindow::Turns(turns),
         before,
+        None,
+        defer_thinking,
+        defer_media,
+    )
+}
+
+pub fn build_context_turns_with_through(
+    session_id: &str,
+    entries: &[Value],
+    leaf_id: Option<&str>,
+    turns: usize,
+    before: Option<&str>,
+    through: Option<&str>,
+    defer_thinking: bool,
+    defer_media: bool,
+) -> SessionContext {
+    build_context_window(
+        session_id,
+        entries,
+        leaf_id,
+        ContextWindow::Turns(turns),
+        before,
+        through,
         defer_thinking,
         defer_media,
     )
@@ -1735,6 +1916,7 @@ fn build_context_window(
     leaf_id: Option<&str>,
     window: ContextWindow,
     before: Option<&str>,
+    through: Option<&str>,
     defer_thinking: bool,
     defer_media: bool,
 ) -> SessionContext {
@@ -1748,7 +1930,7 @@ fn build_context_window(
         ),
     };
     let mut branch_leaf = leaf;
-    let mut sliced = slice_context_window(entries, branch_leaf.as_deref(), window, exclude);
+    let mut sliced = slice_context_window(entries, branch_leaf.as_deref(), window, exclude, through);
     // Older sub-agent files appended their status/result custom entries with a
     // null parentId. That made the last entry look like its own one-node branch:
     // the trace (raw entries) still showed the run while `/context` projected no
@@ -1762,7 +1944,7 @@ fn build_context_window(
             .and_then(entry_id);
         if let Some(fallback) = fallback {
             branch_leaf = Some(fallback.clone());
-            sliced = slice_context_window(entries, Some(&fallback), window, false);
+            sliced = slice_context_window(entries, Some(&fallback), window, false, through);
         }
     }
     let by_id: HashMap<&str, &Value> = entries
@@ -1780,18 +1962,32 @@ fn build_context_window(
     } else {
         0
     };
+    let mut converted: Vec<(Value, Option<String>, &Value)> = Vec::new();
+    for entry in sliced.iter().copied() {
+        if let Some(message) = entry_to_ui_message(entry, session_id, defer_thinking, defer_media) {
+            converted.push((message, entry_id(entry), entry));
+        }
+    }
+    let mut blank = vec![false; converted.len()];
+    for index in 1..converted.len() {
+        if is_empty_reply(&converted[index].0) && is_blank_user_message(&converted[index - 1].0) {
+            blank[index - 1] = true;
+            blank[index] = true;
+        }
+    }
     let mut messages = Vec::new();
     let mut entry_ids = Vec::new();
     let mut leading_message_entry = None;
-    for entry in sliced.iter().copied() {
-        if let Some(message) = entry_to_ui_message(entry, session_id, defer_thinking, defer_media) {
-            if leading_message_entry.is_none() {
-                leading_message_entry = Some(entry);
-            }
-            messages.push(message);
-            if let Some(id) = entry_id(entry) {
-                entry_ids.push(id);
-            }
+    for ((message, id, entry), blank) in converted.into_iter().zip(blank) {
+        if blank {
+            continue;
+        }
+        if leading_message_entry.is_none() {
+            leading_message_entry = Some(entry);
+        }
+        messages.push(message);
+        if let Some(id) = id {
+            entry_ids.push(id);
         }
     }
     let leading_turn_anchor_entry_id = leading_message_entry
@@ -1809,6 +2005,31 @@ fn build_context_window(
     }
 }
 
+/// pi's entry labels (`pi.setLabel()`, Shift+L in `/tree`): the label by the
+/// id of the entry it marks. A label entry sets its target, an empty one clears
+/// it, and the newest entry in file order wins; labels on any branch count, as
+/// pi's own SessionManager indexes the whole file.
+pub fn entry_labels(entries: &[Value]) -> BTreeMap<String, String> {
+    let mut labels = BTreeMap::new();
+    for entry in entries {
+        if entry_type(entry) != Some("label") {
+            continue;
+        }
+        let Some(target) = entry.get("targetId").and_then(Value::as_str) else {
+            continue;
+        };
+        match entry.get("label").and_then(Value::as_str) {
+            Some(label) if !label.is_empty() => {
+                labels.insert(target.to_string(), label.to_string());
+            }
+            _ => {
+                labels.remove(target);
+            }
+        }
+    }
+    labels
+}
+
 fn entry_to_ui_message(
     entry: &Value,
     session_id: &str,
@@ -1822,6 +2043,7 @@ fn entry_to_ui_message(
                 return None;
             }
             let mut message = normalize_message(message);
+            crate::tool_result_display::strip_repeated_tool_details(&mut message);
             if defer_media {
                 message = defer_images(message, session_id, entry_id(entry).as_deref());
             }
@@ -2057,15 +2279,38 @@ fn is_turn_anchor_entry(entry: &Value) -> bool {
 }
 
 fn count_turns_before(by_id: &HashMap<&str, &Value>, oldest_parent: &str) -> usize {
-    let mut turns = 0;
+    // Collect the branch path root-first, keeping only entries that project to
+    // a transcript row; blank probe exchanges are left out before counting.
+    let mut path: Vec<&Value> = Vec::new();
     let mut current = by_id.get(oldest_parent).copied();
     while let Some(entry) = current {
-        if is_turn_anchor_entry(entry) {
-            turns += 1;
+        let role = entry.pointer("/message/role").and_then(Value::as_str);
+        let projects = match entry_type(entry) {
+            Some("message") => role != Some("system"),
+            Some("compaction" | "custom_message") => true,
+            Some("branch_summary") => entry
+                .get("summary")
+                .and_then(Value::as_str)
+                .is_some_and(|summary| !summary.is_empty()),
+            _ => false,
+        };
+        if projects {
+            path.push(entry);
         }
         current = entry_parent_id(entry).and_then(|id| by_id.get(id.as_str()).copied());
     }
-    turns
+    path.reverse();
+    let mut blank = vec![false; path.len()];
+    for index in 1..path.len() {
+        if entry_is_empty_reply(path[index]) && entry_is_blank_user(path[index - 1]) {
+            blank[index - 1] = true;
+            blank[index] = true;
+        }
+    }
+    path.iter()
+        .zip(blank)
+        .filter(|(entry, blank)| !*blank && is_turn_anchor_entry(entry))
+        .count()
 }
 
 /// The anchor entry of the turn `start` belongs to: itself when it is an anchor,
@@ -3071,4 +3316,64 @@ mod tests {
         let inline = build_context("s", &entries, None, 50, None, false, false);
         assert_eq!(inline.messages[0]["content"][1]["source"]["type"], "base64");
     }
+    #[test]
+    fn entry_labels_newest_wins_and_empty_clears() {
+        let entries = vec![
+            json!({"type":"label","id":"l1","parentId":null,"targetId":"u1","label":"old"}),
+            json!({"type":"label","id":"l2","parentId":"l1","targetId":"a1","label":"answer"}),
+            json!({"type":"label","id":"l3","parentId":"l2","targetId":"u1","label":"new"}),
+            json!({"type":"label","id":"l4","parentId":"l3","targetId":"a1","label":""}),
+        ];
+        let labels = entry_labels(&entries);
+        assert_eq!(labels.get("u1").map(String::as_str), Some("new"));
+        assert!(!labels.contains_key("a1"));
+    }
+
+    #[test]
+    fn blank_probe_exchanges_leave_context_and_keep_a_real_answer() {
+        let entries = vec![
+            json!({"type":"message","id":"u0","parentId":null,"message":{"role":"user","content":"   "}}),
+            json!({"type":"message","id":"a0","parentId":"u0","message":{"role":"assistant","content":[],"stopReason":"stop"}}),
+            json!({"type":"message","id":"u1","parentId":"a0","message":{"role":"user","content":[{"type":"text","text":""}]}}),
+            json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"real"}],"stopReason":"stop"}}),
+            json!({"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":""}}),
+            json!({"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","content":[{"type":"text","text":"answered"}],"stopReason":"stop"}}),
+        ];
+        let context = build_context("s", &entries, Some("a2"), 50, None, false, false);
+        assert_eq!(context.entry_ids, vec!["u1", "a1", "u2", "a2"]);
+        // The blank prompt followed by an empty reply is gone; the blank prompt
+        // the model really answered stays as the hidden opener of its turn.
+        assert!(!context.entry_ids.contains(&"u0".to_string()));
+        // turns above a later page are counted without the probe pair
+        let page = build_context_turns("s", &entries, Some("a2"), 1, Some("a2"), false, false);
+        assert!(!page.entry_ids.contains(&"u0".to_string()));
+        assert!(!page.entry_ids.contains(&"a0".to_string()));
+    }
+
+    #[test]
+    fn through_reaches_a_search_hit_far_above_the_current_page() {
+        let mut entries = Vec::new();
+        let mut parent: Option<String> = None;
+        for index in 1..=12 {
+            let u = format!("u{index}");
+            let a = format!("a{index}");
+            entries.push(json!({"type":"message","id":u,"parentId":parent,"message":{"role":"user","content":format!("q{index}")}}));
+            entries.push(json!({"type":"message","id":a,"parentId":u,"message":{"role":"assistant","content":[{"type":"text","text":format!("r{index}")}],"stopReason":"stop"}}));
+            parent = Some(a);
+        }
+        let context = build_context_turns_with_through(
+            "s", &entries, Some("a12"), 2, Some("u10"), Some("u2"), false, false,
+        );
+        assert!(context.entry_ids.contains(&"u2".to_string()));
+        assert!(context.entry_ids.contains(&"a9".to_string()), "everything down to the page end is included");
+        assert!(!context.entry_ids.contains(&"u10".to_string()), "the excluded cursor is not repeated");
+        assert!(!context.entry_ids.contains(&"u12".to_string()));
+        assert!(branch_holds(&entries, Some("a12"), "u2"));
+        assert!(!branch_holds(&entries, Some("a12"), "missing"));
+        // A different branch's entry is refused.
+        let mut branched = entries.clone();
+        branched.push(json!({"type":"message","id":"b1","parentId":"a11","message":{"role":"user","content":"other"}}));
+        assert!(!branch_holds(&branched, Some("a12"), "b1"));
+    }
+
 }

@@ -581,6 +581,81 @@ async fn sessions_list_read_and_pagination() {
 }
 
 #[tokio::test]
+async fn session_read_exposes_labels_and_through_context() {
+    let fixture = write_fixture();
+    let path = fixture_session_path(&fixture);
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(file, "{}", json!({"type":"label","id":"l1","parentId":"s1","timestamp":"2026-01-01T00:00:00.000Z","targetId":"u1","label":"bookmark"})).unwrap();
+    let app = router(&fixture).await;
+    let (status, body) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/sessions/{}?tail=2", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["labels"]["u1"], "bookmark");
+
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri(format!("/api/sessions/{}/context?tail=2&before=t1&through=u1", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["context"]["entryIds"], json!(["u1", "a1"]));
+}
+
+#[tokio::test]
+async fn deleted_session_stream_ends_instead_of_retrying_a_missing_file() {
+    let fixture = write_fixture();
+    let state = AppState::new_with_paths(
+        Some(fixture.agent_dir.clone()),
+        Some(fixture.data_dir.clone()),
+        Some(fixture.ui_dir.clone()),
+        "127.0.0.1",
+        None,
+    )
+    .await
+    .unwrap();
+    let app = crate::app::router(state.clone());
+    let (status, _) = call(
+        app,
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/sessions/{}", fixture.session_id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+    let conn = state.hub.register_conn(None, tx, None, None).unwrap();
+    let key = format!("agent:{}", fixture.session_id);
+    state
+        .hub
+        .subscribe(&state, &conn, &key, None, false)
+        .await
+        .unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    match frame {
+        crate::stream::Outbound::Text(text) => {
+            assert!(text.contains("session_ended"), "{text}");
+            assert!(text.contains(&fixture.session_id), "{text}");
+        }
+        crate::stream::Outbound::Close(code, reason) => panic!("closed {code}: {reason}"),
+    }
+}
+
+#[tokio::test]
 async fn session_entries_serves_the_raw_log_for_the_trace_view() {
     let fixture = write_fixture();
     let app = router(&fixture).await;
@@ -5316,6 +5391,104 @@ for line in sys.stdin:
     let events = std::fs::read_to_string(&log).unwrap();
     assert!(events.contains("abort\n"), "sent abort: {events}");
     assert!(events.contains("settled\n"), "waited for settle: {events}");
+    registry.shutdown();
+}
+
+#[tokio::test]
+async fn pi_rpc_returns_queued_prompt_images_on_clear_and_abort() {
+    let temp = tempfile::tempdir().unwrap();
+    let agent_dir = temp.path().join("agent");
+    let cwd = temp.path().join("project");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let script = temp.path().join("fake-pi-queue.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import sys, json
+steering, follow = [], []
+def emit(obj): print(json.dumps(obj), flush=True)
+for line in sys.stdin:
+    try: cmd = json.loads(line)
+    except Exception: continue
+    kind = cmd.get("type"); rid = cmd.get("id")
+    if kind == "prompt":
+        behavior = cmd.get("streamingBehavior")
+        if behavior:
+            text = cmd.get("message", "")
+            (follow if behavior == "followUp" else steering).append(text)
+            emit({"type": "queue_update", "steering": list(steering), "followUp": list(follow)})
+            emit({"id": rid, "type": "response", "command": "prompt", "success": True, "data": {"disposition": "queued"}})
+        else:
+            emit({"type": "agent_start"})
+            emit({"id": rid, "type": "response", "command": "prompt", "success": True, "data": {"disposition": "started"}})
+    elif kind == "clear_queue":
+        data = {"steering": list(steering), "followUp": list(follow)}
+        steering.clear(); follow.clear()
+        emit({"type": "queue_update", "steering": [], "followUp": []})
+        emit({"id": rid, "type": "response", "command": "clear_queue", "success": True, "data": data})
+    elif kind == "abort":
+        emit({"type": "agent_settled", "aborted": True})
+        emit({"id": rid, "type": "response", "command": "abort", "success": True, "data": {}})
+    else:
+        emit({"id": rid, "type": "response", "command": kind, "success": True, "data": {}})
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let config = pi_star_core::Config::new(Some(agent_dir), None).unwrap();
+    let registry = crate::pi_rpc::PiRpcRegistry::new_with_options(
+        config,
+        script.to_string_lossy(),
+        None,
+        Vec::new(),
+        8,
+    );
+    let session = registry
+        .create(&cwd, crate::pi_rpc::PiSpawnOptions::default())
+        .await
+        .unwrap();
+    let started = session
+        .send(&json!({"type": "prompt", "message": "first"}))
+        .await
+        .unwrap();
+    assert_eq!(started["disposition"], "started");
+
+    let queued = session
+        .send(&json!({
+            "type": "prompt",
+            "message": "second",
+            "streamingBehavior": "steer",
+            "images": [{"type": "image", "data": "AQID", "mimeType": "image/png"}],
+        }))
+        .await
+        .unwrap();
+    assert_eq!(queued["disposition"], "queued");
+    let recalled = session
+        .send(&json!({"type": "clear_queue"}))
+        .await
+        .unwrap();
+    assert_eq!(recalled["steering"], json!(["second"]));
+    assert_eq!(recalled["images"][0]["data"], "AQID");
+    assert_eq!(recalled["images"][0]["mimeType"], "image/png");
+
+    let queued = session
+        .send(&json!({
+            "type": "prompt",
+            "message": "third",
+            "streamingBehavior": "steer",
+            "images": [{"type": "image", "data": "BAUG", "mimeType": "image/jpeg"}],
+        }))
+        .await
+        .unwrap();
+    assert_eq!(queued["disposition"], "queued");
+    let stopped = session.send(&json!({"type": "abort"})).await.unwrap();
+    assert_eq!(stopped["steering"], json!(["third"]));
+    assert_eq!(stopped["images"][0]["data"], "BAUG");
     registry.shutdown();
 }
 

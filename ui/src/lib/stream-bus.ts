@@ -26,6 +26,8 @@ export interface SubscriptionOptions {
   /** The shared connection dropped after it had been open. */
   onClose?: () => void;
   onError?: (error: { code: string; message: string }) => void;
+  /** Ask the server to send running tool output as changes (`lib/tool-output-delta.ts`). Agent channels only. */
+  outputDeltas?: boolean;
 }
 
 interface Entry {
@@ -46,6 +48,7 @@ const PAGE_ID_KEY = Symbol.for("pi-star:page-id");
 
 const channels = new Map<string, Set<Entry>>();
 const cursors = new Map<string, BusCursor>();
+const outputDeltaChannels = new Set<string>();
 const pending = new Map<number, { resolve: (value: BusReply) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | null }>();
 
 let link: BrowserLink | null | undefined;
@@ -302,10 +305,19 @@ function nextCursor(channel: string, data: unknown, seq: number): BusCursor {
   return cursors.get(channel) ?? null;
 }
 
+function subMessage(channel: string): Record<string, unknown> {
+  return {
+    type: "sub",
+    channel,
+    cursor: cursors.get(channel) ?? null,
+    ...(outputDeltaChannels.has(channel) ? { outputDeltas: true } : {}),
+  };
+}
+
 function resubscribeAll(): void {
   if (!link) return;
   for (const channel of channels.keys()) {
-    link.send({ type: "sub", channel, cursor: cursors.get(channel) ?? null });
+    link.send(subMessage(channel));
   }
 }
 
@@ -328,9 +340,10 @@ export function subscribe(channel: string, handler: BusHandler, options: Subscri
     onError: options.onError,
   };
   entries.add(entry);
+  if (options.outputDeltas) outputDeltaChannels.add(channel);
   if (entries.size === 1) {
     if (options.cursor !== undefined && options.cursor !== null) cursors.set(channel, options.cursor);
-    active.send({ type: "sub", channel, cursor: cursors.get(channel) ?? null });
+    active.send(subMessage(channel));
   }
   return () => {
     entries.delete(entry);
@@ -342,6 +355,7 @@ export function subscribe(channel: string, handler: BusHandler, options: Subscri
     // asks for the snapshot. Agent and file channels keep theirs: a chat pane
     // resumes where it stopped instead of replaying the conversation.
     if (channel.startsWith("terminal:")) cursors.delete(channel);
+    outputDeltaChannels.delete(channel);
     link?.send({ type: "unsub", channel });
   };
 }
@@ -423,7 +437,7 @@ function armHiddenRelease(): void {
     }
     for (const channel of [...detached]) {
       detached.delete(channel);
-      link?.send({ type: "sub", channel, cursor: cursors.get(channel) ?? null });
+      link?.send(subMessage(channel));
     }
   };
   document.addEventListener("visibilitychange", onVisibility);
@@ -448,6 +462,7 @@ export function __injectBusMessageForTests(message: unknown): void {
 export function __resetBusForTests(): void {
   channels.clear();
   cursors.clear();
+  outputDeltaChannels.clear();
   pending.clear();
   link = undefined;
   status = "idle";

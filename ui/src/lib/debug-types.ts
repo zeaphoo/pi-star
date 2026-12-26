@@ -305,7 +305,8 @@ export type DebugStreamCloseReason =
   | "rebuilt"
   | "deselected"
   | "stuck"
-  | "replaced";
+  | "replaced"
+  | "session_ended";
 
 export interface DebugEventConnectionSnapshot {
   sessionId: string | null;

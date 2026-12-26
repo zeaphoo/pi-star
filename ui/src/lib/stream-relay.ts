@@ -31,6 +31,8 @@ interface ChannelEntry {
   tabs: Set<string>;
   serverId: number | null;
   cursor: number | string | null;
+  /** The server sends this agent channel's tool output as changes. */
+  outputDeltas?: boolean;
 }
 
 export interface RelaySnapshot {
@@ -99,6 +101,16 @@ export function createRelay(transport: RelayTransport, options: RelayOptions) {
     }
   }
 
+  function subFrame(entry: ChannelEntry, id: number, channel: string): string {
+    return JSON.stringify({
+      op: "sub",
+      id,
+      channel,
+      cursor: entry.cursor,
+      ...(entry.outputDeltas ? { outputDeltas: true } : {}),
+    });
+  }
+
   function serverFrame(text: string): void {
     let frame: Record<string, unknown>;
     try {
@@ -114,7 +126,7 @@ export function createRelay(transport: RelayTransport, options: RelayOptions) {
         for (const [channel, entry] of channels) {
           if (entry.tabs.size === 0) continue;
           entry.serverId = nextId++;
-          send(JSON.stringify({ op: "sub", id: entry.serverId, channel, cursor: entry.cursor }));
+          send(subFrame(entry, entry.serverId, channel));
         }
         // Drain in a bounded pass: a send that throws re-queues its frame, so
         // an unbounded `while queued.length > 0` would spin the page (or the
@@ -207,25 +219,33 @@ export function createRelay(transport: RelayTransport, options: RelayOptions) {
     }
   }
 
-  function subscribe(tab: string, channel: string, cursor: number | string | null | undefined): void {
+  function subscribe(
+    tab: string,
+    channel: string,
+    cursor: number | string | null | undefined,
+    outputDeltas = false,
+  ): void {
     let entry = channels.get(channel);
     if (!entry) {
       entry = { tabs: new Set(), serverId: null, cursor: cursor ?? null };
       channels.set(channel, entry);
     }
+    if (outputDeltas) entry.outputDeltas = true;
     const first = entry.tabs.size === 0;
     entry.tabs.add(tab);
     if (first) {
       if (cursor !== undefined && cursor !== null) entry.cursor = cursor;
       if (!serverReady) return;
       entry.serverId = nextId++;
-      send(JSON.stringify({ op: "sub", id: entry.serverId, channel, cursor: entry.cursor }));
+      send(subFrame(entry, entry.serverId, channel));
       return;
     }
     // A returning or additional tab joining an existing sessions subscription
     // missed whatever was published while it was detached. Ask the server for
     // its current snapshot; every tab in the entry receives it and the ack.
-    if (channel.startsWith("sessions:") && serverReady) {
+    // A second tab on an agent channel starts with no tool-output baseline, so
+    // the subscription is renewed: the server sends the next update whole.
+    if ((channel.startsWith("sessions:") || (entry.outputDeltas && channel.startsWith("agent:"))) && serverReady) {
       resync(tab, channel);
     }
   }
@@ -248,13 +268,18 @@ export function createRelay(transport: RelayTransport, options: RelayOptions) {
     if (!serverReady) return;
     if (entry.serverId !== null) send(JSON.stringify({ op: "unsub", id: entry.serverId }));
     entry.serverId = nextId++;
-    send(JSON.stringify({ op: "sub", id: entry.serverId, channel, cursor: null }));
+    send(subFrame(entry, entry.serverId, channel));
   }
 
   function fromTab(tab: string, message: Record<string, unknown>): void {
     switch (message.type) {
       case "sub":
-        subscribe(tab, String(message.channel ?? ""), message.cursor as number | string | null | undefined);
+        subscribe(
+          tab,
+          String(message.channel ?? ""),
+          message.cursor as number | string | null | undefined,
+          message.outputDeltas === true,
+        );
         return;
       case "unsub":
         unsubscribe(tab, String(message.channel ?? ""));

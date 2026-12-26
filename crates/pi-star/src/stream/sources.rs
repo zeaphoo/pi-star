@@ -364,7 +364,48 @@ fn session_open_failure(id: &str, error: anyhow::Error) -> SubError {
     SubError::Unavailable(error.to_string())
 }
 
+/// A deleted session's channel answers one `session_ended` event, so a page
+/// still on it leaves instead of asking for the missing session every second.
+struct EndedAgentSource {
+    snapshot: Arc<str>,
+}
+
+impl EndedAgentSource {
+    fn new(id: &str) -> Self {
+        Self {
+            snapshot: json!({"type": "session_ended", "sessionId": id})
+                .to_string()
+                .into(),
+        }
+    }
+}
+
+impl Source for EndedAgentSource {
+    fn kind(&self) -> ChannelKind {
+        ChannelKind::Agent
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        vec![(self.snapshot.clone(), Cursor::Num(0))]
+    }
+
+    fn start(self: Arc<Self>, _hub: Arc<Hub>, _key: String) -> SourceFuture {
+        Box::pin(async {})
+    }
+}
+
 async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>, SubError> {
+    if state.was_session_deleted(id) {
+        let state_for_path = state.clone();
+        let id_for_path = id.to_string();
+        let missing = blocking(move || state_for_path.session_path(&id_for_path).is_none())
+            .await
+            .unwrap_or(false);
+        // A restored file (or one another tool wrote back) still opens usually.
+        if missing {
+            return Ok(Arc::new(EndedAgentSource::new(id)));
+        }
+    }
     if state.route_backend_async(id).await == BackendKind::Rpc {
         let session = state
             .pi_rpc

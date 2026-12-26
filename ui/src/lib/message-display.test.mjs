@@ -343,3 +343,22 @@ test("collapses Process details only above an answer with text or an image (#906
     errorMessage: "Connection closed",
   })), true);
 });
+
+test("finds a blank user prompt and its empty reply as one hidden exchange", async () => {
+  const { isBlankUserMessage, isHiddenMessage, isEmptyReply, getBlankExchanges } = await loadSubject();
+  assert.equal(isBlankUserMessage({ role: "user", content: "  " }), true);
+  assert.equal(isBlankUserMessage({ role: "user", content: [{ type: "text", text: "" }] }), true);
+  assert.equal(isBlankUserMessage({ role: "user", content: [{ type: "image", source: {} }] }), false);
+  assert.equal(isBlankUserMessage({ role: "assistant", content: "" }), false);
+  assert.equal(isHiddenMessage({ role: "user", content: "   " }), true);
+  assert.equal(isEmptyReply({ role: "assistant", content: [], stopReason: "stop" }), true);
+  assert.equal(isEmptyReply({ role: "assistant", content: [], stopReason: "toolUse" }), false);
+
+  const messages = [
+    { role: "user", content: "" },
+    { role: "assistant", content: [], stopReason: "stop" },
+    { role: "user", content: "real" },
+    { role: "assistant", content: [], stopReason: "stop" },
+  ];
+  assert.deepEqual(getBlankExchanges(messages), [true, true, false, false]);
+});

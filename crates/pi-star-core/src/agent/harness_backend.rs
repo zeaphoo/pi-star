@@ -29,7 +29,7 @@ use pi_star_ai::providers::faux::{FauxProvider, FauxScript};
 use pi_star_ai::providers::openai_completions::OpenAiCompletionsProvider;
 use pi_star_ai::providers::openai_responses::OpenAiResponsesProvider;
 use pi_star_ai::types::{ImageContent, Schema, TextContent, ThinkingLevel, Tool, ToolCall};
-use pi_star_harness::agent_harness::{AgentHarness, AgentLane, CompactionOutcome};
+use pi_star_harness::agent_harness::{AgentHarness, AgentLane, CompactionOutcome, HarnessRunOutcome};
 use pi_star_harness::events::HarnessEvent;
 use pi_star_harness::session::Session;
 use pi_star_harness::session::types::{Entry, SessionMetadata};
@@ -734,19 +734,36 @@ impl HarnessBackend {
             // A settled run cannot still be compacting: a missed watcher end
             // must not leave the session reported as running forever.
             this.compacting.store(false, Ordering::SeqCst);
-            let error_message = result.as_ref().err().map(|error| error.to_string());
-            let aborted = error_message
-                .as_deref()
-                .map(|message| message.contains("abort"))
-                .unwrap_or(false);
+            let (error_message, failed, aborted) = match &result {
+                Ok(run) => match &run.outcome {
+                    HarnessRunOutcome::Failed { error, .. } => {
+                        (Some(error.message.clone()), true, false)
+                    }
+                    HarnessRunOutcome::Aborted { .. } => (None, false, true),
+                    _ => (None, false, false),
+                },
+                Err(error) => {
+                    let message = error.to_string();
+                    let aborted = message.to_ascii_lowercase().contains("abort");
+                    (Some(message), !aborted, aborted)
+                }
+            };
             if let Some(message) = &error_message {
                 this.emit(json!({
                     "type": "prompt_error",
                     "errorMessage": message,
                 }));
             }
-            this.emit(json!({ "type": "agent_settled", "aborted": aborted }));
-            this.emit(json!({ "type": "prompt_done", "aborted": aborted }));
+            let mut settled = json!({ "type": "agent_settled", "aborted": aborted });
+            if failed {
+                settled["failed"] = Value::Bool(true);
+            }
+            this.emit(settled);
+            let mut done = json!({ "type": "prompt_done", "aborted": aborted });
+            if failed {
+                done["failed"] = Value::Bool(true);
+            }
+            this.emit(done);
             if let Some(registry) = this.registry.upgrade() {
                 // Aborted runs still changed files; the checkpoint
                 // manager must commit them too.
@@ -1052,6 +1069,14 @@ impl HarnessBackend {
                 {
                     controller.abort_children_now(&self.id);
                 }
+                // Interactive Stop clears the lane's queued steers/follow-ups
+                // (returning their texts and images to the composer), then
+                // aborts the run; parked prompts behind compaction come back too.
+                let cleared = self
+                    .lane
+                    .clear_queue()
+                    .await
+                    .unwrap_or_default();
                 let parked = std::mem::take(&mut *self.parking.lock());
                 let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
                 let result = self
@@ -1060,14 +1085,18 @@ impl HarnessBackend {
                     .await
                     .map_err(|error| anyhow!(error.to_string()))?;
                 self.emit_queue().await;
-                let mut steering = result.steer.iter().map(queued_text).collect::<Vec<_>>();
-                let mut follow_up = result.follow_up.iter().map(queued_text).collect::<Vec<_>>();
+                let mut steering = cleared.steering;
+                let mut follow_up = cleared.follow_up;
+                steering.extend(result.steer.iter().map(queued_text));
+                follow_up.extend(result.follow_up.iter().map(queued_text));
                 steering.extend(parked_steering);
                 follow_up.extend(parked_follow_up);
-                let images: Vec<Value> = parked
-                    .iter()
-                    .flat_map(|entry| entry.images.iter().cloned())
+                let mut images: Vec<Value> = cleared
+                    .images
+                    .into_iter()
+                    .map(|image| json!({"data": image.data, "mimeType": image.mime_type}))
                     .collect();
+                images.extend(parked.iter().flat_map(|entry| entry.images.iter().cloned()));
                 let mut value = json!({
                     "steering": steering,
                     "followUp": follow_up,

@@ -288,6 +288,16 @@ impl ParkedPrompt {
     }
 }
 
+/// A prompt pi accepted into its native steer/follow-up queue. pi's RPC
+/// `clear_queue` returns only their texts, so keep their images here until the
+/// text leaves the queue (reconciled from `queue_update`) or is recalled.
+#[derive(Clone)]
+struct QueuedPrompt {
+    text: String,
+    follow_up: bool,
+    images: Vec<Value>,
+}
+
 pub struct PiRpcSession {
     identity: Mutex<PiIdentity>,
     pub cwd: PathBuf,
@@ -296,6 +306,7 @@ pub struct PiRpcSession {
     pending: Mutex<HashMap<String, Pending>>,
     next_id: AtomicU64,
     aborted: AtomicBool,
+    last_run_failed: AtomicBool,
     events: broadcast::Sender<Value>,
     state: Mutex<PiState>,
     /// Serializes host reads of `contextUsage` so a slow reply can never
@@ -305,6 +316,7 @@ pub struct PiRpcSession {
     control: Arc<PiControl>,
     extension_available: bool,
     parked_prompts: Mutex<Vec<ParkedPrompt>>,
+    queued_prompts: Mutex<Vec<QueuedPrompt>>,
     flush_parked_lock: tokio::sync::Mutex<()>,
     /// Whether a tool selection keeps the session's own tools (code mode, the
     /// built-in subagent). A subagent's profile decides its tools, so its child
@@ -338,6 +350,7 @@ impl PiRpcSession {
             pending: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             aborted: AtomicBool::new(false),
+            last_run_failed: AtomicBool::new(false),
             events,
             state: Mutex::new(PiState {
                 running: false,
@@ -350,6 +363,7 @@ impl PiRpcSession {
             control,
             extension_available,
             parked_prompts: Mutex::new(Vec::new()),
+            queued_prompts: Mutex::new(Vec::new()),
             flush_parked_lock: tokio::sync::Mutex::new(()),
             carries_session_tools: AtomicBool::new(true),
             completion: Mutex::new(None),
@@ -449,6 +463,9 @@ impl PiRpcSession {
         let mut flush_after_event = false;
         match event.get("type").and_then(Value::as_str) {
             Some("agent_start") | Some("turn_start") => {
+                if event.get("type").and_then(Value::as_str) == Some("agent_start") {
+                    self.last_run_failed.store(false, Ordering::SeqCst);
+                }
                 let mut state = self.state.lock();
                 state.running = true;
                 if let Some(object) = state.state.as_object_mut() {
@@ -479,6 +496,13 @@ impl PiRpcSession {
                     .and_then(Value::as_bool)
                     .unwrap_or(false)
                     || self.aborted.swap(false, Ordering::SeqCst);
+                let failed = !aborted && self.last_run_failed.load(Ordering::SeqCst);
+                if let Some(object) = event.as_object_mut() {
+                    object.insert("aborted".into(), Value::Bool(aborted));
+                    if failed {
+                        object.insert("failed".into(), Value::Bool(true));
+                    }
+                }
                 {
                     let mut state = self.state.lock();
                     state.running = false;
@@ -514,12 +538,28 @@ impl PiRpcSession {
                         callback(&self.id(), name.as_deref());
                     }
                 }
-                let _ = self.events.send(json!({
+                let mut done = json!({
                     "type": "prompt_done",
                     "aborted": aborted,
-                }));
+                });
+                if failed {
+                    done["failed"] = Value::Bool(true);
+                }
+                let _ = self.events.send(done);
+            }
+            Some("message_end") => {
+                if event.pointer("/message/role").and_then(Value::as_str) == Some("assistant") {
+                    let failed = event
+                        .pointer("/message/stopReason")
+                        .and_then(Value::as_str)
+                        == Some("error");
+                    self.last_run_failed.store(failed, Ordering::SeqCst);
+                }
             }
             Some("queue_update") => {
+                let native_steering = string_array(event.get("steering"));
+                let native_follow_up = string_array(event.get("followUp"));
+                self.reconcile_queued_prompts(&native_steering, &native_follow_up);
                 let base = json!({
                     "steering": event.get("steering").cloned().unwrap_or_else(|| json!([])),
                     "followUp": event.get("followUp").cloned().unwrap_or_else(|| json!([])),
@@ -810,8 +850,10 @@ impl PiRpcSession {
             {
                 object.insert("streamingBehavior".into(), Value::String("steer".into()));
             }
-            match self.request(command, REQUEST_TIMEOUT).await {
-                Ok(_) => {}
+            match self.request(command.clone(), REQUEST_TIMEOUT).await {
+                Ok(data) => {
+                    self.remember_queued_prompt(&command, &data);
+                }
                 Err(error) if is_compaction_in_progress_error(&error) => {
                     self.parked_prompts.lock().insert(0, entry);
                     self.emit_queue_update();
@@ -828,6 +870,68 @@ impl PiRpcSession {
                 }
             }
         }
+    }
+
+    fn remember_queued_prompt(&self, command: &Value, response: &Value) {
+        let queued = response.get("disposition").and_then(Value::as_str) == Some("queued")
+            || response.get("queued").and_then(Value::as_bool) == Some(true);
+        if !queued {
+            return;
+        }
+        let images = prompt_recall_images(command);
+        let entry = QueuedPrompt {
+            text: prompt_message_text(command),
+            follow_up: command.get("streamingBehavior").and_then(Value::as_str) == Some("followUp"),
+            images,
+        };
+        let mut records = self.queued_prompts.lock();
+        records.push(entry);
+        if records.len() > 256 {
+            let excess = records.len() - 256;
+            records.drain(..excess);
+        }
+    }
+
+    /// Keep the queued-prompt image records in step with pi's native queue
+    /// texts after a `queue_update` (some were consumed, recalled or cleared).
+    fn reconcile_queued_prompts(&self, steering: &[String], follow_up: &[String]) {
+        let mut records = self.queued_prompts.lock();
+        if records.is_empty() {
+            return;
+        }
+        let old = std::mem::take(&mut *records);
+        let mut used = vec![false; old.len()];
+        let mut next = Vec::new();
+        for (is_follow_up, texts) in [(false, steering), (true, follow_up)] {
+            let candidates: Vec<usize> = old
+                .iter()
+                .enumerate()
+                .filter(|(_, record)| record.follow_up == is_follow_up)
+                .map(|(index, _)| index)
+                .collect();
+            let mut cursor = 0usize;
+            for text in texts {
+                let Some(position) = (cursor..candidates.len())
+                    .find(|&position| old[candidates[position]].text == *text)
+                else {
+                    continue;
+                };
+                let index = candidates[position];
+                if !used[index] {
+                    used[index] = true;
+                    next.push(old[index].clone());
+                }
+                cursor = position + 1;
+            }
+        }
+        *records = next;
+    }
+
+    fn take_queued_prompt_images(&self) -> Vec<Value> {
+        std::mem::take(&mut *self.queued_prompts.lock())
+            .into_iter()
+            .flat_map(|record| record.images)
+            .collect()
     }
 
     fn take_parked_recalled(&self) -> (Option<Value>, bool) {
@@ -990,12 +1094,18 @@ impl PiRpcSession {
         let kind = command.get("type").and_then(Value::as_str).unwrap_or("");
         if kind == "prompt" {
             self.aborted.store(false, Ordering::SeqCst);
+            if command.get("streamingBehavior").is_none() {
+                self.last_run_failed.store(false, Ordering::SeqCst);
+            }
         } else if kind == "abort" {
             self.aborted.store(true, Ordering::SeqCst);
         }
         let result = match kind {
             "prompt" => match self.request(command.clone(), REQUEST_TIMEOUT).await {
-                Ok(data) => Ok(data),
+                Ok(data) => {
+                    self.remember_queued_prompt(command, &data);
+                    Ok(data)
+                }
                 Err(error) if is_compaction_in_progress_error(&error) => {
                     self.park_prompt(command);
                     Ok(json!({ "queued": true }))
@@ -1003,12 +1113,20 @@ impl PiRpcSession {
                 Err(error) => Err(error),
             },
             "clear_queue" => {
-                let cleared = self
-                    .request(command.clone(), REQUEST_TIMEOUT)
-                    .await
-                    .unwrap_or(Value::Null);
+                // Take the image records before pi processes the command: its
+                // queue_update can arrive before the response and clear them.
+                let native_records = std::mem::take(&mut *self.queued_prompts.lock());
+                let cleared_result = self.request(command.clone(), REQUEST_TIMEOUT).await;
+                if cleared_result.is_err() {
+                    *self.queued_prompts.lock() = native_records.clone();
+                }
+                let native_images: Vec<Value> = native_records
+                    .into_iter()
+                    .flat_map(|record| record.images)
+                    .collect();
+                let cleared = cleared_result.unwrap_or(Value::Null);
                 let parked = std::mem::take(&mut *self.parked_prompts.lock());
-                if parked.is_empty() {
+                if parked.is_empty() && native_images.is_empty() {
                     Ok(cleared)
                 } else {
                     let mut steering = string_array(cleared.get("steering"));
@@ -1016,10 +1134,8 @@ impl PiRpcSession {
                     let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
                     steering.extend(parked_steering);
                     follow_up.extend(parked_follow_up);
-                    let images: Vec<Value> = parked
-                        .iter()
-                        .flat_map(|entry| entry.images.iter().cloned())
-                        .collect();
+                    let mut images = native_images;
+                    images.extend(parked.iter().flat_map(|entry| entry.images.iter().cloned()));
                     if let Some(object) = self.state.lock().state.as_object_mut() {
                         object.insert(
                             "queuedMessages".into(),
@@ -1035,9 +1151,33 @@ impl PiRpcSession {
                 }
             }
             "abort" => {
-                let (recalled, _) = self.take_parked_recalled();
+                // pi's abort continues any queued messages still in the session;
+                // interactive Stop recalls its native and parked queue first.
+                let native_images = self.take_queued_prompt_images();
+                let cleared = self
+                    .request(json!({"type": "clear_queue"}), REQUEST_TIMEOUT)
+                    .await
+                    .unwrap_or(Value::Null);
+                let (parked, _) = self.take_parked_recalled();
+                let mut steering = string_array(cleared.get("steering"));
+                let mut follow_up = string_array(cleared.get("followUp"));
+                if let Some(parked) = parked.as_ref() {
+                    steering.extend(string_array(parked.get("steering")));
+                    follow_up.extend(string_array(parked.get("followUp")));
+                }
+                let mut images = native_images;
+                if let Some(parked_images) = parked.as_ref().and_then(|value| value.get("images")).and_then(Value::as_array) {
+                    images.extend(parked_images.iter().cloned());
+                }
                 match self.request(command.clone(), REQUEST_TIMEOUT).await {
-                    Ok(_) => Ok(recalled.unwrap_or(Value::Null)),
+                    Ok(_) if steering.is_empty() && follow_up.is_empty() && images.is_empty() => Ok(Value::Null),
+                    Ok(_) => {
+                        let mut value = json!({"steering": steering, "followUp": follow_up});
+                        if !images.is_empty() {
+                            value["images"] = Value::Array(images);
+                        }
+                        Ok(value)
+                    }
                     Err(error) => Err(error),
                 }
             }

@@ -73,6 +73,43 @@ export function isHiddenCustomMessage(message: { role?: AgentMessage["role"]; di
   return message.role === "custom" && !message.display;
 }
 
+/**
+ * A user message with no text and no image, which pi's TUI draws nothing for.
+ * An extension sends one to start a run with no words of the user's: pi-context-view's
+ * `/context` probe, aborted before it reaches the model (#2222).
+ */
+export function isBlankUserMessage(message: { role?: AgentMessage["role"]; content?: unknown }): boolean {
+  if (message.role !== "user") return false;
+  const content = message.content;
+  if (typeof content === "string") return content.trim() === "";
+  return Array.isArray(content)
+    && content.every((block) => block?.type === "text" && String(block.text ?? "").trim() === "");
+}
+
+/** A message the chat renders nothing for, though it may open a turn. */
+export function isHiddenMessage(message: { role?: AgentMessage["role"]; display?: boolean; content?: unknown }): boolean {
+  return isHiddenCustomMessage(message) || isBlankUserMessage(message);
+}
+
+/** A reply that ended normally with nothing in it: the chat, like pi's TUI, shows no line for it. */
+export function isEmptyReply({ role, content, stopReason }: { role?: AgentMessage["role"]; content?: unknown; stopReason?: string }): boolean {
+  return role === "assistant" && stopReason === "stop" && Array.isArray(content) && content.length === 0;
+}
+
+/**
+ * Which of `messages` are a blank user message and the empty reply right after
+ * it: a run that said nothing on either side. The chat leaves both out, so they
+ * take no turn, no minimap row and no turn number. A blank message the model did
+ * answer stays: it opens the answer's turn, hidden.
+ */
+export function getBlankExchanges(messages: readonly { role?: AgentMessage["role"]; content?: unknown; stopReason?: string }[]): boolean[] {
+  const blank = messages.map(() => false);
+  for (let idx = 1; idx < messages.length; idx++) {
+    if (isEmptyReply(messages[idx]) && isBlankUserMessage(messages[idx - 1])) blank[idx - 1] = blank[idx] = true;
+  }
+  return blank;
+}
+
 export function isMessageGroupAnchor(message: { role?: AgentMessage["role"]; customType?: string; display?: boolean }): boolean {
   // A background subagent completion starts a new displayed turn, same as a
   // user message or compaction summary: pi-web's own, and @tintinweb/pi-subagents'

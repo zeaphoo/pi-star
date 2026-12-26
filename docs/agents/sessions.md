@@ -134,6 +134,29 @@ that open one session from another.
 - Side chats (`/side`) are **not implemented** and are not planned here: the
   hidden-kind machinery exists in the tree only as far as subagents need it.
 
+## Entry labels, deleted sessions and titles
+
+- pi's entry labels (`label` entries) are read by `session::entry_labels()` in
+  `crates/pi-star-core/src/session.rs`: file order applies, the newest one wins
+  and an empty label clears its target. `GET /api/sessions/{id}` returns them as
+  `labels` only when the session has any; the tree never carries them. A session
+  deleted in this server process (`AppState::remember_session_deleted`, last
+  1000 ids) with no remaining file answers its agent event channel with
+  `session_ended`; the shell clears the selection, keeps the draft and falls
+  back to a fresh composer in the same folder.
+- Session list rows and titles skip blank user prompts (`is_blank_user_message()`
+  in `session.rs`): a prompt whose text is empty or only whitespace (or only
+  empty text blocks) is not the `firstMessage` or the title transcript's user
+  text, and a blank prompt followed by an empty `stop` reply is left out of
+  context pages and turn counts.
+- Completion notifications title themselves from the session's sidebar title
+  (`sessionNotificationTitle()` in `lib/session-fork-name.ts`), and say "Task
+  stopped with an error." when the engine reports `failed` for the run.
+- Queued steers/follow-ups sent with images return those images on Recall and
+  Stop alongside the texts (`queued_prompts` on the RPC
+  engine, `QueuedMessages.images` on QuickPI); parked compaction prompts keep
+  theirs.
+
 ## Conversation context and the sidebar's actions
 
 - Session context (`SessionContextPanel`) shows the system prompt and the tool
@@ -169,4 +192,4 @@ that open one session from another.
   no longer reports; a session read started before `agent_end` re-reads instead of
   landing a stale snapshot (`readsBeforeRunEndRef`).
 
-Files: `ui/src/components/SessionSidebar.tsx`, `ui/src/components/SessionTree.tsx`, `ui/src/components/SessionSearch.tsx`, `ui/src/components/SessionContextPanel.tsx`, `ui/src/components/SessionVitals.tsx`, `ui/src/components/AgentSessionPanel.tsx`, `ui/src/components/SubagentDialog.tsx`, `ui/src/components/SubagentViewer.tsx`, `ui/src/components/SubagentReport.tsx`, `ui/src/components/SubagentTrace.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/lib/short-error.ts`, `ui/src/components/ProjectWorktreePicker.tsx`, `ui/src/components/WorktreeCreateForm.tsx`, `ui/src/components/NewSessionContextBar.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/lib/session-tree.ts`, `ui/src/lib/session-family.ts`, `ui/src/lib/session-ui-state-shared.ts`, `ui/src/lib/session-links.ts`, `ui/src/lib/session-reference.ts`, `ui/src/lib/session-stats.ts`, `ui/src/lib/session-metrics.ts`, `ui/src/lib/session-artifacts.ts`, `ui/src/lib/session-fork-name.ts`, `ui/src/lib/favicon-badge.ts`, `ui/src/lib/new-session-context.ts`, `ui/src/lib/worktree.ts`, `ui/src/lib/subagents.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/lib/status-labels.ts`, `ui/src/lib/session-row-context-menu.ts`
+Files: `ui/src/components/SessionSidebar.tsx`, `ui/src/components/SessionTree.tsx`, `ui/src/components/SessionSearch.tsx`, `ui/src/components/SessionContextPanel.tsx`, `ui/src/components/SessionVitals.tsx`, `ui/src/components/AgentSessionPanel.tsx`, `ui/src/components/SubagentDialog.tsx`, `ui/src/components/SubagentViewer.tsx`, `ui/src/components/SubagentReport.tsx`, `ui/src/components/SubagentTrace.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/lib/short-error.ts`, `ui/src/components/ProjectWorktreePicker.tsx`, `ui/src/components/WorktreeCreateForm.tsx`, `ui/src/components/NewSessionContextBar.tsx`, `ui/src/components/AgentsConfig.tsx`, `ui/src/lib/session-tree.ts`, `ui/src/lib/session-family.ts`, `ui/src/lib/session-ui-state-shared.ts`, `ui/src/lib/session-links.ts`, `ui/src/lib/session-reference.ts`, `ui/src/lib/session-stats.ts`, `ui/src/lib/session-metrics.ts`, `ui/src/lib/session-artifacts.ts`, `ui/src/lib/session-fork-name.ts`, `ui/src/lib/favicon-badge.ts`, `ui/src/lib/new-session-context.ts`, `ui/src/lib/worktree.ts`, `ui/src/lib/subagents.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/lib/status-labels.ts`, `ui/src/lib/session-row-context-menu.ts`, `ui/src/lib/entry-labels.ts`, `ui/src/components/EntryLabel.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/components/ChatMinimap.tsx`

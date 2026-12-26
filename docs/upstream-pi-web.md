@@ -328,6 +328,42 @@ upstream's top-bar layout, so the Back hook was wired to those components rather
 verbatim; `registry.ts` is retained for synchronous test checks. Docs and existing tests were
 updated (`docs/agents/i18n.md`, `chat.md`, `chrome.md`, `ui/UPSTREAM.md`).
 
+The Rust/backend half of 0.25 is in too:
+
+- **Natural file names** (`3867e832`): Rust folder listings and the UI search tree
+  compare names numerically and case-insensitively (`compare_file_names` /
+  `compareFileNames`), with a code-unit tie-break.
+- **Entry labels** (`066c1577`): `GET /api/sessions/{id}` returns `labels` resolved
+  from pi's label entries; the transcript, minimap outline and Branches show them
+  (tool-result labels move to the call's assistant card), and the view cache keeps
+  them.
+- **Far-up search hits** (`84d9074e`): `/context` accepts `through=<entry>` and
+  reaches the hit from the older-page cursor without the normal window cap; a hit
+  on another branch returns `context: null` (`branch_holds`).
+- **Deleted sessions** (`36547760`): deleted ids are remembered in process memory
+  and their agent channel answers one `session_ended` event; the page leaves the
+  deleted session for a fresh composer with the draft carried across.
+- **Tool-output deltas and repeated details** (`e67ea2be`, `cb9f708f`): the stream
+  bus negotiates `outputDeltas` per agent subscription, the Rust subscriber
+  encoder sends changes and the UI reconstructs whole partial results; truncation
+  copies and an edit's repeated `diff` are stripped from browser copies
+  (`tool_result_display.rs`), including context reads and live events.
+- **Queued images on Recall and Stop** (`e61e4d90`): both engines return queued
+  steer/follow-up images with their texts, plus parked compaction prompts'.
+- **Blank probe prompts** (`7609ffa5`): blank user prompts paired with empty
+  `stop` replies are filtered from context, turn counts, titles and live
+  `message_end` handling, while a blank prompt with a real answer stays hidden.
+- **Notification failure state** (`4d973f20`): engines mark a failed run
+  (`failed: true` on settle events) and the page uses the sidebar session title
+  and "Task stopped with an error."; pi-star has no server web-push layer, so
+  only the page's browser notification is covered.
+
+Local divergences: pi-star implements these in Rust (stream bus per-subscriber
+deltas, ring replay of full events, `session_ended` from the agent stream, and
+`session::entry_labels()`); upstream's `?outputDeltas=1` SSE flag and
+`lib/entry-labels.ts` server helper have no direct equivalent. `docs/agents/` and
+`ui/UPSTREAM.md` record the details.
+
 ## pi 1.10.0 → 1.11.0 (done)
 
 pi-web 0.24.1 depends on pi 1.11.0; pi-star now packages **pi 1.11.0** too (the pins file changed and

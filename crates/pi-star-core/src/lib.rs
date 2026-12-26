@@ -28,6 +28,7 @@ pub mod skills;
 pub mod subagent_runtime;
 pub mod subagents;
 pub mod tasks;
+pub mod tool_result_display;
 pub mod terminal;
 pub mod transcript_notices;
 pub mod ui_state;

@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 
 use pi_star_core::models;
 use pi_star_core::session::{
-    self, append_lines, append_session_info, build_context, build_context_turns, build_tree, compute_stats,
+    self, append_lines, append_session_info, build_context_turns_with_through,
+    build_context_with_through, build_tree, compute_stats,
     create_session_file, entry_id, entry_type, is_tool_selection_type, read_session,
     read_session_repairing_interruptions, session_active_spans, slice_active_branch,
 };
@@ -141,6 +142,8 @@ pub struct SessionQuery {
     tail: Option<usize>,
     turns: Option<usize>,
     before: Option<String>,
+    /// A search hit the page must reach (far older than the loaded window).
+    through: Option<String>,
     tree: Option<String>,
     #[serde(rename = "deferThinking")]
     defer_thinking: Option<String>,
@@ -162,6 +165,7 @@ pub async fn get_session(
     let tail_query = query.tail;
     let turns_query = query.turns;
     let before = query.before.clone();
+    let through = query.through.clone();
     let defer_thinking = query.defer_thinking.clone();
     let defer_media = query.defer_media.clone();
     let notices_config = state.config.clone();
@@ -194,34 +198,43 @@ pub async fn get_session(
             .clamp(1, session::MAX_TAIL);
         let defer_thinking = defer_thinking.as_deref().is_some_and(|value| value != "0");
         let defer_media = defer_media.as_deref().is_some_and(|value| value != "0");
-        let mut context = match turns_query {
-            Some(turns) => build_context_turns(
-                &build_id,
+        let branch_start = before.clone().or_else(|| leaf_id.clone()).or_else(|| entries.last().and_then(entry_id));
+        let context = if through.as_deref().is_some_and(|hit| !session::branch_holds(entries, branch_start.as_deref(), hit)) {
+            None
+        } else {
+            let mut context = match turns_query {
+                Some(turns) => build_context_turns_with_through(
+                    &build_id,
+                    entries,
+                    leaf_id.as_deref(),
+                    turns,
+                    before.as_deref(),
+                    through.as_deref(),
+                    defer_thinking,
+                    defer_media,
+                ),
+                None => build_context_with_through(
+                    &build_id,
+                    entries,
+                    leaf_id.as_deref(),
+                    tail,
+                    before.as_deref(),
+                    through.as_deref(),
+                    defer_thinking,
+                    defer_media,
+                ),
+            };
+            attach_transcript_notices(
+                &mut context,
                 entries,
                 leaf_id.as_deref(),
-                turns,
-                before.as_deref(),
-                defer_thinking,
-                defer_media,
-            ),
-            None => build_context(
-                &build_id,
-                entries,
-                leaf_id.as_deref(),
-                tail,
-                before.as_deref(),
-                defer_thinking,
-                defer_media,
-            ),
+                &notices_config,
+                &session.header.cwd,
+            );
+            Some(context)
         };
-        attach_transcript_notices(
-            &mut context,
-            entries,
-            leaf_id.as_deref(),
-            &notices_config,
-            &session.header.cwd,
-        );
         let tree = build_tree(entries);
+        let labels = session::entry_labels(entries);
         let stats = compute_stats(entries);
         let tool_names = entries
             .iter()
@@ -251,6 +264,7 @@ pub async fn get_session(
             leaf_id,
             context,
             tree,
+            labels,
             stats,
             tool_names,
             revision,
@@ -263,7 +277,7 @@ pub async fn get_session(
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
-    let (info, leaf_id, context, tree, stats, tool_names, revision, activity, turn_checkpoints) =
+    let (info, leaf_id, context, tree, labels, stats, tool_names, revision, activity, turn_checkpoints) =
         match prepared {
             Ok(prepared) => prepared,
             Err(error) => return internal(error),
@@ -299,7 +313,7 @@ pub async fn get_session(
         "leafId": leaf_id,
         "tree": tree,
         "snapshotRevision": revision,
-        "context": context,
+        "context": context.map(|context| json!(context)).unwrap_or(Value::Null),
         "stats": stats,
         "totalActiveMs": activity.active_ms,
         "activeMs": activity.active_ms,
@@ -311,6 +325,9 @@ pub async fn get_session(
     }
     if let Some(tool_names) = tool_names {
         response["toolNames"] = tool_names;
+    }
+    if !labels.is_empty() {
+        response["labels"] = json!(labels);
     }
     no_store(response)
 }
@@ -364,6 +381,7 @@ pub async fn delete(
     };
     state.agents.remove(&id);
     state.pi_rpc.remove(&id);
+    state.remember_session_deleted(&id);
     let state_for_delete = state.clone();
     let deleted = match blocking(move || delete_session_file(&state_for_delete, &path)).await {
         Ok(deleted) => deleted,
@@ -391,6 +409,7 @@ pub async fn delete_many(
                 Some(path) => {
                     state_for_delete.agents.remove(&id);
                     state_for_delete.pi_rpc.remove(&id);
+                    state_for_delete.remember_session_deleted(&id);
                     delete_session_file(&state_for_delete, &path);
                     deleted.push(id);
                 }
@@ -422,9 +441,13 @@ fn delete_session_file(state: &AppState, path: &Path) -> usize {
                 if target_id.as_deref() == Some(parent_session_id.as_str())
         );
         if parent_matches || subagent_matches {
+            state.remember_session_deleted(&candidate.id);
             let _ = std::fs::remove_file(&candidate.path);
             deleted += 1;
         }
+    }
+    if let Some(id) = target_id {
+        state.remember_session_deleted(&id);
     }
     if std::fs::remove_file(path).is_ok() {
         deleted += 1;
@@ -806,6 +829,8 @@ pub struct ContextQuery {
     tail: Option<usize>,
     turns: Option<usize>,
     before: Option<String>,
+    /// A search hit the page must reach (far older than the loaded window).
+    through: Option<String>,
     #[serde(rename = "deferThinking")]
     defer_thinking: Option<String>,
     #[serde(rename = "deferMedia")]
@@ -918,6 +943,7 @@ pub async fn context(
     let turns_query = query.turns;
     let leaf_id = query.leaf_id.clone();
     let before = query.before.clone();
+    let through = query.through.clone();
     let defer_thinking = query.defer_thinking.clone();
     let defer_media = query.defer_media.clone();
     let notices_config = state.config.clone();
@@ -939,36 +965,44 @@ pub async fn context(
             .clamp(1, session::MAX_TAIL);
         let defer_thinking = defer_thinking.as_deref().is_some_and(|value| value != "0");
         let defer_media = defer_media.as_deref().is_some_and(|value| value != "0");
-        let mut context = match turns_query {
-            Some(turns) => build_context_turns(
-                &build_id,
+        let branch_start = before.clone().or_else(|| leaf_id.clone()).or_else(|| session.entries.last().and_then(entry_id));
+        let context = if through.as_deref().is_some_and(|hit| !session::branch_holds(&session.entries, branch_start.as_deref(), hit)) {
+            None
+        } else {
+            let mut context = match turns_query {
+                Some(turns) => build_context_turns_with_through(
+                    &build_id,
+                    &session.entries,
+                    leaf_id.as_deref(),
+                    turns,
+                    before.as_deref(),
+                    through.as_deref(),
+                    defer_thinking,
+                    defer_media,
+                ),
+                None => build_context_with_through(
+                    &build_id,
+                    &session.entries,
+                    leaf_id.as_deref(),
+                    tail,
+                    before.as_deref(),
+                    through.as_deref(),
+                    defer_thinking,
+                    defer_media,
+                ),
+            };
+            let leaf = leaf_id
+                .clone()
+                .or_else(|| session.entries.last().and_then(entry_id));
+            attach_transcript_notices(
+                &mut context,
                 &session.entries,
-                leaf_id.as_deref(),
-                turns,
-                before.as_deref(),
-                defer_thinking,
-                defer_media,
-            ),
-            None => build_context(
-                &build_id,
-                &session.entries,
-                leaf_id.as_deref(),
-                tail,
-                before.as_deref(),
-                defer_thinking,
-                defer_media,
-            ),
+                leaf.as_deref(),
+                &notices_config,
+                &session.header.cwd,
+            );
+            Some(context)
         };
-        let leaf = leaf_id
-            .clone()
-            .or_else(|| session.entries.last().and_then(entry_id));
-        attach_transcript_notices(
-            &mut context,
-            &session.entries,
-            leaf.as_deref(),
-            &notices_config,
-            &session.header.cwd,
-        );
         Ok((context, tail))
     })
     .await
@@ -981,7 +1015,7 @@ pub async fn context(
         Err(error) => return internal(error),
     };
     no_store(json!({
-        "context": context,
+        "context": context.map(|context| json!(context)).unwrap_or(Value::Null),
         "tail": tail,
         "before": query.before,
     }))

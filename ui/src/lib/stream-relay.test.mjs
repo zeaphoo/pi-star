@@ -139,3 +139,15 @@ test("closing a tab releases its channels", () => {
   h.relay.tabGone("b");
   assert.deepEqual(h.relay.snapshot().channels, []);
 });
+
+test("an agent subscription asks for output deltas and a second tab renews its baseline", () => {
+  const h = harness();
+  h.ready();
+  h.relay.fromTab("a", { type: "sub", channel: "agent:s1", outputDeltas: true });
+  assert.deepEqual(h.sent[0], { op: "sub", id: 1, channel: "agent:s1", cursor: null, outputDeltas: true });
+  h.relay.fromTab("b", { type: "sub", channel: "agent:s1", outputDeltas: true });
+  assert.deepEqual(h.sent.slice(-2), [
+    { op: "unsub", id: 1 },
+    { op: "sub", id: 2, channel: "agent:s1", cursor: null, outputDeltas: true },
+  ]);
+});

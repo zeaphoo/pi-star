@@ -504,3 +504,41 @@ test("a live stream that drops resumes once it is connected again; a deliberate 
   await nextTurn();
   assert.equal(resumed.length, 1, "a deliberate close forgets the loss");
 });
+
+test("a stream ending on the server closes without reconnecting and still reports the event", async () => {
+  const { connection, sources, events } = createHarness();
+  const ready = connection.ensureConnected("session-a");
+  sources[0].open();
+  sources[0].message({ type: "connected" });
+  await ready;
+  sources[0].message({ type: "session_ended", sessionId: "session-a" });
+  assert.deepEqual(events.map((event) => event.type), ["connected", "session_ended"]);
+  assert.equal(sources[0].closeCount, 1);
+  connection.maintain("session-a");
+  await wait(20);
+  assert.equal(sources.length, 1, "an ended session is not reconnected");
+});
+
+test("decodes a running tool's output delta before handing the event on", async () => {
+  const { connection, sources, events } = createHarness();
+  const ready = connection.ensureConnected("session-a");
+  sources[0].open();
+  sources[0].message({ type: "connected" });
+  await ready;
+  sources[0].message({
+    type: "tool_execution_update",
+    toolCallId: "call-1",
+    toolName: "bash",
+    partialResult: { content: [{ type: "text", text: "one\ntwo\n" }], details: {} },
+  });
+  sources[0].message({
+    type: "tool_execution_update",
+    toolCallId: "call-1",
+    toolName: "bash",
+    partialResult: { content: [], details: {} },
+    outputDelta: { start: 0, end: 8, append: "three\n" },
+  });
+  const updates = events.filter((event) => event.type === "tool_execution_update");
+  assert.equal(updates.at(-1).partialResult.content[0].text, "one\ntwo\nthree\n");
+  assert.equal("outputDelta" in updates.at(-1), false);
+});

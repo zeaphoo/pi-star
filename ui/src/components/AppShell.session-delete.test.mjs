@@ -44,6 +44,7 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     setSessionKey: (fn) => { state.sessionKey = fn(state.sessionKey); },
     setBranchTree() {},
     setBranchActiveLeafId() {},
+    setBranchLabels() {},
     setBranchSwitchLocked() {},
     setSystemPrompt() {},
     setSystemTools() {},
