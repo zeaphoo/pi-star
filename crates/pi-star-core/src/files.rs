@@ -41,6 +41,10 @@ pub struct FileEntry {
 pub struct FileList {
     pub entries: Vec<FileEntry>,
     pub path: String,
+    /// How many entries the directory has after the hidden filter, before paging.
+    pub total: usize,
+    /// Where this page starts in the sorted listing.
+    pub offset: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +77,19 @@ pub struct FileIndexEntry {
 }
 
 pub fn list_directory(dir: &Path, show_hidden: bool) -> Result<FileList> {
+    list_directory_page(dir, show_hidden, 0, None)
+}
+
+/// One page of a directory listing, sorted before slicing so every page of a
+/// stable directory agrees. `limit: None` keeps the whole listing for older
+/// callers; the explorer asks for a page, so a directory with hundreds of
+/// thousands of entries cannot build that many rows in the browser.
+pub fn list_directory_page(
+    dir: &Path,
+    show_hidden: bool,
+    offset: usize,
+    limit: Option<usize>,
+) -> Result<FileList> {
     let metadata = fs::metadata(dir).with_context(|| format!("stat {}", dir.display()))?;
     if !metadata.is_dir() {
         return Err(anyhow!("Not a directory"));
@@ -119,9 +136,17 @@ pub fn list_directory(dir: &Path, show_hidden: bool) -> Result<FileList> {
         });
     }
     entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| compare_file_names(&a.name, &b.name)));
+    let total = entries.len();
+    let entries = match limit {
+        Some(limit) => entries.into_iter().skip(offset).take(limit).collect(),
+        None if offset > 0 => entries.into_iter().skip(offset).collect(),
+        None => entries,
+    };
     Ok(FileList {
         entries,
         path: dir.to_string_lossy().into_owned(),
+        total,
+        offset,
     })
 }
 
@@ -1372,7 +1397,12 @@ pub fn modified_version(path: &Path) -> Option<(u64, String)> {
 }
 
 pub fn list_response_json(list: &FileList) -> Value {
-    json!({ "entries": list.entries, "path": list.path })
+    json!({
+        "entries": list.entries,
+        "path": list.path,
+        "total": list.total,
+        "offset": list.offset,
+    })
 }
 
 /// Extract the text of a DOCX into a small, self-contained HTML document.
@@ -2018,6 +2048,18 @@ mod tests {
         let list = list_directory(root, false).unwrap();
         let names: Vec<&str> = list.entries.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(names, ["folder2", "Folder10", "step2.txt", "step10.txt"]);
+        assert_eq!(list.total, 4);
+        assert_eq!(list.offset, 0);
+
+        let page = list_directory_page(root, false, 1, Some(2)).unwrap();
+        let names: Vec<&str> = page.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["Folder10", "step2.txt"]);
+        assert_eq!(page.total, 4);
+        assert_eq!(page.offset, 1);
+        let tail = list_directory_page(root, false, 3, Some(2)).unwrap();
+        let names: Vec<&str> = tail.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["step10.txt"]);
+        assert!(list_directory_page(root, false, 9, Some(2)).unwrap().entries.is_empty());
     }
 
 }

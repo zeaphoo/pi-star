@@ -126,12 +126,27 @@ interface PendingConflict {
   nonReplaceable: string[];
 }
 
-async function fetchEntries(dirPath: string, showHidden = false): Promise<FileNode[]> {
+/** Entries a directory lists per page; "Show more" reads the next page. */
+export const FILE_LIST_PAGE_SIZE = 200;
+
+interface FilePage {
+  entries: FileNode[];
+  total: number;
+}
+
+async function fetchEntries(
+  dirPath: string,
+  showHidden = false,
+  offset = 0,
+  limit = FILE_LIST_PAGE_SIZE,
+): Promise<FilePage> {
   const encoded = encodeFilePathForApi(dirPath);
-  const res = await fetch(`/api/files/${encoded}?type=list${showHidden ? "&hidden=1" : ""}`);
+  const params = new URLSearchParams({ type: "list", offset: String(offset), limit: String(limit) });
+  if (showHidden) params.set("hidden", "1");
+  const res = await fetch(`/api/files/${encoded}?${params.toString()}`);
   if (!res.ok) throw await responseError(res, "Failed to load files");
-  const data = await res.json() as { entries?: FileEntry[] };
-  return (data.entries ?? []).map((e) => ({
+  const data = await res.json() as { entries?: FileEntry[]; total?: number };
+  const entries = (data.entries ?? []).map((e) => ({
     name: e.name,
     fullPath: joinFilePath(dirPath, e.name),
     isDir: e.isDir,
@@ -142,6 +157,9 @@ async function fetchEntries(dirPath: string, showHidden = false): Promise<FileNo
     outsideLinkEncloses: e.outsideLinkEncloses,
     hidden: e.hidden,
   }));
+  // An older server has no `total`: the page is all it sent.
+  const total = typeof data.total === "number" ? Math.max(data.total, offset + entries.length) : offset + entries.length;
+  return { entries, total };
 }
 
 // Sends the target the operator was shown, so a link pointed elsewhere since
@@ -254,8 +272,14 @@ export function TreeNode({
   );
   const [children, setChildren] = useState<FileNode[]>(node.children ?? []);
   const [loaded, setLoaded] = useState(node.loaded ?? false);
+  const [loadedCount, setLoadedCount] = useState(node.children?.length ?? 0);
+  const [totalEntries, setTotalEntries] = useState(node.children?.length ?? 0);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const loadedCountRef = useRef(loadedCount);
+  loadedCountRef.current = loadedCount;
+  const loadIdRef = useRef(0);
   const [hovered, setHovered] = useState(false);
   const [allowedLinkTarget, setAllowedLinkTarget] = useState<string | null>(null);
   const [allowingLink, setAllowingLink] = useState(false);
@@ -281,20 +305,55 @@ export function TreeNode({
     setAllowLinkError(null);
   }, [node.outsideLinkTarget]);
 
-  const loadChildren = useCallback(async (force = false) => {
-    if (loaded && !force) return;
+  const reloadChildren = useCallback(async (limit = FILE_LIST_PAGE_SIZE) => {
+    const loadId = ++loadIdRef.current;
     setLoading(true);
+    setLoadingMore(false);
     setLoadError(null);
     try {
-      const entries = await fetchEntries(node.fullPath, showHidden);
-      setChildren(entries);
+      const page = await fetchEntries(node.fullPath, showHidden, 0, limit);
+      if (loadId !== loadIdRef.current) return;
+      setChildren(page.entries);
+      setLoadedCount(page.entries.length);
+      setTotalEntries(page.total);
       setLoaded(true);
     } catch (error) {
+      if (loadId !== loadIdRef.current) return;
       setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
-      setLoading(false);
+      if (loadId === loadIdRef.current) setLoading(false);
     }
-  }, [loaded, node.fullPath, showHidden]);
+  }, [node.fullPath, showHidden]);
+
+  const loadChildren = useCallback(async (force = false) => {
+    if (loaded && !force) return;
+    await reloadChildren();
+  }, [loaded, reloadChildren]);
+
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || !loaded || loadedCount >= totalEntries) return;
+    const loadId = loadIdRef.current;
+    const offset = loadedCount;
+    setLoadingMore(true);
+    setLoadError(null);
+    try {
+      const page = await fetchEntries(node.fullPath, showHidden, offset, FILE_LIST_PAGE_SIZE);
+      if (loadId !== loadIdRef.current) return;
+      setChildren((previous) => {
+        const seen = new Set(previous.map((child) => child.fullPath));
+        return [...previous, ...page.entries.filter((child) => !seen.has(child.fullPath))];
+      });
+      setLoadedCount((count) => count + page.entries.length);
+      setTotalEntries(page.entries.length === 0 ? offset : page.total);
+    } catch (error) {
+      if (loadId !== loadIdRef.current) return;
+      setLoadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (loadId === loadIdRef.current) setLoadingMore(false);
+    }
+  }, [loaded, loadedCount, loading, loadingMore, node.fullPath, showHidden, totalEntries]);
+
+  const hasMoreEntries = node.isDir && loaded && !pendingLinkTarget && loadedCount < totalEntries;
 
   // The switch changes what every listing holds: reload an open directory now
   // and a collapsed one when it next opens.
@@ -319,8 +378,10 @@ export function TreeNode({
   // collapsed one when it next opens (a file dropped onto its row).
   useEffect(() => {
     if (refreshToken === undefined || !loaded || pendingLinkTarget) return;
-    if (open) loadChildren(true);
-    else setLoaded(false);
+    if (open) {
+      // Re-read what the reader had unfolded, not the whole directory.
+      void reloadChildren(Math.max(FILE_LIST_PAGE_SIZE, loadedCountRef.current));
+    } else setLoaded(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshToken]);
 
@@ -785,6 +846,34 @@ export function TreeNode({
               empty
             </div>
           )}
+          {hasMoreEntries && (
+            <div style={{ paddingLeft: 8 + (depth + 1) * 14, paddingRight: 8, paddingTop: 1, paddingBottom: 1 }}>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void loadMore();
+                }}
+                disabled={loadingMore}
+                aria-label={t("sidebar.showMore", { count: totalEntries - loadedCount })}
+                style={{
+                  height: "calc(var(--file-row-height) - 2px)",
+                  padding: "0 8px",
+                  border: "1px solid var(--border)",
+                  borderRadius: 4,
+                  background: loadingMore ? "var(--bg-hover)" : "transparent",
+                  color: "var(--text-muted)",
+                  fontSize: 11,
+                  cursor: loadingMore ? "default" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {loadingMore
+                  ? t("files.loading")
+                  : t("sidebar.showMore", { count: totalEntries - loadedCount })}
+              </button>
+            </div>
+          )}
           {loadError && (
             <div role="alert" style={{ paddingLeft: 8 + (depth + 1) * 14, paddingRight: 8, paddingTop: 3, paddingBottom: 3, fontSize: 11, color: "var(--danger)", wordBreak: "break-word" }}>
               {loadError}
@@ -797,6 +886,7 @@ export function TreeNode({
           {actionError}
         </div>
       )}
+      {renameOpen && (
       <dialog
         ref={renameDialogRef}
         aria-label={t("files.renameTitle")}
@@ -819,6 +909,8 @@ export function TreeNode({
           </div>
         </form>
       </dialog>
+      )}
+      {deleteOpen && (
       <dialog
         ref={deleteDialogRef}
         aria-label={t("files.deleteTitle")}
@@ -839,6 +931,7 @@ export function TreeNode({
           </div>
         </div>
       </dialog>
+      )}
     </div>
   );
 }
@@ -1133,6 +1226,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 }, ref) {
   const { t } = useI18n();
   const [roots, setRoots] = useState<FileNode[]>([]);
+  const [rootLoadedCount, setRootLoadedCount] = useState(0);
+  const [rootTotal, setRootTotal] = useState(0);
+  const [rootLoadingMore, setRootLoadingMore] = useState(false);
+  const rootLoadIdRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
@@ -1592,13 +1689,41 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 
     setLoading(cwdChanged);
     setError(null);
+    setRootLoadingMore(false);
+    const loadId = ++rootLoadIdRef.current;
     let cancelled = false;
-    fetchEntries(cwd, showHidden)
-      .then((entries) => { if (!cancelled) setRoots(entries); })
-      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+    fetchEntries(cwd, showHidden, 0, FILE_LIST_PAGE_SIZE)
+      .then((page) => {
+        if (cancelled || loadId !== rootLoadIdRef.current) return;
+        setRoots(page.entries);
+        setRootLoadedCount(page.entries.length);
+        setRootTotal(page.total);
+      })
+      .catch((e) => { if (!cancelled && loadId === rootLoadIdRef.current) setError(e instanceof Error ? e.message : String(e)); })
+      .finally(() => { if (!cancelled && loadId === rootLoadIdRef.current) setLoading(false); });
     return () => { cancelled = true; };
   }, [cwd, refreshKey, treeRefreshKey, showHidden]);
+
+  const loadMoreRoots = useCallback(async () => {
+    if (loading || rootLoadingMore || rootLoadedCount >= rootTotal) return;
+    const loadId = rootLoadIdRef.current;
+    const offset = rootLoadedCount;
+    setRootLoadingMore(true);
+    try {
+      const page = await fetchEntries(cwd, showHidden, offset, FILE_LIST_PAGE_SIZE);
+      if (loadId !== rootLoadIdRef.current) return;
+      setRoots((previous) => {
+        const seen = new Set(previous.map((child) => child.fullPath));
+        return [...previous, ...page.entries.filter((child) => !seen.has(child.fullPath))];
+      });
+      setRootLoadedCount((count) => count + page.entries.length);
+      setRootTotal(page.entries.length === 0 ? offset : page.total);
+    } catch (e) {
+      if (loadId === rootLoadIdRef.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (loadId === rootLoadIdRef.current) setRootLoadingMore(false);
+    }
+  }, [cwd, loading, rootLoadingMore, rootLoadedCount, rootTotal, showHidden]);
 
   // Files changed outside pi-web (an editor, a terminal) show up once the
   // window is back in front (#1144).
@@ -1957,32 +2082,59 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
           ) : error ? (
             <div style={{ padding: "8px 12px", fontSize: 11, color: "var(--danger)" }}>{error}</div>
           ) : (
-            roots.map((node) => (
-              <TreeNode
-                key={node.fullPath}
-                node={node}
-                depth={0}
-                cwd={cwd}
-                onOpenFile={onOpenFile}
-                onAtMention={onAtMention}
-                expandedPaths={expandedPaths}
-                onToggleExpanded={handleToggleExpanded}
-                refreshToken={refreshToken}
-                highlightedPaths={highlightedPaths}
-                gitStatusByPath={gitStatusByPath}
-                changedDirectoryPaths={changedDirectoryPaths}
-                showHidden={showHidden}
-                dropTargetPath={dropTargetPath}
-                onDropFiles={handleDropFiles}
-                onDropError={handleDropError}
-                onDropTargetChange={handleDropTargetChange}
-                onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
-                onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}
-                onEntryRenamed={handleEntryRenamed}
-                revealAvailable={revealAvailable}
-                t={t}
-              />
-            ))
+            <>
+              {roots.map((node) => (
+                <TreeNode
+                  key={node.fullPath}
+                  node={node}
+                  depth={0}
+                  cwd={cwd}
+                  onOpenFile={onOpenFile}
+                  onAtMention={onAtMention}
+                  expandedPaths={expandedPaths}
+                  onToggleExpanded={handleToggleExpanded}
+                  refreshToken={refreshToken}
+                  highlightedPaths={highlightedPaths}
+                  gitStatusByPath={gitStatusByPath}
+                  changedDirectoryPaths={changedDirectoryPaths}
+                  showHidden={showHidden}
+                  dropTargetPath={dropTargetPath}
+                  onDropFiles={handleDropFiles}
+                  onDropError={handleDropError}
+                  onDropTargetChange={handleDropTargetChange}
+                  onTreeChanged={() => setTreeRefreshKey((key) => key + 1)}
+                  onEntryDropped={(source, directory) => { void moveEntry(source, directory); }}
+                  onEntryRenamed={handleEntryRenamed}
+                  revealAvailable={revealAvailable}
+                  t={t}
+                />
+              ))}
+              {rootLoadedCount < rootTotal && (
+                <div style={{ padding: "2px 8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => void loadMoreRoots()}
+                    disabled={rootLoadingMore}
+                    aria-label={t("sidebar.showMore", { count: rootTotal - rootLoadedCount })}
+                    style={{
+                      height: "calc(var(--file-row-height) - 2px)",
+                      padding: "0 8px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 4,
+                      background: rootLoadingMore ? "var(--bg-hover)" : "transparent",
+                      color: "var(--text-muted)",
+                      fontSize: 11,
+                      cursor: rootLoadingMore ? "default" : "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {rootLoadingMore
+                      ? t("files.loading")
+                      : t("sidebar.showMore", { count: rootTotal - rootLoadedCount })}
+                  </button>
+                </div>
+              )}
+            </>
           )}
           {!loading && !error && roots.length === 0 && (
             <div style={{ padding: "8px 12px", fontSize: 11, color: "var(--text-dim)" }}>

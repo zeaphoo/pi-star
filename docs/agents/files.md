@@ -29,6 +29,20 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   `step10`, folders stay first, and names the collator holds equal (`README` /
   `readme`, `01` / `1`) fall back to code units so the order is stable.
 
+## Large directories page in
+
+- `GET /api/files/{path}?type=list` takes `offset` and `limit` and answers
+  `total` (the sorted, hidden-filtered count). The explorer reads
+  `FILE_LIST_PAGE_SIZE` (200) entries and appends the next page on “Show more”,
+  for both the project root and expanded folders; a directory with tens of
+  thousands of files no longer builds a `TreeNode` and two `<dialog>` forms per
+  entry when it opens. Without `limit` the route still returns every entry,
+  so older callers keep their listing.
+- A tree refresh re-reads the rows that were already unfolded (capped by that
+  count), not the rest of the directory; switching the ignored-files switch
+  starts again from the first page. The rename/delete dialogs mount only while
+  open.
+
 ## The recent file tabs stay mounted
 
 - The eight most recently shown file tabs keep their viewer mounted and hidden

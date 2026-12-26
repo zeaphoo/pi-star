@@ -22,6 +22,8 @@ pub struct FileQuery {
     kind: Option<String>,
     hidden: Option<String>,
     offset: Option<u64>,
+    /// Page size for `type=list`; omitted keeps the whole listing.
+    limit: Option<usize>,
     conflict: Option<String>,
     /// `1` confirms editing a file outside every project root.
     #[serde(rename = "confirmExternal")]
@@ -125,8 +127,10 @@ pub async fn get_file(
     match kind {
         "list" => {
             let show_hidden = query.hidden.as_deref() == Some("1");
+            let offset = usize::try_from(query.offset.unwrap_or(0)).unwrap_or(usize::MAX);
+            let limit = query.limit;
             let list_path = file_path.clone();
-            match blocking(move || files::list_directory(&list_path, show_hidden)).await {
+            match blocking(move || files::list_directory_page(&list_path, show_hidden, offset, limit)).await {
                 Ok(Ok(list)) => no_store(list),
                 Ok(Err(error)) => internal(error),
                 Err(response) => response,

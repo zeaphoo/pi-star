@@ -1064,6 +1064,21 @@ async fn files_list_read_and_index() {
             .iter()
             .any(|entry| entry["name"] == "hello.txt")
     );
+    assert_eq!(body["total"], 3);
+
+    let (status, page) = call(
+        app.clone(),
+        Request::builder()
+            .uri(format!("/api/files/{encoded}?type=list&offset=1&limit=1"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["offset"], 1);
+    assert_eq!(page["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(page["entries"][0]["name"], "app.ts");
 
     let (status, body) = call(
         app.clone(),
