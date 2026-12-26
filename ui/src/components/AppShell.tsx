@@ -374,6 +374,9 @@ export function AppShell() {
         ? `${child.id}:${relation.status}:${runningSessionIds.has(child.id) ? "live" : ""}:${relation.profile}:${relation.description}:${child.created}`
         : "";
     })
+    // Catalog order follows file mtime; sorting keeps a child's streamed writes
+    // from changing the key and re-rendering the transcript every discovery tick.
+    .sort()
     .join(",");
   const { subagentStatuses, subagentChildren } = useMemo(() => {
     const statuses: Record<string, SubagentSessionStatus> = {};

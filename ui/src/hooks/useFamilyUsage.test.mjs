@@ -122,3 +122,61 @@ test("a sub-agent family refreshes on root transcript progress and run changes, 
   rendered.unmount();
   fetchMock.mock.restore();
 });
+
+test("reordering subagents neither refetches nor blanks their usage", async () => {
+  const fallback = summary(10, 1000);
+  const { rendered, calls, fetchMock } = setup({
+    rootId: "root",
+    subagents: ["a", "b"],
+    running: ["root", "a", "b"],
+    fallback,
+    refreshKey: "1|0|0",
+  });
+  await flush();
+  rendered.flush();
+  assert.equal(calls.length, 1);
+  assert.equal(rendered.result.family?.total?.tokens.total, 3);
+
+  // The catalog re-sorts by mtime while children stream.
+  rendered.rerender({
+    rootId: "root",
+    subagents: ["b", "a"],
+    running: ["root", "a", "b"],
+    fallback,
+    refreshKey: "1|0|0",
+  });
+  await flush();
+  rendered.flush();
+  assert.equal(calls.length, 1);
+  assert.equal(rendered.result.family?.total?.tokens.total, 3);
+  assert.equal(rendered.result.bySession.a?.tokens.total, 1);
+  rendered.unmount();
+  fetchMock.mock.restore();
+});
+
+test("a new subagent keeps the listed rows' usage until the read answers", async () => {
+  const fallback = summary(10, 1000);
+  const { rendered, fetchMock } = setup({
+    rootId: "root",
+    subagents: ["a"],
+    running: ["root", "a"],
+    fallback,
+    refreshKey: "1|0|0",
+  });
+  await flush();
+  rendered.flush();
+  assert.equal(rendered.result.family?.total?.tokens.total, 2);
+
+  rendered.rerender({
+    rootId: "root",
+    subagents: ["a", "b"],
+    running: ["root", "a", "b"],
+    fallback,
+    refreshKey: "1|0|0",
+  });
+  // Before the new read resolves, the existing child keeps its numbers.
+  assert.equal(rendered.result.bySession.a?.tokens.total, 1);
+  assert.ok(rendered.result.family?.total?.tokens.total >= 2);
+  rendered.unmount();
+  fetchMock.mock.restore();
+});

@@ -6,7 +6,6 @@ import {
 } from "@/lib/session-stats";
 
 interface FamilyStatsState {
-  key: string;
   byId: Record<string, SessionUsageSummary>;
 }
 
@@ -28,10 +27,12 @@ export function useFamilyUsage(
   fallbackRoot?: SessionUsageSummary | null,
   refreshKey?: string,
 ): { bySession: Record<string, SessionUsageSummary>; family: FamilyUsage | null } {
-  const subagentsKey = subagentIds.join(",");
+  // Catalog order follows file mtime, so running children trade places as they
+  // stream. The request key is order-free: a reorder is not a family change.
+  const subagentsKey = [...subagentIds].sort().join(",");
   const hasSubagents = subagentIds.length > 0;
   const ids = useMemo(
-    () => (rootId ? [rootId, ...subagentIds] : []),
+    () => (rootId ? [rootId, ...[...subagentIds].sort()] : []),
     // subagentsKey captures subagentIds' content; avoid a new-array effect on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rootId, subagentsKey],
@@ -41,11 +42,11 @@ export function useFamilyUsage(
     ? ids.filter((id) => runningSessionIds.has(id)).join(",")
     : "";
   const refreshSignal = hasSubagents ? refreshKey ?? "" : "";
-  const [state, setState] = useState<FamilyStatsState>({ key: "", byId: {} });
+  const [state, setState] = useState<FamilyStatsState>({ byId: {} });
 
   useEffect(() => {
     if (!idsKey) {
-      setState({ key: "", byId: {} });
+      setState({ byId: {} });
       return;
     }
     const requested = idsKey.split(",");
@@ -65,10 +66,10 @@ export function useFamilyUsage(
         if (!res.ok) return;
         const data = await res.json() as { stats?: Record<string, SessionUsageSummary> };
         if (controller.signal.aborted || !data.stats) return;
-        setState((previous) => {
-          const base = previous.key === idsKey ? previous.byId : {};
-          return { key: idsKey, byId: { ...base, ...data.stats } };
-        });
+        // Keep every session's last good reading: a family gaining or losing a
+        // child must not blank the rows that are still listed while the next
+        // read is in flight.
+        setState((previous) => ({ byId: { ...previous.byId, ...data.stats } }));
       } catch {
         /* best-effort: keep the last known numbers */
       } finally {
@@ -91,7 +92,9 @@ export function useFamilyUsage(
   }, [idsKey, runningKey, refreshSignal]);
 
   const bySession = useMemo(() => {
-    const base = state.key === idsKey ? { ...state.byId } : {};
+    // Per-id cache, not per-key: the last good reading survives a family change
+    // (a real new key shows its fallback root until the read answers).
+    const base = { ...state.byId };
     if (rootId && fallbackRoot) {
       if (!hasSubagents) {
         // The live root summary is the whole family; keep catalog fields such
@@ -105,7 +108,7 @@ export function useFamilyUsage(
       }
     }
     return base;
-  }, [fallbackRoot, hasSubagents, idsKey, rootId, state]);
+  }, [fallbackRoot, hasSubagents, rootId, state]);
 
   const family = useMemo(
     () => (rootId ? buildFamilyUsage(rootId, subagentIds, bySession) : null),

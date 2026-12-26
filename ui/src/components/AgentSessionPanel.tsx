@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { canDeleteSubagent, countRunningSubagents } from "@/lib/session-family";
+import { canDeleteSubagent, countRunningSubagents, isRunningSubagent } from "@/lib/session-family";
 import {
   hasUsageSummary,
   summaryActiveMs,
@@ -296,10 +296,16 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
     onDeleteSubagent(session);
   };
   const sortedSubagents = useMemo(() => [...subagents].sort((a, b) => {
-    const aRunning = runningSessionIds.has(a.id);
-    const bRunning = runningSessionIds.has(b.id);
+    const aRunning = isRunningSubagent(a, runningSessionIds);
+    const bRunning = isRunningSubagent(b, runningSessionIds);
     if (aRunning !== bRunning) return aRunning ? -1 : 1;
-    return b.modified.localeCompare(a.modified);
+    // Running children keep their spawn order: their file mtime moves with every
+    // streamed entry, which made the list swap rows under the reader. Settled
+    // rows stay newest-first.
+    const order = aRunning
+      ? b.created.localeCompare(a.created)
+      : b.modified.localeCompare(a.modified);
+    return order || a.id.localeCompare(b.id);
   }), [runningSessionIds, subagents]);
   const normalizedQuery = query.trim().toLowerCase();
   const visibleSubagents = normalizedQuery
