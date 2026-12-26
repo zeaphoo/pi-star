@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 
 interface Props {
@@ -33,6 +34,8 @@ export function FindBar({ open, onClose }: Props) {
       if (opener && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, [open]);
+
+  useBackToClose(open, onClose);
 
   if (!open) return null;
 

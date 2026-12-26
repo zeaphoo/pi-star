@@ -31,6 +31,17 @@ These are intentional and must be re-applied after a re-sync:
   `markdown-blocks`, `markdown`, `file-types`, `delimited-table` and `file-links` carry the
   streaming-reference/fence, ANSI-strip, MIME allow-list, quoted-empty-CSV and line-range fixes.
   They must survive a re-sync, not be replaced by the 0.15 files.
+- **KaTeX and locale packs are forward-ported from pi-web 0.25.** `lib/markdown.ts`
+  (`loadKatex` / `rehypeMath`), `hooks/useMathPlugins.ts`, `lib/i18n/locales.ts` and the
+  dynamic-pack `hooks/useI18n.tsx` are newer than the 0.15 baseline; `registry.ts` stays a
+  synchronous test-only registry. The math callers (`MarkdownBody`, `FileViewer`, `ChatMinimap`)
+  call `useMathPlugins`.
+- **Android Back hook is forward-ported from pi-web 0.25.** `hooks/useBackToClose.ts` is wired to
+  pi-star's own overlays (`BarMenu`, `SidebarMenu`, `QuickOpen`, `CommandPalette`, `ShortcutHelp`,
+  `FindBar`, mobile drawer/artifacts, dialogs, Settings phone levels, Models steps).
+- **Toast close and timing fixes are forward-ported from pi-web 0.25.** The notice queue lives in
+  `lib/notice-queue.ts` / `hooks/useNoticeQueue.ts`, with `hooks/usePageHidden.ts` for the hidden-page
+  hold; `useAgentSession` re-exports `NoticeItem`/`NoticeType` for existing callers.
 - **Side chats (`/side`) are not ported.** Upstream v0.15's `SessionChatPanel`, `side-tab-state`,
   `side-chat-client`, `session-family` side helpers, and the side-chat branches in `AppShell`,
   `ChatWindow`, `ChatInput`, `useAgentSession`, `AgentSessionPanel`, `SessionSidebar`, `TabBar`

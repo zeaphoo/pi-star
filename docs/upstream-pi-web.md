@@ -298,6 +298,36 @@ Key implementation points for pi-star:
   pi-star's `docs/status.md` already lists "Node/TS extension execution" as a runtime boundary. The
   client palette (A.11) can land first.
 
+## pi-web 0.25.0 batch (implemented)
+
+Ported from pi-web `v0.25.0` (2026-12-24), which follows the 0.24 port in `f3cd006`:
+
+- **KaTeX lazy loading and inline math fix** (`b3b4e4b5`, `5f5bfbaa`): `rehype-katex` is a
+  dynamic chunk loaded on the first rendered formula (`loadKatex` / `rehypeMath` in
+  `ui/src/lib/markdown.ts`, `useMathPlugins` in `ui/src/hooks/useMathPlugins.ts`), with the
+  Markdown and minimap callers updated. Inline `\(…\)` normalization now protects real
+  Markdown link destinations, URLs and raw HTML tags in one linear pass, so lines with links
+  still normalize their math.
+- **On-demand locale packs** (`68d406da`): `ui/src/lib/i18n/locales.ts` loads non-English packs
+  with dynamic imports; English stays in the first load, `useI18n.tsx` swaps locale and message
+  pack together, and the home page waits for the reader's pack (`waitForLocale`) instead of
+  flashing English. The registry keeps loading every pack synchronously for tests only.
+- **Android Back closes overlays** (`c1c21b8d`): `hooks/useBackToClose.ts` uses `CloseWatcher` on
+  coarse pointers. Wired into the mobile sidebar drawer and artifacts overlay, `BarMenu`,
+  `SidebarMenu` sheets, `DirectoryPicker` and its create dialog, `ProjectTrustDialog`,
+  `ProjectSettingsDialog`, `SubagentDialog`, `SettingsPanel` phone levels (including the
+  `atEntryLevel` tracking), `ModelsConfig` add/detail steps, `QuickOpen`, `CommandPalette`,
+  `ShortcutHelp` and `FindBar`.
+- **Toast close and timing fixes** (`0afdec38`, `cb7ab4ae`): the notice queue is split into
+  `lib/notice-queue.ts` and `hooks/useNoticeQueue.ts`; each toast has a `×`, dismissal marks it
+  exiting without restarting the oldest remaining countdown, a leaving toast has its own timer,
+  a hidden page pauses the countdown (`usePageHidden`), and a click's focus no longer holds it.
+
+Local divergences: pi-star uses `BarMenu` (and extra overlays such as QuickOpen/Find) instead of
+upstream's top-bar layout, so the Back hook was wired to those components rather than copied
+verbatim; `registry.ts` is retained for synchronous test checks. Docs and existing tests were
+updated (`docs/agents/i18n.md`, `chat.md`, `chrome.md`, `ui/UPSTREAM.md`).
+
 ## pi 1.10.0 → 1.11.0 (done)
 
 pi-web 0.24.1 depends on pi 1.11.0; pi-star now packages **pi 1.11.0** too (the pins file changed and

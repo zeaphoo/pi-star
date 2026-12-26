@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { barMenuBox, isSameMenu, type BarMenuId, type BarMenuSpec } from "@/lib/bar-menu";
 
 export interface BarMenuState {
@@ -177,6 +178,8 @@ export function BarMenu({ id, title, children, header = true }: ShellProps) {
       openedTrigger.current = null;
     }
   }, [active, spec?.trigger]);
+
+  useBackToClose(active, menu.close);
 
   if (!active || !box) return null;
 

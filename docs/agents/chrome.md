@@ -102,6 +102,14 @@ height and a colour.
   chat; in a narrow window they become overlays with a backdrop and Esc. Opening one
   closes any open bar menu; a menu closes on a press outside it, which includes a
   pane.
+- **Touch Back closes the topmost layer first.** On a coarse pointer, a touch
+  browser's system Back is taken by `hooks/useBackToClose.ts` (a CloseWatcher, so
+  the history is left alone): the newest open layer — a mobile drawer or artifacts
+  overlay, a bar menu or sheet, a dialog, the directory picker, a Models step,
+  Quick Open, the command palette, help or Find — closes before the page leaves.
+  Settings keeps its history levels: Back goes up one level while it has entries of
+  its own, then up to the sections or closes the panel. Desktop Escape keeps its own
+  handlers, and a browser without CloseWatcher keeps its own Back.
 - The triggers share one pressed look: `aria-expanded` (not `aria-pressed`, which
   would read as a toggle) drives the selected wash and the accent line across the
   bar, so a trigger never repeats its open state in a style of its own.
@@ -150,4 +158,4 @@ height and a colour.
   of `project › title`. Collapsed, a tag stands in for it (`.session-menu-tag`),
   since a lone caret says nothing about what it opens.
 
-Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/ProjectContextBar.tsx`, `ui/src/components/SessionVitalIcons.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/lib/toolbar-layout.ts`, `ui/src/components/BarMenu.tsx`, `ui/src/lib/bar-menu.ts`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`
+Files: `ui/src/app/globals.css`, `ui/src/app/sidebar.css`, `ui/src/app/sidebar-menu.css`, `ui/src/app/settings.css`, `ui/src/app/trace.css`, `ui/src/components/AppShell.tsx`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/ProjectContextBar.tsx`, `ui/src/components/SessionVitalIcons.tsx`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/GitWorkspace.tsx`, `ui/src/components/TerminalWorkspace.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/SessionSidebar.tsx`, `ui/src/components/TabBar.tsx`, `ui/src/lib/toolbar-layout.ts`, `ui/src/components/BarMenu.tsx`, `ui/src/lib/bar-menu.ts`, `ui/src/hooks/useBackToClose.ts`, `ui/src/hooks/useBackToClose.test.mjs`, `ui/src/components/SessionMenu.tsx`, `ui/src/components/BranchNavigator.tsx`, `ui/src/app/chrome-rules.test.mjs`, `ui/src/app/status-color-contrast.test.mjs`

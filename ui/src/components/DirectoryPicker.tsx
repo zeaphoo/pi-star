@@ -2,6 +2,7 @@
 
 import { type CSSProperties, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { loadDirectorySort, loadShowHiddenFolders, saveDirectorySort, saveShowHiddenFolders } from "@/lib/sidebar-prefs";
 import { formatDirectoryModified, sortDirectoryEntries, filterDirectoryEntries, directoryFilterText, type DirectorySort } from "@/lib/directory-picker";
@@ -189,6 +190,10 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     setDirectoryName("");
     setCreateError(null);
   };
+
+  // Android's Back closes what is on top, before the drawer under it.
+  useBackToClose(!busy, onCancel);
+  useBackToClose(createOpen && !creating, closeCreateDialog);
 
   // Open the new directory rather than selecting it, so "Select this folder" stays the
   // picker's only commit point and nested folders can be created the same way.

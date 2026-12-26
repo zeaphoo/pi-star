@@ -2,10 +2,10 @@
 
 import { memo, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import {
   markdownRemarkPlugins,
   normalizeDisplayMath,
+  rehypeMath,
 } from "@/lib/markdown";
 import { isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
 import { loadMinimapOutlineOpen, saveMinimapOutlineOpen } from "@/lib/minimap-outline";
@@ -13,6 +13,7 @@ import { listenForPanelEscape } from "@/lib/stacked-dialog";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { subagentNotificationLabel } from "@/lib/subagent-report";
 import { useI18n } from "@/hooks/useI18n";
+import { useMathPlugins } from "@/hooks/useMathPlugins";
 import styles from "./ChatMinimap.module.css";
 
 interface Props {
@@ -182,7 +183,7 @@ const previewRemarkPlugins = [
   remarkPreviewOutline,
 ];
 const previewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
-  [rehypeKatex, { throwOnError: false, strict: false }],
+  rehypeMath,
 ];
 
 function getPreviewHeadingIndex(node: unknown): number | null {
@@ -203,12 +204,13 @@ export const AssistantOutline = memo(function AssistantOutline({
   onAnswerClick?: () => void;
 }) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+  const rehypePlugins = useMathPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
     <div className={styles.outline}>
       <ReactMarkdown
         remarkPlugins={previewRemarkPlugins}
-        rehypePlugins={previewRehypePlugins}
+        rehypePlugins={rehypePlugins}
         components={{
           h1: ({ children, node }) => <PreviewHeading level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
           h2: ({ children, node }) => <PreviewHeading level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,

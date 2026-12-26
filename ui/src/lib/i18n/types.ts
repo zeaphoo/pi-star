@@ -8,6 +8,12 @@ export type Locale = "en" | "zh-CN" | "zh-TW" | "ko" | "ru";
 /** 翻译字符串使用的简单插值参数。 */
 export type TranslationParams = Record<string, string | number>;
 
+/** 语言选择菜单显示的一项。 */
+export interface LocaleOption {
+  id: Locale;
+  label: string;
+}
+
 /** 取一条文案的函数：key 只能是英语语言包里有的那一个，拼错就是类型错误。 */
 export type Translate = (key: MessageKey, params?: TranslationParams) => string;
 

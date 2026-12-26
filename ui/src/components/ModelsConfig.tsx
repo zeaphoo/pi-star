@@ -2,6 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 import { useState, useEffect, useCallback, useId, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import { parseDiscoveredModels, type DiscoveredModel } from "@/lib/model-discovery";
@@ -2090,6 +2091,11 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialVie
       return () => document.removeEventListener("keydown", onKeyDown, true);
     }
   }, [addVisible, embeddedAddRoot, handleAddBack, screen]);
+
+  // Android's Back follows the same steps as Escape: back through the add
+  // flow, then a detail or editor back to the overview.
+  useBackToClose(addVisible && !embeddedAddRoot, handleAddBack);
+  useBackToClose(!addVisible && (screen === "detail" || screen === "advanced"), () => setScreen("overview"));
 
   // Resolve current detail
   const detailContent = (() => {

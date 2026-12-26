@@ -23,6 +23,8 @@ const jiti = createJiti(import.meta.url, {
 });
 const { AssistantOutline, countToolCalls, getUserPreview } = await jiti.import("./ChatMinimap.tsx");
 const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
+const { loadKatex } = await jiti.import("@/lib/markdown");
+await loadKatex();
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 test("renders math in headings without disabling heading navigation", () => {

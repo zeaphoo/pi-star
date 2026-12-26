@@ -2,6 +2,7 @@ import type { FileLinkTarget } from "@/lib/file-links";
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { openStackedDialog } from "@/lib/stacked-dialog";
 import { SubagentViewer } from "./SubagentViewer";
 
@@ -28,6 +29,7 @@ export function SubagentDialog({ sessionId, label, running, onClose, onOpenFile,
     if (typeof document === "undefined") return;
     return openStackedDialog(document, panelRef.current, onClose);
   }, [onClose]);
+  useBackToClose(true, onClose);
 
   return (
     <div

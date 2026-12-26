@@ -58,6 +58,7 @@ import {
 } from "@/lib/patch";
 import type { CheckpointDiffSource, GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
+import { useMathPlugins } from "@/hooks/useMathPlugins";
 import { useShortcuts } from "@/hooks/shortcuts-context";
 import {
   resolveInitialFileDisplayMode,
@@ -1919,6 +1920,7 @@ function TextFileViewer({
     () => (frontmatter ? normalizeDisplayMath(frontmatter.body) : ""),
     [frontmatter],
   );
+  const markdownPreviewPlugins = useMathPlugins(markdownPreviewRehypePlugins);
 
   const viewerContent = data?.content ?? "";
   const sourceLines = useMemo(() => viewerContent.split("\n"), [viewerContent]);
@@ -2421,7 +2423,7 @@ function TextFileViewer({
             {frontmatter?.data && <FrontmatterCard data={frontmatter.data} />}
             <ReactMarkdown
               remarkPlugins={markdownPreviewRemarkPlugins}
-              rehypePlugins={markdownPreviewRehypePlugins}
+              rehypePlugins={markdownPreviewPlugins}
               urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
               components={{
                 code({ className, children, ...props }) {

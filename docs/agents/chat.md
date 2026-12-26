@@ -391,11 +391,25 @@ is checked by `lib/stream-outlets.test.mjs`; the
 - Markdown in chat has no front matter: a reply opening with `---` is a rule and
   the text below renders as written (`splitMarkdownMetadata` applies only to
   file previews). Bracket display math also normalizes inside blockquotes.
+- KaTeX is not in the first load: it is a dynamic chunk fetched when a rendered
+  message first holds a formula (`loadKatex` / `rehypeMath`), with the formula's
+  LaTeX shown as plain text until then; Markdown without math never asks for it
+  (`useMathPlugins` rerenders the block once the chunk lands). Inline LaTeX
+  normalization protects real link destinations, URLs and raw HTML tags in one
+  pass, so `\(…\)` on a line with a Markdown link still becomes inline math.
 - Display text cut by a budget never splits a surrogate pair: `lib/text-cut.ts`
   (`sliceText`, `shortenText`) is used for titles, previews, toasts, branch
   labels and shortened errors.
+- The floating notice shelf (toasts) at the top-right of the transcript: at most
+  `MAX_NOTICES` show at once, the oldest leaves first, and each has a `×` that
+  dismisses it through `noticeReducer`'s `dismiss` action. A leaving toast's
+  removal has its own timer so a pointer moving onto the next card does not
+  restart it; a hidden page pauses the countdown (`usePageHidden`), and a click's
+  non-keyboard focus does not hold a toast (keyboard focus and a phone tap do).
+  The shelf is separate from the composer's inline banners and from transcript
+  notices.
 - A tool card is neutral (`data-tool-state="pending"`) until its result is
   final; an extension's custom panel Close sends Esc (the key extensions close
   on), not Ctrl+C.
 
-Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `crates/pi-star-core/src/session.rs`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/history-images.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/thinking-block-click.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`, `ui/src/lib/step-start.ts`, `ui/src/lib/file-fuzzy.ts`, `ui/src/lib/patch.ts`, `ui/src/components/PatchDiffView.tsx`
+Files: `ui/src/components/ChatWindow.tsx`, `ui/src/components/MessageView.tsx`, `crates/pi-star-core/src/session.rs`, `ui/src/lib/subagent-link.ts`, `ui/src/lib/subagent-extension.ts`, `ui/src/components/ChatInput.tsx`, `ui/src/components/ChatMinimap.tsx`, `ui/src/components/MarkdownBody.tsx`, `ui/src/components/ImagePreview.tsx`, `ui/src/components/MermaidBlock.tsx`, `ui/src/components/SvgBlock.tsx`, `ui/src/components/AnsiText.tsx`, `ui/src/components/TranscriptNotices.tsx`, `ui/src/components/QuoteSelectionPopover.tsx`, `ui/src/components/SafeMarkdownBody.tsx`, `ui/src/components/AppShell.tsx`, `ui/src/hooks/useDragDrop.ts`, `ui/src/lib/local-file-drop.ts`, `app/src/window.rs`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/hooks/useAgentSession.ts`, `ui/src/hooks/useStreamingSelector.ts`, `ui/src/lib/session-state.ts`, `ui/src/lib/stream-bus.ts`, `ui/src/lib/stream-relay.ts`, `ui/src/lib/stream-outlets.test.mjs`, `ui/src/lib/streaming-message.ts`, `ui/src/lib/streaming-cache.ts`, `ui/src/lib/process-fold.ts`, `ui/src/lib/chat-lazy-load.ts`, `ui/src/lib/chat-scroll-position.ts`, `ui/src/lib/transcript-notices.ts`, `ui/src/lib/markdown.ts`, `ui/src/lib/markdown-blocks.ts`, `ui/src/lib/ansi.ts`, `ui/src/lib/quoted-selection.ts`, `ui/src/lib/message-keys.ts`, `ui/src/lib/message-display.ts`, `ui/src/lib/image-notes.ts`, `ui/src/lib/history-images.ts`, `ui/src/lib/image-zoom.ts`, `ui/src/lib/tool-presets.ts`, `ui/src/lib/thinking-levels.ts`, `ui/src/lib/thinking-block-click.ts`, `ui/src/lib/at-path.ts`, `ui/src/lib/text-cut.ts`, `ui/src/lib/frontmatter.ts`, `ui/src/lib/step-start.ts`, `ui/src/lib/file-fuzzy.ts`, `ui/src/lib/patch.ts`, `ui/src/components/PatchDiffView.tsx`, `ui/src/hooks/useMathPlugins.ts`, `ui/src/lib/markdown-math.test.mjs`, `ui/src/lib/notice-queue.ts`, `ui/src/hooks/useNoticeQueue.ts`, `ui/src/hooks/usePageHidden.ts`

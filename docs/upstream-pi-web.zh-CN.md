@@ -259,6 +259,30 @@ pi-star 落地要点：
 - **`lib/extension-ui-theme.ts` 服务端一半**：需要进程内执行 pi 的 TS 扩展；pi-star 的
   `docs/status.zh-CN.md` 已把「Node/TS 扩展执行」列为运行时边界。客户端配色（A.11）可以先上。
 
+## pi-web 0.25.0 批次（已完成）
+
+从 pi-web `v0.25.0`（2026-12-24）移植，接在 `f3cd006` 的 0.24 批次之后：
+
+- **KaTeX 懒加载与行内数学修复**（`b3b4e4b5`、`5f5bfbaa`）：`rehype-katex` 改为动态分块，首次渲染公式时加载
+  （`ui/src/lib/markdown.ts` 的 `loadKatex` / `rehypeMath`，`ui/src/hooks/useMathPlugins.ts`），
+  并更新 Markdown 与小地图调用方；行内 `\(…\)` 规范化现在单次线性保护真正的 Markdown 链接目标、URL
+  和原始 HTML 标签，含链接的行仍会转换数学。
+- **语言包按需加载**（`68d406da`）：`ui/src/lib/i18n/locales.ts` 用动态 import 加载非英语语言包，首包只含
+  英语；`useI18n.tsx` 让 locale 与消息包一起切换，首页通过 `waitForLocale` 等读者语言包就绪，不再先显示
+  英语。`registry.ts` 保留为测试用同步注册表。
+- **Android 返回键关闭浮层**（`c1c21b8d`）：`hooks/useBackToClose.ts` 在粗指针设备上用 `CloseWatcher`，
+  接入移动端侧栏抽屉与产物面板、`BarMenu`、`SidebarMenu` 底部面板、`DirectoryPicker` 及其新建弹窗、
+  `ProjectTrustDialog`、`ProjectSettingsDialog`、`SubagentDialog`、`SettingsPanel` 手机层级（含
+  `atEntryLevel` 跟踪）、`ModelsConfig` 添加/详情步骤、`QuickOpen`、`CommandPalette`、`ShortcutHelp`
+  与 `FindBar`。
+- **Toast 关闭与计时修正**（`0afdec38`、`cb7ab4ae`）：通知队列拆到 `lib/notice-queue.ts` 与
+  `hooks/useNoticeQueue.ts`；每条 Toast 增加 `×`，关闭只把该条标记为退出且不重置剩余最旧倒计时，
+  退场使用独立计时器；页面隐藏时暂停倒计时（`usePageHidden`），点击文本产生的焦点不再留住提示。
+
+本地差异：pi-star 使用自己的 `BarMenu` 及额外浮层（QuickOpen、FindBar 等），所以 Back hook 接入这些
+组件，而不是逐文件照搬上游；`registry.ts` 保留给同步测试。文档与现有测试已更新
+（`docs/agents/i18n.md`、`chat.md`、`chrome.md`、`ui/UPSTREAM.md`）。
+
 ## pi 1.10.0 → 1.11.0（已完成）
 
 pi-web 0.24.1 依赖 pi 1.11.0；pi-star 现在同样打包 **pi 1.11.0**（改了 pins 文件并重新生成模型目录：

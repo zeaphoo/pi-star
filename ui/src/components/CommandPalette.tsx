@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { useShortcuts } from "@/hooks/shortcuts-context";
 import { filterShortcutCommands, type SearchableCommand } from "@/lib/shortcuts/search";
@@ -59,6 +60,8 @@ export function CommandPalette({ open, onClose }: Props) {
     const node = listRef.current?.querySelector<HTMLElement>(`[data-palette-index="${activeIndex}"]`);
     node?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
+
+  useBackToClose(open, onClose);
 
   if (!open || typeof document === "undefined") return null;
 

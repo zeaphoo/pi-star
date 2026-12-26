@@ -68,6 +68,7 @@ import { SubagentDialog } from "./SubagentDialog";
 import { RightDock } from "./RightDock";
 import { DockPanelIcon } from "./dock-icons";
 import { useTheme } from "@/hooks/useTheme";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useProjectWorkspaces } from "@/hooks/useProjectWorkspaces";
 import { onModelsRefreshed, requestStaleModelRefresh } from "@/lib/model-refresh";
 import { useProjectSettings } from "@/hooks/useProjectSettings";
@@ -1737,6 +1738,9 @@ export function AppShell() {
     - (dockVisible ? dockResizer.width : 0);
   const artifactsOverlay = isMobile || artifactsAvailableWidth < ARTIFACTS_DOCK_MIN_WIDTH;
 
+  const closeMobileSidebar = useCallback(() => setSidebarOpen(false), []);
+  useBackToClose(isMobile && sidebarOpen && !settingsSection, closeMobileSidebar);
+
   const handleInitialRestoreDone = useCallback(() => {
     setInitialSessionRestored(true);
     if (initialLinkedSessionId) skipWorkspaceRestoreRef.current = true;
@@ -1961,6 +1965,7 @@ export function AppShell() {
     setArtifactsOpen(false);
     if (focusWasInside) artifactsButtonRef.current?.focus({ preventScroll: true });
   }, [artifactsResizer.panelRef]);
+  useBackToClose(isMobile && artifactsOpen && artifactsOverlay && !settingsSection, closeArtifacts);
 
   const handleArtifactsToggle = useCallback(() => {
     setArtifactsOpen((open) => {

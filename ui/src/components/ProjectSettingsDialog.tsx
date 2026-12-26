@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { openStackedDialog } from "@/lib/stacked-dialog";
 import {
@@ -45,6 +46,7 @@ export function ProjectSettingsDialog({
   useEffect(() => openStackedDialog(document, dialogRef.current, () => {
     if (!busyRef.current) closeRef.current();
   }), []);
+  useBackToClose(!busy, onClose);
 
   const save = async () => {
     if (busy) return;

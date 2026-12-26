@@ -10,6 +10,21 @@
 
 ### Added
 
+- **On-demand KaTeX and language packs** — KaTeX now loads only when a message
+  first contains a formula, and non-English language packs load only for the
+  reader's language; English (and any message without math) never fetches the
+  extra chunks. Settings and the first render no longer ship every locale or the
+  math renderer in the main bundle.
+- **Android Back closes overlays** — on touch devices, the system Back closes the
+  topmost open layer before leaving the page: mobile drawer and artifacts pane,
+  top-bar menus, sidebar menus and sheets, dialogs, the directory picker, Models
+  steps, Quick Open, the command palette, shortcut help and Find. Settings still
+  walks up its phone levels first, and desktop Escape is unchanged.
+- **Toast close button and timing fixes** — each floating toast has a `×` that
+  dismisses it at once without restarting the oldest remaining countdown; a
+  clicked toast's text focus no longer holds it, a tap or keyboard focus still
+  does, and a hidden page pauses the countdown so background notices wait to be
+  read.
 - **Standalone extension switches** — Settings › Plugins lists top-level
   extensions outside packages with an enable/disable switch and Reload session;
   toggling writes the scope's settings `extensions` override and keeps plain
@@ -66,6 +81,10 @@
 
 ### Fixed
 
+- **Inline math on lines with Markdown links** — `\(…\)` on a line that also
+  contains a Markdown link, URL or raw HTML tag now becomes inline math while
+  math-like escapes inside actual link destinations, URLs and tags stay literal;
+  many unclosed brackets are scanned in one linear pass.
 - **Prompts sent during compaction go straight to the queue** — sending while a
   compaction is running now shows the message as a queued row immediately
   instead of flashing it as a chat bubble first, covering normal sends, images,
@@ -91,6 +110,9 @@
 
 **新增**
 
+- **KaTeX 与语言包按需加载**：KaTeX 只在消息首次出现公式时加载，非英语语言包只在阅读者使用该语言时加载；英语及不含数学的内容不会请求这些额外分块。设置页和首屏不再把全部语言包与数学渲染器打进主包。
+- **Android 返回键关闭浮层**：在触摸设备上，系统返回键会先关闭最上层浮层而不是离开页面，包括移动端抽屉与产物面板、顶栏菜单、侧栏菜单与底部面板、对话框、目录选择器、Models 步骤、快速打开、命令面板、快捷键帮助和查找栏；设置页仍先逐级返回手机层级，桌面端 Esc 行为不变。
+- **Toast 可手动关闭与计时修正**：每条浮动提示都有 `×` 可立即关闭，且不会重置剩余最旧提示的倒计时；点击提示文本产生的焦点不再把它留住，键盘焦点或手机点击仍会暂停，页面隐藏时也不计时，后台提示等读者回来再看。
 - **独立扩展开关**：设置 › 插件会列出不属于插件包的顶层扩展，提供启用/停用开关和重新加载会话；切换会写入对应 scope 的 `extensions` 覆盖项，并保留普通设置条目。
 - **历史用户图片按需加载**：延迟媒体读取会通过私有不可变路由提供用户上传的图片，并在对话中按需加载；编辑历史消息时会先取回原图，乐观消息 key 按图片类型和大小匹配内联与延迟形式。
 - **生成会话标题时排除扩展消息**：有真实用户文本时，隐藏及扩展写入的 custom 消息不再进入标题摘要；没有用户文本但存在可见扩展消息时仍会生成标题。
@@ -106,6 +128,7 @@
 
 **修复**
 
+- **含 Markdown 链接的行内数学**：同一行同时含有 Markdown 链接、URL 或原始 HTML 标签时，`\(…\)` 现在仍会转换为行内数学，而真正的链接目标、URL 和标签内部的数学样式转义保持原样；大量未闭合括号只线性扫描一遍。
 - **压缩期间发送的消息直接进入排队**：压缩进行中发送消息时，会立即在排队列表中显示，不再先闪现为聊天气泡；覆盖普通发送、带图片、重复排队文本、自动压缩期间的引导/后续消息，以及压缩在请求到达前结束的情况。
 - **输入框的运行业态与聚焦态不再争抢同一条边框**：运行或压缩时输入框保持中性边框，改用很淡的警示底色表达；聚焦时叠加主题色焦点环，不再出现边缘从黄色突然变成蓝色；Bash 模式保留柔和的工具底色。
 - **轮次目录把压缩节点显示为压缩**：目录中的会话压缩节点现在显示为“会话已压缩”，不再直接预览压缩摘要的 Markdown 原文。

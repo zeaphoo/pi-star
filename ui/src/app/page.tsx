@@ -7,7 +7,7 @@ import { ShortcutProvider } from "@/hooks/ShortcutProvider";
 export default function Home() {
   return (
     <Suspense>
-      <I18nProvider>
+      <I18nProvider waitForLocale>
         <ShortcutProvider>
           <ContextMenuProvider>
             <AppShell />

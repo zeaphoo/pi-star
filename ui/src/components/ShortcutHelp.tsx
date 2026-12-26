@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { useShortcuts } from "@/hooks/shortcuts-context";
 import { chordMatchesEvent } from "@/lib/shortcuts";
@@ -65,6 +66,14 @@ export function ShortcutHelp({ open, onClose }: Props) {
     const node = document.querySelector<HTMLElement>(`[data-help-command-id="${capturedId}"]`);
     node?.scrollIntoView({ block: "nearest" });
   }, [open, capturedId]);
+
+  useBackToClose(open, () => {
+    if (listening) {
+      setListening(false);
+      return;
+    }
+    onClose();
+  });
 
   if (!open || typeof document === "undefined") return null;
 

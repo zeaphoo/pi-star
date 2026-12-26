@@ -46,3 +46,13 @@ test("keeps the floating notices above the composer, scrolling when they do not 
   assert.match(shelfBody, /\.\.\.\(floating \? \{\s*maxHeight: "100%",\s*overflowY: "auto",/);
   assert.match(shelfBody, /className="notice-shelf-item"[\s\S]*?flexShrink: 0,/);
 });
+
+test("each toast has its own close button and a click's focus does not hold the countdown", () => {
+  assert.match(source, /<NoticeShelf notices=\{notices\} floating onPauseChange=\{setNoticePaused\} onClose=\{dismissNotice\} closeLabel=\{t\("chat\.close"\)\}/);
+  const shelfBody = source.slice(source.indexOf("function NoticeShelf("));
+  assert.match(shelfBody, /className="notice-shelf-close"/);
+  assert.match(shelfBody, /onClick=\{\(\) => onClose\(notice\.id\)\}/);
+  assert.match(shelfBody, /querySelector\(":focus-visible"\)/);
+  assert.match(shelfBody, /const letGo = \(\) => onPauseChange\?\.\(\(held\) => \(held === notice\.id \? null : held\)\);/);
+  assert.match(globals, /\.notice-shelf-close \{[^}]*width: var\(--notice-close-size\);/);
+});
