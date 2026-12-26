@@ -18,3 +18,15 @@ test("the hidden state keeps the button out of sight", () => {
   assert.match(base, /visibility: hidden;/);
   assert.match(base, /pointer-events: none;/);
 });
+
+test("a composer growing taller keeps a followed transcript pinned to its tail", () => {
+  const resize = source.slice(
+    source.indexOf("let height = content.getBoundingClientRect().height;"),
+    source.indexOf("const messageCwd ="),
+  );
+  assert.match(resize, /let viewportHeight = container\.clientHeight;/);
+  assert.match(resize, /shouldFollowViewportShrink\(\{/);
+  assert.match(resize, /previousHeight: previousViewportHeight,\s*nextHeight: viewportHeight/);
+  assert.match(resize, /observer\.observe\(content\);\s*observer\.observe\(container\);/);
+  assert.match(resize, /if \(isScrollAtTail\(scrollTop, clientHeight, scrollHeight\)\) return;\s*scrollToBottom\("auto"\);/);
+});

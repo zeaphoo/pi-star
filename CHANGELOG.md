@@ -81,6 +81,11 @@
 
 ### Fixed
 
+- **The transcript stays at the bottom while the composer grows** — when the
+  input area gets taller and shrinks the chat history viewport, a reader who
+  was following the tail remains pinned to the latest message instead of
+  leaving the last lines clipped; scrolling away still leaves the view where it
+  is.
 - **Inline math on lines with Markdown links** — `\(…\)` on a line that also
   contains a Markdown link, URL or raw HTML tag now becomes inline math while
   math-like escapes inside actual link destinations, URLs and tags stay literal;
@@ -128,6 +133,7 @@
 
 **修复**
 
+- **输入区变高时对话保持贴底**：输入区随草稿换行或提示条增加而变高、压缩对话历史视口时，原本跟随末尾的读者会继续停在最新消息处，不再让最后几行被遮住；主动向上滚动后仍保持原阅读位置。
 - **含 Markdown 链接的行内数学**：同一行同时含有 Markdown 链接、URL 或原始 HTML 标签时，`\(…\)` 现在仍会转换为行内数学，而真正的链接目标、URL 和标签内部的数学样式转义保持原样；大量未闭合括号只线性扫描一遍。
 - **压缩期间发送的消息直接进入排队**：压缩进行中发送消息时，会立即在排队列表中显示，不再先闪现为聊天气泡；覆盖普通发送、带图片、重复排队文本、自动压缩期间的引导/后续消息，以及压缩在请求到达前结束的情况。
 - **输入框的运行业态与聚焦态不再争抢同一条边框**：运行或压缩时输入框保持中性边框，改用很淡的警示底色表达；聚焦时叠加主题色焦点环，不再出现边缘从黄色突然变成蓝色；Bash 模式保留柔和的工具底色。

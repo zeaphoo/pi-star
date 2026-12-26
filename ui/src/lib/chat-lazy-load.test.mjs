@@ -123,6 +123,16 @@ test("follows content growth only for a reader who is still at the tail and not 
   assert.equal(shouldFollowContentResize({ ...grew, previousHeight: 1040, nextHeight: 800 }), false, "shrinking content is not a growth");
 });
 
+test("re-pins the followed tail when the composer shrinks the transcript viewport", async () => {
+  const { shouldFollowViewportShrink } = await loadSubject();
+  const shrank = { previousHeight: 600, nextHeight: 460, followingTail: true, suppressed: false };
+  assert.equal(shouldFollowViewportShrink(shrank), true, "a taller composer leaves the old scrollTop above the tail");
+  assert.equal(shouldFollowViewportShrink({ ...shrank, followingTail: false }), false, "a reader who scrolled away stays put");
+  assert.equal(shouldFollowViewportShrink({ ...shrank, suppressed: true }), false, "restore, search and history prepends keep their anchors");
+  assert.equal(shouldFollowViewportShrink({ ...shrank, nextHeight: 599.8 }), false, "sub-pixel measurement noise is ignored");
+  assert.equal(shouldFollowViewportShrink({ ...shrank, previousHeight: 460, nextHeight: 600 }), false, "a growing viewport leaves the tail in reach");
+});
+
 test("waits for a prepend still hidden above the rendered window, not for an append or a nested prepend", async () => {
   const { waitForHistoryPrepend } = await loadSubject();
   // Appended output below leaves the first row and loaded head unchanged.

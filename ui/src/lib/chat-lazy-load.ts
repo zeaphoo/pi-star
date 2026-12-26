@@ -153,3 +153,19 @@ export function shouldFollowContentResize(options: {
   if (options.suppressed || !options.followingTail) return false;
   return options.nextHeight > options.previousHeight + 0.5;
 }
+
+/**
+ * Whether a shrink of the transcript's scroll viewport - the composer growing
+ * taller, or the window getting shorter - should re-pin a reader who is
+ * following the tail. A growing viewport leaves the tail in reach, and a
+ * reader who scrolled away is never moved.
+ */
+export function shouldFollowViewportShrink(options: {
+  previousHeight: number;
+  nextHeight: number;
+  followingTail: boolean;
+  suppressed: boolean;
+}): boolean {
+  if (options.suppressed || !options.followingTail) return false;
+  return options.nextHeight < options.previousHeight - 0.5;
+}

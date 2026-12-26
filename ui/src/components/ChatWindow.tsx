@@ -69,6 +69,7 @@ import {
   resolveHistoryAnchorScroll,
   restoreScrollTop,
   shouldFollowContentResize,
+  shouldFollowViewportShrink,
   waitForHistoryPrepend,
   VISIBLE_PAGE_SIZE,
   type HistoryScrollAnchor,
@@ -1290,6 +1291,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const content = messageContentRef.current;
     if (!container || !content || typeof ResizeObserver === "undefined") return;
     let height = content.getBoundingClientRect().height;
+    let viewportHeight = container.clientHeight;
     let frame: number | null = null;
     let lastInteractionAt = 0;
     const markInteraction = () => {
@@ -1297,15 +1299,24 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     };
     const observer = new ResizeObserver(() => {
       const previousHeight = height;
+      const previousViewportHeight = viewportHeight;
       height = content.getBoundingClientRect().height;
+      viewportHeight = container.clientHeight;
+      const suppressed = loadingOlderRef.current
+        || Boolean(pendingScrollRestoreRef.current)
+        || Boolean(searchTarget)
+        || Date.now() - lastInteractionAt < 100;
+      const followingTail = isNearBottomRef.current;
       const follow = shouldFollowContentResize({
         previousHeight,
         nextHeight: height,
-        followingTail: isNearBottomRef.current,
-        suppressed: loadingOlderRef.current
-          || Boolean(pendingScrollRestoreRef.current)
-          || Boolean(searchTarget)
-          || Date.now() - lastInteractionAt < 100,
+        followingTail,
+        suppressed,
+      }) || shouldFollowViewportShrink({
+        previousHeight: previousViewportHeight,
+        nextHeight: viewportHeight,
+        followingTail,
+        suppressed,
       });
       if (!follow || frame !== null) return;
       frame = requestAnimationFrame(() => {
@@ -1318,6 +1329,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       });
     });
     observer.observe(content);
+    observer.observe(container);
     container.addEventListener("click", markInteraction, true);
     container.addEventListener("keydown", markInteraction, true);
     container.addEventListener("change", markInteraction, true);

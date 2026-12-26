@@ -126,7 +126,12 @@ history pages above it, the notices under a turn, and the composer that sends.
   `lib/chat-lazy-load.ts`). Growth that follows a click or key press inside the
   transcript, a history prepend, restore or search is suppressed, so fold and
   header anchors keep winning; a reader who scrolled away is never pulled
-  down.
+  down. The same observer watches the scroll container: when its viewport
+  shrinks — the composer grows taller as a draft wraps or banners join it, or
+  the window gets shorter — a reader following the tail is pinned to the new
+  bottom instead of leaving the last lines clipped
+  (`shouldFollowViewportShrink()`); viewport growth needs no adjustment, and
+  suppressed layouts or a reader who scrolled away stay put.
 - A transcript shorter than its scroll viewport packs against the composer
   (the inner column is a flex column with `min-height: 100%` and
   `justify-content: flex-end`), so a new session, a short conversation, or a
