@@ -1592,6 +1592,78 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         {extensionCustomUi && (
           <ExtensionCustomPanel key={extensionCustomUi.id} request={extensionCustomUi} waitingCount={waitingExtensionCustomUiCount} onInput={sendExtensionCustomInput} />
         )}
+        {isEmptyNew && (
+          <div className="new-session-top">
+            <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
+              <div className="new-session-brand">
+                <Image src="/icons/apple-touch-icon.png" width={40} height={40} alt="" priority className="new-session-logo" />
+                <div className="new-session-brand-text">
+                  <span className="new-session-brand-name">Pi Star</span>
+                  <span className="new-session-meta">
+                    <span>v{import.meta.env.VITE_APP_VERSION ?? "0.0.0"}</span>
+                    <NewSessionUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
+                    <span aria-hidden="true">·</span>
+                    <span className="new-session-meta-pi">pi v{import.meta.env.VITE_PI_VERSION ?? "0.0.0"}</span>
+                  </span>
+                </div>
+              </div>
+              <div className="new-session-tips-heading">{t("chat.tipsTitle")}</div>
+              <ul className="new-session-tips">
+                <li className="new-session-tip">
+                  <span className="new-session-tip-badge" aria-hidden="true">/</span>
+                  <span className="new-session-tip-body">
+                    <span className="new-session-tip-title">{t("chat.tipCommandsTitle")}</span>
+                    <span>{t("chat.tipCommands")}</span>
+                  </span>
+                </li>
+                <li className="new-session-tip">
+                  <span className="new-session-tip-badge" aria-hidden="true">@</span>
+                  <span className="new-session-tip-body">
+                    <span className="new-session-tip-title">{t("chat.tipMentionsTitle")}</span>
+                    <span>{t("chat.tipMentions")}</span>
+                  </span>
+                </li>
+                <li className="new-session-tip">
+                  <span className="new-session-tip-badge" aria-hidden="true">!</span>
+                  <span className="new-session-tip-body">
+                    <span className="new-session-tip-title">{t("chat.tipShellTitle")}</span>
+                    <span>{t("chat.tipShell")}</span>
+                  </span>
+                </li>
+                <li className="new-session-tip">
+                  <span className="new-session-tip-badge" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                    </svg>
+                  </span>
+                  <span className="new-session-tip-body">
+                    <span className="new-session-tip-title">{t("chat.tipAttachTitle")}</span>
+                    <span>{t("chat.tipAttach")}</span>
+                  </span>
+                </li>
+                <li className="new-session-tip">
+                  <span className="new-session-tip-badge" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="2" />
+                      <path d="M3 9h18M9 21V9" />
+                    </svg>
+                  </span>
+                  <span className="new-session-tip-body">
+                    <span className="new-session-tip-title">{t("chat.tipViewsTitle")}</span>
+                    <span>{t("chat.tipViews")}</span>
+                  </span>
+                </li>
+                <li className="new-session-tip">
+                  <span className="new-session-tip-badge" aria-hidden="true">Esc</span>
+                  <span className="new-session-tip-body">
+                    <span className="new-session-tip-title">{t("chat.tipStopTitle")}</span>
+                    <span>{t("chat.tipStop")}</span>
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        )}
         {!isEmptyNew && <>
         <div
           ref={scrollContainerRef}
@@ -2082,26 +2154,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </button>
           </div>
         )}
-        {/* The brand (the logo, "Pi Star" and its versions line), then the
-            project/worktree row right above the composer, all on the
-            composer's left edge (.new-session-brand, .new-session-meta and
-            .new-session-context in app/globals.css; the side padding and
-            width are inline here). */}
+        {/* The project/worktree row right above the composer, on the
+            composer's left edge (.new-session-context in app/globals.css; the
+            side padding and width are inline here). The brand moved to the
+            top of an empty new session, with the usage tips. */}
         {isEmptyNew && (
           <div className="new-session-hero" style={{ paddingLeft: 16, paddingRight: 16 }}>
             <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
-              <div className="new-session-brand">
-                <Image src="/icons/apple-touch-icon.png" width={40} height={40} alt="" priority className="new-session-logo" />
-                <div className="new-session-brand-text">
-                  <span className="new-session-brand-name">Pi Star</span>
-                  <span className="new-session-meta">
-                    <span>v{import.meta.env.VITE_APP_VERSION ?? "0.0.0"}</span>
-                    <NewSessionUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
-                    <span aria-hidden="true">·</span>
-                    <span className="new-session-meta-pi">pi v{import.meta.env.VITE_PI_VERSION ?? "0.0.0"}</span>
-                  </span>
-                </div>
-              </div>
               {newSessionContextBar}
             </div>
           </div>
@@ -2114,7 +2173,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           commandsDisabled={sessionBusy}
         />
       </div>
-      {isEmptyNew && <div className="min-h-0 flex-1" />}
       </div>
       {/* The chat's history rail and inline outline: real layout columns on the
           right, so opening the outline shrinks the chat instead of covering it. */}
