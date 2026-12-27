@@ -156,6 +156,7 @@ test("compaction_end refreshes context usage after the context is replaced", () 
       event,
       sessionIdRef: { current: "a" },
       dispatchSession() {},
+      setIsCompacting() {},
       readCompactResult: () => ({ ok: true }),
       refreshContextUsage: (sid) => reads.push(sid),
       loadSession: (sid) => loads.push(sid),

@@ -52,6 +52,7 @@ test("a linked session that is gone gets no other session in its place (#1168)",
         activeCwd: null,
         newSessionCwd: null,
         newSessionDraftId: "initial",
+        newSessionChoices: null,
         selectedSession: null,
         sessionCatalog: [lastOpen, otherLastOpen],
         sessionKey: 0,
@@ -143,6 +144,7 @@ test("New restores the draft after session navigation and workspace auto-restore
         activeFileTabId: null,
         newSessionCwd: cwd,
         newSessionDraftId: "initial",
+        newSessionChoices: null,
         selectedSession: null,
         sessionCatalog: [],
         sessionKey: 0,
@@ -163,12 +165,10 @@ test("New restores the draft after session navigation and workspace auto-restore
         const newSessionPromotedRef = { current: false };
         const releaseUnconfirmedSendRef = { current() {} };
         const sessionIdRef = { current: null };
-        const dataRef = { current: null };
-        const messagesRef = { current: [] };
-        const entryIdsRef = { current: [] };
-        const activeLeafIdRef = { current: null };
-        const historyCursorRef = { current: null };
-        const hasEarlierMessagesRef = { current: false };
+        const sessionSnapshotRef = { current: {
+          sessionPropId: null, data: null, messages: [], entryIds: [],
+          activeLeafId: null, historyCursor: null, hasEarlierMessages: false, earlierTurnCount: 0,
+        } };
         const getSessionViewSnapshot = () => null;
         const setSessionViewSnapshot = () => false;
         const deleteSessionViewSnapshot = () => {};
@@ -251,6 +251,7 @@ test("New in another project adopts it up front and parks the composer's draft",
     activeCwd: "/p1",
     newSessionCwd: "/p1",
     newSessionDraftId: "first",
+    newSessionChoices: null,
     selectedSession: null,
     sessionCatalog: [],
     sessionKey: 0,
@@ -324,7 +325,7 @@ test("the composer's bar moves the fresh composer's draft and model picks instea
     chatInputRef: { current: null },
     newSessionBarFocusRef: { current: null },
     requestAnimationFrame: () => {},
-    newSessionChoicesRef: { current: choices },
+    newSessionChoices: choices,
     carriedNewSessionChoices: null,
     isMobile: false,
     activeCwd: "/p1",
@@ -494,7 +495,7 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
     branchLeafChangeFnRef: { current: null },
     chatInputRef: { current: { focus: () => focused.push("composer"), rekeyDraft: () => {} } },
     newSessionBarFocusRef: { current: null },
-    newSessionChoicesRef: { current: null },
+    newSessionChoices: null,
     requestAnimationFrame: (cb) => frames.push(cb),
     document: { activeElement: null },
     isMobile: false,
@@ -502,6 +503,7 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
     activeFileTabId: null,
     newSessionCwd: "/p1",
     newSessionDraftId: "first",
+    newSessionChoices: null,
     selectedSession: null,
     sessionCatalog: [],
     sessionKey: 0,

@@ -541,12 +541,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   // switch, and not at all under reduced motion. The current values tell a
   // change from a repeat, which starts nothing.
   const { phase: archivePhase, start: startArchiveMotion, end: endArchiveMotion } = useSidebarMotion();
-  const archiveViewRef = useRef(archiveView);
-  archiveViewRef.current = archiveView;
   const setArchiveView = useCallback((open: boolean) => {
-    if (open !== archiveViewRef.current) startArchiveMotion(open ? "in" : "out");
+    if (open !== archiveView) startArchiveMotion(open ? "in" : "out");
     setArchiveViewState(open);
-  }, [startArchiveMotion]);
+  }, [archiveView, startArchiveMotion]);
   const archiveMotion = archiveViewState(archiveView, archivePhase);
   // Row states that must survive virtualization live here, not in the rows.
   const [renamingRootId, setRenamingRootId] = useState<string | null>(null);
@@ -1057,20 +1055,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   // Sync the worktree switcher to the selected session's cwd. Sessions of all
   // worktrees in a project share one group, so clicking a session from another
   // worktree should move the effective cwd there. Only fires when the prop
-  // value changes, so a manual switcher change is not snapped back. The prop
-  // goes null when the shell switches project from here; forgetting the last
-  // value then lets a restored session in a worktree that was synced before
-  // move the cwd again, so the Code view shows the checkout the chat uses.
-  const lastSyncedCwdPropRef = useRef<string | null>(null);
+  // value changes, so a manual switcher change is not snapped back; the prop
+  // goes null when the shell switches project from here, and the next non-null
+  // prop moves the cwd again (showing the checkout the chat uses).
   useEffect(() => {
-    if (!selectedCwdProp) {
-      lastSyncedCwdPropRef.current = null;
-      return;
-    }
-    if (selectedCwdProp !== lastSyncedCwdPropRef.current) {
-      lastSyncedCwdPropRef.current = selectedCwdProp;
-      setSelectedCwd(selectedCwdProp);
-    }
+    if (selectedCwdProp) setSelectedCwd(selectedCwdProp);
   }, [selectedCwdProp]);
 
   // Load worktrees for the current effective cwd
@@ -1431,11 +1420,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       projects: projectChoiceList,
     };
   }, [selectedCwd, selectedProject, showWorktreeSwitcher, worktreeState, currentWorktreePath, projectChoiceList, projectNames, projectColors]);
-  const newSessionContextRef = useRef(newSessionContext);
-  newSessionContextRef.current = newSessionContext;
   const newSessionContextSignature = newSessionContextKey(newSessionContext);
   useEffect(() => {
-    onNewSessionContextChange?.(newSessionContextRef.current);
+    onNewSessionContextChange?.(newSessionContext);
+    // The signature captures the context's content; this reports the render's
+    // value whenever that content changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newSessionContextSignature, onNewSessionContextChange]);
 
   // Picking a session in another group makes its project current. The group

@@ -613,7 +613,9 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
 /** Whether this page has already put the caret in the main composer once (#1973). */
 let composerFocusedOnPageLoad = false;
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSessionEnded, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, familyUsage, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnFile, onOpenArtifacts, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, subagentStatuses, subagentChildren, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, active = true }: Props) {
+const NO_PLAY_DONE_SOUND = () => {};
+
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSessionEnded, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, familyUsage, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnFile, onOpenArtifacts, onOpenSession, sessionChoices, missingWrittenPaths, onArtifactsChange, onFilesUploaded, onOpenSubagent, subagentStatuses, subagentChildren, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = NO_PLAY_DONE_SOUND, unlockAudio, holdAudio, active = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -633,22 +635,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     });
   });
 
-  // Wrap onAgentEnd to play the completion sound. This is more reliable than
-  // wrapping handleAgentEventRef because useAgentSession overwrites that ref
-  // on every render (it syncs the latest callback), which would blow away an
-  // externally-installed wrapper after the first re-render.
-  const playDoneSoundRef = useRef(playDoneSound);
-  playDoneSoundRef.current = playDoneSound;
-  const soundEnabledRef = useRef(soundEnabled);
-  soundEnabledRef.current = soundEnabled;
+  // Wrap onAgentEnd to play the completion sound. The sound handler is a
+  // stable useCallback from useAudio, so the wrapper only changes when a real
+  // input changes.
   const extensionDialogShownRef = useRef(false);
   const wrappedOnAgentEnd = useCallback((end: AgentEndInfo) => {
     // A run someone stopped did not finish anything, and one whose subagents still work did not finish the task.
-    if (completionNotificationsEnabled && soundEnabledRef.current && !end.aborted && !end.subagentsActive) {
-      playDoneSoundRef.current();
+    if (completionNotificationsEnabled && soundEnabled && !end.aborted && !end.subagentsActive) {
+      playDoneSound();
     }
     onAgentEnd?.(end);
-  }, [completionNotificationsEnabled, onAgentEnd]);
+  }, [completionNotificationsEnabled, onAgentEnd, playDoneSound, soundEnabled]);
 
   const initialScrollPositionRef = useRef(searchTarget ? null : initialScrollPosition ?? null);
   const [pendingScrollRestore, setPendingScrollRestore] = useState<Extract<ChatScrollPosition, { atBottom: false }> | null>(() => {
@@ -732,8 +729,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const surfaced = Boolean(extensionDialog) && !extensionDialogShownRef.current;
     extensionDialogShownRef.current = Boolean(extensionDialog);
     if (!completionNotificationsEnabled || !surfaced) return;
-    playDoneSoundRef.current();
-  }, [completionNotificationsEnabled, extensionDialog]);
+    playDoneSound();
+  }, [completionNotificationsEnabled, extensionDialog, playDoneSound]);
 
   // Register the abort handler for the global Esc shortcut
   useEffect(() => {
@@ -1129,10 +1126,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       sessionStats.totalActiveMs ?? 0,
     ].join("|")
     : null;
-  const sessionStatsRef = useRef(sessionStats);
-  sessionStatsRef.current = sessionStats;
   useEffect(() => {
-    onSessionStatsChange?.(sessionStatsRef.current);
+    onSessionStatsChange?.(sessionStats);
+    // `statsKey` names the sessionStats content; the callback reports the
+    // render's value whenever that content changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statsKey, onSessionStatsChange]);
   useEffect(() => () => { onSessionStatsChange?.(null); }, [onSessionStatsChange]);
 
@@ -1140,10 +1138,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const ctxKey = contextUsage
     ? `${contextUsage.percent ?? "null"}|${contextUsage.contextWindow}|${contextUsage.tokens ?? "null"}`
     : null;
-  const contextUsageRef = useRef(contextUsage);
-  contextUsageRef.current = contextUsage;
   useEffect(() => {
-    onContextUsageChange?.(contextUsageRef.current);
+    onContextUsageChange?.(contextUsage);
+    // `ctxKey` names the contextUsage content; see statsKey above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctxKey, onContextUsageChange]);
   useEffect(() => () => { onContextUsageChange?.(null); }, [onContextUsageChange]);
 

@@ -421,10 +421,12 @@ export function AppShell() {
     setSidebarNewSessionContext(context);
   }, []);
   const newSessionBarFocusRef = useRef<NewSessionContextControl | null>(null);
-  const newSessionChoicesRef = useRef<NewSessionChoices | null>(null);
+  // The composer's current model/thinking picks, carried along when a move
+  // replaces its composer.
+  const [newSessionChoices, setNewSessionChoices] = useState<NewSessionChoices | null>(null);
   const [carriedNewSessionChoices, setCarriedNewSessionChoices] = useState<NewSessionChoices | null>(null);
   const handleNewSessionChoicesChange = useCallback((choices: NewSessionChoices) => {
-    newSessionChoicesRef.current = choices;
+    setNewSessionChoices(choices);
     setCarriedNewSessionChoices(null);
   }, []);
   const [initialCwdStatus, setInitialCwdStatus] = useState<"idle" | "validating" | "ready" | "error">(
@@ -826,8 +828,6 @@ export function AppShell() {
 
   // Session stats (tokens + cost) — populated by ChatWindow, displayed in top bar
   const [sessionStats, setSessionStats] = useState<SessionStatsInfo | null>(null);
-  const activeSessionIdRef = useRef<string | null>(selectedSession?.id ?? null);
-  activeSessionIdRef.current = selectedSession?.id ?? null;
   const handleSessionStatsChange = useCallback((stats: SessionStatsInfo | null) => {
     setSessionStats(stats);
   }, []);
@@ -891,20 +891,17 @@ export function AppShell() {
   // replaces whatever panel was open, and Esc, a press outside or the button
   // again closes it. Two panels can never be on screen together.
   const barMenu = useBarMenuStore();
-  const { close: closeBarMenu } = barMenu;
+  const { close: closeBarMenu, closeIf: closeBarMenuIf } = barMenu;
 
   // A panel whose subject disappeared (the last branch taken, the last sub-agent
-  // deleted) closes itself. The store is read through a ref: depending on it here
-  // would re-run on every open and shut the menu in the frame it appeared.
-  const barMenuRef = useRef(barMenu);
-  barMenuRef.current = barMenu;
+  // deleted) closes itself.
   useEffect(() => {
-    if (!sessionHasBranches) barMenuRef.current.closeIf("branches");
-  }, [sessionHasBranches]);
+    if (!sessionHasBranches) closeBarMenuIf("branches");
+  }, [sessionHasBranches, closeBarMenuIf]);
 
   useEffect(() => {
-    if (!hasSubagentSessions) barMenuRef.current.closeIf("agents");
-  }, [hasSubagentSessions]);
+    if (!hasSubagentSessions) closeBarMenuIf("agents");
+  }, [hasSubagentSessions, closeBarMenuIf]);
 
   useEffect(() => {
     if (!dockExpanded) return;
@@ -1018,6 +1015,7 @@ export function AppShell() {
   const [activeCwd, setActiveCwd] = useState<string | null>(null);
   const [activeProjectKey, setActiveProjectKey] = useState<string | null>(null);
   const activeProjectKeyRef = useRef<string | null>(null);
+  activeProjectKeyRef.current = activeProjectKey;
   // Per-project workspace state: the main view's Code/Git/Terminal/Preview
   // state and the right dock, served by /api/workspace-state with localStorage
   // as the first-paint cache.
@@ -1242,7 +1240,6 @@ export function AppShell() {
       ?? (selectedSession ? workspaceKeyOf(selectedSession) : null);
     activeProjectKeyRef.current = newProject;
     setActiveProjectKey(newProject);
-
     // Keep the project identity in sync during the initial URL restore without
     // remounting the just-created or restored chat.
     if (suppressCwdBumpRef.current) {
@@ -1383,7 +1380,7 @@ export function AppShell() {
       const input = chatInputRef.current;
       if (input) input.rekeyDraft(activeDraftKey, draftKey);
       else rekeyDraft(activeDraftKey, draftKey);
-      setCarriedNewSessionChoices(newSessionChoicesRef.current);
+      setCarriedNewSessionChoices(newSessionChoices);
     } else if (activeDraftKey && activeDraftCwd && activeDraftCwd !== cwd) {
       rekeyDraft(activeDraftKey, parkedNewSessionDraftKey(activeDraftCwd));
     }
@@ -1420,7 +1417,7 @@ export function AppShell() {
         chatInputRef.current?.focus();
       });
     }
-  }, [activeCwd, invalidateWorkspaceRestore, isMobile, mainView, newSessionCwd, router, selectedSession]);
+  }, [activeCwd, invalidateWorkspaceRestore, isMobile, mainView, newSessionChoices, newSessionCwd, router, selectedSession]);
 
   // Client-built transient SessionInfo (new session / fork) lacks the
   // server-computed projectKey, which the same-project check in
@@ -1566,7 +1563,7 @@ export function AppShell() {
   // A title was written (typed, generated or undone): the row, the window title
   // and the sidebar all read the session, so one refresh carries it everywhere.
   const handleSessionTitleChanged = useCallback((name: string) => {
-    const sessionId = activeSessionIdRef.current;
+    const sessionId = selectedSessionRef.current?.id ?? null;
     if (!sessionId) return;
     setRefreshKey((key) => key + 1);
     setSelectedSession((current) => current?.id === sessionId ? { ...current, name } : current);

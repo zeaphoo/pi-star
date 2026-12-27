@@ -82,7 +82,7 @@ export function PreviewWorkspace({
   const [portCandidates, setPortCandidates] = useState<PortCandidate[]>([]);
   const [portScanState, setPortScanState] = useState<PreviewPortScanState>("idle");
   const [portScanNonce, setPortScanNonce] = useState(0);
-  const lastClosedTabRef = useRef<PreviewTab | null>(null);
+  const [lastClosedTab, setLastClosedTab] = useState<PreviewTab | null>(null);
 
   useEffect(() => {
     setCandidates(previewCandidates());
@@ -208,7 +208,7 @@ export function PreviewWorkspace({
     if (!state?.activeTabId) return;
     const tab = state.tabs.find((item) => item.id === state.activeTabId);
     if (!tab) return;
-    lastClosedTabRef.current = tab;
+    setLastClosedTab(tab);
     onChange(closePreviewTab(state, tab.id));
   }, [onChange, state]);
 
@@ -220,16 +220,15 @@ export function PreviewWorkspace({
   }, [onChange, state]);
 
   const reopenPreviewTab = useCallback(() => {
-    const closed = lastClosedTabRef.current;
-    if (!state || !closed || state.tabs.length >= MAX_PREVIEW_TABS) return;
-    lastClosedTabRef.current = null;
-    const baseId = closed.id;
+    if (!state || !lastClosedTab || state.tabs.length >= MAX_PREVIEW_TABS) return;
+    setLastClosedTab(null);
+    const baseId = lastClosedTab.id;
     let id = baseId;
     let suffix = 1;
     while (state.tabs.some((tab) => tab.id === id)) id = `${baseId}~${suffix++}`;
-    const reopened = { ...closed, id };
+    const reopened = { ...lastClosedTab, id };
     onChange({ ...state, tabs: [...state.tabs, reopened], activeTabId: id });
-  }, [onChange, state]);
+  }, [lastClosedTab, onChange, state]);
 
   useShortcutCommand("tab.new", () => {
     if (state) onChange(newWebPreviewTab(state));
@@ -237,7 +236,7 @@ export function PreviewWorkspace({
   useShortcutCommand("tab.close", closeActivePreviewTab, active && Boolean(state?.activeTabId));
   useShortcutCommand("tabs.next", () => movePreviewTab(1), active && (state?.tabs.length ?? 0) > 1);
   useShortcutCommand("tabs.prev", () => movePreviewTab(-1), active && (state?.tabs.length ?? 0) > 1);
-  useShortcutCommand("tab.reopen", reopenPreviewTab, active && Boolean(lastClosedTabRef.current));
+  useShortcutCommand("tab.reopen", reopenPreviewTab, active && Boolean(lastClosedTab));
 
   if (!projectKey || !state) {
     return <div className="preview-empty">{t("workspace.selectProject")}</div>;

@@ -279,7 +279,7 @@ export function CodeWorkspace({
   // the tab explicitly, so a cleanup for a closed tab changes nothing.
   const stateRef = useRef(state);
   stateRef.current = state;
-  const lastClosedTabRef = useRef<CodeWorkspaceState["tabs"][number] | null>(null);
+  const [lastClosedTab, setLastClosedTab] = useState<CodeWorkspaceState["tabs"][number] | null>(null);
 
   const handleStateChange = useCallback((tabId: string, viewerRevision: number, viewerState: FileViewerState) => {
     const current = stateRef.current;
@@ -291,7 +291,7 @@ export function CodeWorkspace({
   const handleCloseTab = useCallback((tabId: string) => {
     const current = stateRef.current;
     if (!current) return;
-    lastClosedTabRef.current = current.tabs.find((tab) => tab.id === tabId) ?? null;
+    setLastClosedTab(current.tabs.find((tab) => tab.id === tabId) ?? null);
     onChange(closeCodeTab(current, tabId));
   }, [onChange]);
 
@@ -305,12 +305,11 @@ export function CodeWorkspace({
 
   const reopenCodeTab = useCallback(() => {
     const current = stateRef.current;
-    const closed = lastClosedTabRef.current;
-    if (!current || !closed) return;
-    lastClosedTabRef.current = null;
-    const reopened = { ...closed, id: current.tabs.some((tab) => tab.id === closed.id) ? `${closed.id}~reopen` : closed.id };
+    if (!current || !lastClosedTab) return;
+    setLastClosedTab(null);
+    const reopened = { ...lastClosedTab, id: current.tabs.some((tab) => tab.id === lastClosedTab.id) ? `${lastClosedTab.id}~reopen` : lastClosedTab.id };
     onChange({ ...current, tabs: [...current.tabs, reopened], activeTabId: reopened.id });
-  }, [onChange]);
+  }, [lastClosedTab, onChange]);
 
   useEffect(() => () => {
     if (treeRefreshTimer.current !== null) window.clearTimeout(treeRefreshTimer.current);
@@ -581,7 +580,7 @@ export function CodeWorkspace({
   }, active && Boolean(state?.activeTabId));
   useShortcutCommand("tabs.next", () => moveCodeTab(1), active && (state?.tabs.length ?? 0) > 1);
   useShortcutCommand("tabs.prev", () => moveCodeTab(-1), active && (state?.tabs.length ?? 0) > 1);
-  useShortcutCommand("tab.reopen", reopenCodeTab, active && Boolean(lastClosedTabRef.current));
+  useShortcutCommand("tab.reopen", reopenCodeTab, active && Boolean(lastClosedTab));
 
   return (
     <div

@@ -1509,6 +1509,7 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
   const [diff, setDiff] = useState<GitFileDiffResponse | null>(null);
   // The files opened in the pane, and which one the diff below is showing.
   const [tabs, setTabs] = useState<DiffTab[]>([]);
+  const [lastClosedTab, setLastClosedTab] = useState<DiffTab | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // What each open tab has expanded: its own runs, whether the whole file is
   // open, and the wider patch those runs are filled from. Kept per tab so
@@ -1756,12 +1757,11 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     if (tab) selectTab(tab, !tab.preview);
   }, [selectTab]);
 
-  const lastClosedTabRef = useRef<DiffTab | null>(null);
   const closeTab = useCallback((key: string) => {
     const open = tabsRef.current;
     const closing = open.find((tab) => tab.key === key);
     if (!closing) return;
-    lastClosedTabRef.current = closing;
+    setLastClosedTab(closing);
     const next = neighbourTab(open, key);
     setTabs(closeDiffTab(open, key));
     if (activeKeyRef.current !== key) return;
@@ -2552,11 +2552,10 @@ export function GitWorkspace({ projectRoot, state, active, isMobile, onChange }:
     if (next) selectTab(next, !next.preview);
   }, active && paneTabs.length > 1);
   useShortcutCommand("tab.reopen", () => {
-    const closed = lastClosedTabRef.current;
-    if (!closed) return;
-    lastClosedTabRef.current = null;
-    selectTab(closed, true);
-  }, active && Boolean(lastClosedTabRef.current));
+    if (!lastClosedTab) return;
+    setLastClosedTab(null);
+    selectTab(lastClosedTab, true);
+  }, active && Boolean(lastClosedTab));
 
   return (
     <div style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, flex: 1, display: "flex", flexDirection: "column", background: "var(--bg)" }}>
