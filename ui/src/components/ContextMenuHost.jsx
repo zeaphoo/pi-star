@@ -21,6 +21,7 @@ export function ContextMenuHost({ request, cancelLabel, onClose }) {
       ariaLabel={request.ariaLabel}
       title={request.title}
       width={request.width}
+      focusOnOpen={request.focusOnOpen ?? false}
       returnFocusTo={request.returnFocusTo ?? null}
       cancelLabel={cancelLabel}
       onClose={onClose}

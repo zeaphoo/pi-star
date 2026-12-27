@@ -12,6 +12,9 @@ const LONG_PRESS_SLOP_PX = 10;
 export function ContextMenuProvider({ children }) {
   const { t } = useI18n();
   const [request, setRequest] = useState(null);
+  // Keyboard-opened menus land on their first item; pointer right-clicks keep
+  // the focus where it was, so no menu item wears the focus ring.
+  const focusOnOpenRef = useRef(false);
 
   const open = useCallback((next) => {
     const active = typeof document !== "undefined" && document.activeElement instanceof HTMLElement
@@ -20,6 +23,7 @@ export function ContextMenuProvider({ children }) {
     setRequest({
       ariaLabel: "Menu",
       ...next,
+      focusOnOpen: next.focusOnOpen ?? focusOnOpenRef.current,
       returnFocusTo: next.returnFocusTo ?? active,
     });
   }, []);
@@ -32,7 +36,7 @@ export function ContextMenuProvider({ children }) {
   const openRef = useRef(open);
   openRef.current = open;
   useEffect(() => {
-    const openFromEvent = (target, x, y) => {
+    const openFromEvent = (target, x, y, keyboard = false) => {
       if (!(target instanceof Element) || typeof MouseEvent === "undefined") return;
       const event = new MouseEvent("contextmenu", {
         bubbles: true,
@@ -44,15 +48,21 @@ export function ContextMenuProvider({ children }) {
       // Keyboard and long-press open the app menu even over a text selection,
       // unlike a pointer right-click, which leaves the system menu in charge.
       event.piStarSyntheticMenu = true;
-      target.dispatchEvent(event);
-      if (event.defaultPrevented) return;
-      const items = resolveContextMenu(target);
-      if (items) {
-        openRef.current({
-          anchor: { kind: "point", x, y },
-          items,
-          ariaLabel: target.dataset.contextMenuLabel ?? "Menu",
-        });
+      event.piStarSyntheticKeyboard = keyboard;
+      focusOnOpenRef.current = keyboard;
+      try {
+        target.dispatchEvent(event);
+        if (event.defaultPrevented) return;
+        const items = resolveContextMenu(target);
+        if (items) {
+          openRef.current({
+            anchor: { kind: "point", x, y },
+            items,
+            ariaLabel: target.dataset.contextMenuLabel ?? "Menu",
+          });
+        }
+      } finally {
+        focusOnOpenRef.current = false;
       }
     };
 
@@ -63,7 +73,7 @@ export function ContextMenuProvider({ children }) {
       if (!(active instanceof HTMLElement) || active === document.body) return;
       const rect = active.getBoundingClientRect();
       event.preventDefault();
-      openFromEvent(active, rect.left + Math.min(rect.width, 24), rect.top + Math.min(rect.height, 24));
+      openFromEvent(active, rect.left + Math.min(rect.width, 24), rect.top + Math.min(rect.height, 24), true);
     };
 
     let timer = null;

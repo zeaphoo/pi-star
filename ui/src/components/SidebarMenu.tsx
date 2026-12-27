@@ -126,6 +126,8 @@ export interface SidebarMenuProps {
   returnFocusTo?: HTMLElement | null;
   /** Desktop width in px. */
   width?: number;
+  /** Keyboard-opened menus focus their first item; pointer right-clicks keep focus where it was. */
+  focusOnOpen?: boolean;
   /**
    * The files tab's project and worktree menus on a desktop: the look of the
    * dropdowns they were on main, rows divided by lines, 11px.
@@ -600,6 +602,7 @@ export function SidebarMenu({
   onClose,
   returnFocusTo,
   width,
+  focusOnOpen = true,
   classic = false,
   footer,
   pinFooter = false,
@@ -690,8 +693,9 @@ export function SidebarMenu({
     }
     const opening = !openedRef.current;
     openedRef.current = true;
+    if (opening && !focusOnOpen) return;
     (opening ? initialFocusTarget(surface) : menuBodyFocusTarget(surface))?.focus({ preventScroll: true });
-  }, [visible, sheet, custom, focusKey]);
+  }, [visible, sheet, custom, focusKey, focusOnOpen]);
 
   // On close, focus returns to the opener unless the user put it elsewhere.
   // The opener is taken now, as the menu opens: the parent closes it by
@@ -738,7 +742,9 @@ export function SidebarMenu({
       const target = event.target instanceof Element ? event.target : null;
       const inside = target !== null && surface.contains(target);
       const onPage = target === null || target === document.body || target === document.documentElement;
-      if (!inside && !onPage) return;
+      const navigation = event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End";
+      const shortcutLetter = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (!inside && !onPage && !navigation && !shortcutLetter && event.key !== "Tab") return;
       if (event.key === "Tab") {
         // No focus trap: Tab out of the menu closes it, and focus goes on from the opener.
         if (!inside || tabLeavesSurface(surface, target as Element, event.shiftKey)) onCloseRef.current("outside");

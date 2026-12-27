@@ -46,6 +46,7 @@
  * @property {string} ariaLabel
  * @property {string} [title]
  * @property {number} [width]
+ * @property {boolean} [focusOnOpen]
  * @property {HTMLElement | null} [returnFocusTo]
  */
 

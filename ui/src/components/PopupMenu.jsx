@@ -22,6 +22,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
  * @param {string} [props.title]
  * @param {string} [props.cancelLabel]
  * @param {number} [props.width]
+ * @param {boolean} [props.focusOnOpen]
  * @param {HTMLElement | null} [props.returnFocusTo]
  * @param {(reason: "escape" | "outside" | "select" | "cancel") => void} props.onClose
  */
@@ -33,6 +34,7 @@ export function PopupMenu({
   title,
   cancelLabel = "Cancel",
   width = 208,
+  focusOnOpen = false,
   returnFocusTo = null,
   onClose,
 }) {
@@ -66,15 +68,17 @@ export function PopupMenu({
     }));
   }, [open, sheet, anchor, items]);
 
-  // Focus the first enabled item on open; keyboard users land in the menu.
+  // Focus the first enabled item for keyboard opens; a pointer-opened menu
+  // keeps focus where it was, so no item shows the accent focus ring.
   useEffect(() => {
     if (!open || focusRequested.current) return;
     focusRequested.current = true;
+    if (!focusOnOpen) return;
     const frame = requestAnimationFrame(() => {
       focusFirst(surfaceRef.current);
     });
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open, focusOnOpen]);
   useEffect(() => {
     if (!open) focusRequested.current = false;
   }, [open]);
@@ -92,6 +96,37 @@ export function PopupMenu({
       if (event.key === "Escape") {
         event.preventDefault();
         close("escape");
+        return;
+      }
+      const surface = surfaceRef.current;
+      if (!surface) return;
+      const target = event.target instanceof Element ? event.target : null;
+      // A focused item handles its own arrows, activation and typeahead.
+      if (target?.closest?.("[data-popup-menu-item]")) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
+        const items = focusableItems(surface);
+        if (items.length === 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = event.key === "Home" ? items[0]
+          : event.key === "ArrowDown" ? items[0]
+          : items[items.length - 1];
+        next.focus();
+        return;
+      }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        close("outside");
+        return;
+      }
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const match = findShortcutItem(surface, event.key);
+        if (match) {
+          event.preventDefault();
+          match.click();
+        } else if (jumpByLetter(surface, event.key)) {
+          event.preventDefault();
+        }
       }
     };
     const onScroll = (event) => {
@@ -210,12 +245,13 @@ function MenuButton({ item, onClose, root }) {
         } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
           // The displayed shortcut letter activates the item (like SidebarMenu);
           // only fall back to typeahead when no item owns that letter.
-          const match = findShortcutItem(event.currentTarget, event.key);
+          const container = event.currentTarget.closest("[role='menu']");
+          const match = findShortcutItem(container, event.key);
           if (match) {
             event.preventDefault();
             match.click();
           } else {
-            jumpByLetter(event.currentTarget, event.key);
+            jumpByLetter(container, event.key);
           }
         }
       }}
@@ -340,8 +376,7 @@ function moveFocus(current, key) {
   items[next]?.focus();
 }
 
-function findShortcutItem(current, letter) {
-  const container = current.closest("[role='menu']");
+function findShortcutItem(container, letter) {
   if (!container) return null;
   const wanted = letter.toLowerCase();
   return [...container.querySelectorAll("[data-popup-menu-item]")].find((item) => (
@@ -350,9 +385,10 @@ function findShortcutItem(current, letter) {
   )) ?? null;
 }
 
-function jumpByLetter(current, letter) {
-  const container = current.closest("[role='menu']");
+function jumpByLetter(container, letter) {
+  if (!container) return null;
   const wanted = letter.toLowerCase();
   const match = focusableItems(container).find((item) => item.textContent?.trim().toLowerCase().startsWith(wanted));
   match?.focus();
+  return match ?? null;
 }

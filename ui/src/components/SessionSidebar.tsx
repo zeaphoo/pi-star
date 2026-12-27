@@ -236,10 +236,10 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  * sessions", an archive header's "Delete all", the archive bar's two).
  */
 type SidebarMenuState =
-  | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean; askColor?: boolean }
-  | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
-  | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope };
+  | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null; focusOnOpen?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean; askColor?: boolean; focusOnOpen?: boolean }
+  | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean; focusOnOpen?: boolean }
+  | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope; focusOnOpen?: boolean };
 
 /** The archive bar's deletes: every archived session, or those archived over 30 days ago. */
 type ArchiveDeleteScope = "all" | "old";
@@ -1847,10 +1847,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     }
   };
 
-  const openRowMenu = useCallback((row: SessionRow, anchor: SidebarMenuAnchor, opener: HTMLElement | null) => {
+  const openRowMenu = useCallback((row: SessionRow, anchor: SidebarMenuAnchor, opener: HTMLElement | null, focusOnOpen = true) => {
     if (row.status.transient) return;
     setNewMenu(null);
-    setMenu({ kind: "row", row, anchor, opener });
+    setMenu({ kind: "row", row, anchor, opener, focusOnOpen });
   }, []);
 
   // Right-click: an extension listening for the downstream event (a pi-web
@@ -1886,7 +1886,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     const active = document.activeElement;
     const inRow = active instanceof HTMLElement && rowElement !== null && rowElement.contains(active);
     contextMenuFocusRef.current = !inRow && active instanceof HTMLElement && active !== document.body ? active : null;
-    openRowMenu(row, anchor, inRow ? active : null);
+    const keyboard = Boolean((event.nativeEvent as unknown as { piStarSyntheticKeyboard?: boolean }).piStarSyntheticKeyboard);
+    openRowMenu(row, anchor, inRow ? active : null, keyboard);
   }, [confirmDeleteRootId, loadSessions, openRowMenu, renamingRootId]);
 
   const treeSelectionInput = useMemo(() => ({
@@ -2841,6 +2842,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         focusCancel={menuBody !== null}
         onClose={closeMenu}
         returnFocusTo={menu?.opener ?? null}
+        focusOnOpen={menu?.focusOnOpen ?? true}
         width={menuWidth}
       >
         {menuBody}

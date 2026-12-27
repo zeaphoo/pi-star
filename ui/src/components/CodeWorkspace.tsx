@@ -215,7 +215,7 @@ export function CodeWorkspace({
   const [uploadBusy, setUploadBusy] = useState(false);
   const explorerRef = useRef<FileExplorerHandle>(null);
   const moreButtonRef = useRef<HTMLSpanElement>(null);
-  const [tabMenu, setTabMenu] = useState<{ anchor: SidebarMenuAnchor; opener: HTMLElement | null } | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ anchor: SidebarMenuAnchor; opener: HTMLElement | null; focusOnOpen?: boolean } | null>(null);
   const [uploadMenu, setUploadMenu] = useState<{ anchor: SidebarMenuAnchor; opener: HTMLElement | null } | null>(null);
   const treeWidthRef = useRef(TREE_DEFAULT_WIDTH);
   const treeResizer = useResizablePanel({
@@ -331,8 +331,8 @@ export function CodeWorkspace({
     fileRefreshTimer.current = window.setTimeout(() => setFileRefreshing(false), 600);
   }, [activeTab]);
 
-  const openTabMenu = useCallback((anchor: SidebarMenuAnchor, opener: HTMLElement | null) => {
-    setTabMenu({ anchor, opener });
+  const openTabMenu = useCallback((anchor: SidebarMenuAnchor, opener: HTMLElement | null, focusOnOpen = true) => {
+    setTabMenu({ anchor, opener, focusOnOpen });
   }, []);
 
   const openMoreMenu = useCallback(() => {
@@ -345,7 +345,8 @@ export function CodeWorkspace({
     const current = stateRef.current;
     if (!current) return;
     if (current.activeTabId !== tabId) onChange({ ...current, activeTabId: tabId });
-    openTabMenu({ kind: "point", x: event.clientX, y: event.clientY }, event.currentTarget);
+    const keyboard = Boolean((event.nativeEvent as unknown as { piStarSyntheticKeyboard?: boolean }).piStarSyntheticKeyboard);
+    openTabMenu({ kind: "point", x: event.clientX, y: event.clientY }, event.currentTarget, keyboard);
   }, [onChange, openTabMenu]);
 
   const closeAllTabs = useCallback(() => {
@@ -733,6 +734,7 @@ export function CodeWorkspace({
         cancelLabel={t("i18n.cancel")}
         onClose={() => setTabMenu(null)}
         returnFocusTo={tabMenu?.opener ?? null}
+        focusOnOpen={tabMenu?.focusOnOpen ?? true}
         width={220}
       />
     </div>
