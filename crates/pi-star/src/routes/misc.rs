@@ -299,15 +299,19 @@ pub async fn browse_cwd(Query(query): Query<BrowseQuery>) -> Response {
         .as_deref()
         .map(|value| matches!(value, "1" | "true"))
         .unwrap_or(true);
-    let resolved = pi_star_core::config::simplify_path(&start.canonicalize().unwrap_or(start));
     let home_path = settings::home_dir();
-    let browse_path = resolved.clone();
-    let prepared = match blocking(move || -> Option<Vec<Value>> {
-        if !browse_path.is_dir() {
+    let browse_path = start;
+    let prepared = match blocking(move || -> Option<(Vec<Value>, PathBuf)> {
+        let resolved = pi_star_core::config::simplify_path(
+            &browse_path
+                .canonicalize()
+                .unwrap_or_else(|_| browse_path.clone()),
+        );
+        if !resolved.is_dir() {
             return None;
         }
         let mut directories = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&browse_path) {
+        if let Ok(entries) = std::fs::read_dir(&resolved) {
             for entry in entries.flatten() {
                 if !show_hidden && is_hidden_directory(&entry) {
                     continue;
@@ -338,14 +342,14 @@ pub async fn browse_cwd(Query(query): Query<BrowseQuery>) -> Response {
                 .and_then(Value::as_str)
                 .cmp(&b.get("name").and_then(Value::as_str))
         });
-        Some(directories)
+        Some((directories, resolved))
     })
     .await
     {
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
-    let Some(directories) = prepared else {
+    let Some((directories, resolved)) = prepared else {
         return not_found("Directory does not exist");
     };
     no_store(json!({

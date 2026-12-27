@@ -120,7 +120,7 @@ pub async fn new_session(
                     Err(error) => return command_failure(&command, error),
                 }
             };
-            let state_json = session.state_json();
+            let state_json = session.state_json_async().await;
             no_store(json!({
                 "success": true,
                 "sessionId": session.id(),
@@ -227,7 +227,7 @@ pub async fn get_state(
         return no_store(json!({
             "running": true,
             "backend": backend.id(),
-            "state": with_backend(session.state_json(), backend),
+            "state": with_backend(session.state_json_async().await, backend),
         }));
     }
     if let Some(runtime) = state.agents.get(&id) {
@@ -271,10 +271,11 @@ fn command_failure(command: &Value, error: impl Into<String>) -> Response {
 }
 
 pub(crate) async fn run_command(state: Arc<AppState>, id: String, body: Value) -> Response {
-    if body.get("type").and_then(Value::as_str) == Some("prompt")
-        && let Some(path) = state.session_path(&id)
-    {
-        ensure_prompt_baseline(&state, path).await;
+    if body.get("type").and_then(Value::as_str) == Some("prompt") {
+        let path = crate::routes::session_path(state.config.clone(), id.clone()).await;
+        if let Some(path) = path {
+            ensure_prompt_baseline(&state, path).await;
+        }
     }
 
     if body.get("type").and_then(Value::as_str) == Some("set_backend") {
@@ -407,7 +408,7 @@ pub(crate) fn filter_event(mut event: Value) -> Option<Value> {
 }
 
 pub async fn running(State(state): State<Arc<AppState>>) -> Response {
-    no_store(state.running_snapshot())
+    no_store(state.running_snapshot_async().await)
 }
 
 #[derive(Debug, Deserialize, Default)]

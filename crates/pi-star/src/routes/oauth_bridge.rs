@@ -83,7 +83,12 @@ pub async fn start_flow(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    if let Some(device_id) = ensure_device_id(&state.config) {
+    let device_config = state.config.clone();
+    if let Some(device_id) = crate::routes::blocking(move || ensure_device_id(&device_config))
+        .await
+        .ok()
+        .flatten()
+    {
         command.env("PI_STAR_DEVICE_ID", device_id);
     }
 

@@ -178,7 +178,13 @@ impl PortDiscovery {
         let state_for_scan = Arc::clone(state);
         let key_for_scan = key.clone();
         self.cached_or_scan(&key, move || async move {
-            let seeds = project_process_seeds(&state_for_scan, &key_for_scan);
+            let seeds_state = state_for_scan.clone();
+            let seeds_key = key_for_scan.clone();
+            let seeds = tokio::task::spawn_blocking(move || {
+                project_process_seeds(&seeds_state, &seeds_key)
+            })
+            .await
+            .unwrap_or_default();
             let probe = system_probe();
             discover_with(
                 &key_for_scan,

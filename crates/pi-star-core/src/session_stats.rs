@@ -73,21 +73,39 @@ fn summary_with_activity(entries: &[Value], activity: &SessionActivity) -> Value
 }
 
 /// Cached summary for a session file, recomputed when its fingerprint changes.
+///
+/// The cache lock is never held while the transcript is read and parsed: a
+/// multi-megabyte session would otherwise stall every other stats read (and
+/// every `state_json` call) behind one slow parse.
 pub fn summary_for_path(path: &Path) -> Option<Value> {
     let fingerprint = file_fingerprint(path)?;
-    let mut guard = cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.clock = guard.clock.wrapping_add(1);
-    let clock = guard.clock;
-    if let Some(cached) = guard.entries.get_mut(path) {
-        if cached.fingerprint == fingerprint {
+    {
+        let mut guard = cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.clock = guard.clock.wrapping_add(1);
+        let clock = guard.clock;
+        if let Some(cached) = guard.entries.get_mut(path)
+            && cached.fingerprint == fingerprint
+        {
             cached.last_access = clock;
             return Some(cached.value.clone());
         }
     }
     let session = read_session(path).ok()?;
     let value = summary_for_entries(&session.entries);
+    let mut guard = cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.clock = guard.clock.wrapping_add(1);
+    let clock = guard.clock;
+    // Another thread may have computed the same revision while this one read.
+    if let Some(cached) = guard.entries.get_mut(path)
+        && cached.fingerprint == fingerprint
+    {
+        cached.last_access = clock;
+        return Some(cached.value.clone());
+    }
     if guard.entries.len() >= CACHE_LIMIT && !guard.entries.contains_key(path) {
         if let Some(oldest) = guard
             .entries

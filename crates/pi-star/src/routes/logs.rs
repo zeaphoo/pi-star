@@ -203,18 +203,27 @@ pub async fn task(
         },
         None => None,
     };
-    let max_lines = query
+    let tail = query
         .max_lines
         .map(|value| value as usize)
         .unwrap_or(DEFAULT_LINES)
         .clamp(1, logs::MAX_LINES);
-    let read = match run.read_from(cursor, logs::MAX_BYTES, max_lines) {
-        Ok(read) => read,
-        Err(message) => return error_response(StatusCode::BAD_REQUEST, message),
+    let read = match blocking(move || {
+        (
+            run.read_from(cursor, logs::MAX_BYTES, tail),
+            run.summary(),
+        )
+    })
+    .await
+    {
+        Ok((Ok(read), summary)) => (read, summary),
+        Ok((Err(message), _)) => return error_response(StatusCode::BAD_REQUEST, message),
+        Err(response) => return response,
     };
+    let (read, summary) = read;
     no_store(TaskLogResponse {
         source: "task",
-        run: run.summary(),
+        run: summary,
         lines: read.lines,
         partial: read.partial,
         cursor: encode_task_cursor(read.cursor),

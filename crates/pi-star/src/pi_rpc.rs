@@ -529,7 +529,9 @@ impl PiRpcSession {
                     let callback = self.completion.lock().clone();
                     if let Some(callback) = callback {
                         let name = self
-                            .state_json()
+                            .state
+                            .lock()
+                            .state
                             .get("sessionName")
                             .and_then(Value::as_str)
                             .map(str::to_owned);
@@ -800,6 +802,17 @@ impl PiRpcSession {
             object.insert("isCompacting".into(), Value::Bool(state.compacting));
         }
         value
+    }
+
+    /// `state_json` reads and parses the session file's usage summary, so async
+    /// callers (status routes, stream snapshots, event replies) run it on the
+    /// blocking pool instead of pinning an async worker thread.
+    pub async fn state_json_async(self: &Arc<Self>) -> Value {
+        let session = self.clone();
+        match crate::routes::blocking(move || session.state_json()).await {
+            Ok(value) => value,
+            Err(_) => json!({}),
+        }
     }
 
     fn emit_queue_update(&self) {
@@ -1184,7 +1197,7 @@ impl PiRpcSession {
             "extension_ui_response" => self.send_extension_ui_response(command.clone()).await,
             "get_state" => {
                 self.refresh_state().await;
-                Ok(self.state_json())
+                Ok(self.state_json_async().await)
             }
             "get_session_stats" => {
                 let mut value = self.request(command.clone(), REQUEST_TIMEOUT).await?;
@@ -1792,7 +1805,21 @@ impl PiRpcRegistry {
         let requested_tools = options.tool_names.clone();
         self.make_room()?;
         let read_path = path.to_path_buf();
-        let mut session = crate::routes::blocking_result(move || read_session(&read_path)).await?;
+        let lock_config = self.config.clone();
+        let mut session = crate::routes::blocking_result(move || {
+            let session = read_session(&read_path)?;
+            let lock = lock_config
+                .subagent_locks_dir()
+                .join(format!("{}.json", session.id()));
+            if lock.is_file() {
+                return Err(anyhow!(
+                    "Session {} is owned by a running subagent process",
+                    session.id()
+                ));
+            }
+            Ok(session)
+        })
+        .await?;
         let id = session.id().to_string();
         let child_session = session.entries.iter().any(|entry| {
             entry.get("type").and_then(Value::as_str) == Some("custom")
@@ -1800,25 +1827,31 @@ impl PiRpcRegistry {
                     entry.get("customType").and_then(Value::as_str),
                 )
         });
-        let lock = self.config.subagent_locks_dir().join(format!("{id}.json"));
-        if lock.is_file() {
-            return Err(anyhow!(
-                "Session {id} is owned by a running subagent process"
-            ));
-        }
         if let Some(existing) = self.get(&id) {
             return Ok(existing);
         }
-        if let Err(error) = repair_interrupted_tool_calls(path, &mut session.entries) {
-            tracing::warn!(
-                session = %id,
-                %error,
-                "could not repair interrupted tool calls before opening pi rpc"
-            );
-        }
+        let repair_path = path.to_path_buf();
+        let trust_config = self.config.clone();
+        let trust_cwd = pi_star_core::config::simplify_path(&PathBuf::from(session.cwd()));
+        let trust_cwd_for_blocking = trust_cwd.clone();
+        let repair_id = id.clone();
+        let trusted = crate::routes::blocking_result(move || {
+            if let Err(error) = repair_interrupted_tool_calls(&repair_path, &mut session.entries) {
+                tracing::warn!(
+                    session = %repair_id,
+                    %error,
+                    "could not repair interrupted tool calls before opening pi rpc"
+                );
+            }
+            let trusted =
+                pi_star_core::settings::project_trust(&trust_config, &trust_cwd_for_blocking)
+                    .trusted;
+            Ok::<_, anyhow::Error>(trusted)
+        })
+        .await?;
         // A session recorded on Windows may spell its folder `\\?\C:\...`,
         // and CreateProcess refuses that as a working directory.
-        let cwd = pi_star_core::config::simplify_path(&PathBuf::from(session.cwd()));
+        let cwd = trust_cwd;
         let control_token = uuid::Uuid::new_v4().to_string();
         let (control, control_addr) = PiControl::start(control_token.clone())
             .await
@@ -1843,7 +1876,6 @@ impl PiRpcRegistry {
         }
         // Project/workspace subagent profiles are the project's own prompt and
         // tool grant: the extension reads them only when this folder is trusted.
-        let trusted = pi_star_core::settings::project_trust(&self.config, &cwd).trusted;
         command.env("PI_STAR_PROJECT_TRUSTED", if trusted { "1" } else { "0" });
         if let Some(extension) = &extension {
             command.arg("--extension").arg(extension);

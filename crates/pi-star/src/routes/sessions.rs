@@ -84,7 +84,11 @@ pub async fn list(State(state): State<Arc<AppState>>, Query(query): Query<ListQu
             }
         }
     }
-    let locks = session::subagent_locks(&state.config);
+    let lock_config = state.config.clone();
+    let locks = match blocking(move || session::subagent_locks(&lock_config)).await {
+        Ok(locks) => locks,
+        Err(response) => return response,
+    };
     let locked_ids: std::collections::HashSet<&str> =
         locks.iter().map(|lock| lock.id.as_str()).collect();
     for lock in &locks {
@@ -169,13 +173,13 @@ pub async fn get_session(
     let defer_thinking = query.defer_thinking.clone();
     let defer_media = query.defer_media.clone();
     let notices_config = state.config.clone();
-    let repair_interrupted = state.active_backend(&id).is_none()
-        && !state
-            .config
-            .subagent_locks_dir()
-            .join(format!("{id}.json"))
-            .is_file();
+    let live_backend = state.active_backend(&id).is_some();
     let prepared = match blocking(move || -> Result<_, String> {
+        let repair_interrupted = !live_backend
+            && !notices_config
+                .subagent_locks_dir()
+                .join(format!("{build_id}.json"))
+                .is_file();
         let session = if repair_interrupted {
             read_session_repairing_interruptions(&read_path)
         } else {
@@ -290,7 +294,13 @@ pub async fn get_session(
     // Same settlement as the list: a live controller or a standard PI child's
     // lock marker owns a running subagent's status; a persisted one with no
     // live run was cut off by a restart.
-    let locked = session::has_subagent_lock(&state.config, &info.id);
+    let lock_config = state.config.clone();
+    let lock_id = info.id.clone();
+    let locked = match blocking(move || session::has_subagent_lock(&lock_config, &lock_id)).await
+    {
+        Ok(locked) => locked,
+        Err(response) => return response,
+    };
     if let Some(relation) = info.relation.as_mut()
         && let session::SessionRelation::Subagent { status, .. } = relation
     {
@@ -947,13 +957,13 @@ pub async fn context(
     let defer_thinking = query.defer_thinking.clone();
     let defer_media = query.defer_media.clone();
     let notices_config = state.config.clone();
-    let repair_interrupted = state.active_backend(&id).is_none()
-        && !state
-            .config
-            .subagent_locks_dir()
-            .join(format!("{id}.json"))
-            .is_file();
+    let live_backend = state.active_backend(&id).is_some();
     let prepared = match blocking(move || -> Result<_, String> {
+        let repair_interrupted = !live_backend
+            && !notices_config
+                .subagent_locks_dir()
+                .join(format!("{build_id}.json"))
+                .is_file();
         let session = if repair_interrupted {
             read_session_repairing_interruptions(&read_path)
         } else {
@@ -1352,7 +1362,7 @@ fn truncate_string_field(block: &mut Value, field: &str, chars: usize) {
 pub async fn state(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<String>) -> Response {
     let backend = state.route_backend_async(&id).await;
     if let Some(session) = state.pi_rpc.get(&id) {
-        let mut state_json = session.state_json();
+        let mut state_json = session.state_json_async().await;
         if let Some(object) = state_json.as_object_mut() {
             object.insert("backend".into(), Value::String(backend.id().into()));
         }

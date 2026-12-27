@@ -407,12 +407,22 @@ pub(crate) async fn load_model_catalog(
         .bytes()
         .await
         .map_err(|error| format!("cannot read {url}: {error}"))?;
-    let payload: Value = serde_json::from_slice(&body)
-        .map_err(|error| catalog_decode_error(&url, &content_type, &body, &error))?;
-    let entries = pi_star_core::model_catalog::flatten_models_dev(&payload);
-    if entries.is_empty() {
-        return Err(format!("{url} returned an empty catalog"));
-    }
+    let url_for_parse = url.clone();
+    let entries = match tokio::task::spawn_blocking(move || -> Result<Vec<_>, String> {
+        let payload: Value = serde_json::from_slice(&body)
+            .map_err(|error| catalog_decode_error(&url_for_parse, &content_type, &body, &error))?;
+        let entries = pi_star_core::model_catalog::flatten_models_dev(&payload);
+        if entries.is_empty() {
+            return Err(format!("{url_for_parse} returned an empty catalog"));
+        }
+        Ok(entries)
+    })
+    .await
+    {
+        Ok(Ok(entries)) => entries,
+        Ok(Err(error)) => return Err(error),
+        Err(error) => return Err(format!("could not parse the model catalog: {error}")),
+    };
     *state.catalog_cache.lock() = Some((std::time::Instant::now(), entries.clone()));
     Ok(entries)
 }
@@ -1252,10 +1262,17 @@ pub async fn discover(
         .get("api")
         .and_then(Value::as_str)
         .unwrap_or("openai-completions");
-    let api_key = provider
+    let api_key_raw = provider
         .get("apiKey")
         .and_then(Value::as_str)
-        .and_then(models::resolve_config_value);
+        .map(str::to_owned);
+    let api_key = match api_key_raw {
+        Some(raw) => match blocking(move || models::resolve_config_value(&raw)).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        },
+        None => None,
+    };
     let url = if base_url.trim_end_matches('/').ends_with("/v1") {
         format!("{}/models", base_url.trim_end_matches('/'))
     } else {
@@ -1353,10 +1370,17 @@ pub async fn test_model(
         .and_then(Value::as_str)
         .unwrap_or("");
     // A template or `!command` key is resolved before the request, as pi does.
-    let api_key = provider
+    let api_key_raw = provider
         .get("apiKey")
         .and_then(Value::as_str)
-        .and_then(models::resolve_config_value);
+        .map(str::to_owned);
+    let api_key = match api_key_raw {
+        Some(raw) => match blocking(move || models::resolve_config_value(&raw)).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        },
+        None => None,
+    };
     if base_url.is_empty() {
         return bad_request("Base URL is required");
     }

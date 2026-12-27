@@ -71,7 +71,7 @@ pub async fn open(state: &Arc<AppState>, key: &str) -> Result<Arc<dyn Source>, S
         "terminal" => terminal_source(state, rest),
         "file" => file_source(state, rest),
         "auth" => auth_source(state, rest).await,
-        "sessions" => sessions_status_source(state, rest),
+        "sessions" => sessions_status_source(state, rest).await,
         _ => Err(SubError::UnknownChannel),
     }
 }
@@ -100,31 +100,23 @@ struct SessionsStatusSource {
 
 impl SessionsStatusSource {
     fn current_snapshot(&self) -> Arc<str> {
-        let Some(state) = self.state.upgrade() else {
-            return self.latest.lock().clone();
-        };
-        let mut snapshot = state.running_snapshot();
-        let version = snapshot
-            .get("sessionListVersion")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        self.advertised_version.store(version, Ordering::Relaxed);
-        snapshot["sessionListSnapshot"] = json!(true);
-        let payload: Arc<str> = snapshot.to_string().into();
-        *self.latest.lock() = payload.clone();
-        payload
+        self.latest.lock().clone()
     }
 }
 
-fn sessions_status_source(state: &Arc<AppState>, rest: &str) -> Result<Arc<dyn Source>, SubError> {
+async fn sessions_status_source(
+    state: &Arc<AppState>,
+    rest: &str,
+) -> Result<Arc<dyn Source>, SubError> {
     if rest != "status" {
         return Err(SubError::UnknownChannel);
     }
-    let snapshot = state.running_snapshot();
+    let mut snapshot = state.running_snapshot_async().await;
     let version = snapshot
         .get("sessionListVersion")
         .and_then(Value::as_u64)
         .unwrap_or(0);
+    snapshot["sessionListSnapshot"] = json!(true);
     Ok(Arc::new(SessionsStatusSource {
         latest: Mutex::new(snapshot.to_string().into()),
         advertised_version: AtomicU64::new(version),
@@ -147,7 +139,7 @@ impl Source for SessionsStatusSource {
                 return;
             };
             let mut advertised_version = self.advertised_version.load(Ordering::Relaxed);
-            let mut last_base = initial_state.running_snapshot();
+            let mut last_base = initial_state.running_snapshot_async().await;
             if let Some(object) = last_base.as_object_mut() {
                 object.insert("sessionListVersion".into(), json!(advertised_version));
             }
@@ -202,7 +194,7 @@ impl Source for SessionsStatusSource {
                         known_sessions = Some(current);
                     }
                 }
-                let mut base = state.running_snapshot();
+                let mut base = state.running_snapshot_async().await;
                 if let Some(object) = base.as_object_mut() {
                     object.insert("sessionListVersion".into(), json!(advertised_version));
                 }
@@ -217,7 +209,9 @@ impl Source for SessionsStatusSource {
                         event["removedSessionIds"] = json!(removed_session_ids);
                         event["sessionListDeltaFrom"] = json!(delta_from);
                     }
-                    *self.latest.lock() = base.to_string().into();
+                    let mut resync_snapshot = base.clone();
+                    resync_snapshot["sessionListSnapshot"] = json!(true);
+                    *self.latest.lock() = resync_snapshot.to_string().into();
                     hub.publish(&key, event.to_string().into(), Cursor::Num(0));
                     last_base = base;
                 }
@@ -413,7 +407,8 @@ async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>
             .await
             .map_err(|error| session_open_failure(id, error))?;
         let streaming = session
-            .state_json()
+            .state_json_async()
+            .await
             .get("isStreaming")
             .and_then(Value::as_bool)
             .unwrap_or(false);
@@ -447,11 +442,14 @@ async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>
             .subscribe()
             .await
             .map_err(|error| SubError::Unavailable(error.to_string()))?;
-        let streaming = runtime
-            .state_json(false)
-            .get("isStreaming")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let runtime_for_state = runtime.clone();
+        let streaming = match blocking(move || runtime_for_state.state_json(false)).await {
+            Ok(state) => state
+                .get("isStreaming")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            Err(_) => false,
+        };
         Ok(Arc::new(AgentSource {
             receiver: Mutex::new(Some(receiver)),
             snapshot: Some(connected(streaming, runtime.pending_extension_ui_ids())),
@@ -572,8 +570,14 @@ async fn announce_user_message_entry(
     const ATTEMPTS: u32 = 8;
     for _ in 0..ATTEMPTS {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        let Ok(session) = pi_star_core::session::read_session(&path) else {
-            continue;
+        let read_path = path.clone();
+        let session = match tokio::task::spawn_blocking(move || {
+            pi_star_core::session::read_session(&read_path)
+        })
+        .await
+        {
+            Ok(Ok(session)) => session,
+            _ => continue,
         };
         let Some(entry) = session.entries.iter().rev().find(|entry| {
             pi_star_core::session::entry_type(entry) == Some("message")

@@ -336,11 +336,27 @@ impl AppState {
         }
     }
 
+    pub async fn running_snapshot_async(self: &Arc<Self>) -> serde_json::Value {
+        let config = self.config.clone();
+        let locks = match crate::routes::blocking(move || {
+            pi_star_core::session::subagent_locks(&config)
+        })
+        .await
+        {
+            Ok(locks) => locks,
+            Err(_) => Vec::new(),
+        };
+        self.running_snapshot_with_locks(&locks)
+    }
+
     /// The cross-session state the sidebar needs: what is running or waiting
     /// for input, which subagent families still have live children, and the
     /// list/UI revisions. Shared by `GET /api/agent/running` and the
     /// `sessions:status` stream channel so its push snapshot has one shape.
-    pub fn running_snapshot(&self) -> serde_json::Value {
+    fn running_snapshot_with_locks(
+        &self,
+        locks: &[pi_star_core::session::SubagentLock],
+    ) -> serde_json::Value {
         use serde_json::json;
         let mut running = self.agents.running_ids();
         let mut awaiting = self.agents.awaiting_input_ids();
@@ -363,14 +379,14 @@ impl AppState {
         }
         // Standard PI children run in their own pi processes, outside both
         // registries; their lock markers are the server's only live signal.
-        for lock in pi_star_core::session::subagent_locks(&self.config) {
+        for lock in locks {
             if running_set.insert(lock.id.clone()) {
-                running.push(lock.id);
+                running.push(lock.id.clone());
             }
-            if let Some(parent) = lock.parent_session_id
-                && !subagents_active.contains(&parent)
+            if let Some(parent) = &lock.parent_session_id
+                && !subagents_active.contains(parent)
             {
-                subagents_active.push(parent);
+                subagents_active.push(parent.clone());
             }
         }
         running.sort();
