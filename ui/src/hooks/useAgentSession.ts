@@ -25,6 +25,7 @@ import {
   deleteSessionViewSnapshot,
   getSessionViewSnapshot,
   setSessionViewSnapshot,
+  snapshotMayBeStale,
   snapshotCoversLoadedEntries,
 } from "@/lib/session-view-cache";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission } from "@/lib/draft-store";
@@ -68,7 +69,7 @@ import {
   createStreamingStore,
   type ClientAssistantMessageEvent,
 } from "@/lib/streaming-message";
-import { recallStreamingState, rememberStreamingState } from "@/lib/streaming-cache";
+import { recallStreamingState, rememberStreamingState, streamingMessageIsPersisted } from "@/lib/streaming-cache";
 import {
   INITIAL_SESSION_STATE,
   sessionStateReducer,
@@ -1124,6 +1125,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         && cached.entryIds.length >= (d.context.entryIds ?? []).length,
       );
       const persistedMessages = revisionUnchanged ? sessionSnapshotRef.current.messages : d.context.messages;
+      // A remembered streaming bubble is only live until its message is saved.
+      // If the session was left mid-stream and came back after that message
+      // finished, its persisted copy is now in the transcript; keeping the old
+      // partial would render it as a stuck live tail below the current step.
+      const streamingMessage = streamingStore.getState().streamingMessage;
+      if (
+        streamingMessage
+        && (
+          streamingMessageIsPersisted(streamingMessage, persistedMessages)
+          || streamingMessageIsPersisted(streamingMessage, d.context.messages)
+        )
+      ) {
+        dispatch({ type: "end" });
+      }
       const leadingTurnAnchorEntryId = revisionUnchanged
         ? (sessionSnapshotRef.current.data?.context.leadingTurnAnchorEntryId ?? null)
         : (d.context.leadingTurnAnchorEntryId ?? null);
@@ -1256,7 +1271,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
     return await flight;
-  }, [applyLiveUsage, applyQueuedMessages, setToolPresetState, syncBackendFromServer, syncLiveModel]);
+  }, [applyLiveUsage, applyQueuedMessages, dispatch, setToolPresetState, streamingStore, syncBackendFromServer, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
   // A run's end makes every read already out stale: the end's own read, and any
@@ -1957,7 +1972,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // A fresh channel cannot replay what this view missed; the answer it
         // already holds is still the newest thing known while the server says a
         // run is under way, so only an idle connection clears it.
-        if (event.isStreaming !== true || !streamingStore.getState().streamingMessage) {
+        const streamingMessage = streamingStore.getState().streamingMessage;
+        if (
+          event.isStreaming !== true
+          || !streamingMessage
+          || streamingMessageIsPersisted(streamingMessage, sessionSnapshotRef.current.messages)
+        ) {
           dispatch({ type: "end" });
         }
         if (Array.isArray(event.pendingExtensionUiIds)) {
@@ -3502,7 +3522,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // run the normal forced read in the background as the freshness check.
       // Only the settled history fields are restored — no streaming, queue, or
       // run state — and the background read remains authoritative.
-      const cached = getSessionViewSnapshot(session.id);
+      // A cached window that missed later activity (the session ran after the
+      // reader left it) must not paint as current content on the switch: show
+      // the loading state and let the forced read below load the newest window.
+      const snapshot = getSessionViewSnapshot(session.id);
+      let cached = snapshot;
+      if (cached && snapshotMayBeStale(cached, Date.parse(session.modified))) {
+        deleteSessionViewSnapshot(session.id);
+        cached = null;
+      }
       if (cached) {
         setData({
           sessionId: session.id,

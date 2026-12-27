@@ -121,6 +121,30 @@ export function deleteSessionViewSnapshot(sessionId: string): void {
 	cache().delete(sessionId);
 }
 
+/** Newest user/assistant message time in a snapshot's window, the clock the session list uses. */
+function lastActivityOf(snapshot: SessionViewSnapshot): number | null {
+	let latest: number | null = null;
+	for (const message of snapshot.messages) {
+		if (message.role !== "user" && message.role !== "assistant") continue;
+		const time = (message as { timestamp?: unknown }).timestamp;
+		if (typeof time === "number" && Number.isFinite(time) && (latest === null || time > latest)) latest = time;
+	}
+	return latest;
+}
+
+/**
+ * Whether the session saw activity after its cached window. The session list's
+ * `modified` is the session's last user/assistant message time, so a newer one
+ * means the cached snapshot misses messages — typically a run that continued
+ * after the user left that session. Showing that old window when switching back
+ * looks like the content did not switch/update until the background read lands.
+ */
+export function snapshotMayBeStale(snapshot: SessionViewSnapshot, lastActivityMs: number | undefined): boolean {
+	if (typeof lastActivityMs !== "number" || !Number.isFinite(lastActivityMs)) return false;
+	const cached = lastActivityOf(snapshot);
+	return cached === null || lastActivityMs > cached;
+}
+
 export function clearSessionViewCache(): void {
 	cache().clear();
 }

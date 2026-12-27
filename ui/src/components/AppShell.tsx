@@ -1235,17 +1235,23 @@ export function AppShell() {
     if (!cwd) return;
     const skipWorkspaceRestore = skipWorkspaceRestoreRef.current;
     skipWorkspaceRestoreRef.current = false;
-    const newProject = projectKey ?? projectRoot ?? cwd;
-    const currentProject = activeProjectKeyRef.current
-      ?? (selectedSession ? workspaceKeyOf(selectedSession) : null);
-    activeProjectKeyRef.current = newProject;
-    setActiveProjectKey(newProject);
     // Keep the project identity in sync during the initial URL restore without
     // remounting the just-created or restored chat.
     if (suppressCwdBumpRef.current) {
       suppressCwdBumpRef.current = false;
       return;
     }
+    const newProject = projectKey ?? projectRoot ?? cwd;
+    const currentProject = activeProjectKeyRef.current
+      ?? (selectedSession ? workspaceKeyOf(selectedSession) : null);
+    // The sidebar's report of the cwd for the session that was just selected
+    // must not look like a project switch (whose fallback identity may not be
+    // hydrated yet) and close that session into a fresh composer.
+    if (selectedSession && (selectedSession.cwd === cwd || workspaceKeyOf(selectedSession) === newProject)) {
+      return;
+    }
+    activeProjectKeyRef.current = newProject;
+    setActiveProjectKey(newProject);
     // The server may hydrate a normalized key after a custom cwd is already
     // active. Updating identity for the exact same cwd is not a user switch.
     if (currentFreshCwd === cwd && currentProject !== newProject) return;
@@ -1321,6 +1327,9 @@ export function AppShell() {
     }
     activeProjectKeyRef.current = projectKey;
     setActiveProjectKey(projectKey);
+    // Move the project-scoped views with the selection now instead of waiting
+    // for the sidebar's selectedCwd effect to report it back as a workspace move.
+    if (target.cwd) setActiveCwd(target.cwd);
     // Re-clicking the already-open session must not remount the chat and
     // re-run the full load/positioning cycle. Only skip when the effective
     // cwd context already matches — otherwise a pending cwd move still needs

@@ -7,6 +7,7 @@ const {
   forgetStreamingState,
   recallStreamingState,
   rememberStreamingState,
+  streamingMessageIsPersisted,
 } = await jiti.import("./streaming-cache.ts");
 const { INITIAL_STREAMING_STATE, streamReducer } = await jiti.import("./streaming-message.ts");
 
@@ -56,4 +57,25 @@ test("only the sessions most recently in view are kept", () => {
   for (let index = 0; index < 12; index += 1) rememberStreamingState(`many-${index}`, partial(String(index)));
   assert.equal(recallStreamingState("many-0"), null, "the oldest was dropped");
   assert.equal(recallStreamingState("many-11")?.streamingMessage.content[0].text, "11");
+});
+
+test("a remembered partial is stale once its finished assistant message is persisted", () => {
+  const streaming = partial("The answer so far").streamingMessage;
+  const persisted = {
+    role: "assistant",
+    content: [{ type: "thinking", thinking: "The answer so far, completed" }, { type: "text", text: "done" }],
+    model: streaming.model,
+    provider: streaming.provider,
+    timestamp: streaming.timestamp,
+  };
+  assert.equal(streamingMessageIsPersisted(streaming, [persisted]), true);
+  // A different request (other timestamp) is still live, not already saved.
+  assert.equal(streamingMessageIsPersisted(streaming, [{ ...persisted, timestamp: 2 }]), false);
+  // A user/tool message with the same timestamp is not the assistant itself.
+  assert.equal(streamingMessageIsPersisted(streaming, [{ role: "user", content: "hi", timestamp: 1 }]), false);
+  // Without timestamps, an exact persisted copy still identifies the message.
+  const untimed = { ...streaming, timestamp: undefined };
+  const same = { ...persisted, content: streaming.content, timestamp: undefined };
+  assert.equal(streamingMessageIsPersisted(untimed, [same]), true);
+  assert.equal(streamingMessageIsPersisted(untimed, [{ ...same, content: [{ type: "text", text: "other" }] }]), false);
 });

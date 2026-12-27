@@ -1,4 +1,5 @@
 import type { StreamingState } from "./streaming-message";
+import type { AgentMessage, AssistantMessage } from "./types";
 
 /**
  * The answer a session was still writing when its view went away.
@@ -41,4 +42,44 @@ export function recallStreamingState(sessionId: string): StreamingState | null {
 
 export function forgetStreamingState(sessionId: string): void {
   states.delete(sessionId);
+}
+
+function sameAssistantContent(streaming: AssistantMessage, persisted: AssistantMessage): boolean {
+  if (streaming.content.length !== persisted.content.length) return false;
+  return streaming.content.every((block, index) => {
+    const other = persisted.content[index];
+    if (!other || block.type !== other.type) return false;
+    if (block.type === "text" && other.type === "text") return block.text === other.text;
+    if (block.type === "thinking" && other.type === "thinking") return block.thinking === other.thinking;
+    if (block.type === "toolCall" && other.type === "toolCall") {
+      return block.toolCallId === other.toolCallId && block.toolName === other.toolName;
+    }
+    return true;
+  });
+}
+
+/**
+ * Whether a remembered streaming message has since been written to the
+ * transcript. A session left while an assistant message was streaming keeps
+ * that partial message; returning after the message finished (for example
+ * while a long tool call is now waiting) must not render the old partial as a
+ * live tail forever. A completed assistant keeps the request's timestamp and
+ * provider/model, so matching any persisted assistant identifies it even when
+ * the remembered copy was only a prefix of the final content.
+ */
+export function streamingMessageIsPersisted(
+  streaming: AssistantMessage | null | undefined,
+  messages: readonly AgentMessage[],
+): boolean {
+  if (!streaming) return false;
+  return messages.some((message) => {
+    if (message.role !== "assistant") return false;
+    const persisted = message as AssistantMessage;
+    if (streaming.provider && persisted.provider && streaming.provider !== persisted.provider) return false;
+    if (streaming.model && persisted.model && streaming.model !== persisted.model) return false;
+    if (streaming.timestamp !== undefined && persisted.timestamp !== undefined) {
+      return streaming.timestamp === persisted.timestamp;
+    }
+    return sameAssistantContent(streaming, persisted);
+  });
 }

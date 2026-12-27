@@ -10,6 +10,7 @@ const {
   resetSessionViewCacheForTests,
   setSessionViewSnapshot,
   snapshotCoversLoadedEntries,
+  snapshotMayBeStale,
 } = await jiti.import("./session-view-cache.ts");
 
 function snapshot(overrides = {}) {
@@ -104,4 +105,21 @@ test("evicts the oldest sessions once stored sizes pass the byte budget", () => 
   assert.equal(getSessionViewSnapshot("a"), null);
   assert.ok(getSessionViewSnapshot("b"));
   assert.ok(getSessionViewSnapshot("c"));
+});
+
+test("a cached snapshot is stale once its session has newer user/assistant activity", () => {
+  const base = snapshot({
+    messages: [
+      { role: "user", content: "a", timestamp: 1000 },
+      { role: "assistant", content: "b", timestamp: 1200 },
+      { role: "toolResult", content: [], timestamp: 9000 },
+    ],
+  });
+  assert.equal(snapshotMayBeStale(base, undefined), false);
+  assert.equal(snapshotMayBeStale(base, Number.NaN), false);
+  assert.equal(snapshotMayBeStale(base, 1200), false);
+  assert.equal(snapshotMayBeStale(base, 1199), false);
+  assert.equal(snapshotMayBeStale(base, 1201), true, "a newer last-activity time means messages are missing");
+  // A snapshot without any timestamped message cannot prove it is fresh.
+  assert.equal(snapshotMayBeStale(snapshot({ messages: [{ role: "user", content: "untimed" }] }), 1), true);
 });
