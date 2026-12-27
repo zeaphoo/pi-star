@@ -1708,16 +1708,23 @@ impl AgentHarness {
 
     /// Compose boundary delivery with compaction. The common path borrows the
     /// existing context unchanged; only an actual queued append needs a snapshot.
+    /// `refresh_live` (the prepare-next-turn hook) also re-reads the live model,
+    /// thinking level and prompt so a mid-run switch applies on the next turn.
     fn context_boundary_hook(
         &self,
         next: Option<AfterToolResults>,
         settle: Arc<crate::settle::SettleState>,
         signal: CancellationToken,
         error: Arc<Mutex<Option<String>>>,
+        refresh_live: bool,
     ) -> AfterToolResults {
         let harness = self.clone();
         Arc::new(move |ctx: ShouldStopAfterTurnContext<'_>| {
             if !harness.has_pending_context() {
+                if refresh_live {
+                    let update = harness.live_turn_update(ctx.context);
+                    return Box::pin(async move { update });
+                }
                 return match &next {
                     Some(next) => next(ctx),
                     None => Box::pin(async { None }),
@@ -1746,23 +1753,79 @@ impl AgentHarness {
                 };
                 let changed = !messages.is_empty();
                 context.messages.extend(messages);
-                if let Some(next) = next {
-                    if let Some(update) = next(ShouldStopAfterTurnContext {
+                let mut update = if let Some(next) = next {
+                    next(ShouldStopAfterTurnContext {
                         message: &assistant,
                         tool_results: &tool_results,
                         new_messages: &new_messages,
                         context: &context,
                     })
                     .await
-                    {
-                        return Some(update);
+                } else {
+                    None
+                };
+                if update.is_none() && changed {
+                    update = Some(pi_star_agent::AgentLoopTurnUpdate {
+                        context: Some(context.clone()),
+                        ..Default::default()
+                    });
+                }
+                if refresh_live {
+                    let base_context = update
+                        .as_ref()
+                        .and_then(|update| update.context.as_ref())
+                        .unwrap_or(&context);
+                    if let Some(live) = harness.live_turn_update(base_context) {
+                        let mut merged = update.unwrap_or_default();
+                        if merged.context.is_none() {
+                            merged.context = live.context;
+                        }
+                        if merged.model.is_none() {
+                            merged.model = live.model;
+                        }
+                        if merged.thinking_level.is_none() {
+                            merged.thinking_level = live.thinking_level;
+                        }
+                        update = Some(merged);
                     }
                 }
-                changed.then_some(pi_star_agent::AgentLoopTurnUpdate {
-                    context: Some(context),
-                    ..Default::default()
-                })
+                update
             })
+        })
+    }
+
+    /// The live configuration for the next turn of a run in flight: model,
+    /// thinking level and (when they moved) the prompt and tool list. `None`
+    /// when the harness is closed; the caller merges the fields into the turn
+    /// update it already has.
+    fn live_turn_update(&self, current: &AgentContext) -> Option<pi_star_agent::AgentLoopTurnUpdate> {
+        let inner = self.inner.lock().unwrap();
+        if inner.closed {
+            return None;
+        }
+        let model = inner.model.clone();
+        let thinking_level = inner.thinking_level;
+        let system_prompt = Self::compose_prompt(
+            inner.system_prompt.as_deref(),
+            &inner.resources,
+            &inner.active_tool_names,
+        );
+        let tools = Self::active_tools(&inner.tools, &inner.active_tool_names);
+        let tools_changed = current.tools.len() != tools.len()
+            || current
+                .tools
+                .iter()
+                .zip(tools.iter())
+                .any(|(current, live)| current.schema().name != live.schema().name);
+        let context = (current.system_prompt != system_prompt || tools_changed).then(|| AgentContext {
+            system_prompt,
+            messages: current.messages.clone(),
+            tools,
+        });
+        Some(pi_star_agent::AgentLoopTurnUpdate {
+            context,
+            model: Some(model),
+            thinking_level: Some(thinking_level),
         })
     }
 
@@ -1777,6 +1840,22 @@ impl AgentHarness {
             .append_custom_entry(custom_type, data)
             .await
             .map_err(session_to_harness_err)
+    }
+
+    /// Persist a model switch on the session branch, as pi's
+    /// `SessionManager.appendModelChange` does. A switch made mid-run must be
+    /// in the transcript so a reload keeps the new model and the next request's
+    /// context names it.
+    pub async fn append_model_change(&self, provider: &str, model_id: &str) -> HarnessResult<()> {
+        self.append_provisioned(ProvisionedEntry {
+            id: self.session.id_generator().next(),
+            kind: ProvisionedKind::ModelChange {
+                provider: provider.to_string(),
+                model_id: model_id.to_string(),
+            },
+        })
+        .await?;
+        Ok(())
     }
 
     /// `getName()` — the session name. Mirrors TS `AgentHarness.getName`.
@@ -3181,17 +3260,29 @@ impl AgentHarness {
     /// load-bearing B4 deliverable here.
     fn build_stream_fn(
         models: Vec<Arc<dyn AiProvider>>,
+        live_inner: Option<Arc<Mutex<HarnessInner>>>,
         provider_hooks: Option<Arc<dyn pi_star_ai::ProviderHooks>>,
         stream_options: AgentHarnessStreamOptions,
     ) -> HarnessResult<StreamFn> {
         // Resolve the provider lazily per call (the model may change between
         // turns via prepare_next_turn). If no provider matches, emit an Error
-        // terminal event on a synthetic stream.
+        // terminal event on a synthetic stream. A live harness also re-reads
+        // its provider registry so a switch to a newly configured provider
+        // works mid-run.
         let stream_fn = pi_star_agent::stream_fn(
             move |model: &Model,
                   ctx: &pi_star_ai::types::Context,
                   opts: &pi_star_ai::SimpleStreamOptions| {
-                let provider = models.iter().find(|p| p.id() == model.provider).cloned();
+                let provider = match &live_inner {
+                    Some(inner) => inner
+                        .lock()
+                        .unwrap()
+                        .models
+                        .iter()
+                        .find(|p| p.id() == model.provider)
+                        .cloned(),
+                    None => models.iter().find(|p| p.id() == model.provider).cloned(),
+                };
                 match provider {
                     Some(p) => {
                         let model = model.clone();
@@ -4225,6 +4316,7 @@ impl AgentHarness {
         };
         let stream_fn = Self::build_stream_fn(
             snap.models.clone(),
+            Some(Arc::clone(&self.inner)),
             snap.provider_hooks.clone(),
             snap.stream_options.clone(),
         )?;
@@ -4438,12 +4530,14 @@ impl AgentHarness {
             Arc::clone(&settle_state),
             signal.clone(),
             Arc::clone(&context_write_error),
+            false,
         ));
         config.prepare_next_turn = Some(self.context_boundary_hook(
             None,
             Arc::clone(&settle_state),
             signal.clone(),
             Arc::clone(&context_write_error),
+            true,
         ));
 
         // Emitter: use the caller's override if one was supplied (e.g. the TUI
@@ -6612,6 +6706,7 @@ mod borrowed_context_tests {
             let provider = Arc::new(Probe(Arc::clone(&observed)));
             let stream_fn = AgentHarness::build_stream_fn(
                 vec![provider],
+                None,
                 hook.map(|kind| Arc::new(Hook(kind)) as Arc<dyn pi_star_ai::ProviderHooks>),
                 Default::default(),
             )

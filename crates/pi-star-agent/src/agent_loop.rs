@@ -88,6 +88,7 @@ pub async fn run_agent_loop(
     // The caller transferred ownership. Only prompts need a separate copy for
     // the returned additions; the existing history can move into the loop.
     let mut current_context = context;
+    let mut config = config;
     current_context.messages.extend(prompts);
 
     emit_event(&emit, AgentEvent::AgentStart).await;
@@ -112,7 +113,7 @@ pub async fn run_agent_loop(
     run_loop(
         &mut current_context,
         &mut new_messages,
-        &config,
+        &mut config,
         &emit,
         &stream_fn,
         None,
@@ -143,6 +144,7 @@ pub async fn run_agent_loop_continue(
 
     let mut new_messages: Vec<AgentMessage> = Vec::new();
     let mut current_context = context;
+    let mut config = config;
 
     emit_event(&emit, AgentEvent::AgentStart).await;
     emit_event(&emit, AgentEvent::TurnStart).await;
@@ -150,7 +152,7 @@ pub async fn run_agent_loop_continue(
     run_loop(
         &mut current_context,
         &mut new_messages,
-        &config,
+        &mut config,
         &emit,
         &stream_fn,
         None,
@@ -184,6 +186,7 @@ pub async fn run_agent_loop_from_assistant(
         ));
     };
     let mut new_messages: Vec<AgentMessage> = Vec::new();
+    let mut config = config;
 
     emit_event(&emit, AgentEvent::AgentStart).await;
     // The turn whose tools are about to run is the current turn.
@@ -192,7 +195,7 @@ pub async fn run_agent_loop_from_assistant(
     run_loop(
         &mut current_context,
         &mut new_messages,
-        &config,
+        &mut config,
         &emit,
         &stream_fn,
         Some(*assistant),
@@ -224,7 +227,7 @@ struct ExecutedToolBatch {
 async fn run_loop(
     current_context: &mut AgentContext,
     new_messages: &mut Vec<AgentMessage>,
-    config: &AgentLoopConfig,
+    config: &mut AgentLoopConfig,
     emit: &Arc<dyn AgentEmitter>,
     stream_fn: &StreamFn,
     // `pending_assistant`: an assistant message already sitting at the end of
@@ -358,10 +361,7 @@ async fn run_loop(
                 )
                 .await
                 {
-                    if let Some(ctx) = upd.context {
-                        *current_context = ctx;
-                        provider_cache.invalidate();
-                    }
+                    apply_turn_update(current_context, &mut provider_cache, config, upd);
                 }
             }
 
@@ -375,9 +375,10 @@ async fn run_loop(
             )
             .await;
 
-            // prepareNextTurn: replace context if provided. (Model/thinking swaps
-            // are owned by Agent; run_loop borrows config immutably for hook
-            // stability. M2 tests exercise context replacement only.)
+            // prepareNextTurn: replace the context and/or the model/thinking
+            // level for the next turn. pi's loop re-reads agent.state.model
+            // before each request, so a mid-run model switch takes effect on
+            // the next turn rather than the next run.
             if let Some(upd) = prepare_next_turn(
                 config,
                 &message,
@@ -387,10 +388,7 @@ async fn run_loop(
             )
             .await
             {
-                if let Some(ctx) = upd.context {
-                    *current_context = ctx;
-                    provider_cache.invalidate();
-                }
+                apply_turn_update(current_context, &mut provider_cache, config, upd);
             }
 
             if should_stop_after_turn(
@@ -1608,6 +1606,34 @@ async fn drain_follow_up(config: &AgentLoopConfig) -> Vec<AgentMessage> {
 }
 
 /// Call `prepare_next_turn` if configured.
+/// Apply a turn update in place: a replacement context, model and/or thinking
+/// level. The provider message cache is tied to the context projection, so it
+/// is invalidated whenever either the context or the model changes.
+fn apply_turn_update(
+    current_context: &mut AgentContext,
+    provider_cache: &mut ProviderMessageCache,
+    config: &mut AgentLoopConfig,
+    update: crate::types::AgentLoopTurnUpdate,
+) {
+    let mut invalidate = false;
+    if let Some(context) = update.context {
+        *current_context = context;
+        invalidate = true;
+    }
+    if let Some(model) = update.model {
+        if config.model != model {
+            config.model = model;
+            invalidate = true;
+        }
+    }
+    if let Some(thinking_level) = update.thinking_level {
+        config.thinking_level = thinking_level;
+    }
+    if invalidate {
+        provider_cache.invalidate();
+    }
+}
+
 async fn prepare_next_turn(
     config: &AgentLoopConfig,
     message: &AssistantMessage,

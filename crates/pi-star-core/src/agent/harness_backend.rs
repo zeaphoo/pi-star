@@ -1162,6 +1162,12 @@ impl HarnessBackend {
                     .await
                     .map_err(|error| anyhow!(error.to_string()))?;
                 *self.system_prompt.write() = prompt;
+                // pi persists model_change synchronously; the session read after
+                // a switch (and the run's next request context) must see it.
+                self.harness
+                    .append_model_change(&def.provider, &def.id)
+                    .await
+                    .map_err(|error| anyhow!(error.to_string()))?;
                 Ok(json!({ "provider": def.provider, "id": def.id }))
             }
             "set_thinking_level" => {

@@ -773,6 +773,28 @@ impl PiRpcSession {
         self.set_state(state);
     }
 
+    /// Re-read the fields pi applies as part of a turn selection (the model
+    /// and its adjusted thinking level) without replacing the cached prompt
+    /// or context usage. A command's response can omit the adjusted level
+    /// (set_model applies the model's default), so ask pi's get_state.
+    async fn refresh_live_turn_state(&self) {
+        let Ok(state) = self
+            .request(json!({"type": "get_state"}), REQUEST_TIMEOUT)
+            .await
+        else {
+            return;
+        };
+        let mut current = self.state.lock();
+        let Some(object) = current.state.as_object_mut() else {
+            return;
+        };
+        for key in ["model", "thinkingLevel"] {
+            if let Some(value) = state.get(key) {
+                object.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+
     pub fn set_rekey(&self, callback: Arc<dyn Fn(&str, &str, &Path) + Send + Sync>) {
         *self.rekey.lock() = Some(callback);
     }
@@ -1261,9 +1283,32 @@ impl PiRpcSession {
             }
             "set_model" => {
                 let result = self.request(command.clone(), REQUEST_TIMEOUT).await;
-                if result.is_ok() {
+                if let Ok(selected) = &result {
+                    // pi answers with the chosen model but pushes no state event;
+                    // status reads serve the cached get_state. Update the cache
+                    // now so a status poll after a mid-run switch does not snap
+                    // the picker back to the previous model.
+                    if let (Some(provider), Some(id)) = (
+                        selected.get("provider").and_then(Value::as_str),
+                        selected.get("id").and_then(Value::as_str),
+                    ) {
+                        if let Some(object) = self.state.lock().state.as_object_mut() {
+                            object.insert(
+                                "model".into(),
+                                json!({"provider": provider, "id": id}),
+                            );
+                        }
+                    }
+                    self.refresh_live_turn_state().await;
                     // The window this percentage divides by changed with the model.
                     self.refresh_context_usage().await;
+                }
+                result
+            }
+            "set_thinking_level" => {
+                let result = self.request(command.clone(), REQUEST_TIMEOUT).await;
+                if result.is_ok() {
+                    self.refresh_live_turn_state().await;
                 }
                 result
             }
