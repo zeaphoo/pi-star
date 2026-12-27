@@ -41,6 +41,7 @@ import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
 import { useI18n } from "@/hooks/useI18n";
+import type { MessageKey } from "@/lib/i18n/types";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices, type NoticeItem } from "@/hooks/useAgentSession";
 import { selectHasStreamingContent, selectHasStreamingProcessContent, selectIsStreaming, selectStreamingMessage, useStreamingSelector } from "@/hooks/useStreamingSelector";
@@ -150,6 +151,55 @@ interface Props {
   holdAudio?: () => () => void;
 }
 const CHAT_COLUMN_PADDING = 16;
+
+// Usage tips on an empty new session: a random handful from this pool, chosen
+// when the session opens so the page stays useful without listing everything.
+type NewSessionTipIcon = "attach" | "views" | "models" | "changes" | "branch" | "projects";
+interface NewSessionTip {
+  id: string;
+  badge?: string;
+  icon?: NewSessionTipIcon;
+  titleKey: MessageKey;
+  bodyKey: MessageKey;
+}
+const NEW_SESSION_TIPS: readonly NewSessionTip[] = [
+  { id: "commands", badge: "/", titleKey: "chat.tipCommandsTitle", bodyKey: "chat.tipCommands" },
+  { id: "mentions", badge: "@", titleKey: "chat.tipMentionsTitle", bodyKey: "chat.tipMentions" },
+  { id: "shell", badge: "!", titleKey: "chat.tipShellTitle", bodyKey: "chat.tipShell" },
+  { id: "attach", icon: "attach", titleKey: "chat.tipAttachTitle", bodyKey: "chat.tipAttach" },
+  { id: "views", icon: "views", titleKey: "chat.tipViewsTitle", bodyKey: "chat.tipViews" },
+  { id: "stop", badge: "Esc", titleKey: "chat.tipStopTitle", bodyKey: "chat.tipStop" },
+  { id: "models", icon: "models", titleKey: "chat.tipModelsTitle", bodyKey: "chat.tipModels" },
+  { id: "changes", icon: "changes", titleKey: "chat.tipChangesTitle", bodyKey: "chat.tipChanges" },
+  { id: "branch", icon: "branch", titleKey: "chat.tipBranchTitle", bodyKey: "chat.tipBranch" },
+  { id: "projects", icon: "projects", titleKey: "chat.tipProjectsTitle", bodyKey: "chat.tipProjects" },
+];
+const NEW_SESSION_TIPS_SHOWN = 4;
+
+function pickNewSessionTips(): number[] {
+  const indices = NEW_SESSION_TIPS.map((_, index) => index);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  return indices.slice(0, NEW_SESSION_TIPS_SHOWN);
+}
+
+function NewSessionTipBadge({ tip }: { tip: NewSessionTip }) {
+  if (!tip.icon) return <span className="new-session-tip-badge" aria-hidden="true">{tip.badge}</span>;
+  return (
+    <span className="new-session-tip-badge" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {tip.icon === "attach" && <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />}
+        {tip.icon === "views" && <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 21V9" /></>}
+        {tip.icon === "models" && <><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" /></>}
+        {tip.icon === "changes" && <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="M9 15h6M12 12v6" /></>}
+        {tip.icon === "branch" && <><circle cx="6" cy="18" r="3" /><circle cx="18" cy="6" r="3" /><path d="M6 3v12M18 9a9 9 0 0 1-9 9" /></>}
+        {tip.icon === "projects" && <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />}
+      </svg>
+    </span>
+  );
+}
 
 // One update check per page. Every fresh composer mounts the header again
 // (each move of the new-session bar does), and a link that turned up late
@@ -657,6 +707,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const [forkPickerOpen, setForkPickerOpen] = useState(false);
   const [forkPickerBusy, setForkPickerBusy] = useState(false);
   const [forkPickerError, setForkPickerError] = useState<string | null>(null);
+  const [tipIndices] = useState(pickNewSessionTips);
   const openForkPicker = useCallback(() => {
     setForkPickerError(null);
     setForkPickerOpen(true);
@@ -1594,7 +1645,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         )}
         {isEmptyNew && (
           <div className="new-session-top">
-            <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
+            <div className="new-session-hero-inner new-session-top-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
               <div className="new-session-brand">
                 <Image src="/icons/apple-touch-icon.png" width={40} height={40} alt="" priority className="new-session-logo" />
                 <div className="new-session-brand-text">
@@ -1607,60 +1658,23 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   </span>
                 </div>
               </div>
+              <div className="new-session-tips-section">
               <div className="new-session-tips-heading">{t("chat.tipsTitle")}</div>
               <ul className="new-session-tips">
-                <li className="new-session-tip">
-                  <span className="new-session-tip-badge" aria-hidden="true">/</span>
-                  <span className="new-session-tip-body">
-                    <span className="new-session-tip-title">{t("chat.tipCommandsTitle")}</span>
-                    <span>{t("chat.tipCommands")}</span>
-                  </span>
-                </li>
-                <li className="new-session-tip">
-                  <span className="new-session-tip-badge" aria-hidden="true">@</span>
-                  <span className="new-session-tip-body">
-                    <span className="new-session-tip-title">{t("chat.tipMentionsTitle")}</span>
-                    <span>{t("chat.tipMentions")}</span>
-                  </span>
-                </li>
-                <li className="new-session-tip">
-                  <span className="new-session-tip-badge" aria-hidden="true">!</span>
-                  <span className="new-session-tip-body">
-                    <span className="new-session-tip-title">{t("chat.tipShellTitle")}</span>
-                    <span>{t("chat.tipShell")}</span>
-                  </span>
-                </li>
-                <li className="new-session-tip">
-                  <span className="new-session-tip-badge" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                    </svg>
-                  </span>
-                  <span className="new-session-tip-body">
-                    <span className="new-session-tip-title">{t("chat.tipAttachTitle")}</span>
-                    <span>{t("chat.tipAttach")}</span>
-                  </span>
-                </li>
-                <li className="new-session-tip">
-                  <span className="new-session-tip-badge" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="3" y="3" width="18" height="18" rx="2" />
-                      <path d="M3 9h18M9 21V9" />
-                    </svg>
-                  </span>
-                  <span className="new-session-tip-body">
-                    <span className="new-session-tip-title">{t("chat.tipViewsTitle")}</span>
-                    <span>{t("chat.tipViews")}</span>
-                  </span>
-                </li>
-                <li className="new-session-tip">
-                  <span className="new-session-tip-badge" aria-hidden="true">Esc</span>
-                  <span className="new-session-tip-body">
-                    <span className="new-session-tip-title">{t("chat.tipStopTitle")}</span>
-                    <span>{t("chat.tipStop")}</span>
-                  </span>
-                </li>
+                {tipIndices.map((index) => {
+                  const tip = NEW_SESSION_TIPS[index];
+                  return (
+                    <li className="new-session-tip" key={tip.id}>
+                      <NewSessionTipBadge tip={tip} />
+                      <span className="new-session-tip-body">
+                        <span className="new-session-tip-title">{t(tip.titleKey)}</span>
+                        <span>{t(tip.bodyKey)}</span>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
+              </div>
             </div>
           </div>
         )}

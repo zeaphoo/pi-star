@@ -3097,6 +3097,15 @@ pre, code {
   box-sizing: border-box;
   overflow-y: auto;
   padding: 32px 16px 24px;
+  display: flex;
+  flex-direction: column;
+}
+
+.new-session-top-inner {
+  margin-top: auto;
+  margin-bottom: auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .new-session-tips-heading {
@@ -3169,6 +3178,7 @@ pre, code {
     grid-template-columns: 1fr;
   }
 }
+
 
 /* 无可用模型时的引导：空新会话页在输入框位置显示，无项目占位页居中显示。 */
 .model-onboarding-empty {
@@ -9000,3 +9010,4 @@ html.dark {
   font-size: 12px;
   text-align: center;
 }
+
