@@ -45,6 +45,7 @@ import { CodeBlock, MermaidBlock } from "./MermaidBlock";
 import { DatasetViewer } from "./DatasetViewer";
 import { isDatasetPath } from "@/lib/dataset-types";
 import { FrontmatterCard } from "./FrontmatterCard";
+import { MarkdownContentsButton } from "./MarkdownContentsButton";
 import {
   DIFF_CONTEXT_MAX,
   DIFF_CONTEXT_START,
@@ -1401,6 +1402,7 @@ function TextFileViewer({
   // arrow, so the arrow itself must not move under the pointer.
   const diffRevealAnchorRef = useRef<{ selector: string; top: number } | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const markdownPreviewRef = useRef<HTMLDivElement | null>(null);
   const autoDiffAppliedRef = useRef(false);
   const defaultPreviewEligibleRef = useRef(
     initialState === undefined && initialDisplayMode === undefined,
@@ -2307,6 +2309,9 @@ function TextFileViewer({
             )}
           </div>
 
+          {isMarkdown && !editing && effectiveDisplayMode === "preview" && (
+            <MarkdownContentsButton rootRef={markdownPreviewRef} source={markdownPreview} plugins={markdownPreviewPlugins} />
+          )}
           {!isDeletedDiff && <OpenInCodeButton onOpenInCode={onOpenInCode} />}
           {!isDeletedDiff && <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />}
         </div>
@@ -2417,6 +2422,7 @@ function TextFileViewer({
           />
         ) : isMarkdown && effectiveDisplayMode === "preview" ? (
           <div
+            ref={markdownPreviewRef}
             className="markdown-body markdown-file-preview"
             style={{ padding: "24px 32px" }}
           >

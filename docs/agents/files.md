@@ -95,11 +95,24 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
 - One existing text file, one save. The editor is CodeMirror, lazily loaded; a
   binary file, a symlink, a `.git` path or a file outside the project is refused
   (outside the project needs a confirmation).
+- The rename and new-folder dialogs leave Enter and Escape to an IME composition
+  (`isImeKey()`), so confirming a composed name neither submits nor closes the
+  dialog; a plain Escape still closes it.
 - A save that finds the file changed on disk is a 409 with Reload / Copy text —
   never a merge, never a silent overwrite. The agent's writes are independent: a
   running agent is only flagged in the editor.
 - Drafts live in `file-edit-drafts.ts`, keyed by path, so they survive a tab close
   and follow a rename.
+
+## Markdown preview contents
+
+- A Markdown preview's toolbar has a table-of-contents button once it has at
+  least three rendered headings (`components/MarkdownContentsButton.tsx`). It
+  opens a `SidebarMenu` of the headings, a bottom sheet on a phone, and choosing
+  one scrolls to it (opening a closed `<details>` around it first). Headings are
+  read from the rendered page's `[data-heading-anchor]` attributes, never parsed
+  from the source again, and the preview pipeline installs
+  `markdownHeadingAnchors` so `#fragment` links reach those headings.
 
 ## Watching and links
 
@@ -202,4 +215,4 @@ viewer (source, diff, previews, in-place editing) and the tabs that hold them.
   beside Table for delimited/JSONL data files.
 
 
-Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/lib/dataset-types.ts`, `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/local-file-drop.ts`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`, `crates/pi-star/src/routes/git.rs`
+Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/lib/dataset-types.ts`, `ui/src/components/FileExplorer.tsx`, `ui/src/components/FileViewer.tsx`, `ui/src/components/MarkdownContentsButton.tsx`, `ui/src/components/GitDiffView.tsx`, `ui/src/components/FileEditor.tsx`, `ui/src/components/FileCodeEditor.tsx`, `ui/src/components/SessionArtifactsPane.tsx`, `ui/src/components/CodeWorkspace.tsx`, `ui/src/components/file-tab-state.ts`, `ui/src/components/DirectoryPicker.tsx`, `ui/src/lib/file-paths.ts`, `ui/src/lib/file-types.ts`, `ui/src/lib/file-links.ts`, `ui/src/lib/file-viewer-state.ts`, `ui/src/lib/file-edit-drafts.ts`, `ui/src/lib/file-version.ts`, `ui/src/lib/file-tree-expansion.ts`, `ui/src/lib/file-tree-visibility.ts`, `ui/src/lib/file-upload-client.ts`, `ui/src/lib/local-file-drop.ts`, `crates/pi-star/src/routes/local_files.rs`, `ui/src/lib/html-preview-document.ts`, `ui/src/lib/session-artifacts.ts`, `crates/pi-star/src/routes/git.rs`

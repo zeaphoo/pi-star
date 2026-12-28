@@ -35,7 +35,10 @@ history pages above it, the notices under a turn, and the composer that sends.
 - The agent channel carries a `seq`; the bus remembers the last one so a
   re-subscription resumes rather than repeats. Commands go back over the same
   connection (`sendCommand`), which is why an agent command and its answer cannot
-  be split by a lost stream. A settled turn's checkpoint metadata also arrives
+  be split by a lost stream. A command whose wire frame exceeds the server's
+  20 MiB frame limit is sent as an HTTP POST instead, without closing the bus, so
+  the session's event subscription and later commands stay on the WebSocket. A
+  settled turn's checkpoint metadata also arrives
   on this channel as a `turn_checkpoint` event, and the same `turnCheckpoints`
   list is part of every session read (see [checkpoints.md](checkpoints.md)).
 - Agent commands generally have a 15 s client deadline, but a `prompt` has none:

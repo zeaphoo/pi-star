@@ -46,6 +46,14 @@ const CHANNEL_NAME = "pi-star-stream-bus";
 const LEADER_LOCK = "pi-star-stream-bus-leader";
 const PAGE_ID_KEY = Symbol.for("pi-star:page-id");
 
+/**
+ * The inbound frame limit the server enforces (`MAX_FRAME_BYTES` in
+ * `crates/pi-star/src/stream/mod.rs`). A larger frame would make the server
+ * close the whole connection, so `request` refuses it before sending.
+ */
+export const MAX_FRAME_BYTES = 20 * 1024 * 1024;
+const textEncoder = new TextEncoder();
+
 const channels = new Map<string, Set<Entry>>();
 const cursors = new Map<string, BusCursor>();
 const outputDeltaChannels = new Set<string>();
@@ -66,8 +74,8 @@ function rejectPendingRequests(message: string): void {
 }
 
 export class BusUnavailable extends Error {
-  constructor() {
-    super("The stream bus is not available in this environment");
+  constructor(message = "The stream bus is not available in this environment") {
+    super(message);
     this.name = "BusUnavailable";
   }
 }
@@ -370,7 +378,8 @@ export function sendCommand(channel: string, payload: Record<string, unknown>): 
 
 /**
  * Request/response over the bus (agent commands). Throws `BusUnavailable` when
- * no socket exists, which callers use to fall back to an HTTP POST.
+ * no socket exists or the frame is over `MAX_FRAME_BYTES`, which callers use
+ * to fall back to an HTTP POST.
  *
  * `timeoutMs` of 0 waits for the server's answer with no client deadline: some
  * commands run as long as the model does (a manual compaction is one long
@@ -385,6 +394,13 @@ export function request(
   const active = ensureLink();
   if (!active) return Promise.reject(new BusUnavailable());
   const id = ++requestId;
+  const frame = { op: "cmd", channel, payload: { ...payload, requestId: id } };
+  // The relay sends the frame as one WebSocket message; an oversize frame
+  // would make the server drop the whole connection instead of refusing the
+  // command. Leave the connection open and let callers use HTTP.
+  if (textEncoder.encode(JSON.stringify(frame)).length > MAX_FRAME_BYTES) {
+    return Promise.reject(new BusUnavailable("The command is too large for the stream bus"));
+  }
   return new Promise<BusReply>((resolve, reject) => {
     const timer = timeoutMs > 0
       ? setTimeout(() => {
@@ -393,10 +409,7 @@ export function request(
         }, timeoutMs)
       : null;
     pending.set(id, { resolve, reject, timer });
-    active.send({
-      type: "send",
-      frame: { op: "cmd", channel, payload: { ...payload, requestId: id } },
-    });
+    active.send({ type: "send", frame });
   });
 }
 

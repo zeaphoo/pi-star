@@ -44,6 +44,11 @@ import { loadFileManagerSupport, revealApplies, revealMenuLabelKey } from "@/lib
 import { desktopPlatform } from "@/lib/desktop";
 type Translate = ReturnType<typeof useI18n>["t"];
 
+/** An IME composition key (Enter/Escape while composing belongs to the IME, not the form). */
+function isImeKey(event: React.KeyboardEvent<HTMLInputElement>): boolean {
+  return event.nativeEvent.isComposing || event.keyCode === 229;
+}
+
 /** Why a listed entry is normally left out; only listings with `hidden=1` report it. */
 type HiddenReason = Exclude<FileTreeHiddenReason, "always">;
 
@@ -899,6 +904,17 @@ export function TreeNode({
             ref={renameInputRef}
             value={renameName}
             onChange={(event) => setRenameName(event.target.value)}
+            onKeyDown={(event) => {
+              if (isImeKey(event)) {
+                if (event.key === "Enter" || event.key === "Escape") event.preventDefault();
+                return;
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!busy) setRenameOpen(false);
+              }
+            }}
             aria-label={t("files.renameLabel")}
             style={{ height: 30, padding: "0 8px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg)", color: "var(--text)", fontSize: 13 }}
           />
@@ -2182,6 +2198,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
               autoFocus
               value={newFolderName}
               onChange={(event) => setNewFolderName(event.target.value)}
+              onKeyDown={(event) => {
+                if (isImeKey(event) && (event.key === "Enter" || event.key === "Escape")) event.preventDefault();
+              }}
               placeholder={t("files.newFolderPlaceholder")}
               aria-label={t("files.newFolderTitle")}
               style={{ height: 30, padding: "0 8px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-panel)", color: "var(--text)", fontSize: 13 }}

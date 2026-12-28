@@ -853,6 +853,7 @@ export const zhTWLocale = {
     "files.insertPath": "將路徑插入聊天",
     "files.mention": "提及",
     "files.download": "下載檔案",
+    "files.contents": "目錄",
     "files.binary": "二進位",
     "files.binaryNoPreview": "二進位檔案，無法預覽。下載後開啟。",
     "files.outsideLink": "連結到專案外部：{target}",

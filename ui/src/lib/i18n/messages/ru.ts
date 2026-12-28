@@ -853,6 +853,7 @@ export const ruLocale = {
     "files.insertPath": "Вставить путь в чат",
     "files.mention": "упомянуть",
     "files.download": "Скачать файл",
+    "files.contents": "Содержание",
     "files.binary": "бинарный",
     "files.binaryNoPreview": "Бинарный файл: без предварительного просмотра. Загрузите его, чтобы открыть.",
     "files.outsideLink": "Ссылки на {target} вне этого проекта",

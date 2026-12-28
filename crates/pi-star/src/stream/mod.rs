@@ -26,8 +26,9 @@ use serde_json::{Value, json};
 use sources::{ChannelKind, Cursor, Source};
 
 /// Client frames larger than this are rejected; terminal input is capped far
-/// lower (64 KiB) before it reaches the PTY.
-pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
+/// lower (64 KiB) before it reaches the PTY. Large prompts (images) fit on the
+/// WebSocket; the UI sends anything larger over HTTP instead.
+pub const MAX_FRAME_BYTES: usize = 20 * 1024 * 1024;
 /// Terminal input frames: a paste larger than this is split by the client.
 pub const MAX_TERMINAL_INPUT_BYTES: usize = 64 * 1024;
 /// Channels one connection may subscribe to.

@@ -86,9 +86,22 @@
   terminal range controls now share a thin neutral rail, accent filled portion
   and small ringed thumb through `SettingsRange`, replacing the browser's chunky
   native accent-colour slider.
+- **Markdown preview contents** — a file's Markdown preview has a table-of-contents
+  button once it has at least three headings; choosing one jumps to it, and
+  in-document `#fragment` links reach preview headings through their anchors.
+- **Swipe right for sessions on a phone** — on a portrait phone, a right swipe
+  started in the chat transcript opens the sidebar drawer, leaving code, tables,
+  controls, the screen edges, open dialogs and a zoomed page alone.
 
 ### Fixed
 
+- **Large image prompts stay on the session stream** — the stream bus now
+  accepts frames up to 20 MiB, and a larger command is sent over HTTP without
+  closing the WebSocket, so its live events and later commands keep flowing and
+  prompts with several images no longer fail back to the composer.
+- **File rename dialogs leave Enter and Escape to the IME** — while a rename or
+  new-folder name is being composed, Enter no longer submits the dialog and
+  Escape no longer closes it; plain Enter and Escape still work as before.
 - **A search hit far up a long session opens at the message** — search results
   older than the loaded page ask the server for one `through=<entry>` page down
   to the hit, even during a run; a hit on another branch still opens the session
@@ -166,9 +179,13 @@
 - **路径引用去掉 `@` 并升级 pi 1.11**：`@` 文件菜单、文件树与行引用、拖放和上传现在插入普通路径（必要时加引号，`./!date` 与带引号的 `/export` 例外），选完目录或退格回已选文件时菜单仍继续；QuickPI 不再剥掉工具路径的前导 `@`。内置 pi 运行时升级到 1.11.0 并重新生成模型目录（43 个 provider、1752 个对话模型），模型配置也接受仅含图片/分类模型覆盖的条目。
 - **通用设置分区更清晰**：通用设置改用标题 + 细分隔线和大间距区分分组，不再使用带边框卡片；通用 › 对话将默认推理、回复与输入、排队消息、提示和浏览器通知拆成清晰分区。
 - **通用设置滑块主题化**：字体粗细、对话字号/宽度和终端范围的滑块统一使用细轨道、强调色已填充部分和小圆环滑块（`SettingsRange`），替代浏览器默认的粗重原生滑块。
+- **Markdown 预览目录**：Markdown 文件预览在至少有三个标题时显示目录按钮，点击可跳到对应标题；文档内的 `#fragment` 链接也能正确跳到预览标题。
+- **手机上右滑打开会话列表**：竖屏手机上，在对话区向右滑动可打开侧栏抽屉；代码块、表格、控件、屏幕边缘、打开的对话框和缩放中的页面不会触发。
 
 **修复**
 
+- **多图提示不再断开会话流**：流总线的单帧上限提高到 20 MiB，更大的命令改走 HTTP 而不关闭 WebSocket，会话的实时事件和后续命令仍通过原连接传输，带多张图片的提示不会再被退回输入框。
+- **文件重命名对话框把 Enter 和 Esc 交给输入法**：重命名或新建文件夹的名称正在输入法组合期间，Enter 不再提交对话框，Esc 也不再关闭它；普通 Enter 和 Esc 行为不变。
 - **长会话深处的搜索命中会直接打开到消息位置**：早于当前已加载页面的搜索结果会以一次 `through=<entry>` 请求让服务端返回到命中条目的页面（运行中也可用）；命中在另一分支时仍在会话末尾打开。更早历史继续按完整轮次分页。
 - **其他标签页删除会话后，已打开的页面会离开该会话**：服务端记住本进程删除过的会话 id，对文件已不存在的已删除会话事件通道返回 `session_ended` 而不是持续重试；页面回到同一目录下的新输入框，并把已输入草稿带过去。
 - **工具输出按变化发送，截断内容只发送一次**：运行中工具的 `tool_execution_update` 只发送相对于页面已有输出的变化（每个订阅首个更新发全量，环形缓冲回放保留全量事件）；浏览器副本会去掉 `details.truncation.content` 以及已有 `patch` 时重复的 `diff`，会话文件、模型上下文与导出保持原样。

@@ -87,7 +87,8 @@ export async function sendAgentCommand<T = unknown>(
           "bus_error",
         );
       }
-      // No socket for this page: fall through to the HTTP route.
+      // No socket for this page, or the frame is too large for the bus: fall
+      // through to the HTTP route.
     }
   }
   const res = await apiFetch(`/api/agent/${encodeURIComponent(sessionId)}`, {

@@ -5,6 +5,8 @@ import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false });
 const {
+  BusUnavailable,
+  MAX_FRAME_BYTES,
   __injectBusMessageForTests,
   __resetBusForTests,
   __setBusLinkForTests,
@@ -101,6 +103,18 @@ test("a lost socket rejects requests that were waiting without a deadline", asyn
   assert.equal(sent.at(-1).frame.payload.type, "prompt");
   __injectBusMessageForTests({ type: "status", state: "closed" });
   await assert.rejects(pending, /connection closed/);
+});
+
+test("a frame over the bus limit is refused without being sent", async () => {
+  const { sent } = connectedBus();
+  const pending = request("agent:s1", { type: "prompt", message: "x".repeat(MAX_FRAME_BYTES) }, 0);
+  await assert.rejects(pending, (error) => {
+    assert.equal(error instanceof BusUnavailable, true);
+    assert.match(error.message, /too large/);
+    return true;
+  });
+  assert.equal(sent.length, 0);
+  assert.equal(busSnapshot().state, "open");
 });
 
 test("sessions status subscriptions hear connection close and resume by sequence", () => {

@@ -853,6 +853,7 @@ export const koLocale = {
     "files.insertPath": "채팅창에 경로 멘션(@) 삽입",
     "files.mention": "멘션",
     "files.download": "파일 다운로드",
+    "files.contents": "목차",
     "files.binary": "바이너리",
     "files.binaryNoPreview": "바이너리 파일은 미리보기를 지원하지 않습니다. 다운로드해서 여세요.",
     "files.outsideLink": "프로젝트 외부 경로({target})를 가리키는 심볼릭 링크입니다",

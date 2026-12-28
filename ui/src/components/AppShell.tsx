@@ -69,6 +69,7 @@ import { RightDock } from "./RightDock";
 import { DockPanelIcon } from "./dock-icons";
 import { useTheme } from "@/hooks/useTheme";
 import { useBackToClose } from "@/hooks/useBackToClose";
+import { useSessionSwipe } from "@/hooks/useSessionSwipe";
 import { useProjectWorkspaces } from "@/hooks/useProjectWorkspaces";
 import { onModelsRefreshed, requestStaleModelRefresh } from "@/lib/model-refresh";
 import { useProjectSettings } from "@/hooks/useProjectSettings";
@@ -2100,6 +2101,18 @@ export function AppShell() {
     />
   ) : null;
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
+  const sessionSwipe = useSessionSwipe(
+    isMobile
+      && showChat
+      && mainView === "chat"
+      && !sidebarOpen
+      && !artifactsOpen
+      && !mobileToolbarMoreOpen
+      && !settingsSection
+      && !subagentDialog
+      && barMenu.spec === null,
+    () => setSidebarOpen(true),
+  );
   // The project every content surface names: the sidebar's own report (which
   // carries the display alias and the checkout list), the selected session's
   // resolved root, then the cwd while the sidebar is still hydrating.
@@ -3520,7 +3533,7 @@ export function AppShell() {
         </div>
 
         {/* Chat content */}
-        <div data-focus-region="content" tabIndex={-1} style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        <div data-focus-region="content" tabIndex={-1} {...sessionSwipe} style={{ flex: 1, overflow: "hidden", position: "relative" }}>
           {/* The chat stays laid out while another main view covers it: `display: none`
               collapses the transcript's skipped rows, and re-laying them out on the
               way back moved the reader's scroll position. `visibility` keeps the
