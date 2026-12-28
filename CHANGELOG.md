@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-28
+
 ### Added
 
 - **On-demand KaTeX and language packs** — KaTeX now loads only when a message
@@ -1836,7 +1838,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.11.0
 [0.10.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.10.0
 [0.9.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.9.0
 [0.8.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.8.0
