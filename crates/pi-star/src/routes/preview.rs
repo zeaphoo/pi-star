@@ -26,7 +26,10 @@ pub struct PortsQuery {
 /// `GET /api/previews/ports?cwd=` — HTTP listeners of processes associated with
 /// this project. Only the project path is accepted; there is no host/port/pid
 /// parameter a caller could use to probe arbitrary local services.
-pub async fn ports(State(state): State<Arc<AppState>>, Query(query): Query<PortsQuery>) -> Response {
+pub async fn ports(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<PortsQuery>,
+) -> Response {
     let Some(cwd) = query.cwd.filter(|value| !value.trim().is_empty()) else {
         return bad_request("cwd is required");
     };

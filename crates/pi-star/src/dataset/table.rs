@@ -109,7 +109,11 @@ pub(crate) fn infer_column_types(
 
 /// Rough memory footprint used for the registry's bounded cache budget.
 pub fn estimate_dataset_bytes(dataset: &TableDataset) -> usize {
-    let mut bytes = dataset.columns.iter().map(|column| column.len() + 16).sum::<usize>();
+    let mut bytes = dataset
+        .columns
+        .iter()
+        .map(|column| column.len() + 16)
+        .sum::<usize>();
     for row in &dataset.rows {
         bytes += 32 + row.len() * 16;
         for value in row.values() {
@@ -121,7 +125,12 @@ pub fn estimate_dataset_bytes(dataset: &TableDataset) -> usize {
             };
         }
     }
-    bytes + dataset.errors.iter().map(|error| error.message.len() + 16).sum::<usize>()
+    bytes
+        + dataset
+            .errors
+            .iter()
+            .map(|error| error.message.len() + 16)
+            .sum::<usize>()
 }
 
 /// Query a bounded window of an already-loaded table dataset.
@@ -180,8 +189,12 @@ pub fn query_dataset(
         let desc = params.desc;
         matched.sort_by(|&left, &right| {
             let ord = compare_text(
-                value_text(dataset.rows[left].get(sort)).as_deref().unwrap_or(""),
-                value_text(dataset.rows[right].get(sort)).as_deref().unwrap_or(""),
+                value_text(dataset.rows[left].get(sort))
+                    .as_deref()
+                    .unwrap_or(""),
+                value_text(dataset.rows[right].get(sort))
+                    .as_deref()
+                    .unwrap_or(""),
             );
             if desc { ord.reverse() } else { ord }
         });
@@ -323,8 +336,8 @@ pub fn load_delimited_dataset(
             None => break,
         };
         let (mut fields, line) = record;
-        scanned_bytes += fields.iter().map(|field| field.len() as u64).sum::<u64>()
-            + fields.len() as u64;
+        scanned_bytes +=
+            fields.iter().map(|field| field.len() as u64).sum::<u64>() + fields.len() as u64;
         if header && !columns_initialized {
             columns = dedupe_columns(&fields);
             if columns.len() > MAX_COLUMNS {
@@ -353,7 +366,10 @@ pub fn load_delimited_dataset(
         }
         scanned_rows += 1;
         update_types(&mut types, &fields);
-        raw_rows.push(RawRow { cells: fields, line });
+        raw_rows.push(RawRow {
+            cells: fields,
+            line,
+        });
     }
     let mut rows = Vec::with_capacity(raw_rows.len());
     let mut row_lines = Vec::with_capacity(raw_rows.len());
@@ -412,7 +428,9 @@ pub fn load_json_lines_dataset(path: &Path) -> Result<TableDataset, String> {
             break;
         }
         line.clear();
-        let read = reader.read_line(&mut line).map_err(|error| error.to_string())?;
+        let read = reader
+            .read_line(&mut line)
+            .map_err(|error| error.to_string())?;
         if read == 0 {
             break;
         }

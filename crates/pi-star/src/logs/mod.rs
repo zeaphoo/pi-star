@@ -350,7 +350,9 @@ fn read_tail_window(
         .read_to_end(&mut raw)
         .map_err(|_| LogError::Internal("Could not read log file".to_string()))?;
     if raw.contains(&0) {
-        return Err(LogError::Unsupported("File is binary or not text".to_string()));
+        return Err(LogError::Unsupported(
+            "File is binary or not text".to_string(),
+        ));
     }
     let mut skip = 0usize;
     if start > 0 {
@@ -362,12 +364,18 @@ fn read_tail_window(
     let valid_end = match std::str::from_utf8(slice) {
         Ok(_) => slice.len(),
         Err(error) if error.error_len().is_none() => error.valid_up_to(),
-        Err(_) => return Err(LogError::Unsupported("File is binary or not text".to_string())),
+        Err(_) => {
+            return Err(LogError::Unsupported(
+                "File is binary or not text".to_string(),
+            ));
+        }
     };
     let text = std::str::from_utf8(&slice[..valid_end])
         .map_err(|_| LogError::Unsupported("File is binary or not text".to_string()))?;
     if text.as_bytes().contains(&0) {
-        return Err(LogError::Unsupported("File is binary or not text".to_string()));
+        return Err(LogError::Unsupported(
+            "File is binary or not text".to_string(),
+        ));
     }
     let mut effective_start = start + skip as u64;
     let mut body = text;
@@ -380,7 +388,9 @@ fn read_tail_window(
     }
     let complete_end = body.rfind('\n').map(|index| index + 1).unwrap_or(0);
     let complete = if complete_end > 0 {
-        body[..complete_end].strip_suffix('\n').unwrap_or(&body[..complete_end])
+        body[..complete_end]
+            .strip_suffix('\n')
+            .unwrap_or(&body[..complete_end])
     } else {
         ""
     };
@@ -425,7 +435,8 @@ fn read_tail_window(
     } else {
         effective_start + body.len() as u64
     };
-    let truncated = start > 0 || chosen.len() < total_lines || chosen.iter().any(|line| line.truncated);
+    let truncated =
+        start > 0 || chosen.len() < total_lines || chosen.iter().any(|line| line.truncated);
     Ok(ChunkRead {
         lines: chosen,
         partial,
@@ -479,15 +490,23 @@ fn read_incremental(
         let mut combined = std::mem::take(&mut carry);
         combined.extend_from_slice(&buffer[..n]);
         if combined.contains(&0) {
-            return Err(LogError::Unsupported("File is binary or not text".to_string()));
+            return Err(LogError::Unsupported(
+                "File is binary or not text".to_string(),
+            ));
         }
         let valid_end = match std::str::from_utf8(&combined) {
             Ok(_) => combined.len(),
             Err(error) if error.error_len().is_none() => error.valid_up_to(),
-            Err(_) => return Err(LogError::Unsupported("File is binary or not text".to_string())),
+            Err(_) => {
+                return Err(LogError::Unsupported(
+                    "File is binary or not text".to_string(),
+                ));
+            }
         };
         if combined[valid_end..].contains(&0) {
-            return Err(LogError::Unsupported("File is binary or not text".to_string()));
+            return Err(LogError::Unsupported(
+                "File is binary or not text".to_string(),
+            ));
         }
         carry.extend_from_slice(&combined[valid_end..]);
         let valid = std::str::from_utf8(&combined[..valid_end])
@@ -500,8 +519,8 @@ fn read_incremental(
                 line_raw_len += part.len() as u64;
                 let text = String::from_utf8_lossy(&line_display).into_owned();
                 let remaining_bytes = max_bytes.saturating_sub(used);
-                let can_commit = lines.len() < max_lines
-                    && (lines.is_empty() || text.len() <= remaining_bytes);
+                let can_commit =
+                    lines.len() < max_lines && (lines.is_empty() || text.len() <= remaining_bytes);
                 if !can_commit {
                     stopped_early = true;
                     global_truncated = true;
@@ -543,7 +562,11 @@ fn read_incremental(
     } else {
         None
     };
-    let cursor = if partial.is_some() { committed } else { committed };
+    let cursor = if partial.is_some() {
+        committed
+    } else {
+        committed
+    };
     Ok(ChunkRead {
         lines,
         partial,
@@ -563,7 +586,8 @@ pub fn read_file(
     max_lines: Option<usize>,
 ) -> Result<FileLogRead, LogError> {
     let (path, relative) = resolve_log_path(root, requested)?;
-    let mut file = File::open(&path).map_err(|_| LogError::NotFound("Log file not found".to_string()))?;
+    let mut file =
+        File::open(&path).map_err(|_| LogError::NotFound("Log file not found".to_string()))?;
     let metadata = file
         .metadata()
         .map_err(|_| LogError::Internal("Could not read log file".to_string()))?;
@@ -637,7 +661,10 @@ mod tests {
         write(root, "node_modules/pkg/debug.log", "no\n");
         write(root, "notes.txt", "not a log\n");
         let files = discover(root);
-        let paths = files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>();
+        let paths = files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>();
         assert_eq!(paths, vec!["logs/app.log"]);
     }
 
@@ -647,13 +674,17 @@ mod tests {
         let root = dir.path();
         write(root, "a/b/c/d/deep.log", "deep\n");
         write(root, "a/b/c/d/e/too-deep.log", "no\n");
-        for index in 0..(MAX_DISCOVERY_FILES + 10) {
-            write(root, &format!("many/{index:04}.log"), "x\n");
-        }
         let files = discover(root);
-        assert!(files.len() <= MAX_DISCOVERY_FILES);
+        assert!(files.iter().any(|file| file.path.ends_with("deep.log")));
         assert!(!files.iter().any(|file| file.path.contains("too-deep")));
-        assert!(!files.iter().any(|file| file.path.ends_with("deep.log")));
+
+        let many_dir = tempfile::tempdir().unwrap();
+        let many_root = many_dir.path();
+        for index in 0..(MAX_DISCOVERY_FILES + 10) {
+            write(many_root, &format!("many/{index:04}.log"), "x\n");
+        }
+        let files = discover(many_root);
+        assert_eq!(files.len(), MAX_DISCOVERY_FILES);
     }
 
     #[test]
@@ -694,7 +725,11 @@ mod tests {
     fn file_tail_and_incremental_follow_use_cursors() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let path = write(root, "app.log", &(0..2500).map(|i| format!("line {i}\n")).collect::<String>());
+        let path = write(
+            root,
+            "app.log",
+            &(0..2500).map(|i| format!("line {i}\n")).collect::<String>(),
+        );
         let first = read_file(root, "app.log", None, Some(4096), Some(1000)).unwrap();
         assert!(!first.lines.is_empty());
         assert!(first.truncated);
@@ -707,7 +742,13 @@ mod tests {
         let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
         writeln!(file, "after").unwrap();
         let next = read_file(root, "app.log", Some(&first.cursor), None, Some(10)).unwrap();
-        assert_eq!(next.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), vec!["after"]);
+        assert_eq!(
+            next.lines
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["after"]
+        );
         assert!(!next.reset);
         assert!(!next.truncated);
         let empty = read_file(root, "app.log", Some(&next.cursor), None, Some(10)).unwrap();
@@ -771,7 +812,12 @@ mod tests {
         let first = read_file(root, "app.log", None, None, Some(10)).unwrap();
         assert_eq!(first.lines.len(), 3);
         // Append is not rotation.
-        fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"four\n").unwrap();
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"four\n")
+            .unwrap();
         let append = read_file(root, "app.log", Some(&first.cursor), None, Some(10)).unwrap();
         assert!(!append.reset);
         assert_eq!(append.lines[0].text, "four");

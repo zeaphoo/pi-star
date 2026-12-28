@@ -96,7 +96,13 @@ pub fn load_models(config: &Config, scope_all: bool) -> Result<ModelsData> {
     let custom_names = custom_provider_names(config);
     let auth = read_json(&config.agent_dir.join("auth.json")).unwrap_or(Value::Null);
     let defs = model_defs(config)?;
-    Ok(load_models_with(scope_all, &settings, &auth, &custom_names, &defs))
+    Ok(load_models_with(
+        scope_all,
+        &settings,
+        &auth,
+        &custom_names,
+        &defs,
+    ))
 }
 
 /// Both the scoped and all-models views from one parse of the model files.
@@ -1402,9 +1408,10 @@ fn explicit_custom_model_ids(
     entry: &Value,
 ) -> Option<std::collections::HashSet<String>> {
     if builtin_provider(provider).is_some()
-        || BUILTIN_CATALOG
-            .keys()
-            .any(|key| key.strip_prefix(provider).is_some_and(|rest| rest.starts_with('/')))
+        || BUILTIN_CATALOG.keys().any(|key| {
+            key.strip_prefix(provider)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
     {
         return None;
     }

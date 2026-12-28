@@ -301,7 +301,10 @@ impl AppState {
     /// Whether this process deleted `id`. A missing file alone is not proof:
     /// a restored backup or a new session before its file exists is not deleted.
     pub fn was_session_deleted(&self, id: &str) -> bool {
-        self.deleted_sessions.lock().iter().any(|existing| existing == id)
+        self.deleted_sessions
+            .lock()
+            .iter()
+            .any(|existing| existing == id)
     }
 
     /// The registry a live wrapper belongs to, if one exists. Subagent
@@ -338,14 +341,13 @@ impl AppState {
 
     pub async fn running_snapshot_async(self: &Arc<Self>) -> serde_json::Value {
         let config = self.config.clone();
-        let locks = match crate::routes::blocking(move || {
-            pi_star_core::session::subagent_locks(&config)
-        })
-        .await
-        {
-            Ok(locks) => locks,
-            Err(_) => Vec::new(),
-        };
+        let locks =
+            match crate::routes::blocking(move || pi_star_core::session::subagent_locks(&config))
+                .await
+            {
+                Ok(locks) => locks,
+                Err(_) => Vec::new(),
+            };
         self.running_snapshot_with_locks(&locks)
     }
 

@@ -34,7 +34,10 @@ pub fn without_repeated_details(
         return details;
     };
     if tool_name == "edit" {
-        if details.get("patch").and_then(Value::as_str).is_none_or(str::is_empty)
+        if details
+            .get("patch")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
             || !details.contains_key("diff")
         {
             return Some(Value::Object(details));
@@ -82,7 +85,8 @@ pub fn strip_repeated_tool_details(message: &mut Value) {
     let Some(details) = object.get("details").cloned() else {
         return;
     };
-    if let Some(next) = without_repeated_details(Some(&tool_name), content.as_ref(), Some(details)) {
+    if let Some(next) = without_repeated_details(Some(&tool_name), content.as_ref(), Some(details))
+    {
         object.insert("details".into(), next);
     }
 }
@@ -130,9 +134,14 @@ mod tests {
     #[test]
     fn drops_the_truncation_copy_only_when_the_text_carries_it() {
         let content = json!([{"type":"text","text":"aaaa\n[truncated]"}]);
-        let details = json!({"truncation": {"content": "aaaa", "truncated": true, "totalBytes": 12}});
-        let cleaned = without_repeated_details(Some("bash"), Some(&content), Some(details)).unwrap();
-        assert_eq!(cleaned, json!({"truncation": {"truncated": true, "totalBytes": 12}}));
+        let details =
+            json!({"truncation": {"content": "aaaa", "truncated": true, "totalBytes": 12}});
+        let cleaned =
+            without_repeated_details(Some("bash"), Some(&content), Some(details)).unwrap();
+        assert_eq!(
+            cleaned,
+            json!({"truncation": {"truncated": true, "totalBytes": 12}})
+        );
 
         let replaced = json!([{"type":"text","text":"something else"}]);
         let details = json!({"truncation": {"content": "aaaa", "truncated": true}});
@@ -140,9 +149,13 @@ mod tests {
             without_repeated_details(Some("bash"), Some(&replaced), Some(details.clone())),
             Some(details)
         );
-        let other_tool = without_repeated_details(Some("custom"), Some(&content), Some(json!({
-            "truncation": {"content": "aaaa"}
-        })))
+        let other_tool = without_repeated_details(
+            Some("custom"),
+            Some(&content),
+            Some(json!({
+                "truncation": {"content": "aaaa"}
+            })),
+        )
         .unwrap();
         assert_eq!(other_tool["truncation"]["content"], "aaaa");
     }
@@ -169,7 +182,10 @@ mod tests {
         });
         strip_repeated_tool_details(&mut message);
         assert!(message.pointer("/details/truncation/content").is_none());
-        assert_eq!(message.pointer("/details/truncation/truncated"), Some(&Value::Bool(true)));
+        assert_eq!(
+            message.pointer("/details/truncation/truncated"),
+            Some(&Value::Bool(true))
+        );
 
         let mut user = json!({"role": "user", "content": "hi"});
         let original = user.clone();

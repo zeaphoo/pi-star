@@ -1293,8 +1293,7 @@ pub fn is_empty_reply(message: &Value) -> bool {
 }
 
 fn entry_is_empty_reply(entry: &Value) -> bool {
-    entry_type(entry) == Some("message")
-        && is_empty_reply(entry.get("message").unwrap_or(entry))
+    entry_type(entry) == Some("message") && is_empty_reply(entry.get("message").unwrap_or(entry))
 }
 
 /// Which messages are a blank user prompt and the empty reply right after it:
@@ -1646,7 +1645,8 @@ fn slice_active_branch_refs<'a>(
         // Never between an empty reply and what it answers: blank_exchanges()
         // reads the two together.
         let splits_exchange = entry_is_empty_reply(current);
-        if reached && (visible >= tail || chain.len() - window_start >= raw_cap) && !splits_exchange {
+        if reached && (visible >= tail || chain.len() - window_start >= raw_cap) && !splits_exchange
+        {
             break;
         }
         let Some(parent) = entry_parent_id(current).and_then(|id| by_id.get(id.as_str()).copied())
@@ -1809,13 +1809,9 @@ fn slice_context_window<'a>(
             exclude_leaf,
             through,
         ),
-        ContextWindow::Turns(turns) => slice_active_branch_turns_refs(
-            entries,
-            leaf,
-            turns,
-            exclude_leaf,
-            through,
-        ),
+        ContextWindow::Turns(turns) => {
+            slice_active_branch_turns_refs(entries, leaf, turns, exclude_leaf, through)
+        }
     }
 }
 
@@ -1930,7 +1926,8 @@ fn build_context_window(
         ),
     };
     let mut branch_leaf = leaf;
-    let mut sliced = slice_context_window(entries, branch_leaf.as_deref(), window, exclude, through);
+    let mut sliced =
+        slice_context_window(entries, branch_leaf.as_deref(), window, exclude, through);
     // Older sub-agent files appended their status/result custom entries with a
     // null parentId. That made the last entry look like its own one-node branch:
     // the trace (raw entries) still showed the run while `/context` projected no
@@ -1949,7 +1946,12 @@ fn build_context_window(
     }
     let by_id: HashMap<&str, &Value> = entries
         .iter()
-        .filter_map(|entry| entry.get("id").and_then(Value::as_str).map(|id| (id, entry)))
+        .filter_map(|entry| {
+            entry
+                .get("id")
+                .and_then(Value::as_str)
+                .map(|id| (id, entry))
+        })
         .collect();
     let has_more = sliced.first().copied().and_then(entry_parent_id).is_some();
     let turns_before = if has_more {
@@ -1990,8 +1992,8 @@ fn build_context_window(
             entry_ids.push(id);
         }
     }
-    let leading_turn_anchor_entry_id = leading_message_entry
-        .and_then(|entry| turn_anchor_entry_id(&by_id, entry));
+    let leading_turn_anchor_entry_id =
+        leading_message_entry.and_then(|entry| turn_anchor_entry_id(&by_id, entry));
     let (thinking_level, model) = session_settings(entries, branch_leaf.as_deref());
     SessionContext {
         messages,
@@ -2271,8 +2273,7 @@ fn is_turn_anchor_entry(entry: &Value) -> bool {
             let display = entry.get("display").and_then(Value::as_bool) != Some(false);
             let custom_type = entry.get("customType").and_then(Value::as_str);
             display
-                && (custom_type == Some("compaction")
-                    || is_subagent_notification_type(custom_type))
+                && (custom_type == Some("compaction") || is_subagent_notification_type(custom_type))
         }
         _ => false,
     }
@@ -3155,11 +3156,15 @@ mod tests {
         // The latest message page starts mid-turn: only a4's two assistants.
         let tail = build_context("s", &entries, Some("a42"), 2, None, false, false);
         assert_eq!(tail.entry_ids, vec!["a41", "a42"]);
-        assert_eq!(tail.turns_before, 5, "the leading partial turn counts as earlier");
+        assert_eq!(
+            tail.turns_before, 5,
+            "the leading partial turn counts as earlier"
+        );
         assert_eq!(tail.leading_turn_anchor_entry_id.as_deref(), Some("u4"));
 
         // One turn page from that cursor completes u4 and adds no older turn yet.
-        let completed = build_context_turns("s", &entries, Some("a42"), 1, Some("a41"), false, false);
+        let completed =
+            build_context_turns("s", &entries, Some("a42"), 1, Some("a41"), false, false);
         assert_eq!(completed.entry_ids, vec!["u4"]);
         assert_eq!(completed.turns_before, 4);
         assert!(completed.has_more);
@@ -3362,11 +3367,24 @@ mod tests {
             parent = Some(a);
         }
         let context = build_context_turns_with_through(
-            "s", &entries, Some("a12"), 2, Some("u10"), Some("u2"), false, false,
+            "s",
+            &entries,
+            Some("a12"),
+            2,
+            Some("u10"),
+            Some("u2"),
+            false,
+            false,
         );
         assert!(context.entry_ids.contains(&"u2".to_string()));
-        assert!(context.entry_ids.contains(&"a9".to_string()), "everything down to the page end is included");
-        assert!(!context.entry_ids.contains(&"u10".to_string()), "the excluded cursor is not repeated");
+        assert!(
+            context.entry_ids.contains(&"a9".to_string()),
+            "everything down to the page end is included"
+        );
+        assert!(
+            !context.entry_ids.contains(&"u10".to_string()),
+            "the excluded cursor is not repeated"
+        );
         assert!(!context.entry_ids.contains(&"u12".to_string()));
         assert!(branch_holds(&entries, Some("a12"), "u2"));
         assert!(!branch_holds(&entries, Some("a12"), "missing"));
@@ -3375,5 +3393,4 @@ mod tests {
         branched.push(json!({"type":"message","id":"b1","parentId":"a11","message":{"role":"user","content":"other"}}));
         assert!(!branch_holds(&branched, Some("a12"), "b1"));
     }
-
 }

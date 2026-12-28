@@ -130,7 +130,11 @@ pub async fn get_file(
             let offset = usize::try_from(query.offset.unwrap_or(0)).unwrap_or(usize::MAX);
             let limit = query.limit;
             let list_path = file_path.clone();
-            match blocking(move || files::list_directory_page(&list_path, show_hidden, offset, limit)).await {
+            match blocking(move || {
+                files::list_directory_page(&list_path, show_hidden, offset, limit)
+            })
+            .await
+            {
                 Ok(Ok(list)) => no_store(list),
                 Ok(Err(error)) => internal(error),
                 Err(response) => response,

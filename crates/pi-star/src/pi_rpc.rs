@@ -551,9 +551,7 @@ impl PiRpcSession {
             }
             Some("message_end") => {
                 if event.pointer("/message/role").and_then(Value::as_str) == Some("assistant") {
-                    let failed = event
-                        .pointer("/message/stopReason")
-                        .and_then(Value::as_str)
+                    let failed = event.pointer("/message/stopReason").and_then(Value::as_str)
                         == Some("error");
                     self.last_run_failed.store(failed, Ordering::SeqCst);
                 }
@@ -1201,11 +1199,17 @@ impl PiRpcSession {
                     follow_up.extend(string_array(parked.get("followUp")));
                 }
                 let mut images = native_images;
-                if let Some(parked_images) = parked.as_ref().and_then(|value| value.get("images")).and_then(Value::as_array) {
+                if let Some(parked_images) = parked
+                    .as_ref()
+                    .and_then(|value| value.get("images"))
+                    .and_then(Value::as_array)
+                {
                     images.extend(parked_images.iter().cloned());
                 }
                 match self.request(command.clone(), REQUEST_TIMEOUT).await {
-                    Ok(_) if steering.is_empty() && follow_up.is_empty() && images.is_empty() => Ok(Value::Null),
+                    Ok(_) if steering.is_empty() && follow_up.is_empty() && images.is_empty() => {
+                        Ok(Value::Null)
+                    }
                     Ok(_) => {
                         let mut value = json!({"steering": steering, "followUp": follow_up});
                         if !images.is_empty() {
@@ -1293,10 +1297,7 @@ impl PiRpcSession {
                         selected.get("id").and_then(Value::as_str),
                     ) {
                         if let Some(object) = self.state.lock().state.as_object_mut() {
-                            object.insert(
-                                "model".into(),
-                                json!({"provider": provider, "id": id}),
-                            );
+                            object.insert("model".into(), json!({"provider": provider, "id": id}));
                         }
                     }
                     self.refresh_live_turn_state().await;

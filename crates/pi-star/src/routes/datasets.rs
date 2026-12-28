@@ -13,7 +13,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::dataset::registry::{TableCacheKey, MAX_CACHED_TABLE_FILE_BYTES};
+use crate::dataset::registry::{MAX_CACHED_TABLE_FILE_BYTES, TableCacheKey};
 use crate::dataset::table::{DEFAULT_ROWS, MAX_ROWS, QueryFilter, QueryParams};
 use crate::dataset::{self, DatasetFormat, DatasetKind};
 use crate::routes::{bad_request, blocking, forbidden, no_store, not_found};
@@ -191,9 +191,10 @@ pub async fn table(
             }
         }
         match format {
-            DatasetFormat::Csv | DatasetFormat::Tsv | DatasetFormat::Jsonl | DatasetFormat::Ndjson => {
-                crate::dataset::table::query_table(&path, format, params)
-            }
+            DatasetFormat::Csv
+            | DatasetFormat::Tsv
+            | DatasetFormat::Jsonl
+            | DatasetFormat::Ndjson => crate::dataset::table::query_table(&path, format, params),
             DatasetFormat::Json | DatasetFormat::Jsonc | DatasetFormat::Json5 => {
                 crate::dataset::json::table_at(&path, format, &pointer, params)
             }

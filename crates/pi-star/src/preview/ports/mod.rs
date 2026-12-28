@@ -19,14 +19,14 @@ use serde::Serialize;
 use super::{PreviewRegistry, Reach, now_ms};
 use crate::state::AppState;
 
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+mod fallback;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-mod fallback;
 
 const CACHE_TTL: Duration = Duration::from_secs(2);
 const CACHE_PRUNE_AGE: Duration = Duration::from_secs(30);
@@ -163,9 +163,9 @@ impl PortDiscovery {
 
     fn prune(&self, root: &Path) {
         let now = Instant::now();
-        self.cache.lock().retain(|key, entry| {
-            key == root || now.duration_since(entry.at) < CACHE_PRUNE_AGE
-        });
+        self.cache
+            .lock()
+            .retain(|key, entry| key == root || now.duration_since(entry.at) < CACHE_PRUNE_AGE);
         self.locks
             .lock()
             .retain(|key, lock| key == root || Arc::strong_count(lock) > 1);
@@ -400,8 +400,7 @@ fn collect_pre_candidates(
     exclude_pid: u32,
     exclude_port: u16,
 ) -> (Vec<PreCandidate>, bool) {
-    let (associated, names, mut truncated) =
-        associated_processes(probe, root, &seeds, exclude_pid);
+    let (associated, names, mut truncated) = associated_processes(probe, root, &seeds, exclude_pid);
     if associated.is_empty() {
         return (Vec::new(), truncated);
     }
@@ -421,10 +420,7 @@ fn collect_pre_candidates(
             .get(&listener.pid)
             .cloned()
             .filter(|name| !name.is_empty());
-        if process_name
-            .as_deref()
-            .is_some_and(is_pi_star_process)
-        {
+        if process_name.as_deref().is_some_and(is_pi_star_process) {
             continue;
         }
         for host in normalize_bind_address(listener.address) {
@@ -440,11 +436,7 @@ fn collect_pre_candidates(
             });
         }
     }
-    pre.sort_by(|a, b| {
-        a.port
-            .cmp(&b.port)
-            .then_with(|| a.host.cmp(&b.host))
-    });
+    pre.sort_by(|a, b| a.port.cmp(&b.port).then_with(|| a.host.cmp(&b.host)));
     if pre.len() > MAX_PRE_CANDIDATES {
         pre.truncate(MAX_PRE_CANDIDATES);
         truncated = true;
@@ -458,26 +450,25 @@ async fn probe_and_finish(
     truncated: bool,
 ) -> (Vec<PortCandidate>, bool) {
     let completed = Arc::new(Mutex::new(Vec::<PortCandidate>::new()));
-    let work = futures_util::stream::iter(pre)
-        .for_each_concurrent(HTTP_CONCURRENCY, |candidate| {
-            let completed = Arc::clone(&completed);
-            async move {
-                let probe = previews
-                    .probe_with_timeout(&candidate.url, HTTP_TIMEOUT)
-                    .await;
-                if probe.reach != Reach::Ready {
-                    return;
-                }
-                completed.lock().push(PortCandidate {
-                    url: candidate.url,
-                    host: candidate.host,
-                    port: candidate.port,
-                    process_name: candidate.process_name,
-                    status: probe.status,
-                    title: probe.title,
-                });
+    let work = futures_util::stream::iter(pre).for_each_concurrent(HTTP_CONCURRENCY, |candidate| {
+        let completed = Arc::clone(&completed);
+        async move {
+            let probe = previews
+                .probe_with_timeout(&candidate.url, HTTP_TIMEOUT)
+                .await;
+            if probe.reach != Reach::Ready {
+                return;
             }
-        });
+            completed.lock().push(PortCandidate {
+                url: candidate.url,
+                host: candidate.host,
+                port: candidate.port,
+                process_name: candidate.process_name,
+                status: probe.status,
+                title: probe.title,
+            });
+        }
+    });
     let mut truncated = truncated;
     if tokio::time::timeout(HTTP_BUDGET, work).await.is_err() {
         truncated = true;
@@ -583,7 +574,9 @@ mod tests {
     async fn discovers_http_listener_of_project_task_and_excludes_non_http() {
         let root = tempfile::tempdir().unwrap();
         let (http_port, http_task) = http_server("<title>Project App</title>", 200).await;
-        let raw = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let raw = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
         let raw_port = raw.local_addr().unwrap().port();
         let raw_task = tokio::spawn(async move {
             loop {
@@ -644,10 +637,7 @@ mod tests {
             .map(|candidate| candidate.url.as_str())
             .collect();
         assert_eq!(urls, vec![format!("http://127.0.0.1:{http_port}")]);
-        assert_eq!(
-            scan.candidates[0].process_name.as_deref(),
-            Some("node")
-        );
+        assert_eq!(scan.candidates[0].process_name.as_deref(), Some("node"));
         assert_eq!(scan.candidates[0].status, Some(200));
         assert_eq!(scan.candidates[0].title.as_deref(), Some("Project App"));
         http_task.abort();
@@ -683,15 +673,8 @@ mod tests {
         assert_eq!(scan.candidates.len(), 1);
         assert_eq!(scan.candidates[0].status, Some(404));
 
-        let excluded = discover_with(
-            root.path(),
-            vec![10],
-            999_999,
-            port,
-            probe,
-            &previews(),
-        )
-        .await;
+        let excluded =
+            discover_with(root.path(), vec![10], 999_999, port, probe, &previews()).await;
         assert!(excluded.candidates.is_empty());
         task.abort();
     }
@@ -722,28 +705,12 @@ mod tests {
             }],
         });
         // The associated process is the server's own pid: always excluded.
-        let own = discover_with(
-            root.path(),
-            vec![11],
-            11,
-            0,
-            probe.clone(),
-            &previews(),
-        )
-        .await;
+        let own = discover_with(root.path(), vec![11], 11, 0, probe.clone(), &previews()).await;
         assert!(own.candidates.is_empty());
 
         // Only associated pids are considered; process 22 is not a seed or in
         // the project cwd, so it cannot contribute candidates either.
-        let unrelated = discover_with(
-            root.path(),
-            vec![11],
-            999_999,
-            0,
-            probe,
-            &previews(),
-        )
-        .await;
+        let unrelated = discover_with(root.path(), vec![11], 999_999, 0, probe, &previews()).await;
         assert_eq!(unrelated.candidates.len(), 1);
         task.abort();
     }

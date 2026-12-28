@@ -29,7 +29,9 @@ use pi_star_ai::providers::faux::{FauxProvider, FauxScript};
 use pi_star_ai::providers::openai_completions::OpenAiCompletionsProvider;
 use pi_star_ai::providers::openai_responses::OpenAiResponsesProvider;
 use pi_star_ai::types::{ImageContent, Schema, TextContent, ThinkingLevel, Tool, ToolCall};
-use pi_star_harness::agent_harness::{AgentHarness, AgentLane, CompactionOutcome, HarnessRunOutcome};
+use pi_star_harness::agent_harness::{
+    AgentHarness, AgentLane, CompactionOutcome, HarnessRunOutcome,
+};
 use pi_star_harness::events::HarnessEvent;
 use pi_star_harness::session::Session;
 use pi_star_harness::session::types::{Entry, SessionMetadata};
@@ -1072,11 +1074,7 @@ impl HarnessBackend {
                 // Interactive Stop clears the lane's queued steers/follow-ups
                 // (returning their texts and images to the composer), then
                 // aborts the run; parked prompts behind compaction come back too.
-                let cleared = self
-                    .lane
-                    .clear_queue()
-                    .await
-                    .unwrap_or_default();
+                let cleared = self.lane.clear_queue().await.unwrap_or_default();
                 let parked = std::mem::take(&mut *self.parking.lock());
                 let (parked_steering, parked_follow_up) = parked_queue_messages(&parked);
                 let result = self

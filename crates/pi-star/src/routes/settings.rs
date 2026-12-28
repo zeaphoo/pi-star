@@ -3627,7 +3627,11 @@ fn standalone_extension_pattern(resource: &pi_star_core::resources::ResourcePath
 /// Replace earlier `+`/`-`/`!` overrides of one extension with a single
 /// `+pattern` or `-pattern`. Plain entries stay: a plain settings path is what
 /// lists an extension, so dropping it would leave nothing to switch back on.
-fn set_extension_override(settings: &mut Value, pattern: &str, enabled: bool) -> Result<(), String> {
+fn set_extension_override(
+    settings: &mut Value,
+    pattern: &str,
+    enabled: bool,
+) -> Result<(), String> {
     let object = settings
         .as_object_mut()
         .ok_or_else(|| "settings.json is not an object".to_string())?;
@@ -3645,7 +3649,11 @@ fn set_extension_override(settings: &mut Value, pattern: &str, enabled: bool) ->
             .or_else(|| value.strip_prefix('-'));
         override_target != Some(pattern)
     });
-    entries.push(Value::String(format!("{}{}", if enabled { "+" } else { "-" }, pattern)));
+    entries.push(Value::String(format!(
+        "{}{}",
+        if enabled { "+" } else { "-" },
+        pattern
+    )));
     object.insert("extensions".to_string(), Value::Array(entries));
     Ok(())
 }
@@ -3676,8 +3684,7 @@ fn set_standalone_extension_enabled(
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_else(|| json!({}));
-        set_extension_override(&mut settings, &pattern, enabled)
-            .map_err(anyhow::Error::msg)?;
+        set_extension_override(&mut settings, &pattern, enabled).map_err(anyhow::Error::msg)?;
         pi_star_core::settings::write_json_atomic(&settings_path, &settings, 0o600)
     })
     .map_err(|error| error.to_string())?;
@@ -3700,7 +3707,11 @@ pub async fn plugins_post(State(state): State<Arc<AppState>>, Json(body): Json<V
         else {
             return bad_request("path is required");
         };
-        let target_scope = if scope == "project" { "project" } else { "global" };
+        let target_scope = if scope == "project" {
+            "project"
+        } else {
+            "global"
+        };
         if target_scope == "project" {
             let Some(cwd_path) = cwd.as_deref() else {
                 return bad_request("cwd is required for a project extension");

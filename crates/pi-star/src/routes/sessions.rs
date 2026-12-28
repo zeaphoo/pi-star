@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use pi_star_core::models;
 use pi_star_core::session::{
     self, append_lines, append_session_info, build_context_turns_with_through,
-    build_context_with_through, build_tree, compute_stats,
-    create_session_file, entry_id, entry_type, is_tool_selection_type, read_session,
-    read_session_repairing_interruptions, session_active_spans, slice_active_branch,
+    build_context_with_through, build_tree, compute_stats, create_session_file, entry_id,
+    entry_type, is_tool_selection_type, read_session, read_session_repairing_interruptions,
+    session_active_spans, slice_active_branch,
 };
 use pi_star_core::session_search;
 use pi_star_core::settings;
@@ -202,8 +202,14 @@ pub async fn get_session(
             .clamp(1, session::MAX_TAIL);
         let defer_thinking = defer_thinking.as_deref().is_some_and(|value| value != "0");
         let defer_media = defer_media.as_deref().is_some_and(|value| value != "0");
-        let branch_start = before.clone().or_else(|| leaf_id.clone()).or_else(|| entries.last().and_then(entry_id));
-        let context = if through.as_deref().is_some_and(|hit| !session::branch_holds(entries, branch_start.as_deref(), hit)) {
+        let branch_start = before
+            .clone()
+            .or_else(|| leaf_id.clone())
+            .or_else(|| entries.last().and_then(entry_id));
+        let context = if through
+            .as_deref()
+            .is_some_and(|hit| !session::branch_holds(entries, branch_start.as_deref(), hit))
+        {
             None
         } else {
             let mut context = match turns_query {
@@ -281,11 +287,21 @@ pub async fn get_session(
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
-    let (info, leaf_id, context, tree, labels, stats, tool_names, revision, activity, turn_checkpoints) =
-        match prepared {
-            Ok(prepared) => prepared,
-            Err(error) => return internal(error),
-        };
+    let (
+        info,
+        leaf_id,
+        context,
+        tree,
+        labels,
+        stats,
+        tool_names,
+        revision,
+        activity,
+        turn_checkpoints,
+    ) = match prepared {
+        Ok(prepared) => prepared,
+        Err(error) => return internal(error),
+    };
     state.roots.add(&info.cwd);
     if let Some(root) = &info.project_root {
         state.roots.add(root);
@@ -296,8 +312,7 @@ pub async fn get_session(
     // live run was cut off by a restart.
     let lock_config = state.config.clone();
     let lock_id = info.id.clone();
-    let locked = match blocking(move || session::has_subagent_lock(&lock_config, &lock_id)).await
-    {
+    let locked = match blocking(move || session::has_subagent_lock(&lock_config, &lock_id)).await {
         Ok(locked) => locked,
         Err(response) => return response,
     };
@@ -975,8 +990,13 @@ pub async fn context(
             .clamp(1, session::MAX_TAIL);
         let defer_thinking = defer_thinking.as_deref().is_some_and(|value| value != "0");
         let defer_media = defer_media.as_deref().is_some_and(|value| value != "0");
-        let branch_start = before.clone().or_else(|| leaf_id.clone()).or_else(|| session.entries.last().and_then(entry_id));
-        let context = if through.as_deref().is_some_and(|hit| !session::branch_holds(&session.entries, branch_start.as_deref(), hit)) {
+        let branch_start = before
+            .clone()
+            .or_else(|| leaf_id.clone())
+            .or_else(|| session.entries.last().and_then(entry_id));
+        let context = if through.as_deref().is_some_and(|hit| {
+            !session::branch_holds(&session.entries, branch_start.as_deref(), hit)
+        }) {
             None
         } else {
             let mut context = match turns_query {

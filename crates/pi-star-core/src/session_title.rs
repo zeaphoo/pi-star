@@ -367,10 +367,16 @@ mod tests {
             json!({"type":"message","message":{"role":"assistant","content":"I fixed it"}}),
         ];
         let transcript = build_transcript(&entries);
-        assert!(transcript.contains("User: Fix the login bug"), "{transcript}");
+        assert!(
+            transcript.contains("User: Fix the login bug"),
+            "{transcript}"
+        );
         assert!(transcript.contains("Assistant: I fixed it"), "{transcript}");
         assert!(!transcript.contains("Loaded project rules"), "{transcript}");
-        assert!(!transcript.contains("Hidden extension note"), "{transcript}");
+        assert!(
+            !transcript.contains("Hidden extension note"),
+            "{transcript}"
+        );
         assert!(!transcript.contains("[Extension message]"), "{transcript}");
     }
 
@@ -381,7 +387,10 @@ mod tests {
             json!({"type":"message","message":{"role":"assistant","content":"On it"}}),
         ];
         let transcript = build_transcript(&visible);
-        assert!(transcript.contains("[Extension message] Review this pull request"), "{transcript}");
+        assert!(
+            transcript.contains("[Extension message] Review this pull request"),
+            "{transcript}"
+        );
         assert!(!transcript.contains("User:"), "{transcript}");
 
         let hidden = vec![

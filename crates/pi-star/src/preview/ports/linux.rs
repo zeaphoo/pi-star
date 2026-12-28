@@ -87,11 +87,7 @@ impl PlatformProbe for Probe {
     }
 }
 
-fn collect_tcp_table(
-    path: &Path,
-    v6: bool,
-    out: &mut HashMap<u64, Vec<(IpAddr, u16)>>,
-) {
+fn collect_tcp_table(path: &Path, v6: bool, out: &mut HashMap<u64, Vec<(IpAddr, u16)>>) {
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
     };

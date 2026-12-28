@@ -1,6 +1,6 @@
+use std::cmp::Ordering;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -135,7 +135,11 @@ pub fn list_directory_page(
             outside_link_encloses: None,
         });
     }
-    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| compare_file_names(&a.name, &b.name)));
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| compare_file_names(&a.name, &b.name))
+    });
     let total = entries.len();
     let entries = match limit {
         Some(limit) => entries.into_iter().skip(offset).take(limit).collect(),
@@ -2046,20 +2050,36 @@ mod tests {
         std::fs::create_dir(root.join("Folder10")).unwrap();
         std::fs::create_dir(root.join("folder2")).unwrap();
         let list = list_directory(root, false).unwrap();
-        let names: Vec<&str> = list.entries.iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = list
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert_eq!(names, ["folder2", "Folder10", "step2.txt", "step10.txt"]);
         assert_eq!(list.total, 4);
         assert_eq!(list.offset, 0);
 
         let page = list_directory_page(root, false, 1, Some(2)).unwrap();
-        let names: Vec<&str> = page.entries.iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = page
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert_eq!(names, ["Folder10", "step2.txt"]);
         assert_eq!(page.total, 4);
         assert_eq!(page.offset, 1);
         let tail = list_directory_page(root, false, 3, Some(2)).unwrap();
-        let names: Vec<&str> = tail.entries.iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = tail
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert_eq!(names, ["step10.txt"]);
-        assert!(list_directory_page(root, false, 9, Some(2)).unwrap().entries.is_empty());
+        assert!(
+            list_directory_page(root, false, 9, Some(2))
+                .unwrap()
+                .entries
+                .is_empty()
+        );
     }
-
 }

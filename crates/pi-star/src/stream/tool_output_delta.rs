@@ -64,7 +64,11 @@ pub fn tool_output_delta(previous: &str, next: &str) -> Option<ToolOutputDelta> 
             best_utf16 = length;
             best_bytes = bytes;
         }
-        let step = previous[at..].chars().next().map(char::len_utf8).unwrap_or(1);
+        let step = previous[at..]
+            .chars()
+            .next()
+            .map(char::len_utf8)
+            .unwrap_or(1);
         search_from = at + step;
         if search_from >= previous.len() {
             break;
@@ -145,7 +149,10 @@ impl ToolOutputEncoder {
                 let Some(delta) = tool_output_delta(&previous, &text) else {
                     return payload.to_string();
                 };
-                if let Some(partial) = event.get_mut("partialResult").and_then(Value::as_object_mut) {
+                if let Some(partial) = event
+                    .get_mut("partialResult")
+                    .and_then(Value::as_object_mut)
+                {
                     partial.insert("content".into(), json!([]));
                 }
                 if let Some(object) = event.as_object_mut() {
@@ -236,7 +243,8 @@ mod tests {
             before.encode_utf16().count() as u64
         );
 
-        let end = json!({"type":"tool_execution_end","toolCallId":"call-1","toolName":"bash"}).to_string();
+        let end = json!({"type":"tool_execution_end","toolCallId":"call-1","toolName":"bash"})
+            .to_string();
         assert_eq!(encoder.encode_payload(&end), end);
         let after_end = update("call-1", &format!("{before}new line\nnext\n"));
         assert_eq!(encoder.encode_payload(&after_end), after_end);

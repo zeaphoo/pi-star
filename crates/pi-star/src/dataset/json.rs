@@ -310,9 +310,7 @@ fn describe_node(path: &str, value: &Value, offset: usize, limit: usize) -> Json
                 .enumerate()
                 .skip(offset)
                 .take(limit)
-                .map(|(index, child)| {
-                    describe_child(&child_path(path, &index.to_string()), child)
-                })
+                .map(|(index, child)| describe_child(&child_path(path, &index.to_string()), child))
                 .collect::<Vec<_>>();
             let has_more = offset.saturating_add(children.len()) < total;
             JsonNode {
@@ -609,7 +607,6 @@ mod tests {
 
     #[test]
     fn rejects_too_deep_documents() {
-
         let mut deep = String::new();
         for _ in 0..70 {
             deep.push_str("{\"a\":");

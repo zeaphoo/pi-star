@@ -21,10 +21,13 @@ struct Fixture {
 
 fn write_fixture() -> Fixture {
     let temp = tempfile::tempdir().unwrap();
-    let agent_dir = temp.path().join("agent");
-    let data_dir = temp.path().join("data");
-    let ui_dir = temp.path().join("ui");
-    let cwd = temp.path().join("project");
+    // macOS tempdirs live under `/var`, a symlink to `/private/var`; the server
+    // canonicalizes allowed roots, so the fixture paths must match that form.
+    let root = temp.path().canonicalize().unwrap();
+    let agent_dir = root.join("agent");
+    let data_dir = root.join("data");
+    let ui_dir = root.join("ui");
+    let cwd = root.join("project");
     std::fs::create_dir_all(&ui_dir).unwrap();
     std::fs::create_dir_all(&cwd).unwrap();
     std::fs::write(
@@ -584,7 +587,10 @@ async fn sessions_list_read_and_pagination() {
 async fn session_read_exposes_labels_and_through_context() {
     let fixture = write_fixture();
     let path = fixture_session_path(&fixture);
-    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
     writeln!(file, "{}", json!({"type":"label","id":"l1","parentId":"s1","timestamp":"2026-01-01T00:00:00.000Z","targetId":"u1","label":"bookmark"})).unwrap();
     let app = router(&fixture).await;
     let (status, body) = call(
@@ -601,7 +607,10 @@ async fn session_read_exposes_labels_and_through_context() {
     let (status, body) = call(
         app,
         Request::builder()
-            .uri(format!("/api/sessions/{}/context?tail=2&before=t1&through=u1", fixture.session_id))
+            .uri(format!(
+                "/api/sessions/{}/context?tail=2&before=t1&through=u1",
+                fixture.session_id
+            ))
             .body(Body::empty())
             .unwrap(),
     )
@@ -3371,10 +3380,7 @@ async fn models_config_connect_creates_merges_and_preserves_a_single_provider() 
         merged["provider"]["compat"]["sendSessionAffinityHeaders"],
         true
     );
-    assert_eq!(
-        merged["provider"]["compat"]["thinkingFormat"],
-        "deepseek"
-    );
+    assert_eq!(merged["provider"]["compat"]["thinkingFormat"], "deepseek");
     assert_eq!(merged["provider"]["apiKey"], "sk-merge-key");
 
     // Repeating the same connect is idempotent, down to the written bytes.
@@ -5483,10 +5489,7 @@ for line in sys.stdin:
         .await
         .unwrap();
     assert_eq!(queued["disposition"], "queued");
-    let recalled = session
-        .send(&json!({"type": "clear_queue"}))
-        .await
-        .unwrap();
+    let recalled = session.send(&json!({"type": "clear_queue"})).await.unwrap();
     assert_eq!(recalled["steering"], json!(["second"]));
     assert_eq!(recalled["images"][0]["data"], "AQID");
     assert_eq!(recalled["images"][0]["mimeType"], "image/png");
@@ -5827,13 +5830,22 @@ async fn fake_openai_stream(body: Value) -> String {
 
 #[tokio::test]
 async fn pi_rpc_backend_full_e2e_with_fake_model() {
-    if std::process::Command::new("pi")
+    let pi_version = std::process::Command::new("pi")
         .arg("--version")
         .output()
-        .map(|output| !output.status.success())
-        .unwrap_or(true)
-    {
-        eprintln!("skipping pi RPC e2e: pi CLI is not installed");
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .unwrap_or_default();
+    let pi_major = pi_version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok());
+    if !pi_major.is_some_and(|major| major >= 1) {
+        eprintln!(
+            "skipping pi RPC e2e: pi CLI 1.x is required (found {:?})",
+            pi_version
+        );
         return;
     }
 
@@ -7145,7 +7157,10 @@ async fn preview_port_discovery_is_project_scoped_read_only() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
-        response.headers().get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()),
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
         Some("no-store")
     );
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -7233,19 +7248,34 @@ async fn log_routes_are_read_only_and_project_scoped() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
-        response.headers().get(header::CACHE_CONTROL).and_then(|value| value.to_str().ok()),
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
         Some("no-store")
     );
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
-    let paths = value["files"].as_array().unwrap().iter()
+    let paths = value["files"]
+        .as_array()
+        .unwrap()
+        .iter()
         .filter_map(|file| file["path"].as_str())
         .collect::<Vec<_>>();
     assert!(paths.contains(&"logs/app.log"), "{paths:?}");
     assert!(paths.contains(&"binary.log"), "{paths:?}");
-    assert!(!paths.iter().any(|path| path.contains("dist/")), "{paths:?}");
-    assert!(!paths.iter().any(|path| path.contains("node_modules")), "{paths:?}");
-    assert!(!paths.iter().any(|path| path.contains("outside")), "{paths:?}");
+    assert!(
+        !paths.iter().any(|path| path.contains("dist/")),
+        "{paths:?}"
+    );
+    assert!(
+        !paths.iter().any(|path| path.contains("node_modules")),
+        "{paths:?}"
+    );
+    assert!(
+        !paths.iter().any(|path| path.contains("outside")),
+        "{paths:?}"
+    );
     assert!(value["runs"].is_array(), "{value}");
 
     // Initial tail, then incremental append via the opaque cursor.
@@ -7273,7 +7303,9 @@ async fn log_routes_are_read_only_and_project_scoped() {
     let (status, appended) = call(
         app.clone(),
         Request::builder()
-            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log&cursor={cursor}"))
+            .uri(format!(
+                "/api/logs/file?cwd={cwd}&path=logs/app.log&cursor={cursor}"
+            ))
             .body(Body::empty())
             .unwrap(),
     )
@@ -7287,7 +7319,9 @@ async fn log_routes_are_read_only_and_project_scoped() {
     let (status, reset) = call(
         app.clone(),
         Request::builder()
-            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log&cursor={cursor}"))
+            .uri(format!(
+                "/api/logs/file?cwd={cwd}&path=logs/app.log&cursor={cursor}"
+            ))
             .body(Body::empty())
             .unwrap(),
     )
@@ -7359,7 +7393,9 @@ async fn log_routes_are_read_only_and_project_scoped() {
     let (status, _) = call(
         app.clone(),
         Request::builder()
-            .uri(format!("/api/logs/file?cwd={cwd}&path=logs/app.log&cursor=not-a-cursor"))
+            .uri(format!(
+                "/api/logs/file?cwd={cwd}&path=logs/app.log&cursor=not-a-cursor"
+            ))
             .body(Body::empty())
             .unwrap(),
     )
@@ -7416,7 +7452,10 @@ async fn log_routes_are_read_only_and_project_scoped() {
     assert_eq!(status, StatusCode::OK, "{task_log}");
     assert_eq!(task_log["source"], "task");
     assert_eq!(task_log["run"]["label"], "echo-log");
-    let texts = task_log["lines"].as_array().unwrap().iter()
+    let texts = task_log["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
         .filter_map(|line| line["text"].as_str())
         .collect::<Vec<_>>();
     assert!(texts.iter().any(|text| text.contains("alpha")), "{texts:?}");
@@ -7425,13 +7464,19 @@ async fn log_routes_are_read_only_and_project_scoped() {
     let (status, next_task) = call(
         app.clone(),
         Request::builder()
-            .uri(format!("/api/logs/task/{}?cwd={cwd}&cursor={task_cursor}", run.id))
+            .uri(format!(
+                "/api/logs/task/{}?cwd={cwd}&cursor={task_cursor}",
+                run.id
+            ))
             .body(Body::empty())
             .unwrap(),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{next_task}");
-    assert!(next_task["lines"].as_array().unwrap().is_empty(), "{next_task}");
+    assert!(
+        next_task["lines"].as_array().unwrap().is_empty(),
+        "{next_task}"
+    );
     assert_eq!(next_task["eof"], true);
 
     let other_cwd = urlencoding(&fixture.cwd.join("other"));
@@ -7443,7 +7488,11 @@ async fn log_routes_are_read_only_and_project_scoped() {
             .unwrap(),
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "a run belongs to its project only");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "a run belongs to its project only"
+    );
     let (status, missing) = call(
         app.clone(),
         Request::builder()
@@ -7515,7 +7564,10 @@ async fn log_routes_require_auth_and_send_no_store() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
-        response.headers().get(header::CACHE_CONTROL).and_then(|value| value.to_str().ok()),
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
         Some("no-store")
     );
 }
@@ -7865,7 +7917,9 @@ async fn dataset_routes_read_pages_and_respect_project_scope() {
     let (status, body) = call(
         app.clone(),
         Request::builder()
-            .uri(format!("/api/datasets/{json_id}/tree?path=/items&offset=1&limit=1"))
+            .uri(format!(
+                "/api/datasets/{json_id}/tree?path=/items&offset=1&limit=1"
+            ))
             .body(Body::empty())
             .unwrap(),
     )
@@ -8420,7 +8474,12 @@ async fn user_images_defer_to_a_private_route_and_return_the_original_bytes() {
     ];
     std::fs::write(
         dir.join(format!("2026-01-01T00-00-00.000Z_{session_id}.jsonl")),
-        lines.iter().map(|line| line.to_string()).collect::<Vec<_>>().join("\n") + "\n",
+        lines
+            .iter()
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n",
     )
     .unwrap();
     let fixture = Fixture {
@@ -8436,9 +8495,7 @@ async fn user_images_defer_to_a_private_route_and_return_the_original_bytes() {
     let (status, body) = call(
         app.clone(),
         Request::builder()
-            .uri(format!(
-                "/api/sessions/{session_id}/context?deferMedia=1"
-            ))
+            .uri(format!("/api/sessions/{session_id}/context?deferMedia=1"))
             .body(Body::empty())
             .unwrap(),
     )

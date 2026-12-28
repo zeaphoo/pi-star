@@ -40,7 +40,10 @@ fn project_root(state: &AppState, cwd: Option<&str>) -> Result<PathBuf, Response
     };
     let root = PathBuf::from(cwd);
     if !root.is_dir() {
-        return Err(error_response(StatusCode::BAD_REQUEST, "cwd must be a directory"));
+        return Err(error_response(
+            StatusCode::BAD_REQUEST,
+            "cwd must be a directory",
+        ));
     }
     if !state.roots.is_allowed_existing(&root) {
         return Err(error_response(StatusCode::FORBIDDEN, "Access denied"));
@@ -53,9 +56,7 @@ fn log_error(error: LogError) -> Response {
         LogError::BadRequest(message) => error_response(StatusCode::BAD_REQUEST, message),
         LogError::Forbidden(message) => error_response(StatusCode::FORBIDDEN, message),
         LogError::NotFound(message) => error_response(StatusCode::NOT_FOUND, message),
-        LogError::Unsupported(message) => {
-            error_response(StatusCode::UNPROCESSABLE_ENTITY, message)
-        }
+        LogError::Unsupported(message) => error_response(StatusCode::UNPROCESSABLE_ENTITY, message),
         LogError::Internal(message) => error_response(StatusCode::INTERNAL_SERVER_ERROR, message),
     }
 }
@@ -68,8 +69,8 @@ fn decode_task_cursor(raw: &str) -> Result<u64, LogError> {
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(raw)
         .map_err(|_| LogError::BadRequest("Invalid cursor".to_string()))?;
-    let text = String::from_utf8(bytes)
-        .map_err(|_| LogError::BadRequest("Invalid cursor".to_string()))?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| LogError::BadRequest("Invalid cursor".to_string()))?;
     let value = text
         .strip_prefix("task:")
         .ok_or_else(|| LogError::BadRequest("Invalid cursor".to_string()))?;
@@ -134,10 +135,7 @@ pub struct FileQuery {
 }
 
 /// `GET /api/logs/file?cwd=&path=&cursor=&tail=&maxLines=`
-pub async fn file(
-    State(state): State<Arc<AppState>>,
-    Query(query): Query<FileQuery>,
-) -> Response {
+pub async fn file(State(state): State<Arc<AppState>>, Query(query): Query<FileQuery>) -> Response {
     let root = match project_root(&state, query.cwd.as_deref()) {
         Ok(root) => root,
         Err(response) => return response,
@@ -151,7 +149,9 @@ pub async fn file(
         .max_lines
         .map(|value| value as usize)
         .unwrap_or(DEFAULT_LINES);
-    match blocking(move || logs::read_file(&root, &path, cursor.as_deref(), tail, Some(max_lines))).await {
+    match blocking(move || logs::read_file(&root, &path, cursor.as_deref(), tail, Some(max_lines)))
+        .await
+    {
         Ok(Ok(read)) => no_store(read),
         Ok(Err(error)) => log_error(error),
         Err(response) => response,
@@ -208,13 +208,8 @@ pub async fn task(
         .map(|value| value as usize)
         .unwrap_or(DEFAULT_LINES)
         .clamp(1, logs::MAX_LINES);
-    let read = match blocking(move || {
-        (
-            run.read_from(cursor, logs::MAX_BYTES, tail),
-            run.summary(),
-        )
-    })
-    .await
+    let read = match blocking(move || (run.read_from(cursor, logs::MAX_BYTES, tail), run.summary()))
+        .await
     {
         Ok((Ok(read), summary)) => (read, summary),
         Ok((Err(message), _)) => return error_response(StatusCode::BAD_REQUEST, message),

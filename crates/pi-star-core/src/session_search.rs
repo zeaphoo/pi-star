@@ -492,7 +492,10 @@ pub fn search_sessions(
         .collect();
     candidates.sort_by(|left, right| right.modified.cmp(&left.modified));
 
-    let live: HashSet<String> = candidates.iter().map(|session| session.path.clone()).collect();
+    let live: HashSet<String> = candidates
+        .iter()
+        .map(|session| session.path.clone())
+        .collect();
     prune_cache(&live);
 
     let mut response = SessionSearchResponse {
@@ -502,10 +505,7 @@ pub fn search_sessions(
     let mut cache_full = false;
 
     for (index, session) in candidates.into_iter().enumerate() {
-        if response.results.len() >= MAX_RESULTS
-            || Instant::now() >= deadline
-            || cache_full
-        {
+        if response.results.len() >= MAX_RESULTS || Instant::now() >= deadline || cache_full {
             response.truncated = true;
             break;
         }
@@ -765,10 +765,19 @@ mod tests {
         let mut sessions = Vec::new();
         for index in 0..501 {
             let path = dir.path().join(format!("s{index}.jsonl"));
-            let text = if index == 500 { "the oldest says haystack" } else { "filler" };
+            let text = if index == 500 {
+                "the oldest says haystack"
+            } else {
+                "filler"
+            };
             let mut file = File::create(&path).unwrap();
             writeln!(file, "{}", message("user", text)).unwrap();
-            let modified = format!("2026-01-01T{:02}:{:02}:{:02}Z", index / 3600, (index / 60) % 60, index % 60);
+            let modified = format!(
+                "2026-01-01T{:02}:{:02}:{:02}Z",
+                index / 3600,
+                (index / 60) % 60,
+                index % 60
+            );
             sessions.push(session(&path.to_string_lossy(), None, "first", &modified));
         }
         let results = search_sessions(sessions, "haystack").unwrap();

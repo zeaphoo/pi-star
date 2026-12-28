@@ -361,7 +361,11 @@ fn backend_command_data(data: Value, command: &Value, backend: BackendKind) -> V
 }
 
 pub(crate) fn filter_event(mut event: Value) -> Option<Value> {
-    let kind = event.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+    let kind = event
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if matches!(kind.as_str(), "turn_start" | "turn_end" | "entry_appended") {
         return None;
     }

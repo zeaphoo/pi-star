@@ -512,7 +512,6 @@ mod tests {
         path
     }
 
-    #[cfg(unix)]
     fn fake_fodelta(bin: PathBuf, cwd: &Path, version: &str) -> Fodelta {
         Fodelta {
             bin,

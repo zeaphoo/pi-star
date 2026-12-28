@@ -12,7 +12,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::json::{self, JsonNode};
-use super::table::{estimate_dataset_bytes, DatasetColumn, TableDataset};
+use super::table::{DatasetColumn, TableDataset, estimate_dataset_bytes};
 use super::{DatasetFormat, DatasetKind};
 
 pub const MAX_HANDLES: usize = 64;

@@ -1798,7 +1798,10 @@ impl AgentHarness {
     /// thinking level and (when they moved) the prompt and tool list. `None`
     /// when the harness is closed; the caller merges the fields into the turn
     /// update it already has.
-    fn live_turn_update(&self, current: &AgentContext) -> Option<pi_star_agent::AgentLoopTurnUpdate> {
+    fn live_turn_update(
+        &self,
+        current: &AgentContext,
+    ) -> Option<pi_star_agent::AgentLoopTurnUpdate> {
         let inner = self.inner.lock().unwrap();
         if inner.closed {
             return None;
@@ -1817,11 +1820,12 @@ impl AgentHarness {
                 .iter()
                 .zip(tools.iter())
                 .any(|(current, live)| current.schema().name != live.schema().name);
-        let context = (current.system_prompt != system_prompt || tools_changed).then(|| AgentContext {
-            system_prompt,
-            messages: current.messages.clone(),
-            tools,
-        });
+        let context =
+            (current.system_prompt != system_prompt || tools_changed).then(|| AgentContext {
+                system_prompt,
+                messages: current.messages.clone(),
+                tools,
+            });
         Some(pi_star_agent::AgentLoopTurnUpdate {
             context,
             model: Some(model),

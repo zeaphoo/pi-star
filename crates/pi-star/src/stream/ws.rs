@@ -193,7 +193,11 @@ async fn handle_text(
                 .get("outputDeltas")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            match state.hub.subscribe(state, conn, key, cursor, output_deltas).await {
+            match state
+                .hub
+                .subscribe(state, conn, key, cursor, output_deltas)
+                .await
+            {
                 Ok(Attach::Subscribed) => {
                     subs.insert(id, key.to_string());
                     state.hub.note_channel(conn.id, key);

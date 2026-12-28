@@ -1291,7 +1291,9 @@ mod tests {
         // A remounted terminal carries the cursor of its old mount; the new
         // channel has no history, so it must answer with a snapshot rather
         // than replaying nothing.
-        let attached = hub.attach(&channel, &conn, Some(json!(1234)), false).unwrap();
+        let attached = hub
+            .attach(&channel, &conn, Some(json!(1234)), false)
+            .unwrap();
         assert_eq!(attached, Attach::Subscribed);
         match rx.try_recv().expect("a frame") {
             Outbound::Text(text) => assert!(text.contains("snapshot"), "{text}"),

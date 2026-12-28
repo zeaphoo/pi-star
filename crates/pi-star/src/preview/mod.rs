@@ -31,8 +31,8 @@ use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-pub mod proxy;
 pub mod ports;
+pub mod proxy;
 
 /// The injected console bridge: served at this path on the proxy origin.
 pub const AGENT_PATH: &str = "/__pi_star_preview.js";

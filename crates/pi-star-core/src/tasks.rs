@@ -1154,13 +1154,18 @@ fn read_tail(
     let complete = if complete_end == 0 {
         ""
     } else {
-        text[..complete_end].strip_suffix('\n').unwrap_or(&text[..complete_end])
+        text[..complete_end]
+            .strip_suffix('\n')
+            .unwrap_or(&text[..complete_end])
     };
     let mut all = Vec::new();
     if !complete.is_empty() || (complete_end > 0 && text[..complete_end].ends_with('\n')) {
         for raw in complete.split('\n') {
             let (display, truncated) = display_output_line(raw, TASK_OUTPUT_LINE_LIMIT);
-            all.push(TaskOutputLine { text: display, truncated });
+            all.push(TaskOutputLine {
+                text: display,
+                truncated,
+            });
         }
     }
     let total_lines = all.len();
@@ -2041,7 +2046,11 @@ mod tests {
         run.append("alpha\nbeta\npart");
         let first = run.read_from(None, 256 * 1024, 100).unwrap();
         assert_eq!(
-            first.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(),
+            first
+                .lines
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>(),
             vec!["alpha", "beta"]
         );
         assert_eq!(first.partial.as_deref(), Some("part"));
@@ -2051,7 +2060,10 @@ mod tests {
         run.append("ial\ngamma\n");
         let next = run.read_from(Some(cursor), 256 * 1024, 100).unwrap();
         assert_eq!(
-            next.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(),
+            next.lines
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>(),
             vec!["partial", "gamma"]
         );
         assert!(next.partial.is_none());
@@ -2060,7 +2072,10 @@ mod tests {
         let empty = run.read_from(Some(next.cursor), 256 * 1024, 100).unwrap();
         assert!(empty.lines.is_empty());
         assert!(empty.eof);
-        assert!(run.read_from(Some(next.cursor + 1), 256 * 1024, 100).is_err());
+        assert!(
+            run.read_from(Some(next.cursor + 1), 256 * 1024, 100)
+                .is_err()
+        );
     }
 
     #[test]
@@ -2079,7 +2094,10 @@ mod tests {
             run.append(&filler);
         }
         let truncated = run.read_from(Some(0), 256 * 1024, 100).unwrap();
-        assert!(truncated.truncated, "cursor before ring start reports truncation");
+        assert!(
+            truncated.truncated,
+            "cursor before ring start reports truncation"
+        );
         assert!(!truncated.lines.is_empty());
         let last = run.read_from(None, 256 * 1024, 100).unwrap();
         assert!(last.truncated);
@@ -2109,5 +2127,4 @@ mod tests {
         assert_eq!(lines[0], "line-0");
         assert_eq!(lines[499], "line-499");
     }
-
 }
