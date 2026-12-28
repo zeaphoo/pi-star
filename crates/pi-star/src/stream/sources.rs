@@ -242,10 +242,22 @@ impl AgentKeepAlive {
 
 struct AgentSource {
     receiver: Mutex<Option<broadcast::Receiver<Value>>>,
-    snapshot: Option<Arc<str>>,
+    /// The `connected` frame a fresh or reattached subscriber starts from. It
+    /// must track the run's live state: a channel outlives one page (another
+    /// tab still subscribed, or a reconnect), and replaying the snapshot from
+    /// when the channel opened kept an idle session looking like it was still
+    /// streaming forever after its final answer landed.
+    snapshot: Mutex<Arc<str>>,
     session_path: std::path::PathBuf,
     config: pi_star_core::Config,
     keepalive: AgentKeepAlive,
+}
+
+impl AgentSource {
+    fn set_streaming(&self, streaming: bool) {
+        let mut snapshot = self.snapshot.lock();
+        *snapshot = connected_with_streaming(&snapshot, streaming);
+    }
 }
 
 /// pi's transcript notices ride on the `message_end` of the message they
@@ -350,6 +362,22 @@ fn connected(streaming: bool, pending: Vec<String>) -> Arc<str> {
     .into()
 }
 
+/// A connected snapshot with its streaming flag brought up to date, keeping
+/// the rest of the payload (the pending extension dialogs).
+fn connected_with_streaming(snapshot: &Arc<str>, streaming: bool) -> Arc<str> {
+    let Ok(mut value) = serde_json::from_str::<Value>(snapshot) else {
+        return connected(streaming, Vec::new());
+    };
+    let Some(object) = value.as_object_mut() else {
+        return connected(streaming, Vec::new());
+    };
+    if object.get("isStreaming").and_then(Value::as_bool) == Some(streaming) {
+        return snapshot.clone();
+    }
+    object.insert("isStreaming".into(), Value::Bool(streaming));
+    value.to_string().into()
+}
+
 /// Why a session could not be opened is the only useful thing in a failed
 /// subscribe: the client turns `unavailable` into the reason it shows instead of
 /// "failed to connect". A generic message here hid a pi spawn failure.
@@ -414,7 +442,7 @@ async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>
             .unwrap_or(false);
         Ok(Arc::new(AgentSource {
             receiver: Mutex::new(Some(session.subscribe())),
-            snapshot: Some(connected(streaming, session.pending_extension_ui_ids())),
+            snapshot: Mutex::new(connected(streaming, session.pending_extension_ui_ids())),
             session_path: session.path(),
             config: state.config.clone(),
             keepalive: AgentKeepAlive::Rpc(session.clone()),
@@ -452,7 +480,7 @@ async fn agent_source(state: &Arc<AppState>, id: &str) -> Result<Arc<dyn Source>
         };
         Ok(Arc::new(AgentSource {
             receiver: Mutex::new(Some(receiver)),
-            snapshot: Some(connected(streaming, runtime.pending_extension_ui_ids())),
+            snapshot: Mutex::new(connected(streaming, runtime.pending_extension_ui_ids())),
             session_path: runtime.path.clone(),
             config: state.config.clone(),
             keepalive: AgentKeepAlive::Runtime(runtime.clone()),
@@ -466,10 +494,7 @@ impl Source for AgentSource {
     }
 
     fn snapshot(&self) -> Snapshot {
-        self.snapshot
-            .clone()
-            .map(|payload| vec![(payload, Cursor::Num(0))])
-            .unwrap_or_default()
+        vec![(self.snapshot.lock().clone(), Cursor::Num(0))]
     }
 
     fn start(self: Arc<Self>, hub: Arc<Hub>, key: String) -> SourceFuture {
@@ -489,6 +514,11 @@ impl Source for AgentSource {
                     }
                     received = receiver.recv() => match received {
                     Ok(event) => {
+                        match event.get("type").and_then(Value::as_str) {
+                            Some("agent_start") => self.set_streaming(true),
+                            Some("agent_settled") | Some("prompt_done") => self.set_streaming(false),
+                            _ => {}
+                        }
                         let user_message = (event.get("type").and_then(Value::as_str)
                             == Some("message_end"))
                         .then(|| event.get("message").cloned())
@@ -891,6 +921,20 @@ mod tests {
             &json!({"role": "user", "content": "other", "timestamp": 12}),
             &expected
         ));
+    }
+
+    #[test]
+    fn connected_snapshot_tracks_streaming_without_losing_pending_dialogs() {
+        let initial = connected(true, vec!["dialog-1".into()]);
+        let settled = connected_with_streaming(&initial, false);
+        let value: Value = serde_json::from_str(&settled).unwrap();
+        assert_eq!(value["type"], "connected");
+        assert_eq!(value["isStreaming"], false);
+        assert_eq!(value["pendingExtensionUiIds"], json!(["dialog-1"]));
+        let restarted = connected_with_streaming(&settled, true);
+        let value: Value = serde_json::from_str(&restarted).unwrap();
+        assert_eq!(value["isStreaming"], true);
+        assert_eq!(value["pendingExtensionUiIds"], json!(["dialog-1"]));
     }
 
     #[test]

@@ -3463,15 +3463,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // mount and a hidden page's return show it the same way.
   const applyLoadedAgentState = useCallback((sid: string, loadedAgentState: unknown) => {
     const agentState = loadedAgentState as { running: boolean; backend?: string; state?: AgentStateResponse } | null;
+    const promptLive = Boolean(agentState?.running && (agentState.state?.isStreaming || agentState.state?.isPromptRunning));
     if (agentState?.running) {
       loadTools(sid);
-      if (agentState.state?.isStreaming || agentState.state?.isPromptRunning) {
-        sdkAgentActiveRef.current = Boolean(agentState.state.isStreaming);
-        rpcPromptPendingRef.current = Boolean(agentState.state.isPromptRunning);
+      if (promptLive) {
+        sdkAgentActiveRef.current = Boolean(agentState.state?.isStreaming);
+        rpcPromptPendingRef.current = Boolean(agentState.state?.isPromptRunning);
         setAgentRunning(true);
         setAgentPhase((prev) => runStatePhase(prev, agentState.state?.isStreaming === true));
         dispatch({ type: "resume" });
-        if (!agentState.state.isStreaming && agentState.state.isPromptRunning) {
+        if (!agentState.state?.isStreaming && agentState.state?.isPromptRunning) {
           void waitForPromptSettlement(sid, promptRunIdRef.current);
         }
       }
@@ -3481,6 +3482,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         void waitForBashSettlement(sid);
       }
     }
+    // The event channel's `connected` frame may have restored a run flag the
+    // server has since settled (a reconnect during the tail of a run). The
+    // authoritative state read says idle, so drop the live turn instead of
+    // leaving the finished session spinning.
+    if (typeof agentState === "object" && agentState !== null && !promptLive && agentRunningRef.current) {
+      settleAgentRun();
+      setRetryInfo(null);
+      dispatch({ type: "end" });
+    }
     if (agentState?.state) {
       if (agentState.state.isCompacting !== undefined) setIsCompacting(agentState.state.isCompacting);
       if (agentState.state.systemPrompt !== undefined) setSystemPrompt(agentState.state.systemPrompt ?? null);
@@ -3488,7 +3498,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (agentState.state.extensionWidgets !== undefined) setExtensionWidgets(agentState.state.extensionWidgets ?? []);
       if (agentState.state.queuedMessages !== undefined) applyQueuedMessages(agentState.state.queuedMessages);
     }
-  }, [applyQueuedMessages, dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);
+  }, [applyQueuedMessages, dispatch, loadTools, settleAgentRun, waitForBashSettlement, waitForPromptSettlement]);
 
   // A run that settled while the stream was down sent its end to nobody:
   // confirm with a fresh status read, then settle it as a missed end would.
