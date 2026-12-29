@@ -1528,11 +1528,11 @@ function ToolCallBlock({ block, result, duration, startedAt, running = false, in
     || (isApplyPatchToolName(block.toolName) && applyPatchResultHasFailures(result?.details));
   const subagent = isSubagentToolDetails(result?.details) ? result.details : null;
   const codemodeCallCount = codemode ? codemode.calls.length + codemode.omitted : 0;
-  // A card that names a child follows that child: the live catalog state when
-  // the family has it, else the state recorded on the result. A started child
-  // keeps running after its background `Agent` call returned, and its card has
-  // to say so (and then say the completion) or the transcript cannot tell the
-  // two apart.
+  // A finished call shows the status its own result recorded: the same child
+  // session can be resumed by a later call, and that new run must not flip an
+  // earlier completed card back to "Running". A call whose recorded status is
+  // still active (a background start, an expired wait, an early update) also
+  // follows the live catalog so its card can say when the child settles.
   const subagentTool = block.toolName === "Agent" || block.toolName === "subagent" || block.toolName === "get_subagent_result";
   // A foreground Agent call has no result (and no sessionId) until the child
   // finishes; link it to the already-running child in the family catalog so
@@ -1543,8 +1543,12 @@ function ToolCallBlock({ block, result, duration, startedAt, running = false, in
   const subagentTarget = subagent
     ? { sessionId: subagent.sessionId, description: subagent.description, profile: subagent.profile, status: subagent.status }
     : runningChild;
+  const recordedStatus = subagentTarget?.status;
+  const liveStatus = subagentTarget ? subagentStatuses?.[subagentTarget.sessionId] : undefined;
   const linkedStatus = subagentTarget
-    ? (subagentStatuses?.[subagentTarget.sessionId] ?? subagentTarget.status)
+    ? (recordedStatus && !isActiveSubagentStatus(recordedStatus)
+      ? recordedStatus
+      : (liveStatus ?? recordedStatus))
     : null;
   const childStatus: SubagentSessionStatus | null = linkedStatus
     ?? (subagentTool && running ? "running" : null);

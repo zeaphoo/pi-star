@@ -606,6 +606,77 @@ test("a sub-agent card follows the child's live state, not the state it was call
   assert.match(stale, /data-tool-state="done"/);
 });
 
+test("a completed call keeps its own result when the same child session is resumed", () => {
+  const completedResult = (toolCallId, toolName) => ({
+    role: "toolResult",
+    toolCallId,
+    toolName,
+    content: [{ type: "text", text: "done" }],
+    details: {
+      kind: "pi-star-subagent",
+      sessionId: "child-resumed",
+      profile: "general-purpose",
+      description: "执行 W0-1 主题系统批次",
+      status: "completed",
+      runInBackground: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  });
+  const agentBlock = {
+    type: "toolCall",
+    toolCallId: "call-agent-first",
+    toolName: "Agent",
+    input: { subagent_type: "general-purpose", description: "执行 W0-1 主题系统批次", prompt: "..." },
+  };
+  const pollBlock = {
+    type: "toolCall",
+    toolCallId: "call-poll-first",
+    toolName: "get_subagent_result",
+    input: { agent_id: "child-resumed", wait: true },
+  };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [agentBlock] };
+  const toolResults = new Map([
+    [agentBlock.toolCallId, completedResult(agentBlock.toolCallId, "Agent")],
+    [pollBlock.toolCallId, completedResult(pollBlock.toolCallId, "get_subagent_result")],
+  ]);
+  // A later call resumed the same child, so the catalog reports it running now.
+  const live = { "child-resumed": "running" };
+
+  const first = renderMessage(message, { toolResults, subagentStatuses: live, onOpenSubagent() {} });
+  assert.match(first, /data-tool-state="done"/);
+  assert.ok(textOf(first).includes("Completed"));
+  assert.ok(!textOf(first).includes("Running"));
+  assert.ok(!textOf(first).includes("Sub-agent: Running"));
+
+  const polled = renderMessage({ ...message, content: [pollBlock] }, { toolResults, subagentStatuses: live });
+  assert.match(polled, /data-tool-state="done"/);
+  assert.ok(textOf(polled).includes("Completed"));
+  assert.ok(!textOf(polled).includes("Running"));
+
+  // The retry call itself has no result yet and still reads as running.
+  const retryBlock = {
+    type: "toolCall",
+    toolCallId: "call-agent-retry",
+    toolName: "Agent",
+    input: { subagent_type: "general-purpose", description: "重试 W0-1 主题系统批次", prompt: "...", resume: "child-resumed" },
+  };
+  const retry = renderMessage({ ...message, content: [retryBlock] }, {
+    liveToolCalls: true,
+    toolResults,
+    subagentStatuses: live,
+    subagentChildren: [{
+      id: "child-resumed",
+      description: "执行 W0-1 主题系统批次",
+      profile: "general-purpose",
+      status: "running",
+      created: "2026-01-01T00:00:00.000Z",
+    }],
+  });
+  assert.match(retry, /data-tool-state="pending"/);
+  assert.ok(textOf(retry).includes("Running"));
+  assert.ok(!textOf(retry).includes("Completed"));
+});
+
 test("a returned wait that timed out is marked as timed out, not as a running call", () => {
   const timeoutResult = (toolCallId, toolName) => ({
     role: "toolResult",
