@@ -120,6 +120,10 @@ where
     for (name, value) in crate::providers::opencode_identity_headers(model, opts) {
         crate::providers::insert_header_if_absent(&mut headers, name, value);
     }
+    // CommandCode rejects requests without a per-conversation session id.
+    for (name, value) in crate::providers::commandcode_identity_headers(model, opts) {
+        crate::providers::insert_header_if_absent(&mut headers, name, value);
+    }
     // Identify rpi on provider requests (native `getPiUserAgent`), unless the
     // caller/model already set a User-Agent.
     crate::http::ensure_user_agent(&mut headers);
@@ -1617,6 +1621,82 @@ mod tests {
                 .headers
                 .iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case("x-opencode-session"))
+                .map(|(_, value)| value.as_str()),
+            Some("caller-session")
+        );
+    }
+
+    #[test]
+    fn commandcode_requests_carry_the_conversation_session_header() {
+        let mut provider_model = model();
+        provider_model.provider = "commandcode".into();
+        provider_model.base_url = "https://api.commandcode.ai/v1".into();
+        let opts = SimpleStreamOptions {
+            session_id: Some("sess-123".into()),
+            cache_retention: crate::provider::CacheRetention::None,
+            ..Default::default()
+        };
+        let prepared = prepare_request(
+            &provider_model,
+            &Context::default(),
+            &opts,
+            &None,
+            false,
+            false,
+            build_request,
+        )
+        .unwrap();
+        assert_eq!(
+            prepared
+                .headers
+                .get("CommandCode-Session-Id")
+                .map(String::as_str),
+            Some("sess-123")
+        );
+
+        // A one-shot request without a routing id still gets one.
+        let prepared = prepare_request(
+            &provider_model,
+            &Context::default(),
+            &SimpleStreamOptions::default(),
+            &None,
+            false,
+            false,
+            build_request,
+        )
+        .unwrap();
+        assert!(prepared
+            .headers
+            .get("CommandCode-Session-Id")
+            .is_some_and(|value| !value.is_empty()));
+
+        // A custom-provider endpoint detected by host works, and caller headers win.
+        let mut host_model = model();
+        host_model.provider = "custom".into();
+        host_model.base_url = "https://api.commandcode.ai/v1".into();
+        let opts = SimpleStreamOptions {
+            session_id: Some("sess-123".into()),
+            headers: Some(BTreeMap::from([(
+                "commandcode-session-id".into(),
+                "caller-session".into(),
+            )])),
+            ..Default::default()
+        };
+        let prepared = prepare_request(
+            &host_model,
+            &Context::default(),
+            &opts,
+            &None,
+            false,
+            false,
+            build_request,
+        )
+        .unwrap();
+        assert_eq!(
+            prepared
+                .headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("commandcode-session-id"))
                 .map(|(_, value)| value.as_str()),
             Some("caller-session")
         );

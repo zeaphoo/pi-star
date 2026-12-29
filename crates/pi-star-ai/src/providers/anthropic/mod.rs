@@ -828,6 +828,10 @@ fn assemble_headers(
     for (name, value) in crate::providers::opencode_identity_headers(model, opts) {
         headers.push((name.to_string(), value));
     }
+    // CommandCode rejects requests without a per-conversation session id.
+    for (name, value) in crate::providers::commandcode_identity_headers(model, opts) {
+        headers.push((name.to_string(), value));
+    }
 
     // model.headers then opts.headers (later wins). Mirrors `mergeHeaders`.
     if let Some(model_headers) = &model.headers {

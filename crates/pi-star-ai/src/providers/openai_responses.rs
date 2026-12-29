@@ -118,6 +118,10 @@ where
     for (name, value) in crate::providers::opencode_identity_headers(model, opts) {
         crate::providers::insert_header_if_absent(&mut headers, name, value);
     }
+    // CommandCode rejects requests without a per-conversation session id.
+    for (name, value) in crate::providers::commandcode_identity_headers(model, opts) {
+        crate::providers::insert_header_if_absent(&mut headers, name, value);
+    }
     if !headers.keys().any(|name| {
         name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("x-api-key")
     }) {

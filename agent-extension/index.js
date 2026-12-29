@@ -75,6 +75,31 @@ function respond(id, success, data, error) {
         return;
     store.socket.write(`${JSON.stringify({ type: "response", id, success, ...(success ? { data } : { error }) })}\n`);
 }
+function isCommandCodeModel(model) {
+    if (!model || typeof model !== "object")
+        return false;
+    const provider = typeof model.provider === "string" ? model.provider.trim().toLowerCase() : "";
+    if (provider === "commandcode" || provider === "command-code")
+        return true;
+    if (typeof model.baseUrl !== "string")
+        return false;
+    try {
+        const host = new URL(model.baseUrl).hostname.toLowerCase();
+        return host === "commandcode.ai" || host.endsWith(".commandcode.ai");
+    }
+    catch {
+        return false;
+    }
+}
+export function addCommandCodeSessionHeader(headers, model, sessionId) {
+    if (!headers || typeof headers !== "object" || !isCommandCodeModel(model))
+        return;
+    if (typeof sessionId !== "string" || sessionId.length === 0)
+        return;
+    if (Object.keys(headers).some((name) => name.toLowerCase() === "commandcode-session-id"))
+        return;
+    headers["CommandCode-Session-Id"] = sessionId;
+}
 function toolList(pi) {
     const active = new Set(pi.getActiveTools?.() ?? []);
     return (pi.getAllTools?.() ?? []).map((tool) => ({
@@ -135,6 +160,9 @@ export function resolveActiveTools(pi, requested, carry = true) {
 export default function piStarHost(pi) {
     connect();
     registerSubagentTools(pi);
+    pi.on("before_provider_headers", (event, ctx) => {
+        addCommandCodeSessionHeader(event?.headers, ctx?.model, ctx?.sessionManager?.getSessionId?.());
+    });
     let compacting = false;
     pi.on("session_before_compact", () => { compacting = true; });
     pi.on("session_compact", () => { compacting = false; });

@@ -51,6 +51,39 @@ pub(crate) fn opencode_identity_headers(
     headers
 }
 
+/// Whether a model's requests go to CommandCode, which rejects requests that
+/// omit a per-conversation `CommandCode-Session-Id` header.
+#[cfg(feature = "providers")]
+pub(crate) fn is_commandcode_target(model: &crate::model::Model) -> bool {
+    let provider = model.provider.trim().to_ascii_lowercase();
+    if provider == "commandcode" || provider == "command-code" {
+        return true;
+    }
+    reqwest::Url::parse(&model.base_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| host == "commandcode.ai" || host.ends_with(".commandcode.ai"))
+}
+
+/// CommandCode routing header. One-shot requests without a conversation id get
+/// a fresh UUID so they still satisfy the gateway's required header.
+#[cfg(feature = "providers")]
+pub(crate) fn commandcode_identity_headers(
+    model: &crate::model::Model,
+    opts: &crate::provider::SimpleStreamOptions,
+) -> Vec<(&'static str, String)> {
+    if !is_commandcode_target(model) {
+        return Vec::new();
+    }
+    let session_id = opts
+        .session_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
+    vec![("CommandCode-Session-Id", session_id)]
+}
+
 #[cfg(feature = "providers")]
 pub(crate) fn insert_header_if_absent(
     headers: &mut std::collections::BTreeMap<String, String>,

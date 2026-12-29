@@ -110,19 +110,37 @@ fn is_opencode(model: &ModelDef) -> bool {
         .is_some_and(|host| host == "opencode.ai" || host.ends_with(".opencode.ai"))
 }
 
+fn is_commandcode(model: &ModelDef) -> bool {
+    let provider = model.provider.trim().to_ascii_lowercase();
+    if provider == "commandcode" || provider == "command-code" {
+        return true;
+    }
+    reqwest::Url::parse(&model.base_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| host == "commandcode.ai" || host.ends_with(".commandcode.ai"))
+}
+
 /// OpenCode Go/Zen rejects LLM requests that omit `x-opencode-session` with a
-/// `MissingSessionID` 400. The live agent layer sends the conversation id; a
-/// one-shot request like title generation only needs a per-call routing id, so
-/// synthesize one here instead of inheriting the agent's header plumbing.
+/// `MissingSessionID` 400, and CommandCode rejects requests without a
+/// `CommandCode-Session-Id` header. The live agent layer sends the conversation
+/// id; a one-shot request like title generation only needs a per-call routing
+/// id, so synthesize one here instead of inheriting the agent's header plumbing.
 fn request_headers(model: &ModelDef) -> BTreeMap<String, String> {
+    let mut headers = BTreeMap::new();
     if is_opencode(model) {
-        BTreeMap::from([(
+        headers.insert(
             "x-opencode-session".to_string(),
             uuid::Uuid::new_v4().to_string(),
-        )])
-    } else {
-        BTreeMap::new()
+        );
     }
+    if is_commandcode(model) {
+        headers.insert(
+            "CommandCode-Session-Id".to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+    }
+    headers
 }
 
 pub fn stream_chat(
@@ -689,6 +707,22 @@ mod tests {
             assert!(
                 headers
                     .get("x-opencode-session")
+                    .is_some_and(|value| !value.is_empty())
+            );
+        }
+    }
+
+    #[test]
+    fn commandcode_requests_get_a_session_id_header() {
+        for model in [
+            model("commandcode", "https://example.test/v1"),
+            model("command-code", "https://example.test/v1"),
+            model("custom", "https://api.commandcode.ai/v1"),
+        ] {
+            let headers = request_headers(&model);
+            assert!(
+                headers
+                    .get("CommandCode-Session-Id")
                     .is_some_and(|value| !value.is_empty())
             );
         }

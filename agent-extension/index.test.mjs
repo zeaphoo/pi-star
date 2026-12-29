@@ -13,15 +13,20 @@ function fakePi({ registered = [], active = [] } = {}) {
     const state = { active: [...active] };
     const tools = new Map(registered.map((name) => [name, { name, label: name, description: "", parameters: { type: "object" }, exposure: "direct" }]));
     const commands = new Map();
+    const handlers = new Map();
     const pi = {
-        on() { },
+        on(event, handler) {
+            const list = handlers.get(event) ?? [];
+            list.push(handler);
+            handlers.set(event, list);
+        },
         registerTool(tool) { tools.set(tool.name, tool); },
         registerCommand(name, command) { commands.set(name, command); },
         getAllTools: () => [...tools.values()],
         getActiveTools: () => [...state.active],
         setActiveTools(names) { state.active = [...names]; },
     };
-    return { pi, state, commands, tools };
+    return { pi, state, commands, tools, handlers };
 }
 
 test("a preset replaces the coding tools and carries the session's own", () => {
@@ -87,6 +92,32 @@ test("a subagent's profile grant adds nothing back", () => {
         "find",
         "ls",
     ]);
+});
+
+test("provider requests to CommandCode carry a stable session id header", () => {
+    const { pi, handlers } = fakePi();
+    piStarHost(pi);
+    const hook = handlers.get("before_provider_headers")[0];
+    const ctx = {
+        model: { provider: "custom", baseUrl: "https://api.commandcode.ai/v1" },
+        sessionManager: { getSessionId: () => "session-1" },
+    };
+
+    const headers = {};
+    hook({ type: "before_provider_headers", headers }, ctx);
+    hook({ type: "before_provider_headers", headers }, ctx);
+    assert.equal(headers["CommandCode-Session-Id"], "session-1");
+
+    const existing = { "commandcode-session-id": "caller-session" };
+    hook({ type: "before_provider_headers", headers: existing }, ctx);
+    assert.deepEqual(existing, { "commandcode-session-id": "caller-session" });
+
+    const other = {};
+    hook({ type: "before_provider_headers", headers: other }, {
+        model: { provider: "openai", baseUrl: "https://api.openai.com/v1" },
+        sessionManager: { getSessionId: () => "session-1" },
+    });
+    assert.deepEqual(other, {});
 });
 
 test("set_tools applies the carried loadout", async () => {

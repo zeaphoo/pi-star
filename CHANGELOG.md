@@ -8,6 +8,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **CommandCode session headers** — requests to CommandCode, including summarization and session titles, now carry a stable per-conversation `CommandCode-Session-Id` header, so they no longer fail with `session_id_required`.
+
+### 中文
+
+**修复**
+
+- **CommandCode 会话请求头**：发往 CommandCode 的请求（包括会话摘要和标题生成）现在都会携带每个对话稳定的 `CommandCode-Session-Id` 请求头，不再因 `session_id_required` 失败。
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

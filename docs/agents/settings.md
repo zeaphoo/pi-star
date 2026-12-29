@@ -133,7 +133,10 @@ what a route answered, and a route is the only place that reads or writes a file
 - **Custom endpoints** use progressive disclosure: name (optional, defaults to
   a unique hostname), API format, Base URL and optional API key are visible;
   environment-variable/command entry, custom headers, DeepSeek compatibility,
-  session affinity headers (for Command Code-style per-conversation routing),
+  session affinity headers (for Command Code-style per-conversation routing;
+  both engines also send CommandCode's required `CommandCode-Session-Id`
+  header on every CommandCode request, using the session id in the standard
+  engine and the provider's request session id in QuickPI),
   context override, sampling parameters and manual model rows sit in collapsed
   sections. **Connect and fetch models** discovers first, then writes through
   the atomic single-provider route; discovery returning nothing allows adding
