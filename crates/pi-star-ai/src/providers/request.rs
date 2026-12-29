@@ -91,9 +91,28 @@ impl PreparedJsonRequest {
             .await
             .map_err(|error| crate::AiError::Http {
                 status: None,
-                message: format!("http transport error: {error}"),
+                message: format!("http transport error: {}", format_error_chain(&error)),
             })
     }
+}
+
+/// Render a reqwest error together with its source chain. reqwest's Display
+/// only prints "error sending request for url (...)", leaving DNS, TLS,
+/// connection and proxy failures invisible to both users and retry
+/// classification. Avoid repeating a source already contained in the parent
+/// message.
+fn format_error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let detail = cause.to_string();
+        if !detail.is_empty() && !message.contains(&detail) {
+            message.push_str(": ");
+            message.push_str(&detail);
+        }
+        source = cause.source();
+    }
+    message
 }
 
 #[cfg(test)]
@@ -199,5 +218,58 @@ mod tests {
             &()
         )
         .is_err());
+    }
+
+    #[derive(Debug)]
+    struct ChainError {
+        message: &'static str,
+        source: Option<Box<ChainError>>,
+    }
+
+    impl std::fmt::Display for ChainError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for ChainError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source
+                .as_deref()
+                .map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn a_transport_error_keeps_its_underlying_source_chain() {
+        let error = ChainError {
+            message: "error sending request for url (https://example.test/v1)",
+            source: Some(Box::new(ChainError {
+                message: "client error (Connect)",
+                source: Some(Box::new(ChainError {
+                    message: "dns error: failed to lookup address information",
+                    source: None,
+                })),
+            })),
+        };
+        assert_eq!(
+            format_error_chain(&error),
+            "error sending request for url (https://example.test/v1): client error (Connect): dns error: failed to lookup address information"
+        );
+    }
+
+    #[test]
+    fn a_source_already_in_the_parent_message_is_not_repeated() {
+        let error = ChainError {
+            message: "http transport error: connection refused",
+            source: Some(Box::new(ChainError {
+                message: "connection refused",
+                source: None,
+            })),
+        };
+        assert_eq!(
+            format_error_chain(&error),
+            "http transport error: connection refused"
+        );
     }
 }

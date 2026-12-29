@@ -509,19 +509,33 @@ pub fn is_retryable_assistant_error(message: &AssistantMessage) -> bool {
         "internal error",
         "provider returned error",
         "exceeded request buffer limit while retrying upstream",
+        // reqwest transport failures wrap as `http error: http transport
+        // error: error sending request for url (...)`. The Display output
+        // hides the underlying source, so match the stable wrapper wording.
+        "error sending request",
+        "http transport error",
+        "transport error",
         "network error",
         "connection error",
         "connection refused",
+        "connection reset",
         "connection lost",
         "other side closed",
         "fetch failed",
         "getaddrinfo",
         "enotfound",
         "eai_again",
+        "failed to lookup address information",
+        "dns error",
         "upstream connect",
         "reset before headers",
         "socket hang up",
         "socket connection was closed",
+        "broken pipe",
+        "unexpected eof",
+        "certificate error",
+        "invalid peer certificate",
+        "tls handshake",
         "timed out",
         "timeout",
         "websocket closed",
@@ -942,5 +956,45 @@ mod tests {
         let ops = extract_file_operations(&[], &[compaction], Some(0));
         assert!(ops.read.contains("/r"));
         assert!(ops.edited.contains("/m"));
+    }
+
+    fn assistant_error(message: impl Into<String>) -> AssistantMessage {
+        AssistantMessage::terminal(
+            pi_star_ai::types::Api::OpenaiCompletions,
+            "opencode-go",
+            "deepseek-v4.1-flash",
+            StopReason::Error,
+            message,
+            0,
+        )
+    }
+
+    #[test]
+    fn reqwest_transport_failures_are_retryable() {
+        for message in [
+            "http error: http transport error: error sending request for url (https://opencode.ai/inference/go/openai/v1/chat/completions)",
+            "http error: http transport error: dns error: failed to lookup address information: Name or service not known",
+            "http error: http transport error: invalid peer certificate: UnknownIssuer",
+            "http error: http transport error: connection reset by peer",
+        ] {
+            assert!(
+                is_retryable_assistant_error(&assistant_error(message)),
+                "expected retryable: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn quota_and_billing_failures_stay_non_retryable() {
+        for message in [
+            "http error 429: GoUsageLimitError: monthly usage limit reached",
+            "http error 429: insufficient_quota",
+            "billing hard limit reached",
+        ] {
+            assert!(
+                !is_retryable_assistant_error(&assistant_error(message)),
+                "expected non-retryable: {message}"
+            );
+        }
     }
 }
