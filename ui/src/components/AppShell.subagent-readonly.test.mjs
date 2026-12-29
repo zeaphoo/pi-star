@@ -14,7 +14,7 @@ test("selecting a subagent opens its read-only dialog over the parent instead of
   assert.match(select, /const parent = sessionCatalogRef\.current\.find\(\(entry\) => entry\.id === relation\.parentSessionId\)/);
   assert.match(select, /target = parent/);
   assert.match(select, /setSelectedSession\(target\)/);
-  assert.match(select, /router\.replace\(`\?session=\$\{encodeURIComponent\(target\.id\)\}`/);
+  assert.match(select, /router\.replace\(`\?session=\$\{encodeURIComponent\(target\.id\)\}\$\{viewParam\}`/);
 });
 
 test("opening a subagent from its parent keeps the transcript dialog open", () => {

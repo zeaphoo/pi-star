@@ -34,11 +34,14 @@ import {
 } from "@/lib/terminal-workspace";
 import {
   emptyCodeWorkspace,
+  forgetSessionView,
   loadMainView,
+  loadMainViewOverride,
+  loadSessionView,
   makeCodeWorkspaceKey,
   openCodeFileTab,
   rewriteCodeWorkspacePaths,
-  saveMainView,
+  saveSessionView,
   type CodeWorkspaceState,
   type MainView,
 } from "@/lib/code-workspace";
@@ -259,27 +262,6 @@ export function AppShell() {
       window.removeEventListener("drop", guard);
     };
   }, []);
-  const [mainView, setMainView] = useState<MainView>(() => loadMainView());
-  const [codeMounted, setCodeMounted] = useState(() => loadMainView() === "code");
-  const [gitMounted, setGitMounted] = useState(() => loadMainView() === "git");
-  const [terminalMounted, setTerminalMounted] = useState(() => loadMainView() === "terminal");
-  const [previewMounted, setPreviewMounted] = useState(() => loadMainView() === "preview");
-  const [traceMounted, setTraceMounted] = useState(() => loadMainView() === "trace");
-  const handleMainViewChange = useCallback((next: MainView) => {
-    setMainView(next);
-    if (next === "trace") setTraceMounted(true);
-    if (next === "code") setCodeMounted(true);
-    if (next === "git") setGitMounted(true);
-    if (next === "terminal") setTerminalMounted(true);
-    if (next === "preview") setPreviewMounted(true);
-    saveMainView(next);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (next === "code") url.searchParams.set("view", "code");
-      else url.searchParams.delete("view");
-      router.replace(`${url.pathname}${url.search}`, { scroll: false });
-    }
-  }, [router]);
   const [initialNavigation, setInitialNavigation] = useState(() => getInitialNavigation(searchParams));
   // Keep the system-theme subscription mounted for the lifetime of the app.
   useTheme();
@@ -331,6 +313,64 @@ export function AppShell() {
   // stale (e.g. a delete that completes after the user navigated away).
   const selectedSessionRef = useRef(selectedSession);
   selectedSessionRef.current = selectedSession;
+  // The main view belongs to the session: each session remembers which view it
+  // was left on, while the workspace state behind Code/Diff/Terminal/Preview
+  // stays project-scoped. An explicit ?view= link overrides the first session
+  // it resolves for, then is consumed.
+  const [mainView, setMainView] = useState<MainView>(() => loadMainView());
+  const [codeMounted, setCodeMounted] = useState(() => loadMainView() === "code");
+  const [gitMounted, setGitMounted] = useState(() => loadMainView() === "git");
+  const [terminalMounted, setTerminalMounted] = useState(() => loadMainView() === "terminal");
+  const [previewMounted, setPreviewMounted] = useState(() => loadMainView() === "preview");
+  const [traceMounted, setTraceMounted] = useState(() => loadMainView() === "trace");
+  const initialViewOverrideRef = useRef<MainView | null | undefined>(undefined);
+  if (initialViewOverrideRef.current === undefined) {
+    initialViewOverrideRef.current = loadMainViewOverride();
+  }
+  const mainViewRef = useRef(mainView);
+  mainViewRef.current = mainView;
+  const mountMainView = useCallback((next: MainView) => {
+    if (next === "trace") setTraceMounted(true);
+    if (next === "code") setCodeMounted(true);
+    if (next === "git") setGitMounted(true);
+    if (next === "terminal") setTerminalMounted(true);
+    if (next === "preview") setPreviewMounted(true);
+  }, []);
+  const activateMainView = useCallback((next: MainView, sessionId?: string | null) => {
+    setMainView(next);
+    mountMainView(next);
+    const targetId = sessionId === undefined ? selectedSessionRef.current?.id : sessionId;
+    if (targetId) saveSessionView(targetId, next);
+  }, [mountMainView]);
+  const applySessionMainView = useCallback((sessionId: string): MainView => {
+    const override = initialViewOverrideRef.current;
+    initialViewOverrideRef.current = null;
+    const next = override ?? loadSessionView(sessionId);
+    if (override) saveSessionView(sessionId, override);
+    setMainView(next);
+    mountMainView(next);
+    return next;
+  }, [mountMainView]);
+  const resetToChatView = useCallback((sessionId?: string | null) => {
+    initialViewOverrideRef.current = null;
+    setMainView("chat");
+    if (sessionId) saveSessionView(sessionId, "chat");
+  }, []);
+  const resetToChatViewForFreshComposer = useCallback(() => {
+    // A ?view= deep link still waiting for its session keeps the linked view.
+    if (initialViewOverrideRef.current !== null) return;
+    resetToChatView();
+  }, [resetToChatView]);
+  const handleMainViewChange = useCallback((next: MainView) => {
+    initialViewOverrideRef.current = null;
+    activateMainView(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "code") url.searchParams.set("view", "code");
+      else url.searchParams.delete("view");
+      router.replace(`${url.pathname}${url.search}`, { scroll: false });
+    }
+  }, [activateMainView, router]);
   const [sessionCatalog, setSessionCatalog] = useState<SessionInfo[]>([]);
   const sessionCatalogRef = useRef<SessionInfo[]>([]);
   const handleSessionsChange = useCallback((sessions: SessionInfo[]) => {
@@ -1204,10 +1244,12 @@ export function AppShell() {
       // present: useAgentSession loads content in a mount-only effect, so
       // the null-session welcome mount from the switch would never load
       // the restored session's messages.
+      const nextView = applySessionMainView(s.id);
       setSelectedSession(s);
       setSessionKey((k) => k + 1);
       if (new URLSearchParams(window.location.search).get("session") !== s.id) {
-        router.replace(`?session=${encodeURIComponent(s.id)}`, { scroll: false });
+        const viewParam = nextView === "code" ? "&view=code" : "";
+        router.replace(`?session=${encodeURIComponent(s.id)}${viewParam}`, { scroll: false });
       }
     };
     // Fast path: the sidebar already delivered the catalogue — restore
@@ -1222,7 +1264,7 @@ export function AppShell() {
       .catch(() => {
         // Network hiccup: keep the remembered session for a later retry.
       });
-  }, [router, sessionCatalog]);
+  }, [applySessionMainView, router, sessionCatalog]);
 
   const handleCwdChange = useCallback((
     cwd: string | null,
@@ -1279,6 +1321,7 @@ export function AppShell() {
     setNewSessionDraftId(draftId);
     activeNewSessionDraftKeyRef.current = draftKey;
     setSelectedSession(null);
+    resetToChatViewForFreshComposer();
     setNewSessionCwd((prev) => {
       if (prev && prev !== cwd) return null;
       return prev;
@@ -1298,7 +1341,7 @@ export function AppShell() {
       if (!skipWorkspaceRestore) restoreWorkspaceContext(newProject, cwd);
     }
     router.replace(typeof window !== "undefined" ? window.location.pathname : "/", { scroll: false });
-  }, [activeCwd, invalidateWorkspaceRestore, newSessionCwd, router, selectedSession, restoreWorkspaceContext]);
+  }, [activeCwd, invalidateWorkspaceRestore, newSessionCwd, resetToChatViewForFreshComposer, router, selectedSession, restoreWorkspaceContext]);
 
   const handleSelectSession = useCallback((session: SessionInfo, isRestore = false, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
     let target = session;
@@ -1343,6 +1386,7 @@ export function AppShell() {
         return;
       }
     }
+    const nextView = applySessionMainView(target.id);
     setNewSessionCwd(null);
     setSelectedSession(target);
     setSessionKey((k) => k + 1);
@@ -1367,18 +1411,16 @@ export function AppShell() {
     // Tab-memory restore lands on `/` and must write `?session=` so reload
     // and copy-link keep this session.
     if (!isRestore || new URLSearchParams(window.location.search).get("session") !== target.id) {
-      router.replace(`?session=${encodeURIComponent(target.id)}`, { scroll: false });
+      const viewParam = nextView === "code" ? "&view=code" : "";
+      router.replace(`?session=${encodeURIComponent(target.id)}${viewParam}`, { scroll: false });
     }
-  }, [activeCwd, invalidateWorkspaceRestore, router, isMobile, newSessionCwd, openSubagentDialog, selectedSession]);
+  }, [activeCwd, applySessionMainView, invalidateWorkspaceRestore, router, isMobile, newSessionCwd, openSubagentDialog, selectedSession]);
 
   const handleNewSession = useCallback((sessionId: string, cwd: string, projectKey?: string | null, options?: NewSessionOptions) => {
     invalidateWorkspaceRestore();
     // Starting a conversation is a chat action: bring the fresh composer into
     // view even when the workspace was left on Code/Diff/Trace/Terminal.
-    if (mainView !== "chat") {
-      setMainView("chat");
-      saveMainView("chat");
-    }
+    resetToChatView();
     const draftKey = `new:${sessionId}:${cwd}`;
     // Leaving a fresh composer for another cwd parks its draft there, as a
     // workspace switch does; New in the same cwd still starts empty. The bar
@@ -1427,7 +1469,7 @@ export function AppShell() {
         chatInputRef.current?.focus();
       });
     }
-  }, [activeCwd, invalidateWorkspaceRestore, isMobile, mainView, newSessionChoices, newSessionCwd, router, selectedSession]);
+  }, [activeCwd, invalidateWorkspaceRestore, isMobile, newSessionChoices, newSessionCwd, resetToChatView, router, selectedSession]);
 
   // Client-built transient SessionInfo (new session / fork) lacks the
   // server-computed projectKey, which the same-project check in
@@ -1466,9 +1508,11 @@ export function AppShell() {
     invalidateWorkspaceRestore();
     activeNewSessionDraftKeyRef.current = null;
     setNewSessionCwd(null);
+    saveSessionView(session.id, mainViewRef.current);
     setSelectedSession(session);
     hydrateSelectedSession(session.id);
-    router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
+    const viewParam = mainViewRef.current === "code" ? "&view=code" : "";
+    router.replace(`?session=${encodeURIComponent(session.id)}${viewParam}`, { scroll: false });
   }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
 
   const deliverSessionNotification = useCallback(({
@@ -1609,9 +1653,10 @@ export function AppShell() {
       id: newSessionId,
       transient: false,
     }));
+    resetToChatView(newSessionId);
     hydrateSelectedSession(newSessionId);
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
-  }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
+  }, [invalidateWorkspaceRestore, resetToChatView, router, hydrateSelectedSession]);
 
   const handleAskInNewChat = useCallback(async (
     prompt: string,
@@ -1648,10 +1693,8 @@ export function AppShell() {
   ) => {
     if (!codeRoot || !codeWorkspace) return;
     updateCodeWorkspace(openCodeFileTab(codeWorkspace, filePath, fileName, { page, lines, modeHint }));
-    setMainView("code");
-    setCodeMounted(true);
-    saveMainView("code");
-  }, [codeRoot, codeWorkspace, updateCodeWorkspace]);
+    activateMainView("code");
+  }, [activateMainView, codeRoot, codeWorkspace, updateCodeWorkspace]);
 
   const gitWorkspace = useMemo(() => {
     if (!gitProjectRoot) return emptyGitWorkspace("");
@@ -1716,10 +1759,8 @@ export function AppShell() {
       ?? emptyPreviewWorkspace(activeProjectKey ?? codeProjectIdentity ?? gitProjectRoot, gitProjectRoot);
     const next = openWebPreviewTab(base, url);
     if (next !== base) updatePreviewWorkspace(next);
-    setMainView("preview");
-    setPreviewMounted(true);
-    saveMainView("preview");
-  }, [activeProjectKey, codeProjectIdentity, gitProjectRoot, previewWorkspace, updatePreviewWorkspace]);
+    activateMainView("preview");
+  }, [activateMainView, activeProjectKey, codeProjectIdentity, gitProjectRoot, previewWorkspace, updatePreviewWorkspace]);
 
   // ── Right dock ─────────────────────────────────────────────────────────
   // A project's own workbench. Every leaf is an independent instance of Code,
@@ -1762,6 +1803,7 @@ export function AppShell() {
 
   const handleSessionDeleted = useCallback((sessionId: string) => {
     invalidateWorkspaceRestore();
+    forgetSessionView(sessionId);
     setRefreshKey((k) => k + 1);
     // The DELETE can outlive a session switch: this callback's captured
     // selectedSession is from the delete click. Read the latest selection
@@ -1777,6 +1819,7 @@ export function AppShell() {
       setNewSessionDraftId(draftId);
       activeNewSessionDraftKeyRef.current = cwd ? `new:${draftId}:${cwd}` : null;
       setSelectedSession(null);
+      resetToChatView();
       setNewSessionCwd(cwd ?? null);
       setSessionKey((k) => k + 1);
       setBranchTree([]);
@@ -1789,7 +1832,7 @@ export function AppShell() {
       barMenu.closeExcept("debug");
       router.replace(cwd ? `?cwd=${encodeURIComponent(cwd)}` : (typeof window !== "undefined" ? window.location.pathname : "/"), { scroll: false });
     }
-  }, [invalidateWorkspaceRestore, router]);
+  }, [invalidateWorkspaceRestore, resetToChatView, router]);
 
   // A session deleted in another tab (or ended by an extension): leave it as a
   // delete does, keeping what the user typed there for the fresh composer.
@@ -1978,14 +2021,11 @@ export function AppShell() {
 
   const handleOpenArtifactInCode = useCallback((filePath: string) => {
     openCodeFile(filePath, getFileName(filePath));
-    setMainView("code");
-    saveMainView("code");
   }, [openCodeFile]);
 
   const handleOpenArtifactsCodeView = useCallback(() => {
-    setMainView("code");
-    saveMainView("code");
-  }, []);
+    activateMainView("code");
+  }, [activateMainView]);
 
   const closeArtifacts = useCallback(() => {
     const pane = artifactsResizer.panelRef.current;

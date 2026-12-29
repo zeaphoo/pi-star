@@ -29,9 +29,10 @@ export interface CodeWorkspaceState {
 }
 
 const WORKSPACES_KEY = "pi-star:code-workspaces:v1";
-const MAIN_VIEW_KEY = "pi-star:main-view";
+const SESSION_VIEWS_KEY = "pi-star:session-views:v1";
 const MAX_WORKSPACES = 20;
 const MAX_TABS = 20;
+const MAX_SESSION_VIEWS = 200;
 
 /** Stable key for a worktree-scoped code workspace. */
 export function makeCodeWorkspaceKey(projectKey: string | null | undefined, root: string): string {
@@ -51,33 +52,76 @@ function storage(): Storage | null {
   }
 }
 
+function sanitizeSessionViews(value: unknown): Record<string, MainView> {
+  if (!isRecord(value)) return {};
+  const entries = Object.entries(value)
+    .filter((entry): entry is [string, MainView] => entry[0].length > 0 && isMainView(entry[1]));
+  return Object.fromEntries(entries.slice(-MAX_SESSION_VIEWS));
+}
+
+/** Per-session main-view memory. A session's view never leaks into another. */
+export function loadSessionViews(): Record<string, MainView> {
+  try {
+    const stored = storage()?.getItem(SESSION_VIEWS_KEY);
+    if (!stored) return {};
+    return sanitizeSessionViews(JSON.parse(stored));
+  } catch {
+    return {};
+  }
+}
+
+export function loadSessionView(sessionId: string | null | undefined): MainView {
+  if (!sessionId) return "chat";
+  return loadSessionViews()[sessionId] ?? "chat";
+}
+
+export function saveSessionView(sessionId: string, view: MainView): void {
+  if (!sessionId || !isMainView(view)) return;
+  try {
+    const views = loadSessionViews();
+    // Re-insert the active session last so pruning drops the oldest entries.
+    delete views[sessionId];
+    views[sessionId] = view;
+    const entries = Object.entries(views);
+    const kept = entries.length > MAX_SESSION_VIEWS
+      ? Object.fromEntries(entries.slice(entries.length - MAX_SESSION_VIEWS))
+      : views;
+    storage()?.setItem(SESSION_VIEWS_KEY, JSON.stringify(kept));
+  } catch {
+    // Storage is best-effort.
+  }
+}
+
+export function forgetSessionView(sessionId: string): void {
+  try {
+    const views = loadSessionViews();
+    if (!(sessionId in views)) return;
+    delete views[sessionId];
+    storage()?.setItem(SESSION_VIEWS_KEY, JSON.stringify(views));
+  } catch {
+    // Storage is best-effort.
+  }
+}
+
 /**
- * The main-view preference, with `?view=trace` taking precedence over the last
- * choice remembered in this browser.
+ * An explicit `?view=` link opens that view once, for the session it names or
+ * for the first session that resolves. Regular view choices are remembered per
+ * session instead of in one browser-wide value.
  */
-export function loadMainView(): MainView {
+export function loadMainViewOverride(): MainView | null {
   if (typeof window !== "undefined") {
     try {
       const view = new URL(window.location.href).searchParams.get("view");
       if (isMainView(view)) return view;
     } catch {
-      // Fall through to the remembered value.
+      // Ignore malformed locations.
     }
   }
-  try {
-    const stored = storage()?.getItem(MAIN_VIEW_KEY);
-    return isMainView(stored) ? stored : "chat";
-  } catch {
-    return "chat";
-  }
+  return null;
 }
 
-export function saveMainView(view: MainView): void {
-  try {
-    storage()?.setItem(MAIN_VIEW_KEY, view);
-  } catch {
-    // Storage is best-effort.
-  }
+export function loadMainView(): MainView {
+  return loadMainViewOverride() ?? "chat";
 }
 
 function sanitizeTab(value: unknown): Tab | null {

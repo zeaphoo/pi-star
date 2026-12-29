@@ -36,6 +36,8 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     selectedSessionRef: { current: active },
     activeNewSessionDraftKeyRef: { current: null },
     invalidateWorkspaceRestore() {},
+    forgetSessionView() {},
+    resetToChatView() {},
     clearTabOpenSession() {},
     setRefreshKey: () => { state.refreshBumped = true; },
     setNewSessionDraftId: (id) => { state.newSessionDraftId = id; },
