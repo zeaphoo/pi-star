@@ -8,23 +8,35 @@
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-30
+
 ### Changed
 
 - **Bundled fodelta 0.6.0** — checkpoints now also honor `.git/info/exclude`, global Git ignore, parent `.gitignore` files and common VCS ignore files, and oversized files are skipped with a warning instead of failing the whole snapshot.
+- **Debug server port** — debug builds of `pi-star` now listen on `30153` by default so a development server can run while the installed desktop app keeps the release default `30151`; Vite development proxies to `30153`.
 
 ### Fixed
 
 - **CommandCode session headers** — requests to CommandCode, including summarization and session titles, now carry a stable per-conversation `CommandCode-Session-Id` header, so they no longer fail with `session_id_required`.
+- **QuickPI transport retries** — reqwest transport failures such as `error sending request`, DNS, TLS and connection reset errors are now retried by the agent-level policy, and transport errors preserve the underlying cause chain in their message.
+- **Stale project identity after directory rename** — an old empty project group no longer appears beside the renamed project when a session's saved cwd is a symlink; the sidebar now prefers the server-resolved session identity and refreshes stale validated/worktree project caches.
+- **Per-session main view** — switching sessions restores that session's last Chat/Code/Git/Terminal/Preview view instead of sharing one browser-wide choice; explicit `?view=` links still apply once.
+- **Completed subagent status after resume** — a completed subagent tool call keeps its recorded completed status when the same child session is resumed later, instead of flipping back to Running.
 
 ### 中文
 
 **变更**
 
 - **内置 fodelta 0.6.0**：打点现在也会读取 `.git/info/exclude`、全局 Git 忽略文件、上层 `.gitignore` 以及常见 VCS 的忽略文件；超大文件会被跳过并给出警告，不再导致整次快照失败。
+- **debug 服务端口**：`pi-star` 的 debug 构建默认监听 `30153`，因此开发服务器可以与保持 release 默认端口 `30151` 的已安装桌面应用同时运行；Vite 开发代理也指向 `30153`。
 
 **修复**
 
 - **CommandCode 会话请求头**：发往 CommandCode 的请求（包括会话摘要和标题生成）现在都会携带每个对话稳定的 `CommandCode-Session-Id` 请求头，不再因 `session_id_required` 失败。
+- **QuickPI 传输错误重试**：reqwest 的传输错误（如 `error sending request`、DNS、TLS、连接重置）现在会被 agent 级重试策略识别并重试，同时错误消息会保留底层原因链。
+- **目录改名后的旧项目身份**：当会话保存的 cwd 是指向改名后目录的软链接时，侧边栏不再在改名后的项目旁显示空的旧项目分组；现在优先使用服务端解析出的会话项目身份，并刷新过期的 validated/worktree 缓存。
+- **按会话记住主视图**：切换会话会恢复该会话上次的 Chat/Code/Git/Terminal/Preview 视图，不再所有会话共用一个浏览器级选择；显式 `?view=` 链接仍只对本次打开生效。
+- **恢复会话后子代理的完成状态**：已完成的子代理工具调用在同一个子会话稍后被恢复时保持记录的完成状态，不再翻回 Running。
 
 ## [0.11.0] - 2026-12-28
 
@@ -1856,7 +1868,8 @@
 - 桌面模式跳过 service worker/PWA 注册，避免 Tauri webview 的缓存行为干扰本地服务。
 - Windows 安装包启用 long paths，避免内置 `node_modules` 路径超限。
 
-[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/zeaphoo/pi-star/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/zeaphoo/pi-star/releases/tag/v0.11.1
 [0.11.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.11.0
 [0.10.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.10.0
 [0.9.0]: https://github.com/zeaphoo/pi-star/releases/tag/v0.9.0
