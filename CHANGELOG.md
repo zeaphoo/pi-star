@@ -8,11 +8,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Bundled fodelta 0.6.0** — checkpoints now also honor `.git/info/exclude`, global Git ignore, parent `.gitignore` files and common VCS ignore files, and oversized files are skipped with a warning instead of failing the whole snapshot.
+
 ### Fixed
 
 - **CommandCode session headers** — requests to CommandCode, including summarization and session titles, now carry a stable per-conversation `CommandCode-Session-Id` header, so they no longer fail with `session_id_required`.
 
 ### 中文
+
+**变更**
+
+- **内置 fodelta 0.6.0**：打点现在也会读取 `.git/info/exclude`、全局 Git 忽略文件、上层 `.gitignore` 以及常见 VCS 的忽略文件；超大文件会被跳过并给出警告，不再导致整次快照失败。
 
 **修复**
 

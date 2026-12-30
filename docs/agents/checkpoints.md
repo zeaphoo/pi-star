@@ -15,11 +15,12 @@ cwd; pi-star only commits and reads it.
   or any worktree file. `.fodelta` is hidden by the tree and index filters even
   when that exclude write fails.
 - With fodelta 0.4.0+, the adapter passes `--filter-ignored` to every command.
-  That strict view applies `.gitignore` to already-tracked paths and skips
+  That strict view applies ignore rules to already-tracked paths and skips
   common build/cache output (`target/`, `node_modules/`, `dist/`, `build/`,
   `__pycache__/`, `.cache/`, and similar) unless `.gitignore` negates it or Git
-  tracks it. It never writes worktree files. Older fodelta binaries keep
-  working without the flag.
+  tracks it. fodelta 0.6.0 also honors `.git/info/exclude`, global Git ignore,
+  parent `.gitignore` files and common VCS ignore files. It never writes
+  worktree files. Older fodelta binaries keep working without the flag.
 - A `.fodelta/` without `pi-star.json` is someone else's; pi-star reports
   `foreign-repository` and never writes it. An ancestor `.fodelta/` is
   `ancestor-repository` for the same reason.
@@ -104,7 +105,7 @@ cwd; pi-star only commits and reads it.
 ## Packaging and runtime
 
 - The bundled fodelta version is pinned in `packaging/pi-runtime.json` (currently
-  0.4.0) with a SHA256 per target. `scripts/prepare-pi-runtime.mjs` verifies the
+  0.6.0) with a SHA256 per target. `scripts/prepare-pi-runtime.mjs` verifies the
   archive before staging `pi-runtime/bin/fodelta`, writes `FODELTA-LICENSE`
   and `tool-licenses/fodelta`, and records the version/source/license in
   `TOOLS-NOTICE.txt`; `scripts/probe-fodelta.mjs` downloads and probes
