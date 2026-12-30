@@ -154,10 +154,21 @@ export function projectForCwd(
   },
 ): ProjectChoice {
   const { validated, listing, sessions } = known;
+  // A session row carries the project identity the server resolved for its
+  // cwd. When it is the session whose cwd the sidebar is showing, it is the
+  // freshest identity after a directory rename: the validated and worktree
+  // caches below may still name the old folder until they refetch. A row
+  // without projectKey/projectRoot (a transient session) cannot identify a
+  // project and leaves the decision to the listing or validation.
+  const resolved = sessions.find((session) => (
+    session.cwd === cwd
+    && (session.projectKey != null || session.projectRoot != null)
+  ));
+  if (resolved) return { root: resolved.projectRoot ?? resolved.cwd, key: workspaceKeyOf(resolved) };
+  if (listing?.forCwd === cwd) return { root: listing.projectRoot, key: listing.projectKey };
   // /api/cwd/validate resolves identity before a custom path becomes active,
   // preventing one render with a raw path key from looking like a switch.
   if (validated?.cwd === cwd) return { root: validated.root, key: validated.key };
-  if (listing?.forCwd === cwd) return { root: listing.projectRoot, key: listing.projectKey };
   // Any path in a checkout's worktree list belongs to that project — covers
   // worktrees without sessions, so switching to them keeps the row mounted.
   if (listing?.isTopLevel && listing.worktrees.some((worktree) => worktree.path === cwd)) {

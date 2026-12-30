@@ -1062,7 +1062,32 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     if (selectedCwdProp) setSelectedCwd(selectedCwdProp);
   }, [selectedCwdProp]);
 
-  // Load worktrees for the current effective cwd
+  // The selected cwd's server-resolved project identity from the session list.
+  // A directory rename or symlink change keeps the same session cwd while its
+  // project key moves; this value changes with the list and invalidates the
+  // cached project identity below.
+  const selectedCwdSessionKey = useMemo(() => {
+    if (!selectedCwd) return null;
+    const match = allSessions.find((session) => (
+      session.cwd === selectedCwd
+      && (session.projectKey != null || session.projectRoot != null)
+    ));
+    return match ? workspaceKeyOf(match) : null;
+  }, [allSessions, selectedCwd]);
+
+  // A validated move only bridges the gap before the server answers for that
+  // cwd. Once the session list names a different identity for the same cwd,
+  // the old validated key is stale and must not keep an empty old group alive.
+  useEffect(() => {
+    if (!validatedProject || validatedProject.cwd !== selectedCwd) return;
+    if (selectedCwdSessionKey !== null && validatedProject.key !== selectedCwdSessionKey) {
+      setValidatedProject(null);
+    }
+  }, [validatedProject, selectedCwd, selectedCwdSessionKey]);
+
+  // Load worktrees for the current effective cwd, and again when that cwd's
+  // server-resolved session identity changes (e.g. the folder was renamed
+  // while the page stayed open and the cwd is a symlink).
   const [wtRefreshKey, setWtRefreshKey] = useState(0);
   useLayoutEffect(() => {
     if (!selectedCwd) {
@@ -1070,6 +1095,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       return;
     }
     let cancelled = false;
+    setWorktreeState((prev) => (
+      prev && prev.forCwd === selectedCwd
+      && selectedCwdSessionKey !== null && prev.projectKey !== selectedCwdSessionKey
+        ? null
+        : prev
+    ));
     fetch(`/api/worktrees?cwd=${encodeURIComponent(selectedCwd)}`)
       .then((r) => r.json())
       .then((d: { projectRoot?: string; projectKey?: string; isGit?: boolean; isTopLevel?: boolean; currentWorktreePath?: string | null; worktrees?: WorktreeEntry[]; error?: string }) => {
@@ -1078,21 +1109,30 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           setWorktreeState(null);
           return;
         }
+        const projectKey = d.projectKey ?? d.projectRoot;
         setWorktreeState({
           forCwd: selectedCwd,
           projectRoot: d.projectRoot,
-          projectKey: d.projectKey ?? d.projectRoot,
+          projectKey,
           isGit: d.isGit ?? false,
           isTopLevel: d.isTopLevel ?? false,
           currentWorktreePath: d.currentWorktreePath ?? null,
           worktrees: d.worktrees ?? [],
         });
+        // The listing is now the server's answer for this cwd; a validated
+        // identity that disagrees with it is stale.
+        setValidatedProject((prev) => (
+          prev && prev.cwd === selectedCwd
+          && (prev.key !== projectKey || prev.root !== d.projectRoot)
+            ? null
+            : prev
+        ));
       })
       .catch(() => {
         if (!cancelled) setWorktreeState(null);
       });
     return () => { cancelled = true; };
-  }, [selectedCwd, wtRefreshKey, refreshKey]);
+  }, [selectedCwd, selectedCwdSessionKey, wtRefreshKey, refreshKey]);
 
   // Auto-select cwd and restore session from URL on first load
   useEffect(() => {

@@ -115,6 +115,44 @@ test("a session click right after a subdirectory keeps the clicked session's pro
   assert.deepEqual(projectForCwd("/work/app/web", known), { root: "/work/app/web", key: "/work/app/web" });
 });
 
+test("a renamed folder's session identity beats stale validation and worktree caches", () => {
+  // The directory was renamed from oxiftp to moftp and oxiftp symlinks to it.
+  // Old sessions keep cwd /work/oxiftp, while the server now resolves them to
+  // project /work/moftp. Both cached identities can still name oxiftp until
+  // they refetch; the session row is the server's current answer.
+  const cwd = "/work/oxiftp";
+  const sessions = [{ cwd, projectRoot: "/work/moftp", projectKey: "/work/moftp" }];
+  const staleValidated = { cwd, root: cwd, key: cwd };
+  const staleListing = {
+    forCwd: cwd,
+    projectRoot: cwd,
+    projectKey: cwd,
+    isTopLevel: true,
+    worktrees: [{ path: "/work/oxiftp", branch: "main", isMain: true }],
+  };
+  assert.deepEqual(
+    projectForCwd(cwd, { validated: staleValidated, listing: staleListing, sessions }),
+    { root: "/work/moftp", key: "/work/moftp" },
+  );
+  assert.deepEqual(
+    projectForCwd(cwd, { validated: staleValidated, listing: null, sessions }),
+    { root: "/work/moftp", key: "/work/moftp" },
+  );
+  assert.deepEqual(
+    projectForCwd(cwd, { validated: null, listing: staleListing, sessions }),
+    { root: "/work/moftp", key: "/work/moftp" },
+  );
+});
+
+test("a transient session without a resolved identity does not override the listing", () => {
+  const listing = { forCwd: main.path, projectRoot: "/work/app", projectKey: "app-key", isTopLevel: true, worktrees: [main, feature] };
+  const sessions = [{ cwd: feature.path, projectRoot: null, projectKey: null, transient: true }];
+  assert.deepEqual(
+    projectForCwd(feature.path, { validated: null, listing, sessions }),
+    { root: "/work/app", key: "app-key" },
+  );
+});
+
 test("a checkout's listing keeps its worktrees in its project before they have sessions", () => {
   const listing = { forCwd: main.path, projectRoot: "/work/app", projectKey: "app-key", isTopLevel: true, worktrees: [main, feature] };
   assert.deepEqual(projectForCwd(feature.path, { validated: null, listing, sessions: [] }), { root: "/work/app", key: "app-key" });
