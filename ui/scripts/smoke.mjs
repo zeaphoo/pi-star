@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Browser smoke test against a running pi-star server.
-// Usage: PI_STAR_URL=http://127.0.0.1:30151 npm run smoke
+// Usage: PI_STAR_URL=http://127.0.0.1:30153 npm run smoke
 import { chromium } from "playwright";
 
-const url = process.env.PI_STAR_URL ?? "http://127.0.0.1:30151";
+const url = process.env.PI_STAR_URL ?? "http://127.0.0.1:30153";
 const executablePath = process.env.PI_STAR_CHROMIUM;
 const browser = await chromium.launch({
   headless: true,

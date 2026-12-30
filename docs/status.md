@@ -82,6 +82,6 @@ cookies, cache); on a port conflict it fails with a message instead of silently 
 
 ## Ports
 
-pi-star listens on `127.0.0.1:30151` by default (Vite dev server: 30152), which does not conflict
-with pi-web's 30141. The desktop shell also uses 30151 by default; override it with `port` in
-`desktop.toml`.
+pi-star listens on `127.0.0.1:30151` in release builds by default (debug builds: 30153; Vite dev
+server: 30152), so a development server can run alongside the installed desktop app. The desktop
+shell also uses 30151 by default; override it with `port` in `desktop.toml`.

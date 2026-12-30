@@ -141,7 +141,7 @@ cargo build --release
 ./target/release/pi-star --port 30151
 ```
 
-打开 <http://127.0.0.1:30151>。release 二进制可以单独复制到没有 `ui/dist` 的目录运行；
+打开 <http://127.0.0.1:30151>。release 二进制默认监听 `30151`，可以单独复制到没有 `ui/dist` 的目录运行；
 debug 构建默认从仓库 `ui/dist` 读资源，改完前端只需重新 `npm run build`，不必重编 Rust。
 
 启动后不会自动打开浏览器；需要时用 `--open` 显式打开。标准输出只包含以 `pi-star: ` 开头的
@@ -160,6 +160,8 @@ pi-star --port 0 --exit-on-stdin-eof   # 临时端口 + 父进程消失即退出
 `--ui-dir`（环境变量 `PI_STAR_UI_DIR`）是显式覆盖：给出时始终从磁盘读 UI，并在启动时校验
 `index.html`；不给出时 release 用内置资源、debug 用 `ui/dist`。
 
+debug 构建默认监听 `30153`（可用 `PORT` 或 `--port` 覆盖），因此开发服务器可以与已安装的桌面应用同时运行，后者保持 `30151` 稳定 origin。
+
 对应环境变量：`PORT`、`PI_WEB_HOSTNAME`、`PI_STAR_OPEN_BROWSER`、`PI_STAR_UI_DIR`、
 `PI_WEB_PASSWORD`、`PI_WEB_ALLOWED_HOSTS`、`PI_CODING_AGENT_DIR`、`PI_STAR_DATA_DIR`。桌面安装包还会设置
 `PI_STAR_PI_RUNTIME`（内置 Node + pi）、`PI_STAR_AGENT_EXTENSION` 和 `PI_PACKAGE_DIR`；
@@ -168,10 +170,10 @@ pi-star --port 0 --exit-on-stdin-eof   # 临时端口 + 父进程消失即退出
 ### 开发
 
 ```bash
-# 终端 1：Rust 服务（30151）
+# 终端 1：debug Rust 服务（30153；可用 PORT/--port 修改）
 cargo run -p pi-star
 
-# 终端 2：Vite（30152，/api 代理到 30151）
+# 终端 2：Vite（30152，/api 代理到 30153；可用 PI_STAR_API_URL 覆盖）
 cd ui && npm run dev
 ```
 
@@ -193,7 +195,7 @@ CC_i686_pc_windows_gnu=i686-w64-mingw32-gcc \
 cargo test --offline -p pi-star-core
 cargo test --offline -p pi-star
 cd ui && npm run typecheck && npm run build && npm test
-# 需要已运行的 pi-star（默认 http://127.0.0.1:30151）
+# 需要已运行的 pi-star（debug 默认 http://127.0.0.1:30153）
 npm run smoke
 ```
 

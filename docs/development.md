@@ -160,7 +160,7 @@ cargo build --release
 ./target/release/pi-star --port 30151
 ```
 
-Open <http://127.0.0.1:30151>. The release binary can be copied to a directory without `ui/dist`;
+Open <http://127.0.0.1:30151>. The release binary defaults to `30151` and can be copied to a directory without `ui/dist`;
 debug builds read `ui/dist` from the repository by default, so after frontend changes you only need
 `npm run build` instead of rebuilding Rust.
 
@@ -181,6 +181,9 @@ pi-star --port 0 --exit-on-stdin-eof   # ephemeral port + exit when the parent d
 always read from disk and `index.html` is validated at startup; when unset, release builds use the
 embedded assets and debug builds use `ui/dist`.
 
+Debug builds default to port `30153` (`PORT` or `--port` overrides it), so a development server can
+run while the installed desktop app keeps its stable `30151` origin.
+
 Related environment variables: `PORT`, `PI_WEB_HOSTNAME`, `PI_STAR_OPEN_BROWSER`, `PI_STAR_UI_DIR`,
 `PI_WEB_PASSWORD`, `PI_WEB_ALLOWED_HOSTS`, `PI_CODING_AGENT_DIR`, `PI_STAR_DATA_DIR`. Desktop installers additionally set
 `PI_STAR_PI_RUNTIME` (bundled Node + pi), `PI_STAR_AGENT_EXTENSION`, and `PI_PACKAGE_DIR`;
@@ -189,10 +192,10 @@ Related environment variables: `PORT`, `PI_WEB_HOSTNAME`, `PI_STAR_OPEN_BROWSER`
 ### Development
 
 ```bash
-# Terminal 1: Rust server (30151)
+# Terminal 1: debug Rust server (30153; set PORT/--port to change it)
 cargo run -p pi-star
 
-# Terminal 2: Vite (30152, /api proxied to 30151)
+# Terminal 2: Vite (30152, /api proxied to 30153; PI_STAR_API_URL overrides the target)
 cd ui && npm run dev
 ```
 
@@ -215,7 +218,7 @@ The test suite, and the offline runs CI can do:
 cargo test --offline -p pi-star-core
 cargo test --offline -p pi-star
 cd ui && npm run typecheck && npm run build && npm test
-# requires a running pi-star (default http://127.0.0.1:30151)
+# requires a running pi-star (debug default http://127.0.0.1:30153)
 npm run smoke
 ```
 

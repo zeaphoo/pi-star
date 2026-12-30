@@ -264,7 +264,7 @@ impl AppState {
                 std::env::var("PORT")
                     .ok()
                     .and_then(|value| value.parse().ok())
-                    .unwrap_or(30151),
+                    .unwrap_or(crate::DEFAULT_PORT),
             ),
         });
         let callback = checkpoint_callback(&state);

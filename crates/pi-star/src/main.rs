@@ -26,6 +26,13 @@ use anyhow::Result;
 use clap::Parser;
 use tokio_util::sync::CancellationToken;
 
+/// Default listen port. Release keeps the desktop's stable 30151; debug uses
+/// 30153 so a development server can run while the installed app is running.
+#[cfg(debug_assertions)]
+pub(crate) const DEFAULT_PORT: u16 = 30153;
+#[cfg(not(debug_assertions))]
+pub(crate) const DEFAULT_PORT: u16 = 30151;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "pi-star",
@@ -33,8 +40,8 @@ use tokio_util::sync::CancellationToken;
     about = "Rust/Axum web UI for the pi coding agent"
 )]
 struct Cli {
-    /// Port to listen on (`PORT`, default 30151).
-    #[arg(short = 'p', long, env = "PORT", default_value_t = 30151)]
+    /// Port to listen on (`PORT`, default 30153 in debug, 30151 in release).
+    #[arg(short = 'p', long, env = "PORT", default_value_t = DEFAULT_PORT)]
     port: u16,
     /// Hostname to bind (`PI_WEB_HOSTNAME`, default 127.0.0.1).
     #[arg(
@@ -252,4 +259,18 @@ fn open_browser(url: &str) {
     let mut process = std::process::Command::new(command.0);
     process.args(command.1);
     let _ = launcher::spawn_and_reap(process);
+}
+
+#[cfg(test)]
+mod default_port_tests {
+    use super::DEFAULT_PORT;
+
+    #[test]
+    fn debug_and_release_use_distinct_default_ports() {
+        if cfg!(debug_assertions) {
+            assert_eq!(DEFAULT_PORT, 30153);
+        } else {
+            assert_eq!(DEFAULT_PORT, 30151);
+        }
+    }
 }
