@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod capture;
 mod clipboard;
 mod commands;
 mod config;
@@ -60,7 +61,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::desktop_action,
             commands::read_clipboard_image,
-            commands::ime_cursor_area
+            commands::ime_cursor_area,
+            capture::preview_capture
         ]);
 
     // macOS 原生菜单：accelerator 由菜单独占，应用命令经只读命令桥进入页面。
@@ -120,21 +122,37 @@ fn main() {
                 .is_none()
                 .then(|| (config.port, config.data_root.clone()));
             let data_root = config.data_root.clone();
+            let console_origins =
+                window::console_origin_patterns(config.port, config.dev_url.as_deref());
             let mut capability = tauri::ipc::CapabilityBuilder::new("main-console")
                 .local(false)
                 .window(window::MAIN)
                 .window("pi-star-window-*");
             // 仅允许本地控制台页面（以及它的同源弹窗）读取壳提供的剪贴板图片
             // 和上报输入法光标位置。
-            capability = capability.remote(format!("http://127.0.0.1:{}/", config.port));
-            if let Some(dev_url) = config.dev_url.as_deref() {
-                capability = capability.remote(format!("{}/", dev_url.trim_end_matches('/')));
+            for origin in &console_origins {
+                capability = capability.remote(origin.clone());
             }
             let capability = capability
                 .permission("allow-read-clipboard-image")
                 .permission("allow-ime-cursor-area");
             if let Err(error) = app.add_capability(capability) {
                 desktop::log(&data_root, &format!("注册主窗口 capability 失败：{error}"));
+            }
+
+            // 预览截图只授予主窗口与精确控制台 origin，同源弹窗和 splash 都没有。
+            let mut capture_capability = tauri::ipc::CapabilityBuilder::new("main-preview-capture")
+                .local(false)
+                .window(window::MAIN);
+            for origin in console_origins {
+                capture_capability = capture_capability.remote(origin);
+            }
+            let capture_capability = capture_capability.permission("allow-preview-capture");
+            if let Err(error) = app.add_capability(capture_capability) {
+                desktop::log(
+                    &data_root,
+                    &format!("注册预览截图 capability 失败：{error}"),
+                );
             }
 
             let supervisor = Supervisor::new(config, bin, lang);

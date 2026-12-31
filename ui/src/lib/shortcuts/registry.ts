@@ -108,6 +108,14 @@ export const COMMANDS: readonly CommandDefinition[] = [
     nativeOwned: true,
   },
   {
+    id: "preview.capture",
+    category: "view",
+    labelKey: "shortcut.cmd.previewCapture",
+    keywords: ["capture", "screenshot", "preview", "抓取", "截图", "预览"],
+    scope: "workspace",
+    terminalPolicy: "mod-only",
+  },
+  {
     id: "sidebar.toggle",
     category: "view",
     labelKey: "shortcut.cmd.sidebarToggle",

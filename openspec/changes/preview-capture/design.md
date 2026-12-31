@@ -337,3 +337,51 @@ command id 会相互覆盖。因此在 `AppShell`（或专用 preview 层）只�
   折行或收缩，但不使用字面颜色与边框分隔按钮。
 - 所有用户可见字符串进入五套 locale，并加入 `CHANGELOG.md` 的 Unreleased（英文在前、中文在
   后）。
+
+## 实现记录（桌面壳部分）
+
+### 新增依赖与许可证
+
+- 公共（`app/Cargo.toml`）：
+  - `image 0.25.10`（MIT OR Apache-2.0，`default-features = false`，启用 `png`/`tiff`/`jpeg`）：
+    解码平台快照并重编码 PNG。
+  - `arboard 3.6.1`（MIT OR Apache-2.0，默认 `image-data`）：写入系统剪贴板；锁定
+    `3.6.1`（本地缓存版本）。Linux 侧引入 `x11rb 0.13.2`，Windows 侧解析到
+    `clipboard-win 5.5.1`（离线缓存中的 5.4.1 已被 crates.io 标记 yanked，联网解析到
+    5.5.1），macOS 侧复用 `objc2-app-kit`/`objc2-foundation`。
+- Linux：`cairo-rs 0.18.5`（MIT，启用 `png` feature 以使用 `Surface::write_to_png`），
+  与既有 `gtk 0.18` / `webkit2gtk 2.0.2` 的 cairo 0.18 对齐；不新增系统库。
+- Windows：`windows 0.62.2`（MIT OR Apache-2.0，`Win32_System_Com`/`Win32_UI_Shell`/
+  `Win32_Foundation`）与 `webview2-com 0.39.1`（MIT，含 `webview2-com-sys` MIT）；用于
+  `SHCreateMemStream` + `ICoreWebView2::CapturePreview` 与完成回调。
+- macOS：`objc2 0.6.5`、`block2 0.6.2`、`objc2-foundation 0.3.2`（MIT）、
+  `objc2-app-kit 0.3.2`、`objc2-web-kit 0.3.2`（均 Zlib OR Apache-2.0 OR MIT）；启用
+  `NSImage`、`NSData`/`NSError`/`NSGeometry`/`NSObject`、`WKWebView`/
+  `WKSnapshotConfiguration`/`block2` 等所需 feature。
+
+### 体积与构建影响
+
+- 普通 Web 构建不包含这些依赖；只有 `app/` 独立 workspace 增加编译面。
+- `image` 关闭默认格式只启用 PNG/TIFF/JPEG，`arboard` 引入剪贴板平台后端与少量传递
+  crate（`Cargo.lock` 新增 20 个包，均来自本次新增依赖；未升级既有无关依赖）。
+- Linux 仅在已链接的 GTK/WebKitGTK/cairo 栈上启用 `cairo-rs/png` feature；Windows/macOS
+  平台绑定按 target 条件编译，不会在 Linux 下编译。
+
+### 本次验证范围
+
+- 已在 Linux 环境执行 `cd app && cargo check --offline` 与 `cargo test --offline`，编译通过，
+  43 个单测全部通过（含 15 个 `capture` 单测：请求校验/非有限/零负/越界/viewport、1.25/1.5/2
+  倍率与半像素/边界裁剪映射、8192 px 与 10 MiB 上限、稳定错误码、PNG 编解码/TIFF 解码、
+  超时与平台错误通道；以及主窗口/弹窗 marker 与精确 origin 模式测试）。
+- `app/build.rs` 的 `app_manifest.commands` 已加入 `preview_capture`，`tauri-build` 生成
+  `allow-preview-capture`/`deny-preview-capture` 与 ACL manifest；`main-preview-capture`
+  capability 仅绑定 `main` 窗口与精确控制台 origin（`http://127.0.0.1:<port>/` 与 debug
+  `dev_url` 精确值），不含 `pi-star-window-*`，`default.json` 保持只授权 splash 的
+  `desktop_action`。
+- Windows（WebView2 `CapturePreview` + 内存 `IStream`）与 macOS（`WKWebView`
+  `takeSnapshotWithConfiguration:` + `NSImage.TIFFRepresentation`）平台分支已按本地
+  crate 实际 API 实现，并分别通过交叉目标编译检查：`cd app && cargo check --target
+  x86_64-pc-windows-msvc`（PATH 加入 `llvm-rc`）与 `cd app && cargo check --offline --target
+  x86_64-apple-darwin`（`CC_x86_64_apple_darwin="clang --target=x86_64-apple-darwin"`）。
+  当前 Linux 环境仍无法在 Windows/macOS 上运行壳，未伪造快照像素、HiDPI、剪贴板与 ACL
+  越权的手工结果；这些运行时验收留待 7.3 对应平台执行。

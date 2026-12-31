@@ -21,16 +21,33 @@ pub const MIN_MAIN_SIZE: (f64, f64) = (900.0, 600.0);
 /// Unique labels for windows opened by `window.open`.
 static POPUP_SEQ: AtomicUsize = AtomicUsize::new(0);
 
-/// 注入到 pi-star 页面的只读桌面标记。不包含任何 Tauri command 能力。
+/// 控制台页面（生产回环端口与 debug dev URL）的精确 origin 匹配模式。
 ///
-/// 同时装入渲染器心跳：它在页面的主线程上每秒跑一次，主线程一旦被死循环
-/// 占住心跳就停，`watchdog` 据此重建卡死的主窗口。心跳顺带上报界面语言
-/// （页面自己保存的 `pi-locale`，没有则用 `navigator.language`），壳用它本地化
-/// 自己的关窗确认框；只在同一个 origin 内读 localStorage，不涉及任何权限。
-fn marker_script(client: &str) -> String {
+/// 只匹配 scheme、host、port 与末尾 `/`，不授权 `127.0.0.1:*`。
+pub fn console_origin_patterns(port: u16, dev_url: Option<&str>) -> Vec<String> {
+    let mut origins = vec![format!("http://127.0.0.1:{port}/")];
+    if let Some(dev_url) = dev_url {
+        let origin = format!("{}/", dev_url.trim_end_matches('/'));
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    origins
+}
+
+/// 注入到 pi-star 页面的只读桌面标记。
+///
+/// 只有具备 `preview_capture` capability 的主窗口传 `capture: true`；同源
+/// `window.open` 新窗口传 `false`，splash 不注入该标记。同时装入渲染器心跳：
+/// 它在页面的主线程上每秒跑一次，主线程一旦被死循环占住心跳就停，
+/// `watchdog` 据此重建卡死的主窗口。心跳顺带上报界面语言（页面自己保存的
+/// `pi-locale`，没有则用 `navigator.language`），壳用它本地化自己的关窗确认
+/// 框；只在同一个 origin 内读 localStorage，不涉及任何权限。
+fn marker_script(client: &str, capture: bool) -> String {
     format!(
-        r#"(function(){{var m={{version:1,desktop:true,platform:"{platform}",shell:"tauri",debug:{debug}}};try{{Object.defineProperty(window,"__PI_STAR__",{{value:Object.freeze(m),writable:false,configurable:false}});}}catch(e){{window.__PI_STAR__=Object.freeze(m);}}var lang=function(){{try{{var v=localStorage.getItem("pi-locale");if(v)return v;}}catch(e){{}}return (navigator.language||"");}};var beat=function(){{try{{fetch("/api/desktop/alive?client={client}&lang="+encodeURIComponent(lang()),{{method:"POST",cache:"no-store",keepalive:true}}).catch(function(){{}});}}catch(e){{}}}};beat();setInterval(beat,1000);}})();"#,
+        r#"(function(){{var m={{version:1,desktop:true,platform:"{platform}",shell:"tauri",capture:{capture},debug:{debug}}};try{{Object.defineProperty(window,"__PI_STAR__",{{value:Object.freeze(m),writable:false,configurable:false}});}}catch(e){{window.__PI_STAR__=Object.freeze(m);}}var lang=function(){{try{{var v=localStorage.getItem("pi-locale");if(v)return v;}}catch(e){{}}return (navigator.language||"");}};var beat=function(){{try{{fetch("/api/desktop/alive?client={client}&lang="+encodeURIComponent(lang()),{{method:"POST",cache:"no-store",keepalive:true}}).catch(function(){{}});}}catch(e){{}}}};beat();setInterval(beat,1000);}})();"#,
         platform = std::env::consts::OS,
+        capture = capture,
         debug = cfg!(debug_assertions),
         client = client,
     )
@@ -85,7 +102,7 @@ pub fn open_main(app: &AppHandle, supervisor: &Arc<Supervisor>, target: &str) {
         .inner_size(MAIN_SIZE.0, MAIN_SIZE.1)
         .min_inner_size(MIN_MAIN_SIZE.0, MIN_MAIN_SIZE.1)
         .visible(false)
-        .initialization_script(marker_script(MAIN))
+        .initialization_script(marker_script(MAIN, true))
         .disable_drag_drop_handler()
         .on_new_window(move |url, features| {
             handle_new_window(&popup_app, &popup_origin, url, features)
@@ -157,7 +174,7 @@ fn handle_new_window(
             .title("Pi Star")
             .inner_size(1200.0, 800.0)
             .window_features(features)
-            .initialization_script(marker_script(&label))
+            .initialization_script(marker_script(&label, false))
             .disable_drag_drop_handler()
             .on_document_title_changed(|window, title| {
                 let _ = window.set_title(&title);
@@ -332,10 +349,39 @@ mod tests {
 
     #[test]
     fn marker_script_installs_the_renderer_heartbeat() {
-        let script = marker_script(MAIN);
+        let script = marker_script(MAIN, true);
         assert!(script.contains("__PI_STAR__"));
+        assert!(script.contains("capture:true"));
         assert!(script.contains("/api/desktop/alive?client=main&lang="));
         assert!(script.contains("pi-locale"));
         assert!(script.contains("setInterval(beat,1000)"));
+    }
+
+    #[test]
+    fn popup_marker_does_not_report_capture_capability() {
+        let script = marker_script("pi-star-window-0", false);
+        assert!(script.contains("__PI_STAR__"));
+        assert!(script.contains("capture:false"));
+        assert!(!script.contains("capture:true"));
+    }
+
+    #[test]
+    fn console_origin_patterns_are_exact() {
+        let origins = console_origin_patterns(4321, None);
+        assert_eq!(origins, vec!["http://127.0.0.1:4321/".to_string()]);
+        assert!(!origins.iter().any(|origin| origin.contains('*')));
+
+        let origins = console_origin_patterns(4321, Some("http://127.0.0.1:30152/"));
+        assert_eq!(
+            origins,
+            vec![
+                "http://127.0.0.1:4321/".to_string(),
+                "http://127.0.0.1:30152/".to_string(),
+            ]
+        );
+        assert_eq!(
+            console_origin_patterns(4321, Some("http://127.0.0.1:4321")),
+            vec!["http://127.0.0.1:4321/".to_string()]
+        );
     }
 }

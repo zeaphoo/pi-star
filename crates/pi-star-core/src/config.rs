@@ -92,6 +92,16 @@ impl Config {
         self.data_dir.join("locks")
     }
 
+    /// Scratch files that may be deleted at any time.
+    pub fn tmp_dir(&self) -> PathBuf {
+        self.data_dir.join("tmp")
+    }
+
+    /// Temporary preview screenshots (`<data_dir>/tmp/preview-captures`).
+    pub fn preview_captures_dir(&self) -> PathBuf {
+        self.tmp_dir().join("preview-captures")
+    }
+
     /// Markers the standard PI subagent extension writes while a child process
     /// runs; one `<session-id>.json` per live child.
     pub fn subagent_locks_dir(&self) -> PathBuf {
@@ -105,6 +115,7 @@ impl Config {
             &self.state_dir(),
             &self.workspaces_dir(),
             &self.cache_dir(),
+            &self.tmp_dir(),
             &self.locks_dir(),
         ] {
             ensure_private_dir(dir)?;
@@ -369,6 +380,11 @@ mod tests {
             config.session_index_path(),
             data.join("cache/session-index.json")
         );
+        assert_eq!(config.tmp_dir(), data.join("tmp"));
+        assert_eq!(
+            config.preview_captures_dir(),
+            data.join("tmp/preview-captures")
+        );
         assert_eq!(config.locks_dir(), data.join("locks"));
         assert_eq!(
             resolve_data_dir(Some(data.clone())).unwrap(),
@@ -391,18 +407,28 @@ mod tests {
             data.join("state/workspaces"),
             data.join("cache"),
             data.join("locks"),
+            data.join("tmp"),
         ] {
             assert!(dir.is_dir(), "{} exists", dir.display());
         }
+        assert!(
+            !data.join("tmp/preview-captures").exists(),
+            "temporary captures are created on demand"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(data.join("state"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777;
-            assert_eq!(mode, 0o700);
+            for dir in [
+                data.clone(),
+                data.join("state"),
+                data.join("state/workspaces"),
+                data.join("cache"),
+                data.join("locks"),
+                data.join("tmp"),
+            ] {
+                let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o700, "{} is private", dir.display());
+            }
         }
     }
 

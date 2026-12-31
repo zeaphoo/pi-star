@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::routes::{bad_request, forbidden, no_store, not_found};
+use crate::routes::{bad_request, forbidden, json_error, no_store, not_found};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -83,6 +83,66 @@ pub async fn register(
         Ok(target) => no_store(json!({ "preview": target.view(&host) })),
         Err(error) => bad_request(error.to_string()),
     }
+}
+
+/// `POST /api/previews/captures` — save a PNG preview screenshot in the
+/// temporary capture directory. The file name is always generated server-side.
+pub async fn save_capture(
+    State(state): State<Arc<AppState>>,
+    request: axum::extract::Request,
+) -> Response {
+    let is_png = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(str::trim)
+        .is_some_and(|media| media.eq_ignore_ascii_case("image/png"));
+    if !is_png {
+        return bad_request("Content-Type must be image/png");
+    }
+
+    let bytes = match axum::body::to_bytes(
+        request.into_body(),
+        pi_star_core::preview_captures::MAX_CAPTURE_BYTES,
+    )
+    .await
+    {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return json_error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Preview capture exceeds the 10 MiB limit",
+            );
+        }
+    };
+    if let Err(error) = pi_star_core::preview_captures::validate_png(&bytes) {
+        return bad_request(error.to_string());
+    }
+
+    let config = state.config.clone();
+    let saved = match crate::routes::blocking(move || {
+        pi_star_core::preview_captures::save_capture(&config, &bytes)
+    })
+    .await
+    {
+        Ok(Ok(saved)) => saved,
+        Ok(Err(error)) => {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Could not save preview capture: {error}"),
+            );
+        }
+        Err(response) => return response,
+    };
+
+    no_store(json!({
+        "path": saved.path.to_string_lossy(),
+        "name": saved.name,
+        "bytes": saved.bytes,
+        "width": saved.width,
+        "height": saved.height,
+    }))
 }
 
 /// `DELETE /api/previews/{id}` — stop a target's proxy.

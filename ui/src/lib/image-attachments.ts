@@ -1,6 +1,46 @@
 export const MAX_ATTACHED_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_ATTACHED_IMAGES = 10;
 
+export interface AddImagesResult {
+  accepted: number;
+  reason: "limit" | "invalid" | "unavailable" | null;
+}
+
+export interface ImageFileCandidate {
+  type: string;
+  size: number;
+}
+
+export function isAttachableImageFile(file: ImageFileCandidate): boolean {
+  return typeof file.type === "string"
+    && file.type.startsWith("image/")
+    && typeof file.size === "number"
+    && file.size <= MAX_ATTACHED_IMAGE_BYTES;
+}
+
+/**
+ * Decide synchronously which files an add-images call can accept, before any
+ * asynchronous FileReader work. Existing callers may keep ignoring the result;
+ * callers that show feedback can map `reason` to a readable message.
+ */
+export function planAddImages(
+  files: readonly ImageFileCandidate[],
+  attachedCount: number,
+  pendingCount: number,
+  compact: boolean,
+): AddImagesResult {
+  if (compact) return { accepted: 0, reason: "unavailable" };
+  const valid = files.filter(isAttachableImageFile);
+  if (valid.length === 0) return { accepted: 0, reason: "invalid" };
+  const remaining = Math.max(0, MAX_ATTACHED_IMAGES - attachedCount - pendingCount);
+  if (remaining <= 0) return { accepted: 0, reason: "limit" };
+  const accepted = Math.min(valid.length, remaining);
+  return {
+    accepted,
+    reason: accepted < valid.length ? "limit" : null,
+  };
+}
+
 export interface Base64ImageAttachment {
   data: string;
   mimeType: string;

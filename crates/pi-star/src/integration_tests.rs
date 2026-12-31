@@ -7216,6 +7216,256 @@ async fn preview_port_discovery_is_project_scoped_read_only() {
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
+fn tiny_png() -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        .unwrap()
+}
+
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    bytes.extend_from_slice(&13u32.to_be_bytes());
+    bytes.extend_from_slice(b"IHDR");
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&height.to_be_bytes());
+    bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
+    bytes.extend_from_slice(&[0, 0, 0, 0]);
+    bytes
+}
+
+fn capture_files(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn preview_capture_saves_png_and_recreates_deleted_directory() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let png = tiny_png();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/previews/captures")
+                .header(header::CONTENT_TYPE, "image/png")
+                .body(Body::from(png.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
+        Some("no-store")
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["bytes"], png.len() as u64);
+    assert_eq!(body["width"], 1);
+    assert_eq!(body["height"], 1);
+    let name = body["name"].as_str().unwrap();
+    assert!(name.starts_with("preview-capture-"), "{name}");
+    assert!(name.ends_with(".png"), "{name}");
+    let path = PathBuf::from(body["path"].as_str().unwrap());
+    assert!(path.is_absolute(), "{}", path.display());
+    let captures_dir = fixture.data_dir.join("tmp/preview-captures");
+    assert_eq!(path.parent(), Some(captures_dir.as_path()));
+    assert_eq!(std::fs::read(&path).unwrap(), png);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir_mode = std::fs::metadata(&captures_dir)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        let file_mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(file_mode, 0o600);
+    }
+
+    // The capture directory is disposable and recreated on demand. A charset
+    // parameter on the PNG content type is accepted too.
+    std::fs::remove_dir_all(&captures_dir).unwrap();
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/previews/captures")
+                .header(header::CONTENT_TYPE, "image/png; charset=utf-8")
+                .body(Body::from(png.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(PathBuf::from(body["path"].as_str().unwrap()).is_file());
+}
+
+#[tokio::test]
+async fn preview_capture_rejects_invalid_requests_without_writing_files() {
+    let fixture = write_fixture();
+    let app = router(&fixture).await;
+    let png = tiny_png();
+    let post = |content_type: Option<&str>, body: Vec<u8>| {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/api/previews/captures");
+        if let Some(value) = content_type {
+            builder = builder.header(header::CONTENT_TYPE, value);
+        }
+        builder.body(Body::from(body)).unwrap()
+    };
+
+    let (status, _) = call(app.clone(), post(Some("image/jpeg"), png.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(app.clone(), post(None, png.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(app.clone(), post(Some("image/png"), b"not a png".to_vec())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(app.clone(), post(Some("image/png"), png_header(8193, 1))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(app.clone(), post(Some("image/png"), png_header(1, 0))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let oversized = vec![0u8; pi_star_core::preview_captures::MAX_CAPTURE_BYTES + 1];
+    let (status, _) = call(app, post(Some("image/png"), oversized)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    let captures_dir = fixture.data_dir.join("tmp/preview-captures");
+    assert!(
+        capture_files(&captures_dir).is_empty(),
+        "rejected captures must not leave files: {:?}",
+        capture_files(&captures_dir)
+    );
+}
+
+#[tokio::test]
+async fn preview_capture_requires_auth_and_same_origin() {
+    use base64::Engine;
+
+    let fixture = write_fixture();
+    let app = router_with_password(&fixture, Some("secret")).await;
+    let png = tiny_png();
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/previews/captures")
+            .header(header::CONTENT_TYPE, "image/png")
+            .body(Body::from(png.clone()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let captures_dir = fixture.data_dir.join("tmp/preview-captures");
+    assert!(capture_files(&captures_dir).is_empty());
+
+    let authorization = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("pi:secret")
+    );
+    let (status, _) = call(
+        app.clone(),
+        Request::builder()
+            .method("POST")
+            .uri("/api/previews/captures")
+            .header(header::CONTENT_TYPE, "image/png")
+            .header(header::AUTHORIZATION, &authorization)
+            .header(header::HOST, "127.0.0.1:3000")
+            .header(header::ORIGIN, "http://evil.example")
+            .body(Body::from(png.clone()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(capture_files(&captures_dir).is_empty());
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/previews/captures")
+                .header(header::CONTENT_TYPE, "image/png")
+                .header(header::AUTHORIZATION, authorization)
+                .header(header::HOST, "127.0.0.1:3000")
+                .header(header::ORIGIN, "http://127.0.0.1:3000")
+                .body(Body::from(png))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(PathBuf::from(body["path"].as_str().unwrap()).is_file());
+}
+
+#[tokio::test]
+async fn startup_cleans_expired_preview_captures_and_tolerates_cleanup_errors() {
+    let fixture = write_fixture();
+    let dir = fixture.data_dir.join("tmp/preview-captures");
+    std::fs::create_dir_all(&dir).unwrap();
+    let stale = dir.join("stale.png");
+    let fresh = dir.join("fresh.png");
+    std::fs::write(&stale, b"old").unwrap();
+    std::fs::write(&fresh, b"new").unwrap();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&stale)
+        .unwrap();
+    file.set_times(
+        std::fs::FileTimes::new()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)),
+    )
+    .unwrap();
+
+    let app = router(&fixture).await;
+    assert!(!stale.exists(), "expired capture is removed at startup");
+    assert!(fresh.exists(), "fresh capture is kept");
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri("/api/health")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], true);
+
+    // A cleanup error (here the capture path is not a directory) must not stop
+    // the server from starting.
+    let broken = write_fixture();
+    let tmp = broken.data_dir.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(tmp.join("preview-captures"), b"not a directory").unwrap();
+    let app = router(&broken).await;
+    let (status, body) = call(
+        app,
+        Request::builder()
+            .uri("/api/health")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], true);
+}
+
 #[tokio::test]
 async fn log_routes_are_read_only_and_project_scoped() {
     let fixture = write_fixture();

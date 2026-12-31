@@ -27,6 +27,7 @@ Control 键（例如 `Ctrl+Tab` 在 macOS 仍是 `Control+Tab`）。浏览器模
 | 切换到 Diff | `⌘4` | `Ctrl+4` | |
 | 切换到 Terminal | `⌘5` | `Ctrl+5` | |
 | 切换到 Preview | `⌘6` | `Ctrl+6` | |
+| 抓取预览 | `⌘⇧S`（`Mod+Shift+S`） | `Ctrl+Shift+S` | 仅桌面；截取当前可见的 Web 预览（可拖拽选区）。焦点在预览 iframe 内时请使用工具栏截图按钮；浏览器模式无绑定 |
 | 开关左侧栏 | `⌘B` | `Ctrl+B` | 终端与输入框内不触发 |
 | 开关右侧 Dock | `⇧⌘B` | `Ctrl+Shift+B` | 终端与输入框内不触发 |
 | 下一个焦点区域 | `F6` | `F6` | 侧边栏 → 内容 → 右侧 Dock；终端内可用 |

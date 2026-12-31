@@ -59,6 +59,7 @@ Coverage:
   reloads; pinned and archived rows link the same way; nothing creates, copies
   or prompts a session; a missing session's link selects none in a fresh
   profile; a keyboard Fork puts focus on the copy row's link.
+- Preview capture in a normal browser (`preview-capture.mjs`): Web preview tabs render no capture button or capture UI and make no temporary capture save requests after tab switches and reload.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard
   (visual viewport shrink, pan, a late height with no event) keeps the same
   filter focused and the list in the visible viewport. Native phone keyboards

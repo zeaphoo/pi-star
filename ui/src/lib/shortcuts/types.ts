@@ -38,6 +38,7 @@ export type CommandId =
   | "view.git"
   | "view.terminal"
   | "view.preview"
+  | "preview.capture"
   | "sidebar.toggle"
   | "dock.toggle"
   | "tabs.next"

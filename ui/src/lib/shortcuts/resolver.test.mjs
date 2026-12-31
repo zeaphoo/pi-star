@@ -134,3 +134,28 @@ test("web preset uses Ctrl+Alt+N and ignores desktop globals", () => {
   const dead = resolve(ev("Dead", { ctrlKey: true, altKey: true, code: "KeyN" }), "macos", { preset: "web" });
   assert.equal(dead.status, "matched");
 });
+
+test("preview.capture uses Mod+Shift+S on desktop, is unbound on web and mod-only in terminal", () => {
+  const handlers = new Set(["preview.capture"]);
+  const mac = resolve(ev("s", { metaKey: true, shiftKey: true, code: "KeyS" }), "macos", { handlers });
+  assert.equal(mac.status, "matched");
+  assert.equal(mac.command.id, "preview.capture");
+  const win = resolve(ev("s", { ctrlKey: true, shiftKey: true, code: "KeyS" }), "windows", { handlers });
+  assert.equal(win.status, "matched");
+  assert.equal(win.command.id, "preview.capture");
+  const web = resolve(ev("s", { ctrlKey: true, shiftKey: true, code: "KeyS" }), "windows", {
+    handlers,
+    preset: "web",
+  });
+  assert.equal(web.status, "none");
+  const termMac = resolve(ev("s", { metaKey: true, shiftKey: true, code: "KeyS" }), "macos", {
+    handlers,
+    focusKind: "terminal",
+  });
+  assert.equal(termMac.status, "matched");
+  const termWin = resolve(ev("s", { ctrlKey: true, shiftKey: true, code: "KeyS" }), "windows", {
+    handlers,
+    focusKind: "terminal",
+  });
+  assert.equal(termWin.reason, "blocked-by-terminal-ctrl");
+});

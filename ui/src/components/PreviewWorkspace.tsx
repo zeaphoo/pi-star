@@ -43,6 +43,7 @@ import { SqlitePreviewTabView } from "./SqlitePreviewTabView";
 import { PreviewKindIcon, PreviewTabStrip } from "./PreviewTabStrip";
 import { PreviewSuggestionList } from "./PreviewSuggestions";
 import { WebPreviewTabView } from "./WebPreviewTabView";
+import type { AddImagesResult } from "@/lib/image-attachments";
 
 interface Props {
   root: string | null;
@@ -50,9 +51,12 @@ interface Props {
   state: PreviewWorkspaceState | null;
   active: boolean;
   isMobile: boolean;
+  /** Where this workspace is mounted; used to rank the shortcut target. */
+  captureHost?: "main" | "dock";
   onChange: (next: PreviewWorkspaceState) => void;
   onOpenFile?: (path: string, line?: number, column?: number) => void;
   onOpenPreview?: (url: string) => void;
+  onAttachImages?: (files: File[]) => AddImagesResult;
 }
 
 /**
@@ -73,9 +77,11 @@ export function PreviewWorkspace({
   state,
   active,
   isMobile,
+  captureHost = "main",
   onChange,
   onOpenFile,
   onOpenPreview,
+  onAttachImages,
 }: Props) {
   const { t } = useI18n();
   const [candidates, setCandidates] = useState<PreviewCandidate[]>(() => previewCandidates());
@@ -341,10 +347,13 @@ export function PreviewWorkspace({
                 root={state.root}
                 tab={tab}
                 isMobile={isMobile}
+                active={active && selected}
+                captureHost={captureHost}
                 suggestions={suggestions}
                 scanState={portScanState}
                 onRescan={rescanPorts}
                 onChange={updateWebTab}
+                onAttachImages={onAttachImages}
               />
             ) : tab.kind === "sqlite" ? (
               <SqlitePreviewTabView

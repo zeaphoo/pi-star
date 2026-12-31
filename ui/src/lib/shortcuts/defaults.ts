@@ -50,6 +50,7 @@ export const DEFAULT_BINDING_SPECS: Readonly<Record<CommandId, DefaultBindingSpe
   "view.git": { desktop: ["Mod+4"] },
   "view.terminal": { desktop: ["Mod+5"] },
   "view.preview": { desktop: ["Mod+6"] },
+  "preview.capture": { desktop: ["Mod+Shift+S"], web: [] },
   "sidebar.toggle": { desktop: ["Mod+B"] },
   "dock.toggle": { desktop: ["Mod+Shift+B"] },
   "tabs.next": { desktop: ["Ctrl+Tab"], web: [] },

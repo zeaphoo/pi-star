@@ -151,6 +151,20 @@ impl AppState {
         if let Err(error) = config.ensure_data_dirs() {
             tracing::warn!(%error, "could not create pi-star data directories");
         }
+        let preview_captures_dir = config.preview_captures_dir();
+        match tokio::task::spawn_blocking(move || {
+            pi_star_core::preview_captures::cleanup_preview_captures(&preview_captures_dir)
+        })
+        .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "could not clean temporary preview captures");
+            }
+            Err(error) => {
+                tracing::warn!(%error, "preview capture cleanup task failed");
+            }
+        }
         if let Err(error) = pi_star_core::ui_state::migrate_legacy_state(
             &config.ui_state_path(),
             &config.legacy_ui_state_path(),

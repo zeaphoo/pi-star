@@ -28,6 +28,7 @@ Windows/Linux. `Ctrl` is always the literal Control key (for example `Ctrl+Tab` 
 | Switch to Diff | `⌘4` | `Ctrl+4` | |
 | Switch to Terminal | `⌘5` | `Ctrl+5` | |
 | Switch to Preview | `⌘6` | `Ctrl+6` | |
+| Capture preview | `⌘⇧S` (`Mod+Shift+S`) | `Ctrl+Shift+S` | Desktop only; captures the currently visible Web preview (drag to select an area). If focus is inside the preview iframe, use the toolbar capture button. No binding in browser mode |
 | Toggle sidebar | `⌘B` | `Ctrl+B` | Blocked in terminal and inputs |
 | Toggle right dock | `⇧⌘B` | `Ctrl+Shift+B` | Blocked in terminal and inputs |
 | Focus next region | `F6` | `F6` | Sidebar → content → right dock; works in terminal |

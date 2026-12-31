@@ -14,6 +14,7 @@ import { checkCodeBackground } from "./code-background.mjs";
 import { checkFileEditor, checkFileEditorFallback, checkTouchFileEditor } from "./file-editor.mjs";
 import { checkDatasetPreview } from "./dataset.mjs";
 import { checkPreviewPortDiscovery } from "./preview-ports.mjs";
+import { checkPreviewCapture } from "./preview-capture.mjs";
 import { checkLogPreview } from "./log.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelContext } from "./model-context.mjs";
@@ -584,6 +585,7 @@ try {
   await checkKeyboardShortcuts({ browser, base, artifacts, sessionId: RICH });
   await checkDatasetPreview({ browser, base, sessionId: RICH, artifacts });
   await checkPreviewPortDiscovery({ browser, base, sessionId: RICH, project, artifacts });
+  await checkPreviewCapture({ browser, base, sessionId: RICH, project, artifacts });
   await checkLogPreview({ browser, base, sessionId: RICH, project, artifacts });
   // Last, in its own context and tabs, so the checks above run as before. It
   // restores the sidebar state (pins, archive) and deletes the fork it makes.

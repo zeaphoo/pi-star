@@ -257,4 +257,61 @@ the window, its console, and the SQLite rows it just wrote. It is one main view
 - The old `preview-expansion` log section is superseded by this change and
   should be removed in a later docs cleanup.
 
-Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/preview/ports/mod.rs`, `crates/pi-star/src/preview/ports/linux.rs`, `crates/pi-star/src/preview/ports/macos.rs`, `crates/pi-star/src/preview/ports/windows.rs`, `crates/pi-star/src/preview/ports/fallback.rs`, `ui/src/lib/preview-port-candidates.ts`, `ui/src/components/PreviewSuggestions.tsx`, `ui/e2e/preview-ports.mjs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`, `crates/pi-star/src/logs/mod.rs`, `crates/pi-star/src/routes/logs.rs`, `ui/src/components/LogPreviewTabView.tsx`, `ui/src/lib/log-client.ts`, `ui/src/lib/log-level.ts`, `ui/src/lib/log-view.ts`, `ui/src/lib/log-stream.ts`, `ui/e2e/log.mjs`, `ui/src/lib/log-level.test.mjs`, `ui/src/lib/log-view.test.mjs`, `ui/src/lib/log-stream.test.mjs`, `ui/src/lib/log-client.test.mjs`, `ui/src/lib/preview-workspace.log.test.mjs`, `ui/src/components/LogPreviewTabView.test.mjs`.
+## Desktop native preview capture (desktop shell only)
+
+- The capture entry is a `preview-bar` button in `WebPreviewTabView` (shared by
+  the main Preview view and dock preview leaves) plus the `preview.capture`
+  command, bound to `Mod+Shift+S` (`Cmd+Shift+S` / `Ctrl+Shift+S`) only when the
+  Tauri shell reports `capture: true` in `window.__PI_STAR__`. Ordinary browsers
+  and old shells without that marker render no capture button, register no
+  shortcut binding, and never call the shell command or temporary-file route.
+- The shell snapshots its own visible main WebView natively (WebView2
+  `CapturePreview`, macOS `WKWebView` snapshot, Linux WebKitGTK
+  `webkit_web_view_get_snapshot`), never the desktop or other windows, and
+  without a screen-recording permission prompt. The page sends a CSS-pixel
+  rectangle against `window.innerWidth/innerHeight`; the shell maps it using
+  `scale = snapshot pixels / viewport CSS pixels`, crops, and re-encodes PNG.
+  Direct and proxy previews behave the same because both are pixels of the same
+  WebView; no proxy injection or DOM-to-canvas rendering is involved.
+- The selectable area is the intersection of the iframe box with every
+  overflow-clipping ancestor (including `.preview-surface`) and the window
+  viewport, so scrolled, panel-clipped or fixed-device content outside the
+  visible area cannot be captured. Clicking (or Enter) captures the whole
+  visible iframe; dragging captures the clamped sub-rectangle; Esc cancels and
+  restores focus to the capture button. Before calling the shell, the overlay
+  and transient UI are hidden and two animation frames are awaited so the
+  selection UI never appears in the image. Stale results from cancelled
+  requests or hidden tabs are dropped.
+- The command returns the cropped PNG plus dimensions and whether the native
+  clipboard write succeeded; failures fall back to the page Clipboard API, and
+  if both fail the result bar warns but still keeps the image and actions. The
+  result bar shows a thumbnail/size and offers Insert in chat (adds the PNG to
+  the current chat draft through `AppShell` and switches/focuses Chat without
+  sending) and Save to temp folder. Saving is an explicit same-origin
+  `POST /api/previews/captures` of raw PNG bytes, written under
+  `<data_dir>/tmp/preview-captures/` with server-generated names and private
+  permissions; startup and saves clean files older than 24 hours and keep at
+  most 50 files / 50 MiB (oldest removed first). The directory is disposable
+  and never part of session state or indexes.
+- Permission boundary: the main window keeps no general Tauri IPC. In addition
+  to the existing read-only helpers, a separate runtime capability
+  (`main-preview-capture`) grants only `preview_capture` to the exact pi-star
+  console origin and the `main` window. Cross-origin preview iframes, same-origin
+  `window.open` popup windows and splash do not have this capability; only the
+  main window receives `capture: true` in its injected marker. The command
+  accepts no file path, URL or shell argument and only reads the main WebView's
+  pixels.
+- Focus limit: when keyboard focus is inside a cross-origin preview iframe,
+  key events do not bubble to the parent page, so `Mod+Shift+S` is not
+  guaranteed to reach the capture shortcut; use the toolbar capture button
+  instead. The overlay handles Esc/Enter locally so Esc cancels capture without
+  triggering `chat.abort`.
+- Known platform limits: native snapshots may miss or render blank for video,
+  WebGL or other GPU-composited layers depending on the platform/driver, and
+  Wayland/HiDPI scaling needs platform verification. Linux (X11/WebKitGTK) is
+  the only environment implemented and automatically verified so far; Windows
+  and macOS runtime/manual acceptance remains pending on those platforms (see
+  `openspec/changes/preview-capture/design.md`).
+
+
+Files: `ui/src/components/DatasetViewer.tsx`, `ui/src/components/DatasetPreviewTabView.tsx`, `ui/src/lib/dataset-types.ts`, `crates/pi-star/src/dataset/mod.rs`, `crates/pi-star/src/dataset/csv.rs`, `crates/pi-star/src/dataset/table.rs`, `crates/pi-star/src/dataset/json.rs`, `crates/pi-star/src/dataset/registry.rs`, `crates/pi-star/src/routes/datasets.rs`, `ui/src/lib/dock-state.ts`, `ui/src/components/DockNodeView.tsx`, `ui/src/components/RightDock.tsx`, `ui/src/components/dock-icons.tsx`, `ui/src/components/PreviewWorkspace.tsx`, `ui/src/components/PreviewTabStrip.tsx`, `ui/src/components/WebPreviewTabView.tsx`, `ui/src/components/SqlitePreviewTabView.tsx`, `ui/src/components/SqliteResultGrid.tsx`, `ui/src/components/SqlQueryEditor.tsx`, `ui/src/components/SqlQueryEditorLoader.tsx`, `ui/src/lib/preview-urls.ts`, `ui/src/lib/preview-workspace.ts`, `ui/src/lib/sqlite-types.ts`, `ui/src/lib/sqlite-export.ts`, `ui/src/lib/sqlite-history.ts`, `ui/src/lib/sqlite-table-state.ts`, `ui/src/lib/sql-format.ts`, `crates/pi-star/src/preview/mod.rs`, `crates/pi-star/src/preview/proxy.rs`, `crates/pi-star/src/preview/ports/mod.rs`, `crates/pi-star/src/preview/ports/linux.rs`, `crates/pi-star/src/preview/ports/macos.rs`, `crates/pi-star/src/preview/ports/windows.rs`, `crates/pi-star/src/preview/ports/fallback.rs`, `ui/src/lib/preview-port-candidates.ts`, `ui/src/components/PreviewSuggestions.tsx`, `ui/e2e/preview-ports.mjs`, `crates/pi-star/src/routes/preview.rs`, `crates/pi-star/src/sqlite/mod.rs`, `crates/pi-star/src/routes/sqlite.rs`, `ui/src/components/MainViewTabs.tsx`, `ui/src/components/TerminalPanel.tsx`, `ui/src/app/globals.css`, `ui/src/lib/i18n/messages/en.ts`, `crates/pi-star/src/logs/mod.rs`, `crates/pi-star/src/routes/logs.rs`, `ui/src/components/LogPreviewTabView.tsx`, `ui/src/lib/log-client.ts`, `ui/src/lib/log-level.ts`, `ui/src/lib/log-view.ts`, `ui/src/lib/log-stream.ts`, `ui/e2e/log.mjs`, `ui/src/lib/log-level.test.mjs`, `ui/src/lib/log-view.test.mjs`, `ui/src/lib/log-stream.test.mjs`, `ui/src/lib/log-client.test.mjs`, `ui/src/lib/preview-workspace.log.test.mjs`, `ui/src/components/LogPreviewTabView.test.mjs`, `ui/src/lib/preview-capture.ts`, `ui/src/lib/preview-capture-targets.ts`, `ui/src/lib/preview-capture.test.mjs`, `ui/src/lib/preview-capture-targets.test.mjs`, `ui/src/lib/desktop.ts`, `ui/src/lib/desktop.test.mjs`, `ui/src/components/WebPreviewTabView.capture.test.mjs`, `ui/src/components/AppShell.preview-capture.test.mjs`, `ui/e2e/preview-capture.mjs`, `crates/pi-star-core/src/preview_captures.rs`, `app/src/capture/mod.rs`, `app/src/capture/linux.rs`, `app/src/capture/windows.rs`, `app/src/capture/macos.rs`, `app/src/capture/unsupported.rs`

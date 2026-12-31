@@ -633,6 +633,48 @@ test("picked files go to the chat's attach handler, or attach as images without 
   assert.deepEqual(pick(() => ({ onAttachFiles: undefined })), { attached: [], images: [[photo, report]], value: "" });
 });
 
+test("addImages reports accepted counts and why files were skipped", async () => {
+  const attachments = await jiti.import("@/lib/image-attachments");
+  const png = new File(["x"], "shot.png", { type: "image/png" });
+  const other = new File(["x"], "note.txt", { type: "text/plain" });
+  const run = async (files, { attached = 0, pending = 0, compact = false } = {}) => {
+    const attachedImages = Array.from({ length: attached }, () => ({ previewUrl: "blob:old" }));
+    const attachedImagesRef = { current: attachedImages };
+    const pendingImageCountRef = { current: pending };
+    const processImageFiles = chatInputCallback("processImageFiles", {
+      compact,
+      planAddImages: attachments.planAddImages,
+      isAttachableImageFile: attachments.isAttachableImageFile,
+      MAX_ATTACHED_IMAGES: attachments.MAX_ATTACHED_IMAGES,
+      attachedImagesRef,
+      pendingImageCountRef,
+      readImageFile: async (_file, mimeType) => ({ data: "QQ==", mimeType }),
+      URL: { createObjectURL: () => "blob:new" },
+      revokeImagePreview() {},
+      setAttachedImages(update) {
+        const next = typeof update === "function" ? update(attachedImagesRef.current) : update;
+        attachedImagesRef.current = next;
+      },
+    });
+    const result = { ...processImageFiles(files) };
+    const pendingWhileReading = pendingImageCountRef.current;
+    await new Promise((resolve) => setImmediate(resolve));
+    return { result, pendingWhileReading, pendingAfter: pendingImageCountRef.current, attached: attachedImagesRef.current.length };
+  };
+
+  assert.deepEqual((await run([png], { compact: true })).result, { accepted: 0, reason: "unavailable" });
+  assert.deepEqual((await run([other])).result, { accepted: 0, reason: "invalid" });
+  assert.deepEqual((await run([png], { attached: 10 })).result, { accepted: 0, reason: "limit" });
+  assert.deepEqual((await run([png], { attached: 9, pending: 1 })).result, { accepted: 0, reason: "limit" });
+  assert.deepEqual((await run([png, other])).result, { accepted: 1, reason: null });
+
+  const partial = await run([png, png, png], { attached: 8 });
+  assert.deepEqual(partial.result, { accepted: 2, reason: "limit" });
+  assert.equal(partial.pendingWhileReading, 2);
+  assert.equal(partial.pendingAfter, 0);
+  assert.equal(partial.attached, 10);
+});
+
 test("shows and locks the optimistic model while a switch is pending", () => {
   const html = renderToStaticMarkup(
     React.createElement(

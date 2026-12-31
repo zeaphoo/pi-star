@@ -8,12 +8,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop preview screenshots** — desktop Web preview tabs gain a capture button and `Mod+Shift+S` (`Cmd+Shift+S` on macOS) shortcut to capture the currently visible preview area or a dragged selection without including the selection overlay. Captures are copied to the clipboard and can be inserted into the current chat draft (without sending) or saved to pi-star's temporary capture folder; direct and proxy previews both work, while browsers show no capture entry.
+- **Preview capture boundary and cleanup** — preview capture only runs in the desktop app's main window and never captures the desktop or other apps; saved captures live in a temporary folder that expires files after 24 hours and caps file count and total size.
+
 ### Fixed
 
 - **Linux desktop paste of clipboard images** — pasting an image into the composer now works in the Linux desktop app: when WebKitGTK delivers an empty paste event, the shell reads the clipboard image and attaches it.
 - **Linux desktop IME candidate window follows the caret** — the desktop shell now reports the focused editor's viewport caret rectangle to WebKitGTK, so the input method candidate window stays at the text after scrolling instead of drifting off position.
 
 ### 中文
+
+**新增**
+
+- **桌面版预览截图**：桌面应用的 Web 预览标签新增截图按钮与 `Mod+Shift+S`（macOS `Cmd+Shift+S`）快捷键，可截取当前可见的预览区域或拖拽选区，选区界面不会进入图片。截图会写入剪贴板，并可插入当前对话草稿（不自动发送）或保存到 pi-star 的临时截图目录；direct 与 proxy 预览均可用，普通浏览器不显示入口。
+- **预览截图的权限与清理边界**：预览截图仅在桌面应用主窗口内进行，不截取桌面或其他应用；保存的截图位于临时目录，超过 24 小时自动清理，并限制文件数量与总大小。
 
 **修复**
 

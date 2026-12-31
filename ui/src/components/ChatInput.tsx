@@ -14,9 +14,11 @@ import {
   type ChatDraftImage,
 } from "@/lib/draft-store";
 import {
-  MAX_ATTACHED_IMAGE_BYTES,
   MAX_ATTACHED_IMAGES,
+  isAttachableImageFile,
   isBase64ImageWithinLimits,
+  planAddImages,
+  type AddImagesResult,
 } from "@/lib/image-attachments";
 import {
   AT_RESULT_LIMIT,
@@ -180,7 +182,7 @@ export interface ChatInputHandle {
   insertIfEmpty: (text: string) => void;
   replaceMessage: (message: UserMessage) => void;
   prependText: (text: string) => void;
-  addImages: (files: File[]) => void;
+  addImages: (files: File[]) => AddImagesResult;
   rekeyDraft: (previousKey: string, nextKey: string) => void;
   restoreSubmission: (text: string, images?: ChatDraftImage[], targetDraftKey?: string) => void;
   focus: () => void;
@@ -1091,38 +1093,41 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       setAtQuery(null);
     },
     addImages(files: File[]) {
-      processImageFiles(files);
+      return processImageFiles(files);
     },
   }));
 
-  const processImageFiles = useCallback(async (files: File[]) => {
-    if (compact) return;
-    const remaining = Math.max(
-      0,
-      MAX_ATTACHED_IMAGES - attachedImagesRef.current.length - pendingImageCountRef.current,
+  const processImageFiles = useCallback((files: File[]): AddImagesResult => {
+    const plan = planAddImages(
+      files,
+      attachedImagesRef.current.length,
+      pendingImageCountRef.current,
+      compact,
     );
-    const imageFiles = files
-      .filter((f) => f.type.startsWith("image/") && f.size <= MAX_ATTACHED_IMAGE_BYTES)
-      .slice(0, remaining);
-    if (!imageFiles.length) return;
+    if (plan.accepted === 0) return plan;
+    const imageFiles = files.filter(isAttachableImageFile).slice(0, plan.accepted);
+    if (imageFiles.length === 0) return { accepted: 0, reason: plan.reason ?? "invalid" };
     pendingImageCountRef.current += imageFiles.length;
-    try {
-      const newImages = await Promise.all(
-        imageFiles.map(async (file) => ({
-          ...await readImageFile(file, file.type),
-          previewUrl: URL.createObjectURL(file),
-        }))
-      );
-      setAttachedImages((prev) => {
-        const accepted = newImages.slice(0, Math.max(0, MAX_ATTACHED_IMAGES - prev.length));
-        newImages.slice(accepted.length).forEach(revokeImagePreview);
-        const next = [...prev, ...accepted];
-        attachedImagesRef.current = next;
-        return next;
-      });
-    } finally {
-      pendingImageCountRef.current -= imageFiles.length;
-    }
+    void (async () => {
+      try {
+        const newImages = await Promise.all(
+          imageFiles.map(async (file) => ({
+            ...await readImageFile(file, file.type),
+            previewUrl: URL.createObjectURL(file),
+          }))
+        );
+        setAttachedImages((prev) => {
+          const accepted = newImages.slice(0, Math.max(0, MAX_ATTACHED_IMAGES - prev.length));
+          newImages.slice(accepted.length).forEach(revokeImagePreview);
+          const next = [...prev, ...accepted];
+          attachedImagesRef.current = next;
+          return next;
+        });
+      } finally {
+        pendingImageCountRef.current -= imageFiles.length;
+      }
+    })();
+    return { accepted: imageFiles.length, reason: plan.reason };
   }, [compact]);
 
   const handleFilePick = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {

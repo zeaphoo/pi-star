@@ -3,7 +3,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
-const { buildBindings, buildDispatchBindings, isNativeLocked, visibleChordsFor } = await jiti.import("./defaults.ts");
+const { buildBindings, buildDispatchBindings, canOverrideCommand, isNativeLocked, visibleChordsFor } = await jiti.import("./defaults.ts");
 const { COMMANDS, COMMAND_BY_ID } = await jiti.import("./registry.ts");
 const { enLocale } = await jiti.import("../i18n/messages/en.ts");
 
@@ -78,4 +78,24 @@ test("macOS desktop does not page-dispatch native-owned chords (single owner)", 
   const winIds = buildDispatchBindings("windows", "desktop").map((b) => b.command.id);
   assert.equal(winIds.includes("session.new"), true);
   assert.equal(winIds.includes("view.terminal"), true);
+});
+
+test("preview capture is desktop-only Mod+Shift+S and editable", () => {
+  assert.deepEqual(visibleChordsFor("preview.capture", "macos", "desktop"), ["Mod+Shift+S"]);
+  assert.deepEqual(visibleChordsFor("preview.capture", "windows", "desktop"), ["Mod+Shift+S"]);
+  assert.deepEqual(visibleChordsFor("preview.capture", "linux", "desktop"), ["Mod+Shift+S"]);
+  assert.deepEqual(visibleChordsFor("preview.capture", "macos", "web"), []);
+  assert.deepEqual(visibleChordsFor("preview.capture", "windows", "web"), []);
+  const command = COMMAND_BY_ID["preview.capture"];
+  assert.equal(command.category, "view");
+  assert.equal(command.scope, "workspace");
+  assert.equal(command.terminalPolicy, "mod-only");
+  assert.equal(command.local, undefined);
+  assert.equal(command.nativeOwned, undefined);
+  for (const keyword of ["capture", "screenshot", "preview", "抓取", "截图", "预览"]) {
+    assert.ok(command.keywords.includes(keyword), `missing keyword ${keyword}`);
+  }
+  assert.equal(isNativeLocked("preview.capture", "macos", "desktop"), false);
+  assert.equal(canOverrideCommand("preview.capture", "macos", "desktop"), true);
+  assert.equal(buildDispatchBindings("macos", "desktop").some((b) => b.command.id === "preview.capture"), true);
 });

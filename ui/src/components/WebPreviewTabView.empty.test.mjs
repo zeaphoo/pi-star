@@ -14,7 +14,7 @@ const tab = { id: "web:new", kind: "web", title: "", url: "", device: "fit", mod
 
 function render(suggestions, extra = {}) {
   return renderToStaticMarkup(h(I18nProvider, null, h(WebPreviewTabView, {
-    root: "/tmp/proj", tab, isMobile: false, suggestions, onChange: noop, ...extra,
+    root: "/tmp/proj", tab, isMobile: false, active: true, captureHost: "main", suggestions, onChange: noop, ...extra,
   })));
 }
 

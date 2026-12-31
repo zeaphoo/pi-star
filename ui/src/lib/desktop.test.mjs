@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { desktopBridge, desktopPlatform, isDesktop } from "./desktop.ts";
+import { desktopBridge, desktopCaptureAvailable, desktopPlatform, isDesktop } from "./desktop.ts";
 
 function withWindow(value, run) {
   const previous = globalThis.window;
@@ -18,6 +18,7 @@ test("browser without the marker is not desktop", () => {
     assert.equal(desktopBridge(), null);
     assert.equal(isDesktop(), false);
     assert.equal(desktopPlatform(), null);
+    assert.equal(desktopCaptureAvailable(), false);
   });
 });
 
@@ -28,8 +29,27 @@ test("desktop marker is recognized", () => {
       assert.equal(isDesktop(), true);
       assert.equal(desktopPlatform(), "linux");
       assert.equal(desktopBridge().shell, "tauri");
+      assert.equal(desktopCaptureAvailable(), false);
     },
   );
+});
+
+test("capture capability follows the marker boolean", () => {
+  withWindow(
+    { __PI_STAR__: { version: 1, desktop: true, platform: "linux", shell: "tauri", capture: true } },
+    () => assert.equal(desktopCaptureAvailable(), true),
+  );
+  withWindow(
+    { __PI_STAR__: { version: 1, desktop: true, platform: "linux", shell: "tauri", capture: false } },
+    () => assert.equal(desktopCaptureAvailable(), false),
+  );
+  withWindow(
+    { __PI_STAR__: { version: 1, desktop: true, platform: "linux", shell: "tauri", capture: "true" } },
+    () => assert.equal(desktopCaptureAvailable(), false),
+  );
+  withWindow({ __PI_STAR__: { desktop: false, capture: true } }, () => {
+    assert.equal(desktopCaptureAvailable(), false);
+  });
 });
 
 test("a malformed marker is ignored", () => {
@@ -47,6 +67,7 @@ test("missing window is safe", () => {
   try {
     assert.equal(desktopBridge(), null);
     assert.equal(isDesktop(), false);
+    assert.equal(desktopCaptureAvailable(), false);
   } finally {
     if (previous !== undefined) globalThis.window = previous;
   }

@@ -1,12 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { useI18n } from "@/hooks/useI18n";
+import { useShortcuts, shortcutTitle } from "@/hooks/shortcuts-context";
 import type { MessageKey } from "@/lib/i18n/messages/en";
 import { canonicalPreviewUrl, proxyPreviewUrl } from "@/lib/preview-urls";
 import type { PreviewPortScanState, PreviewSuggestion } from "@/lib/preview-port-candidates";
 import { PreviewSuggestionList } from "./PreviewSuggestions";
+import { copyText } from "@/lib/clipboard";
+import type { AddImagesResult } from "@/lib/image-attachments";
+import {
+  blobFromBase64,
+  captureFileName,
+  capturePreview,
+  clampRectToRect,
+  iframeVisibleRect,
+  normalizeDragRect,
+  previewCaptureErrorCode,
+  savePreviewCapture,
+  selectionToCaptureRequest,
+  supportsPreviewCapture,
+  writeClipboardPng,
+  type CapturePoint,
+  type CaptureRect,
+  type PreviewCaptureErrorCode,
+} from "@/lib/preview-capture";
+import {
+  refreshPreviewCaptureTargets,
+  registerPreviewCaptureTarget,
+  touchPreviewCaptureTarget,
+} from "@/lib/preview-capture-targets";
 import {
   PREVIEW_DEVICES,
   PREVIEW_MODES,
@@ -21,17 +45,48 @@ interface Props {
   root: string;
   tab: WebPreviewTab;
   isMobile: boolean;
+  /** True only when this tab is selected and its workspace is visible. */
+  active: boolean;
+  /** Where this preview lives; the shortcut registry prefers the last touched host. */
+  captureHost: "main" | "dock";
   /** Detected and recent addresses, offered while the tab has no URL yet. */
   suggestions: PreviewSuggestion[];
   scanState?: PreviewPortScanState;
   onRescan?: () => void;
   onChange: (next: WebPreviewTab) => void;
+  /** Appends captured PNG files to the current chat draft. */
+  onAttachImages?: (files: File[]) => AddImagesResult;
 }
 
 interface ConsoleEntry {
   level: string;
   text: string;
 }
+
+type CapturePhase = "idle" | "selecting" | "capturing";
+
+interface DragState {
+  pointerId: number;
+  start: CapturePoint;
+  moved: boolean;
+}
+
+interface CaptureResultView {
+  blob: Blob;
+  url: string;
+  width: number;
+  height: number;
+  bytes: number;
+  clipboardCopied: boolean;
+}
+
+type SaveState =
+  | { status: "idle" }
+  | { status: "saving" }
+  | { status: "saved"; path: string; copied: boolean }
+  | { status: "error"; error: string };
+
+const CLICK_MOVE_THRESHOLD = 4;
 
 const DEVICE_LABEL: Record<PreviewDeviceId, MessageKey> = {
   fit: "preview.deviceFit",
@@ -46,7 +101,47 @@ const MODE_LABEL: Record<PreviewMode, MessageKey> = {
   proxy: "preview.modeProxy",
 };
 
+const CAPTURE_ERROR_KEYS: Record<PreviewCaptureErrorCode, MessageKey> = {
+  "invalid-request": "preview.capture.error.invalidRequest",
+  "window-unavailable": "preview.capture.error.windowUnavailable",
+  "platform-unsupported": "preview.capture.error.platformUnsupported",
+  "capture-failed": "preview.capture.error.captureFailed",
+  "image-too-large": "preview.capture.error.imageTooLarge",
+  "unknown": "preview.capture.error.unknown",
+};
+
 const MAX_CONSOLE_ENTRIES = 200;
+
+function formatCaptureBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function insertFeedback(result: AddImagesResult): { key: MessageKey; tone: "success" | "warning" } {
+  if (result.accepted > 0) return { key: "preview.capture.inserted", tone: "success" };
+  if (result.reason === "limit") return { key: "preview.capture.insertLimit", tone: "warning" };
+  if (result.reason === "invalid") return { key: "preview.capture.insertInvalid", tone: "warning" };
+  return { key: "preview.capture.insertUnavailable", tone: "warning" };
+}
+
+function nextAnimationFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => resolve());
+      return;
+    }
+    setTimeout(resolve, 0);
+  });
+}
+
+function afterNextPaint(callback: () => void): void {
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(callback);
+    return;
+  }
+  setTimeout(callback, 0);
+}
 
 function ReloadIcon() {
   return (
@@ -82,6 +177,24 @@ function RadarIcon() {
       <circle cx="12" cy="12" r="9" />
       <circle cx="12" cy="12" r="3" />
       <path d="M12 12 19 5" />
+    </svg>
+  );
+}
+
+function CaptureIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+      <circle cx="12" cy="13" r="4" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
     </svg>
   );
 }
@@ -127,8 +240,21 @@ function GlobeIcon() {
  * The view stays mounted while another tab is showing (the workspace hides it),
  * so switching tabs does not reload the page and lose its state.
  */
-export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState, onRescan, onChange }: Props) {
+export function WebPreviewTabView({
+  root,
+  tab,
+  isMobile,
+  active,
+  captureHost,
+  suggestions,
+  scanState,
+  onRescan,
+  onChange,
+  onAttachImages,
+}: Props) {
   const { t } = useI18n();
+  const shortcuts = useShortcuts();
+  const captureTargetId = useId();
   const [draft, setDraft] = useState(tab.url);
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -139,11 +265,277 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState,
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [entries, setEntries] = useState<ConsoleEntry[]>([]);
+  const [phase, setPhase] = useState<CapturePhase>("idle");
+  const [overlayRect, setOverlayRect] = useState<CaptureRect | null>(null);
+  const [selectionRect, setSelectionRect] = useState<CaptureRect | null>(null);
+  const [captureError, setCaptureError] = useState<PreviewCaptureErrorCode | null>(null);
+  const [captureResult, setCaptureResult] = useState<CaptureResultView | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  const [insertNotice, setInsertNotice] = useState<{ key: MessageKey; tone: "success" | "warning" } | null>(null);
+  const [visibleFrame, setVisibleFrame] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const consoleRef = useRef<HTMLDivElement>(null);
+  const captureButtonRef = useRef<HTMLButtonElement>(null);
   const lastSrc = useRef<string>("");
+  const phaseRef = useRef<CapturePhase>("idle");
+  const dragRef = useRef<DragState | null>(null);
+  const requestSeqRef = useRef(0);
+  const captureResultRef = useRef<CaptureResultView | null>(null);
+  const saveInFlightUrlRef = useRef<string | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const url = tab.url;
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  const resolvingRef = useRef(resolving);
+  resolvingRef.current = resolving;
+  const captureSupported = supportsPreviewCapture();
+  const targetAvailableRef = useRef<() => boolean>(() => false);
+  const startCaptureRef = useRef<() => void>(() => {});
+
+  const setCapturePhase = useCallback((next: CapturePhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
+
+  const clearCaptureResult = useCallback((focusButton: boolean) => {
+    const previous = captureResultRef.current;
+    if (previous) {
+      URL.revokeObjectURL(previous.url);
+      captureResultRef.current = null;
+      setCaptureResult(null);
+    }
+    saveInFlightUrlRef.current = null;
+    setSaveState({ status: "idle" });
+    setInsertNotice(null);
+    setCaptureError(null);
+    if (focusButton) afterNextPaint(() => captureButtonRef.current?.focus());
+  }, []);
+
+  const cancelSelection = useCallback((restoreFocus: boolean) => {
+    requestSeqRef.current += 1;
+    dragRef.current = null;
+    setOverlayRect(null);
+    setSelectionRect(null);
+    setCapturePhase("idle");
+    if (restoreFocus) afterNextPaint(() => captureButtonRef.current?.focus());
+  }, [setCapturePhase]);
+
+  const beginCapture = useCallback((selection: CaptureRect) => {
+    if (!supportsPreviewCapture() || !activeRef.current) return;
+    if (typeof window === "undefined") return;
+    const request = selectionToCaptureRequest(selection, window.innerWidth, window.innerHeight);
+    dragRef.current = null;
+    setOverlayRect(null);
+    setSelectionRect(null);
+    setCaptureError(null);
+    if (!request) {
+      setCapturePhase("idle");
+      setCaptureError("invalid-request");
+      return;
+    }
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
+    const previous = captureResultRef.current;
+    if (previous) {
+      URL.revokeObjectURL(previous.url);
+      captureResultRef.current = null;
+      setCaptureResult(null);
+    }
+    saveInFlightUrlRef.current = null;
+    setSaveState({ status: "idle" });
+    setInsertNotice(null);
+    setCapturePhase("capturing");
+
+    void (async () => {
+      // Two frames ensure the selection overlay, result bar and any transient
+      // surface have been removed from the rendered WebView before the shell
+      // snapshots it.
+      await nextAnimationFrame();
+      await nextAnimationFrame();
+      if (seq !== requestSeqRef.current || !activeRef.current) return;
+      try {
+        const captured = await capturePreview(request);
+        if (seq !== requestSeqRef.current || !activeRef.current) return;
+        const blob = blobFromBase64(captured.pngBase64);
+        const objectUrl = URL.createObjectURL(blob);
+        let clipboardCopied = captured.clipboardCopied;
+        if (!clipboardCopied) {
+          clipboardCopied = await writeClipboardPng(blob);
+          if (seq !== requestSeqRef.current || !activeRef.current) {
+            URL.revokeObjectURL(objectUrl);
+            return;
+          }
+        }
+        const view: CaptureResultView = {
+          blob,
+          url: objectUrl,
+          width: captured.width,
+          height: captured.height,
+          bytes: blob.size,
+          clipboardCopied,
+        };
+        const oldResult = captureResultRef.current;
+        if (oldResult) URL.revokeObjectURL(oldResult.url);
+        captureResultRef.current = view;
+        setCaptureResult(view);
+        setCapturePhase("idle");
+      } catch (captureFailure) {
+        if (seq !== requestSeqRef.current || !activeRef.current) return;
+        setCaptureError(previewCaptureErrorCode(captureFailure));
+        setCapturePhase("idle");
+      }
+    })();
+  }, [setCapturePhase]);
+
+  const startCapture = useCallback(() => {
+    if (!supportsPreviewCapture() || !activeRef.current) return;
+    if (phaseRef.current !== "idle") return;
+    if (!urlRef.current || !loadedRef.current || resolvingRef.current) return;
+    const iframe = iframeRef.current;
+    const rect = iframe ? iframeVisibleRect(iframe) : null;
+    if (!rect) return;
+    requestSeqRef.current += 1;
+    setCaptureError(null);
+    setSaveState({ status: "idle" });
+    setInsertNotice(null);
+    const previous = captureResultRef.current;
+    if (previous) {
+      URL.revokeObjectURL(previous.url);
+      captureResultRef.current = null;
+      setCaptureResult(null);
+    }
+    saveInFlightUrlRef.current = null;
+    dragRef.current = null;
+    setOverlayRect(rect);
+    setSelectionRect(null);
+    setCapturePhase("selecting");
+  }, [setCapturePhase]);
+  startCaptureRef.current = startCapture;
+
+  targetAvailableRef.current = () => {
+    if (!supportsPreviewCapture()) return false;
+    if (!activeRef.current || !urlRef.current || !loadedRef.current || resolvingRef.current) return false;
+    if (phaseRef.current === "capturing") return false;
+    const iframe = iframeRef.current;
+    return Boolean(iframe && iframeVisibleRect(iframe));
+  };
+
+  const closeResult = useCallback(() => {
+    clearCaptureResult(true);
+  }, [clearCaptureResult]);
+
+  const handleInsertCapture = useCallback(() => {
+    const current = captureResultRef.current;
+    if (!current) return;
+    const file = new File([current.blob], captureFileName(), { type: "image/png" });
+    const result: AddImagesResult = onAttachImages
+      ? onAttachImages([file])
+      : { accepted: 0, reason: "unavailable" };
+    setInsertNotice(insertFeedback(result));
+  }, [onAttachImages]);
+
+  const handleSaveCapture = useCallback(async () => {
+    const current = captureResultRef.current;
+    if (!current || saveInFlightUrlRef.current === current.url) return;
+    saveInFlightUrlRef.current = current.url;
+    setSaveState({ status: "saving" });
+    try {
+      const saved = await savePreviewCapture(current.blob);
+      if (captureResultRef.current?.url !== current.url) return;
+      setSaveState({ status: "saved", path: saved.path, copied: false });
+    } catch (saveFailure) {
+      if (captureResultRef.current?.url !== current.url) return;
+      const message = saveFailure instanceof Error && saveFailure.message.trim()
+        ? saveFailure.message.trim()
+        : "";
+      setSaveState({ status: "error", error: message });
+    } finally {
+      if (saveInFlightUrlRef.current === current.url) saveInFlightUrlRef.current = null;
+    }
+  }, []);
+
+  const handleCopyPath = useCallback((path: string) => {
+    void copyText(path).then(() => {
+      setSaveState((current) => (
+        current.status === "saved" && current.path === path ? { ...current, copied: true } : current
+      ));
+    }).catch(() => {
+      // Clipboard failure leaves the path visible for manual copying.
+    });
+  }, []);
+
+  const handleOverlayPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!overlayRect) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is best-effort.
+    }
+    dragRef.current = {
+      pointerId: event.pointerId,
+      start: { x: event.clientX, y: event.clientY },
+      moved: false,
+    };
+    setSelectionRect(null);
+  }, [overlayRect]);
+
+  const handleOverlayPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !overlayRect) return;
+    event.preventDefault();
+    const end = { x: event.clientX, y: event.clientY };
+    const distance = Math.hypot(end.x - drag.start.x, end.y - drag.start.y);
+    if (distance >= CLICK_MOVE_THRESHOLD) drag.moved = true;
+    if (!drag.moved) return;
+    setSelectionRect(clampRectToRect(normalizeDragRect(drag.start, end), overlayRect));
+  }, [overlayRect]);
+
+  const handleOverlayPointerUp = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !overlayRect) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Capture may already be released.
+    }
+    const end = { x: event.clientX, y: event.clientY };
+    if (!drag.moved) {
+      beginCapture(overlayRect);
+      return;
+    }
+    const rect = clampRectToRect(normalizeDragRect(drag.start, end), overlayRect);
+    if (rect.width >= 1 && rect.height >= 1) {
+      beginCapture(rect);
+    } else {
+      setSelectionRect(null);
+    }
+  }, [overlayRect, beginCapture]);
+
+  const handleOverlayPointerCancel = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setSelectionRect(null);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Capture may already be released.
+    }
+  }, []);
 
   useEffect(() => {
     setDraft(url);
@@ -224,6 +616,95 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState,
     if (body) body.scrollTop = body.scrollHeight;
   }, [entries, consoleOpen]);
 
+  // Track whether the iframe currently has a non-empty visible intersection;
+  // the capture button and shortcut target depend on it.
+  useEffect(() => {
+    if (!url || !loaded) {
+      setVisibleFrame(false);
+      return;
+    }
+    const update = () => {
+      const iframe = iframeRef.current;
+      setVisibleFrame(Boolean(iframe && iframeVisibleRect(iframe)));
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    const iframe = iframeRef.current;
+    if (observer && iframe) {
+      observer.observe(iframe);
+      if (iframe.parentElement) observer.observe(iframe.parentElement);
+    }
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+      observer?.disconnect();
+    };
+  }, [url, loaded, active, resolving]);
+
+  // Esc/Enter belong to the selection overlay while it is open, handled in the
+  // capture phase so global shortcuts (including chat.abort on Esc) never run.
+  useEffect(() => {
+    if (phase !== "selecting") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" && event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (event.key === "Escape") {
+        cancelSelection(true);
+      } else if (overlayRect) {
+        beginCapture(overlayRect);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [phase, overlayRect, cancelSelection, beginCapture]);
+
+  // Register this preview as a shortcut target only when the desktop shell
+  // supports capture. Hidden tabs (active=false) stay registered but unavailable.
+  useEffect(() => {
+    if (!captureSupported) return;
+    const dispose = registerPreviewCaptureTarget({
+      id: captureTargetId,
+      host: captureHost,
+      available: () => targetAvailableRef.current(),
+      capture: () => startCaptureRef.current(),
+    });
+    return () => {
+      dispose();
+    };
+  }, [captureSupported, captureHost, captureTargetId]);
+
+  useEffect(() => {
+    if (!captureSupported) return;
+    refreshPreviewCaptureTargets();
+  }, [captureSupported, active, loaded, url, resolving, phase, visibleFrame, captureHost]);
+
+  // Leaving the selected tab or hiding the workspace cancels an in-flight
+  // selection/capture; stale shell results are dropped by the request sequence.
+  useEffect(() => {
+    if (active) return;
+    requestSeqRef.current += 1;
+    dragRef.current = null;
+    if (phaseRef.current !== "idle") {
+      phaseRef.current = "idle";
+      setPhase("idle");
+    }
+    setOverlayRect(null);
+    setSelectionRect(null);
+  }, [active]);
+
+  useEffect(() => () => {
+    requestSeqRef.current += 1;
+    const current = captureResultRef.current;
+    if (current) {
+      URL.revokeObjectURL(current.url);
+      captureResultRef.current = null;
+    }
+  }, []);
+
   const open = useCallback((raw: string) => {
     const normalized = canonicalPreviewUrl(raw);
     if (!normalized) {
@@ -267,9 +748,20 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState,
   const modeTitle = t("preview.modeHint", {
     mode: t(effective === "proxy" ? "preview.modeProxy" : "preview.modeDirect"),
   });
+  const captureTitle = shortcutTitle(t("preview.capture"), shortcuts.keycap("preview.capture"));
+  const captureAriaKeyShortcuts = shortcuts.ariaKeyShortcuts("preview.capture") || undefined;
+  const captureDisabled = !url || !loaded || resolving || phase !== "idle" || !visibleFrame;
+  const touchTarget = () => {
+    if (captureSupported) touchPreviewCaptureTarget(captureTargetId);
+  };
 
   return (
-    <>
+    <div
+      className="preview-web-content"
+      style={{ display: "contents" }}
+      onPointerDownCapture={touchTarget}
+      onFocusCapture={touchTarget}
+    >
       <div className="preview-bar">
         <button
           type="button"
@@ -354,6 +846,21 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState,
             <ConsoleIcon />
           </button>
         )}
+        {captureSupported && (
+          <button
+            ref={captureButtonRef}
+            type="button"
+            className="preview-icon-button preview-capture-button"
+            onClick={startCapture}
+            disabled={captureDisabled}
+            aria-label={t("preview.capture")}
+            aria-keyshortcuts={captureAriaKeyShortcuts}
+            title={captureTitle}
+            data-active={phase === "selecting" ? "true" : undefined}
+          >
+            <CaptureIcon />
+          </button>
+        )}
         <button
           type="button"
           className="preview-icon-button"
@@ -435,6 +942,126 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState,
         </div>
       )}
 
+      {phase === "selecting" && overlayRect && (
+        <div
+          className="preview-capture-overlay"
+          data-selecting={selectionRect ? "true" : undefined}
+          style={{
+            left: overlayRect.x,
+            top: overlayRect.y,
+            width: overlayRect.width,
+            height: overlayRect.height,
+          }}
+          onPointerDown={handleOverlayPointerDown}
+          onPointerMove={handleOverlayPointerMove}
+          onPointerUp={handleOverlayPointerUp}
+          onPointerCancel={handleOverlayPointerCancel}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          {selectionRect && (
+            <div
+              className="preview-capture-selection"
+              style={{
+                left: selectionRect.x - overlayRect.x,
+                top: selectionRect.y - overlayRect.y,
+                width: selectionRect.width,
+                height: selectionRect.height,
+              }}
+            />
+          )}
+          <div className="preview-capture-hints">
+            <div className="preview-capture-hint">{t("preview.capture.hint")}</div>
+            <div className="preview-capture-focus-hint">{t("preview.capture.focusHint")}</div>
+          </div>
+        </div>
+      )}
+
+      {captureError && (
+        <div className="preview-capture-error" role="alert" title={t("preview.capture.failed")}>
+          {t(CAPTURE_ERROR_KEYS[captureError])}
+        </div>
+      )}
+
+      {captureResult && (
+        <div className="preview-capture-result" role="region" aria-label={t("preview.capture.result")}>
+          <img
+            className="preview-capture-thumb"
+            src={captureResult.url}
+            alt={t("preview.capture.thumbnailAlt")}
+          />
+          <div className="preview-capture-info">
+            <span className="preview-capture-size">
+              {t("preview.capture.size", {
+                width: captureResult.width,
+                height: captureResult.height,
+                size: formatCaptureBytes(captureResult.bytes),
+              })}
+            </span>
+            <span
+              className="preview-capture-status"
+              data-tone={captureResult.clipboardCopied ? "success" : "warning"}
+            >
+              {t(captureResult.clipboardCopied
+                ? "preview.capture.clipboardCopied"
+                : "preview.capture.clipboardFailed")}
+            </span>
+            {insertNotice && (
+              <span className="preview-capture-notice" data-tone={insertNotice.tone} role="status">
+                {t(insertNotice.key)}
+              </span>
+            )}
+          </div>
+          <div className="preview-capture-actions">
+            <button
+              type="button"
+              className="preview-capture-action"
+              onClick={handleInsertCapture}
+            >
+              {t("preview.capture.insertChat")}
+            </button>
+            <button
+              type="button"
+              className="preview-capture-action"
+              onClick={() => { void handleSaveCapture(); }}
+              disabled={saveState.status === "saving"}
+            >
+              {t(saveState.status === "saving" ? "preview.capture.saving" : "preview.capture.saveTemp")}
+            </button>
+            <button
+              type="button"
+              className="preview-icon-button preview-capture-close"
+              onClick={closeResult}
+              aria-label={t("preview.capture.close")}
+              title={t("preview.capture.close")}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+          {saveState.status === "saved" && (
+            <div className="preview-capture-saved">
+              <span className="preview-capture-saved-label">{t("preview.capture.saved")}</span>
+              <span className="preview-capture-path" title={saveState.path}>{saveState.path}</span>
+              <button
+                type="button"
+                className="preview-capture-action"
+                onClick={() => handleCopyPath(saveState.path)}
+              >
+                {t(saveState.copied ? "preview.capture.pathCopied" : "preview.capture.copyPath")}
+              </button>
+            </div>
+          )}
+          {saveState.status === "error" && (
+            <div className="preview-capture-save-error" role="alert">
+              <span>{t("preview.capture.saveFailed")}</span>
+              {saveState.error && <span>{saveState.error}</span>}
+            </div>
+          )}
+        </div>
+      )}
+
       {consoleOpen && proxied && (
         <div className="preview-console">
           <div className="preview-console-head">
@@ -474,6 +1101,6 @@ export function WebPreviewTabView({ root, tab, isMobile, suggestions, scanState,
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

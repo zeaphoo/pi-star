@@ -27,6 +27,7 @@ import {
   type DockStateUpdater,
 } from "@/lib/dock-state";
 import type { SplitDirection } from "@/lib/split-tree";
+import type { AddImagesResult } from "@/lib/image-attachments";
 
 const SASH_SIZE = 5;
 const MIN_LEAF_RATIO = 0.15;
@@ -51,6 +52,7 @@ interface SharedProps {
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   onOpenFile?: (path: string, line?: number, column?: number) => void;
   onOpenPreview?: (url: string) => void;
+  onAttachImages?: (files: File[]) => AddImagesResult;
 }
 
 function Sash({
@@ -135,7 +137,7 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
     dock, context, active, isMobile, refreshKey, focusedLeafId, leafCount,
     codeRoot, gitRoot, defaultCwd, projectName,
     onChange, onFocusLeaf, onCloseLeaf, onClearContent, onAtMention, onMentionLines,
-    onOpenFile, onOpenPreview,
+    onOpenFile, onOpenPreview, onAttachImages,
   } = shared;
   const focused = leafCount > 1 && focusedLeafId === leaf.id;
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -288,9 +290,11 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
             state={dock.preview[leaf.id] ?? null}
             active={active}
             isMobile={isMobile}
+            captureHost="dock"
             onChange={(next) => onChange((current) => setDockLeafPreview(current, leaf.id, next))}
             onOpenFile={onOpenFile}
             onOpenPreview={onOpenPreview}
+            onAttachImages={onAttachImages}
           />
         ) : (
           <TerminalWorkspace

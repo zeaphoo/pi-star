@@ -59,6 +59,13 @@ import {
   type PreviewWorkspaceState,
 } from "@/lib/preview-workspace";
 import type { ProjectTrustFailure } from "./ProjectTrustDialog";
+import type { AddImagesResult } from "@/lib/image-attachments";
+import { supportsPreviewCapture } from "@/lib/preview-capture";
+import {
+  captureActivePreviewTarget,
+  hasActivePreviewCaptureTarget,
+  subscribePreviewCaptureTargets,
+} from "@/lib/preview-capture-targets";
 import { BRANCH_MENU_WIDTH, BranchNavigator, BranchTreeMenuContent, hasSessionBranches } from "./BranchNavigator";
 import { BarMenu, BarMenuProvider, useBarMenuStore } from "./BarMenu";
 import { anchoredSpec, sheetSpec } from "@/lib/bar-menu";
@@ -1046,6 +1053,19 @@ export function AppShell() {
     chatInputRef.current?.insertText(buildAtMentionText(relativePath, isDir));
     if (isMobile) setSidebarOpen(false);
   }, [isMobile]);
+
+  const attachImagesToChat = useCallback((files: File[]): AddImagesResult => {
+    const input = chatInputRef.current;
+    if (!input) return { accepted: 0, reason: "unavailable" };
+    const result = input.addImages(files);
+    if (result.accepted > 0 && mainViewRef.current !== "chat") {
+      activateMainView("chat");
+      const focusInput = () => chatInputRef.current?.focus();
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(focusInput);
+      else setTimeout(focusInput, 0);
+    }
+    return result;
+  }, [activateMainView]);
 
 
   const handleFileLineMention = useCallback((relativePath: string, startLine: number, endLine: number) => {
@@ -2935,6 +2955,14 @@ export function AppShell() {
   const [findOpen, setFindOpen] = useState(false);
   const [abortAvailable, setAbortAvailable] = useState(() => hasAbortHandler());
   useEffect(() => subscribeAbortHandler(() => setAbortAvailable(hasAbortHandler())), []);
+  const [previewCaptureAvailable, setPreviewCaptureAvailable] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      setPreviewCaptureAvailable(supportsPreviewCapture() && hasActivePreviewCaptureTarget());
+    };
+    sync();
+    return subscribePreviewCaptureTargets(sync);
+  }, []);
 
   const handleShortcutNewSession = useCallback(() => {
     if (!activeCwd) return;
@@ -2997,6 +3025,10 @@ export function AppShell() {
     if (!detail.handled) setFindOpen(true);
   }, [mainView]);
   useShortcutCommand("find.inView", handleFindInView, mainView !== "chat" && mainView !== "terminal");
+
+  useShortcutCommand("preview.capture", () => {
+    captureActivePreviewTarget();
+  }, previewCaptureAvailable);
 
   useShortcutCommand("window.close", () => { window.close(); }, isDesktop());
 
@@ -3810,9 +3842,11 @@ export function AppShell() {
                 state={previewWorkspace}
                 active={mainView === "preview"}
                 isMobile={isMobile}
+                captureHost="main"
                 onChange={updatePreviewWorkspace}
                 onOpenFile={handleLogOpenFile}
                 onOpenPreview={handleLogOpenPreview}
+                onAttachImages={attachImagesToChat}
               />
             </div>
           )}
@@ -3853,6 +3887,7 @@ export function AppShell() {
           onMentionLines={handleFileLineMention}
           onOpenFile={handleLogOpenFile}
           onOpenPreview={handleLogOpenPreview}
+          onAttachImages={attachImagesToChat}
           style={{ "--dock-width": `${dockResizer.width}px` } as React.CSSProperties}
         />
       )}

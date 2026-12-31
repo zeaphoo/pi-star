@@ -1,10 +1,11 @@
 /**
  * Desktop shell marker injected by `app/` before page scripts run.
  *
- * The object is read-only and the main webview has no shell command permissions
- * except the two read-only helpers the Linux WebView needs: reading a clipboard
- * image and telling WebKit the caret rectangle for IME candidate placement.
- * Keep this module free of `@tauri-apps/api` imports so the browser bundle stays
+ * The object is read-only and the main webview has no general shell command
+ * permissions: only the narrow `preview_capture` capability plus the two
+ * read-only helpers the Linux WebView needs (reading a clipboard image and
+ * telling WebKit the caret rectangle for IME candidate placement). Keep this
+ * module free of `@tauri-apps/api` imports so the browser bundle stays
  * shell-agnostic.
  */
 
@@ -15,6 +16,8 @@ export interface PiStarDesktopBridge {
   shell: "tauri";
   /** Debug shells keep the system context menu on surfaces without an app menu. */
   debug?: boolean;
+  /** The main window may invoke the narrow `preview_capture` command. */
+  capture?: boolean;
 }
 
 declare global {
@@ -41,6 +44,11 @@ export function isDesktop(): boolean {
 
 export function desktopPlatform(): string | null {
   return desktopBridge()?.platform ?? null;
+}
+
+/** Whether the current desktop shell reports the preview-capture capability. */
+export function desktopCaptureAvailable(): boolean {
+  return desktopBridge()?.capture === true;
 }
 
 /** The desktop shell command bridge, when the page runs inside it. */

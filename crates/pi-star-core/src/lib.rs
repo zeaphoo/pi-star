@@ -13,6 +13,7 @@ pub mod git;
 pub mod mcp_runtime;
 pub mod model_catalog;
 pub mod models;
+pub mod preview_captures;
 pub mod project;
 pub mod project_settings;
 pub mod prompt;

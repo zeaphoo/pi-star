@@ -29,6 +29,7 @@ import {
   type DockView,
 } from "@/lib/dock-state";
 import type { SplitDirection } from "@/lib/split-tree";
+import type { AddImagesResult } from "@/lib/image-attachments";
 
 interface Props {
   context: DockContext;
@@ -51,6 +52,7 @@ interface Props {
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   onOpenFile?: (path: string, line?: number, column?: number) => void;
   onOpenPreview?: (url: string) => void;
+  onAttachImages?: (files: File[]) => AddImagesResult;
   style?: CSSProperties;
 }
 
@@ -88,6 +90,7 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
   onMentionLines,
   onOpenFile,
   onOpenPreview,
+  onAttachImages,
   style,
 }, ref) {
   const { t } = useI18n();
@@ -275,6 +278,7 @@ export const RightDock = forwardRef<HTMLDivElement, Props>(function RightDock({
             onMentionLines={onMentionLines}
             onOpenFile={onOpenFile}
             onOpenPreview={onOpenPreview}
+            onAttachImages={onAttachImages}
           />
         ) : (
           <div className="dock-empty" role="group" aria-label={t("dock.pickView")}>

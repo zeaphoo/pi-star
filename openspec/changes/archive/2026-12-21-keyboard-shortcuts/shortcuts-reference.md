@@ -42,6 +42,7 @@
 | 切换到 Diff（Git） | `⌘4` | `Ctrl+4` | 新增 | 主视图第 4 项 |
 | 切换到 Terminal | `⌘5` | `Ctrl+5` | 新增 | 主视图第 5 项 |
 | 切换到 Preview | `⌘6` | `Ctrl+6` | 新增 | 主视图第 6 项 |
+| 抓取预览 | `⌘⇧S`（`Mod+Shift+S`） | `Ctrl+Shift+S` | 新增 | 仅桌面；截取当前可见 Web 预览；焦点在跨源预览 iframe 内时用工具栏按钮；浏览器无绑定 |
 | 开关左侧栏 | `⌘B` | `Ctrl+B` | 新增 | 非终端、非输入框 |
 | 开关右侧 Dock | `⇧⌘B` | `Ctrl+Shift+B` | 新增 | 非终端、非输入框 |
 | 下一个焦点区域 | `F6` | `F6` | 新增 | 侧边栏 → Chat → 代码/终端 → Dock，终端安全 |
@@ -135,6 +136,7 @@
 | `⌘,` / `Ctrl+,` | 设置 |
 | `⌘/` / `Ctrl+/` | 快捷键帮助（输入框/编辑器内不抢） |
 | `⌘1…⌘6` / `Ctrl+1…6` | 切换主视图（Chat / Trace / Code / Diff / Terminal / Preview） |
+| `⌘⇧S` / `Ctrl+Shift+S` | 抓取当前可见 Web 预览（仅桌面） |
 | `⌘B` / `Ctrl+B` | 开关左侧栏 |
 | `⇧⌘B` / `Ctrl+Shift+B` | 开关右侧 Dock |
 | `⌘F` / `Ctrl+F` | 当前视图内查找 |
