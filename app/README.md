@@ -30,8 +30,12 @@ capabilities/      只授权 splash 的 allow-desktop-action
   Basic Auth。
 - 壳退出或崩溃时 stdin 管道关闭，pi-star 通过 `--exit-on-stdin-eof` 优雅关闭。
 
-主窗口加载 `http://127.0.0.1:<port>/`，使用原生装饰，**没有任何 Tauri IPC 权限**。
-只有内置 splash（local origin）可以调用 `desktop_action("retry"|"quit"|"open-log")`。
+主窗口加载 `http://127.0.0.1:<port>/`，使用原生装饰，运行时只通过临时的
+`main-console` capability 获得两个只读动作：`read_clipboard_image`（Linux
+WebKitGTK 的 paste 事件不携带剪贴板图片）和 `ime_cursor_area`（修正 Linux
+WebKitGTK 滚动后输入法候选窗的光标位置）。capability 只匹配本地控制台 origin
+与 `main` / `pi-star-window-*` 窗口，不开放其它 Tauri IPC 命令。内置 splash
+（local origin）只能调用 `desktop_action("retry"|"quit"|"open-log")`。
 
 ## 开发
 

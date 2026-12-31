@@ -83,6 +83,7 @@ import { useFileIconStyle } from "@/hooks/useFileIconStyle";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile, useIsNarrowMobile, useViewportWidth } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
+import { installDesktopImeCursor } from "@/lib/desktop-ime";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
 import { copyText } from "@/lib/clipboard";
@@ -277,6 +278,7 @@ export function AppShell() {
   const isMobile = useIsMobile();
   const isNarrowMobile = useIsNarrowMobile();
   useViewportHeight();
+  useEffect(() => installDesktopImeCursor(), []);
 
   // Audio ownership lives here (not in ChatWindow) so the completion tone can
   // also fire for tasks finishing in a non-active workspace whose ChatWindow

@@ -5,11 +5,13 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod commands;
 mod config;
 mod desktop;
 mod http;
 mod i18n;
+mod ime;
 #[cfg(target_os = "macos")]
 mod menu;
 mod prefs;
@@ -55,7 +57,11 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![commands::desktop_action]);
+        .invoke_handler(tauri::generate_handler![
+            commands::desktop_action,
+            commands::read_clipboard_image,
+            commands::ime_cursor_area
+        ]);
 
     // macOS 原生菜单：accelerator 由菜单独占，应用命令经只读命令桥进入页面。
     #[cfg(target_os = "macos")]
@@ -113,6 +119,24 @@ fn main() {
                 .dev_url
                 .is_none()
                 .then(|| (config.port, config.data_root.clone()));
+            let data_root = config.data_root.clone();
+            let mut capability = tauri::ipc::CapabilityBuilder::new("main-console")
+                .local(false)
+                .window(window::MAIN)
+                .window("pi-star-window-*");
+            // 仅允许本地控制台页面（以及它的同源弹窗）读取壳提供的剪贴板图片
+            // 和上报输入法光标位置。
+            capability = capability.remote(format!("http://127.0.0.1:{}/", config.port));
+            if let Some(dev_url) = config.dev_url.as_deref() {
+                capability = capability.remote(format!("{}/", dev_url.trim_end_matches('/')));
+            }
+            let capability = capability
+                .permission("allow-read-clipboard-image")
+                .permission("allow-ime-cursor-area");
+            if let Err(error) = app.add_capability(capability) {
+                desktop::log(&data_root, &format!("注册主窗口 capability 失败：{error}"));
+            }
+
             let supervisor = Supervisor::new(config, bin, lang);
             app.manage(Arc::clone(&supervisor));
             if let Some((port, data_root)) = watchdog {

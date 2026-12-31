@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Linux desktop paste of clipboard images** — pasting an image into the composer now works in the Linux desktop app: when WebKitGTK delivers an empty paste event, the shell reads the clipboard image and attaches it.
+- **Linux desktop IME candidate window follows the caret** — the desktop shell now reports the focused editor's viewport caret rectangle to WebKitGTK, so the input method candidate window stays at the text after scrolling instead of drifting off position.
+
+### 中文
+
+**修复**
+
+- **Linux 桌面版粘贴剪贴板图片**：当 WebKitGTK 的粘贴事件没有携带图片时，桌面壳直接读取系统剪贴板里的图片并加入输入框，图片粘贴在 Linux 桌面版恢复可用。
+- **Linux 桌面版输入法候选窗跟随光标**：桌面壳把当前输入框的光标矩形（视口坐标）告知 WebKitGTK，页面滚动后输入法候选窗仍停在输入位置，不再漂移。
+
 ## [0.11.1] - 2026-12-30
 
 ### Changed

@@ -54,6 +54,7 @@ import { AgentBackendSelector, type AgentBackendOption } from "./AgentBackendSel
 import { SessionVitals, type ContextUsageInfo, type SessionTokenTotals } from "./SessionVitals";
 import type { FamilyUsage } from "@/lib/session-stats";
 import type { MessageKey } from "@/lib/i18n/types";
+import { readDesktopClipboardImage } from "@/lib/desktop";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -1830,6 +1831,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
     const html = e.clipboardData.getData("text/html");
     const text = e.clipboardData.getData("text/plain");
+    // WebKitGTK hands an image paste to the page with an empty clipboardData;
+    // ask the desktop shell for the image when nothing else arrived.
+    if (!compact && !text && !html && typeof readDesktopClipboardImage === "function") {
+      void readDesktopClipboardImage().then(async (image) => {
+        if (!image || !image.data || !image.mimeType.startsWith("image/")) return;
+        const binary = atob(image.data);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        const extension = image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.split("/")[1] || "png";
+        processImageFiles([new File([bytes], `clipboard.${extension}`, { type: image.mimeType })]);
+      }).catch(() => {});
+    }
     if (text) {
       // A dictation tool that pastes and then restores the clipboard can write
       // it during this event; Chrome then drops its own insertion (#1513). When

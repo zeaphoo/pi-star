@@ -37,5 +37,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Threading",
 ] }
 
+# Linux 壳读系统剪贴板图片（WebKitGTK 的 paste 事件不带图片项）；只用 gtk 与
+# wry 已链接的同一份库，不增加新的系统依赖。
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+
 [dev-dependencies]
 tempfile = "3"

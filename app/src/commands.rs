@@ -1,4 +1,8 @@
-//! 仅内置于 splash 的桌面动作。主窗口没有 capability，调不到这里。
+//! 桌面壳的 IPC 命令。
+//!
+//! `desktop_action` 只给内置 splash 用；`read_clipboard_image` 给主窗口的
+//! 输入框兜底（WebKitGTK 的 paste 事件拿不到剪贴板图片），两者由各自的
+//! capability 授权，互不扩大权限面。
 
 use std::path::Path;
 use std::sync::Arc;
@@ -39,6 +43,28 @@ pub fn desktop_action(app: AppHandle, action: String) -> Result<(), String> {
         }
         other => Err(Lang::detect().unknown_action(other)),
     }
+}
+
+/// 读取 Linux 剪贴板上的图片，返回 `{ data, mimeType }`；没有图片时为 `null`。
+///
+/// 只是图片兜底：当 WebKitGTK 的 `paste` 事件没有给出 `image/*` 项时，输入框
+/// 调用它再试一次，不改变普通文本粘贴的任何行为。
+#[tauri::command]
+pub async fn read_clipboard_image() -> Result<Option<crate::clipboard::ClipboardImagePayload>, String> {
+    crate::clipboard::read_image_base64().await
+}
+
+/// 把主窗口当前编辑框的光标矩形（视口坐标）交给 WebKitGTK 的输入法上下文。
+#[tauri::command]
+pub fn ime_cursor_area(
+    window: tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    crate::ime::notify_cursor_area(&window, x, y, width, height);
+    Ok(())
 }
 
 fn open_path(path: &Path, lang: Lang) -> Result<(), String> {
