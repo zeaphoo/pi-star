@@ -4014,6 +4014,32 @@ span.linenumber {
   font-style: normal !important;
 }
 
+/* Line numbers, diff markers and editor gutters are chrome, not code: keep
+   them out of copied text and out of the selection highlight, including in
+   WebKit and browsers that paint a selection across `user-select: none` runs. */
+.code-gutter,
+.code-gutter *,
+.file-diff-split-gutter,
+.file-diff-split-gutter *,
+.cm-gutters,
+.cm-gutters *,
+.dataset-source-lineno,
+span.linenumber {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.code-gutter::selection,
+.code-gutter *::selection,
+.file-diff-split-gutter::selection,
+.file-diff-split-gutter *::selection,
+.cm-gutters::selection,
+.cm-gutters *::selection,
+.dataset-source-lineno::selection,
+span.linenumber::selection {
+  background: transparent;
+  color: inherit;
+}
+
 /* Prism's markdown table tokens collide with Tailwind's display utility. */
 span.token.table {
   display: inline;

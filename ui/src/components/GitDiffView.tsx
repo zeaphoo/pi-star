@@ -72,7 +72,6 @@ const GUTTER_CELL = {
   textAlign: "right",
   fontSize: 11,
   fontVariantNumeric: "tabular-nums",
-  userSelect: "none",
   flexShrink: 0,
 } as const;
 
@@ -182,16 +181,17 @@ function UnifiedGitDiffFile({ file, language, onExpandContext, wrap }: { file: S
               width: wrap ? "100%" : undefined,
             }}
           >
-            <span style={{ ...GUTTER_CELL, background: gutterBg }}>
+            <span className="code-gutter" style={{ ...GUTTER_CELL, background: gutterBg }}>
               {row.oldLineNo ?? ""}
             </span>
-            <span style={{ ...GUTTER_CELL, background: gutterBg, borderRight: "none" }}>
+            <span className="code-gutter" style={{ ...GUTTER_CELL, background: gutterBg, borderRight: "none" }}>
               {row.newLineNo ?? ""}
             </span>
             {/* The sign closes the gutter column rather than opening the code,
                 and reads in the text colour: the row's tint already says which
                 way the line changed. */}
             <span
+              className="code-gutter"
               style={{
                 width: 16,
                 minWidth: 16,
@@ -199,7 +199,6 @@ function UnifiedGitDiffFile({ file, language, onExpandContext, wrap }: { file: S
                 borderRight: "1px solid var(--border)",
                 color: "var(--text)",
                 fontWeight: 600,
-                userSelect: "none",
                 textAlign: "center",
               }}
             >

@@ -138,6 +138,7 @@ function DiffGapRow({ gap }: { gap: SplitDiffGap }) {
         borderTop: "1px solid var(--border)",
         borderBottom: "1px solid var(--border)",
         userSelect: "none",
+        WebkitUserSelect: "none",
       }}
     >
       {diffGapText(gap.count, t)}
@@ -229,12 +230,12 @@ function SplitDiffCellView({ cell, side }: { cell: SplitDiffCell; side: "left" |
       }}
     >
       <span
+        className="code-gutter"
         style={{
           width: 42,
           padding: "0 6px",
           textAlign: "right",
           color: "var(--text-dim)",
-          userSelect: "none",
           background: "var(--bg-panel)",
           borderRight: "1px solid var(--border)",
           flexShrink: 0,
@@ -243,11 +244,11 @@ function SplitDiffCellView({ cell, side }: { cell: SplitDiffCell; side: "left" |
         {cell.lineNo ?? ""}
       </span>
       <span
+        className="code-gutter"
         style={{
           width: 18,
           padding: "0 5px",
           color: markerColor,
-          userSelect: "none",
           fontWeight: cell.type === "context" || cell.type === "empty" ? 400 : 700,
           flexShrink: 0,
         }}
@@ -308,6 +309,7 @@ function PatchTextView({ text }: { text: string }) {
             }}
           >
             <span
+              className="code-gutter"
               style={{
                 width: 48,
                 padding: "0 8px",
@@ -315,7 +317,6 @@ function PatchTextView({ text }: { text: string }) {
                 background: "var(--bg-panel)",
                 borderRight: "1px solid var(--border)",
                 textAlign: "right",
-                userSelect: "none",
                 flexShrink: 0,
               }}
             >

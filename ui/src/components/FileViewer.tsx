@@ -252,7 +252,6 @@ const FILE_LINE_NUMBER_STYLE: CSSProperties = {
   fontStyle: "normal",
   fontVariantNumeric: "tabular-nums",
   lineHeight: "20.8px",
-  userSelect: "none",
   flexShrink: 0,
   verticalAlign: "top",
 };
@@ -337,7 +336,7 @@ function sourceRows(
         key={`source-line-${lineIndex}`}
         style={{ display: "flex", minWidth: "100%" }}
       >
-        <span aria-hidden="true" style={lineNumberStyle}>
+        <span aria-hidden="true" className="code-gutter" style={lineNumberStyle}>
           {lineIndex + 1}
         </span>
         {htmlLines !== null ? (

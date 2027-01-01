@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- **Line numbers and diff markers stay out of code selections** — selecting code in the file viewer, unified or split diffs, patch cards, markdown code blocks, dataset source and the editor no longer includes or highlights the gutter's line numbers, `+`/`-` markers or fold chevrons.
 - **No false interrupted-tool warning in a running sub-agent's transcript** — while a sub-agent still runs, its newest tool call without a result now shows as pending instead of an interrupted call, and the crash/restart notice appears only once the run has actually settled or a recorded result is marked interrupted.
 - **No false connection-pool warning for stream-bus channels** — the Debug panel no longer warns that a page holding several WebSocket channels has filled HTTP/1.1's per-origin connection pool; those channels share one WebSocket.
 - **Linux desktop paste of clipboard images** — pasting an image into the composer now works in the Linux desktop app: when WebKitGTK delivers an empty paste event, the shell reads the clipboard image and attaches it.
@@ -38,6 +39,7 @@
 
 **修复**
 
+- **行号和 diff 标记不再被一起选中**：在文件视图、统一或分栏 diff、补丁卡片、Markdown 代码块、数据集源码和编辑器中选中代码时，不再包含或高亮左侧行号、`+`/`-` 标记和折叠箭头。
 - **运行中的子代理转录不再误报工具中断**：子代理仍在运行时，尚无结果的最新工具调用会显示为等待中，而不再显示为已中断；只有当运行确实结束或结果被标记为中断时，才会出现服务停止/重启的提示。
 - **流总线频道不再触发连接池误报**：调试面板不再把页面持有的多个 WebSocket 频道算作占满 HTTP/1.1 每个源的连接池；这些频道共用一条 WebSocket 连接。
 - **Linux 桌面版粘贴剪贴板图片**：当 WebKitGTK 的粘贴事件没有携带图片时，桌面壳直接读取系统剪贴板里的图片并加入输入框，图片粘贴在 Linux 桌面版恢复可用。
