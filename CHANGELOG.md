@@ -16,6 +16,7 @@
 
 ### Changed
 
+- **Linux release package** — Linux releases now publish the Chromium-based `pi-star-desktop` deb and AppImage instead of the Tauri/WebKitGTK `pi-star-app` Linux packages; the Tauri Linux shell remains available for local builds with `./scripts/package-linux-app.sh`.
 - **Linux desktop DMABUF rendering** — the desktop app no longer forces WebKitGTK's alternative renderer off on every Linux launch. If the main window fails to appear within the startup time limit (or cannot be created), the shell now shows a native warning that a graphics driver or WebKitGTK startup problem may be involved and suggests the `WEBKIT_DISABLE_DMABUF_RENDERER=1` workaround.
 
 ### Fixed
@@ -38,6 +39,7 @@
 
 **变更**
 
+- **Linux 发布包**：Linux Release 改为发布基于 Chromium 的 `pi-star-desktop` deb 与 AppImage，不再发布 Tauri/WebKitGTK 的 `pi-star-app` Linux 包；Tauri Linux 壳仍可通过 `./scripts/package-linux-app.sh` 本地构建。
 - **Linux 桌面版 DMABUF 渲染**：桌面应用不再每次 Linux 启动都强制关闭 WebKitGTK 的替代渲染器；如果主窗口在启动期限内没有显示出来（或无法创建），桌面壳会弹出原生提示，说明可能是显卡驱动或 WebKitGTK 启动问题，并建议使用 `WEBKIT_DISABLE_DMABUF_RENDERER=1` 兼容启动。
 
 **修复**

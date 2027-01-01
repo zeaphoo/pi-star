@@ -54,14 +54,15 @@ MinGit. You do not need to install Node, pi, fd, ripgrep, or Git first.
 
 | Platform | Package |
 | --- | --- |
-| Linux | `pi-star-app_<version>_linux_<arch>.deb` (Debian/Ubuntu), `..._linux_<arch>.AppImage` |
+| Linux | `pi-star-desktop_<version>_linux_<arch>.deb` (Debian/Ubuntu), `..._linux_<arch>.AppImage` |
 | Windows | `pi-star-app_<version>_windows_x64-setup.exe` (NSIS, recommended), `..._windows_x64_<locale>.msi`, `..._windows_x64_portable.zip` |
 | macOS | `pi-star-app_<version>_macos_<arch>.dmg` (Intel `x86_64` / Apple Silicon `arm64`) |
 
 System requirements:
 
-- **Linux**: x86_64 or arm64 with WebKitGTK 4.1 (available on Ubuntu 22.04+, Debian 12+, and
-  similar; the deb pulls in its dependencies).
+- **Linux**: x86_64 or arm64 with a modern glibc (Ubuntu 22.04+, Debian 12+, and similar). The
+  official Linux package bundles Chromium via Pi Star Desktop; WebKitGTK is only needed if you
+  build the optional Tauri shell from source.
 - **Windows**: Windows 10 / 11 (x64) with the WebView2 runtime (normally installed with Edge; the
   installer downloads it automatically when missing, or use the portable build).
 - **macOS**: macOS 11+ on Intel or Apple Silicon, using the system WebKit.
@@ -73,17 +74,17 @@ System requirements:
 deb (recommended; handles dependencies and desktop integration):
 
 ```bash
-sudo apt install ./pi-star-app_<version>_linux_amd64.deb
+sudo apt install ./pi-star-desktop_<version>_linux_amd64.deb
 ```
 
 AppImage (no installation):
 
 ```bash
-chmod +x pi-star-app_<version>_linux_amd64.AppImage
-./pi-star-app_<version>_linux_amd64.AppImage
+chmod +x pi-star-desktop_<version>_linux_amd64.AppImage
+./pi-star-desktop_<version>_linux_amd64.AppImage
 ```
 
-After installing, launch **PiStar** from the application menu; an AppImage just needs a
+After installing, launch **Pi Star Desktop** from the application menu; an AppImage just needs a
 double-click.
 
 ### Windows

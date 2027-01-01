@@ -50,14 +50,14 @@ UI 参考并学习了 [pi-web](https://github.com/agegr/pi-web)（MIT），但�
 
 | 平台 | 安装包 |
 | --- | --- |
-| Linux | `pi-star-app_<版本>_linux_<arch>.deb`（Debian/Ubuntu）、`....AppImage` |
+| Linux | `pi-star-desktop_<版本>_linux_<arch>.deb`（Debian/Ubuntu）、`....AppImage` |
 | Windows | `pi-star-app_<版本>_windows_x64-setup.exe`（NSIS，推荐）、`....msi`、`..._portable.zip` |
 | macOS | `pi-star-app_<版本>_macos_<arch>.dmg`（Intel `x86_64` / Apple Silicon `arm64`） |
 
 系统要求：
 
-- **Linux**：x86_64 或 arm64，需要 WebKitGTK 4.1（Ubuntu 22.04+、Debian 12+ 等提供；deb 会
-  自动拉取依赖）。
+- **Linux**：x86_64 或 arm64，需要较新的 glibc（Ubuntu 22.04+、Debian 12+ 等）。官方 Linux
+  安装包使用内置 Chromium 的 Pi Star Desktop；只有从源码构建可选 Tauri 壳时才需要 WebKitGTK。
 - **Windows**：Windows 10 / 11（x64），需要 WebView2 运行时（通常随 Edge 已安装；缺失时安装程序会自动下载，也可以使用便携版）。
 - **macOS**：macOS 11+，Intel 或 Apple Silicon，使用系统自带的 WebKit。
 
@@ -68,17 +68,17 @@ UI 参考并学习了 [pi-web](https://github.com/agegr/pi-web)（MIT），但�
 deb（推荐，自动处理依赖和桌面图标）：
 
 ```bash
-sudo apt install ./pi-star-app_<版本>_linux_amd64.deb
+sudo apt install ./pi-star-desktop_<版本>_linux_amd64.deb
 ```
 
 AppImage（免安装）：
 
 ```bash
-chmod +x pi-star-app_<版本>_linux_amd64.AppImage
-./pi-star-app_<版本>_linux_amd64.AppImage
+chmod +x pi-star-desktop_<版本>_linux_amd64.AppImage
+./pi-star-desktop_<版本>_linux_amd64.AppImage
 ```
 
-安装后从应用菜单启动 **PiStar**；AppImage 双击运行即可。
+安装后从应用菜单启动 **Pi Star Desktop**；AppImage 双击运行即可。
 
 ### Windows
 

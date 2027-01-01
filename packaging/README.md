@@ -105,10 +105,10 @@ attributions and font licenses) in the resources directory (Linux `/usr/lib/PiSt
 
 | Platform | Artifacts |
 | --- | --- |
-| Linux | `pi-star-app_<ver>_linux_<arch>.deb`, `.AppImage` |
 | Windows | `pi-star-app_<ver>_windows_<arch>-setup.exe`, `..._<locale>.msi`, `..._portable.zip` |
 | macOS | `pi-star-app_<ver>_macos_<arch>.dmg` |
-| Pi Star Desktop (Linux) | `pi-star-desktop_<ver>_linux_<arch>.deb`, `.AppImage` |
+| Pi Star Desktop (Linux, release) | `pi-star-desktop_<ver>_linux_<arch>.deb`, `.AppImage` |
+| Tauri Linux (local build) | `pi-star-app_<ver>_linux_<arch>.deb`, `.AppImage` |
 | Pi Star Desktop (macOS) | `pi-star-desktop_<ver>_macos_<arch>.dmg` |
 | Pi Star Desktop (Windows) | `pi-star-desktop_<ver>_windows_<arch>.exe` |
 
@@ -131,11 +131,10 @@ and desktop shell compile checks on Linux/Windows/macOS.
 `.github/workflows/release.yml` is triggered by `v*` tags (or manually):
 
 1. verify the tag, the version manifest, and that `## [<version>]` exists in `CHANGELOG.md`;
-2. Linux produces deb + AppImage;
-3. Linux also produces the separate `pi-star-desktop` deb + AppImage;
-4. Windows produces NSIS, MSI, and portable zip;
-5. macOS produces dmg on Intel/Apple Silicon runners;
-6. `scripts/release-notes.sh` extracts the CHANGELOG section as the body, aggregates the artifacts,
+2. Linux produces the `pi-star-desktop` deb + AppImage (the Tauri/WebKitGTK Linux shell remains available locally via `./scripts/package-linux-app.sh`);
+3. Windows produces NSIS, MSI, and portable zip;
+4. macOS produces dmg on Intel/Apple Silicon runners;
+5. `scripts/release-notes.sh` extracts the CHANGELOG section as the body, aggregates the artifacts,
    and creates the GitHub Release (a manual run with `publish=false` only uploads artifacts).
 
 Update `CHANGELOG.md` before releasing:

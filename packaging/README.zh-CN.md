@@ -92,10 +92,10 @@ node scripts/prepare-pi-runtime.mjs --out app/pi-runtime --platform darwin --arc
 
 | 平台 | 产物 |
 | --- | --- |
-| Linux | `pi-star-app_<ver>_linux_<arch>.deb`、`.AppImage` |
 | Windows | `pi-star-app_<ver>_windows_<arch>-setup.exe`、`..._<locale>.msi`、`..._portable.zip` |
 | macOS | `pi-star-app_<ver>_macos_<arch>.dmg` |
-| Pi Star Desktop (Linux) | `pi-star-desktop_<ver>_linux_<arch>.deb`、`.AppImage` |
+| Pi Star Desktop (Linux，Release) | `pi-star-desktop_<ver>_linux_<arch>.deb`、`.AppImage` |
+| Tauri Linux（本地构建） | `pi-star-app_<ver>_linux_<arch>.deb`、`.AppImage` |
 | Pi Star Desktop (macOS) | `pi-star-desktop_<ver>_macos_<arch>.dmg` |
 | Pi Star Desktop (Windows) | `pi-star-desktop_<ver>_windows_<arch>.exe` |
 
@@ -115,11 +115,10 @@ Linux/Windows/macOS 做桌面壳编译检查。
 `.github/workflows/release.yml` 由 `v*` 标签触发（也可手动触发）：
 
 1. 校验 tag、版本清单，以及 `CHANGELOG.md` 中存在 `## [<version>]` 段落；
-2. Linux 产出 deb + AppImage；
-3. Linux 同时产出单独的 `pi-star-desktop` deb + AppImage；
-4. Windows 产出 NSIS、MSI 与 portable zip；
-5. macOS 分别在 Intel/Apple Silicon runner 产出 dmg；
-6. 用 `scripts/release-notes.sh` 抽取 CHANGELOG 段落作为正文，汇总并创建 GitHub Release
+2. Linux 产出 `pi-star-desktop` 的 deb + AppImage（Tauri/WebKitGTK 的 Linux 壳仍可通过 `./scripts/package-linux-app.sh` 本地构建）；
+3. Windows 产出 NSIS、MSI 与 portable zip；
+4. macOS 分别在 Intel/Apple Silicon runner 产出 dmg；
+5. 用 `scripts/release-notes.sh` 抽取 CHANGELOG 段落作为正文，汇总并创建 GitHub Release
    （手动触发时 `publish=false` 只上传 artifacts）。
 
 发布前先更新 `CHANGELOG.md`：
