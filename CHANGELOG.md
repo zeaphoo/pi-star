@@ -13,10 +13,15 @@
 - **Desktop preview screenshots** — desktop Web preview tabs gain a capture button and `Mod+Shift+S` (`Cmd+Shift+S` on macOS) shortcut to capture the currently visible preview area or a dragged selection without including the selection overlay. Captures are copied to the clipboard and can be inserted into the current chat draft (without sending) or saved to pi-star's temporary capture folder; direct and proxy previews both work, while browsers show no capture entry.
 - **Preview capture boundary and cleanup** — preview capture only runs in the desktop app's main window and never captures the desktop or other apps; saved captures live in a temporary folder that expires files after 24 hours and caps file count and total size.
 
+### Changed
+
+- **Linux desktop DMABUF rendering** — the desktop app no longer forces WebKitGTK's alternative renderer off on every Linux launch. If the main window fails to appear within the startup time limit (or cannot be created), the shell now shows a native warning that a graphics driver or WebKitGTK startup problem may be involved and suggests the `WEBKIT_DISABLE_DMABUF_RENDERER=1` workaround.
+
 ### Fixed
 
 - **Linux desktop paste of clipboard images** — pasting an image into the composer now works in the Linux desktop app: when WebKitGTK delivers an empty paste event, the shell reads the clipboard image and attaches it.
 - **Linux desktop IME candidate window follows the caret** — the desktop shell now reports the focused editor's viewport caret rectangle to WebKitGTK, so the input method candidate window stays at the text after scrolling instead of drifting off position.
+- **Terminal close cleans up its process tree** — closing a Linux terminal now terminates processes left in its PTY session, including background, disowned or session-escaping jobs, instead of only signalling the shell process.
 
 ### 中文
 
@@ -25,10 +30,15 @@
 - **桌面版预览截图**：桌面应用的 Web 预览标签新增截图按钮与 `Mod+Shift+S`（macOS `Cmd+Shift+S`）快捷键，可截取当前可见的预览区域或拖拽选区，选区界面不会进入图片。截图会写入剪贴板，并可插入当前对话草稿（不自动发送）或保存到 pi-star 的临时截图目录；direct 与 proxy 预览均可用，普通浏览器不显示入口。
 - **预览截图的权限与清理边界**：预览截图仅在桌面应用主窗口内进行，不截取桌面或其他应用；保存的截图位于临时目录，超过 24 小时自动清理，并限制文件数量与总大小。
 
+**变更**
+
+- **Linux 桌面版 DMABUF 渲染**：桌面应用不再每次 Linux 启动都强制关闭 WebKitGTK 的替代渲染器；如果主窗口在启动期限内没有显示出来（或无法创建），桌面壳会弹出原生提示，说明可能是显卡驱动或 WebKitGTK 启动问题，并建议使用 `WEBKIT_DISABLE_DMABUF_RENDERER=1` 兼容启动。
+
 **修复**
 
 - **Linux 桌面版粘贴剪贴板图片**：当 WebKitGTK 的粘贴事件没有携带图片时，桌面壳直接读取系统剪贴板里的图片并加入输入框，图片粘贴在 Linux 桌面版恢复可用。
 - **Linux 桌面版输入法候选窗跟随光标**：桌面壳把当前输入框的光标矩形（视口坐标）告知 WebKitGTK，页面滚动后输入法候选窗仍停在输入位置，不再漂移。
+- **终端关闭会清理进程树**：关闭 Linux 终端时会结束该 PTY 会话里残留的进程，包括后台、被 disown 或脱离原会话的任务，不再只给 shell 进程发信号。
 
 ## [0.11.1] - 2026-12-30
 

@@ -196,6 +196,24 @@ impl Lang {
         self.pick("—— end of log ——", "—— 日志末尾 ——", "—— 日誌末尾 ——")
     }
 
+    // ------------------------------------------------------------ 启动/驱动提示
+
+    pub fn display_driver_title(self) -> &'static str {
+        self.pick(
+            "Display driver problem suspected",
+            "疑似显示驱动问题",
+            "疑似顯示驅動問題",
+        )
+    }
+
+    pub fn display_driver_message(self) -> &'static str {
+        self.pick(
+            "The Pi Star main window did not appear within the startup time limit. On Linux this can be caused by a WebKitGTK rendering or graphics driver problem (especially with NVIDIA + DMABUF). Try starting Pi Star with WEBKIT_DISABLE_DMABUF_RENDERER=1, or update/reinstall your graphics driver. See the desktop log for details.",
+            "Pi Star 主窗口在启动期限内没有显示出来。Linux 上这可能是 WebKitGTK 渲染或显卡驱动问题（尤其是 NVIDIA + DMABUF）。可尝试设置环境变量 WEBKIT_DISABLE_DMABUF_RENDERER=1 后重新启动 Pi Star，或更新/重装显卡驱动。详情见桌面壳日志。",
+            "Pi Star 主視窗在啟動期限內沒有顯示出來。Linux 上這可能是 WebKitGTK 渲染或顯示卡驅動程式問題（尤其是 NVIDIA + DMABUF）。可嘗試設定環境變數 WEBKIT_DISABLE_DMABUF_RENDERER=1 後重新啟動 Pi Star，或更新/重新安裝顯示卡驅動程式。詳情見桌面殼日誌。",
+        )
+    }
+
     // ------------------------------------------------------------ 退出确认
 
     pub fn quit_title(self) -> &'static str {
@@ -489,6 +507,16 @@ mod tests {
             Lang::ZhTw.quit_message(2),
             "2 個工作階段正在執行，結束會中斷它們。"
         );
+    }
+
+    #[test]
+    fn every_language_has_the_display_startup_notice() {
+        for lang in [Lang::En, Lang::ZhCn, Lang::ZhTw] {
+            assert!(!lang.display_driver_title().is_empty());
+            assert!(lang
+                .display_driver_message()
+                .contains("WEBKIT_DISABLE_DMABUF_RENDERER"));
+        }
     }
 
     #[test]

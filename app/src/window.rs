@@ -8,6 +8,8 @@ use tauri::{
     AppHandle, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
     Wry,
 };
+#[cfg(target_os = "linux")]
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::i18n::Lang;
 use crate::supervisor::{FailureKind, StatusView, Supervisor};
@@ -127,6 +129,8 @@ pub fn open_main(app: &AppHandle, supervisor: &Arc<Supervisor>, target: &str) {
                 FailureKind::LoadTimeout,
                 lang.main_window_failed(&error.to_string()),
             );
+            #[cfg(target_os = "linux")]
+            warn_display_startup_failure(app, supervisor);
             return;
         }
     };
@@ -151,8 +155,23 @@ pub fn open_main(app: &AppHandle, supervisor: &Arc<Supervisor>, target: &str) {
                     &log_path.display().to_string(),
                 ),
             );
+            #[cfg(target_os = "linux")]
+            warn_display_startup_failure(&handle, &sup);
         }
     });
+}
+
+/// Linux 下 WebKitGTK/显卡驱动异常时，splash 这个 WebView 也可能根本显示不出来；
+/// 主窗口在启动期限内一直没有出现时再弹一个原生 GTK 对话框，确保用户能看到驱动提示。
+#[cfg(target_os = "linux")]
+fn warn_display_startup_failure(app: &AppHandle, supervisor: &Arc<Supervisor>) {
+    let lang = supervisor.lang();
+    app.dialog()
+        .message(lang.display_driver_message())
+        .title(lang.display_driver_title())
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::Ok)
+        .show(|_| {});
 }
 
 /// Create a native window for same-origin `window.open` requests. External

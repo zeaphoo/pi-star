@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use parking_lot::Mutex;
@@ -32,6 +34,8 @@ pub enum TerminalEvent {
 
 struct TerminalRecord {
     pid: Option<u32>,
+    /// Linux `/proc/<pid>/stat` start time, used to avoid signalling a recycled PID.
+    pid_start_time: Option<u64>,
     initial_cwd: String,
     current_cwd: Mutex<String>,
     cwd_tracking: bool,
@@ -134,8 +138,10 @@ impl TerminalManager {
             .map_err(|error| anyhow!("pty writer: {error}"))?;
         let (sender, _) = broadcast::channel(256);
         let initial_cwd = cwd.to_string_lossy().into_owned();
+        let pid_start_time = pid.and_then(proc_start_time);
         let record = Arc::new(TerminalRecord {
             pid,
+            pid_start_time,
             initial_cwd: initial_cwd.clone(),
             current_cwd: Mutex::new(initial_cwd),
             cwd_tracking: cfg!(target_os = "linux") && pid.is_some(),
@@ -321,7 +327,22 @@ impl TerminalManager {
         let Some(record) = self.terminals.lock().remove(id) else {
             return false;
         };
+        #[cfg(target_os = "linux")]
+        let linux_targets = record
+            .pid
+            .map(|pid| linux_terminal_targets(pid, record.pid_start_time))
+            .unwrap_or_default();
+        #[cfg(target_os = "linux")]
+        {
+            let tracked: HashMap<u32, u64> = linux_targets.iter().copied().collect();
+            signal_tracked(&tracked, libc::SIGHUP);
+        }
         let _ = record.child.lock().kill();
+        #[cfg(target_os = "linux")]
+        if let Some(pid) = record.pid {
+            let start_time = record.pid_start_time;
+            std::thread::spawn(move || escalate_terminal(pid, start_time, linux_targets));
+        }
         let _ = record.sender.send(TerminalEvent::Closed);
         true
     }
@@ -345,6 +366,124 @@ impl TerminalManager {
             .filter(|record| *record.exited.lock())
             .count()
     }
+}
+
+/// Linux only: the shell is a session leader (portable-pty calls `setsid`), so
+/// jobs it starts can live in other process groups of the same session, or be
+/// reparented after the shell exits. Collect the whole session plus its
+/// descendants so closing a terminal does not leave dev servers behind.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProcEntry {
+    pid: u32,
+    ppid: u32,
+    session: u32,
+    start_time: u64,
+}
+
+#[cfg(target_os = "linux")]
+fn parse_proc_stat(pid: u32, line: &str) -> Option<ProcEntry> {
+    // `/proc/<pid>/stat` starts with `pid (comm) state ...`; comm may contain
+    // spaces and parentheses, so split after the last `)`.
+    let close = line.rfind(')')?;
+    let mut fields = line[close + 1..].split_whitespace();
+    let _state = fields.next()?;
+    let ppid = fields.next()?.parse().ok()?;
+    let _pgrp = fields.next()?;
+    let session = fields.next()?.parse().ok()?;
+    let start_time = fields.nth(15)?.parse().ok()?;
+    Some(ProcEntry {
+        pid,
+        ppid,
+        session,
+        start_time,
+    })
+}
+
+fn proc_start_time(pid: u32) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        parse_proc_stat(pid, &text).map(|entry| entry.start_time)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn proc_entries() -> Vec<ProcEntry> {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+            let text = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+            parse_proc_stat(pid, &text)
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_terminal_targets(root_pid: u32, root_start_time: Option<u64>) -> Vec<(u32, u64)> {
+    let entries = proc_entries();
+    if let Some(root) = entries.iter().find(|entry| entry.pid == root_pid)
+        && root_start_time.is_some_and(|expected| root.start_time != expected)
+    {
+        // The shell PID was recycled; never touch the new process.
+        return Vec::new();
+    }
+    let mut tracked: HashMap<u32, u64> = entries
+        .iter()
+        .filter(|entry| entry.session == root_pid || entry.pid == root_pid)
+        .map(|entry| (entry.pid, entry.start_time))
+        .collect();
+    // Also follow descendants that started a new session.
+    loop {
+        let mut added = false;
+        for entry in &entries {
+            if !tracked.contains_key(&entry.pid) && tracked.contains_key(&entry.ppid) {
+                tracked.insert(entry.pid, entry.start_time);
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    tracked.remove(&std::process::id());
+    tracked.remove(&1);
+    tracked.into_iter().collect()
+}
+
+#[cfg(target_os = "linux")]
+fn signal_tracked(tracked: &HashMap<u32, u64>, signal: libc::c_int) {
+    for (&pid, &expected_start) in tracked {
+        if proc_start_time(pid) == Some(expected_start) {
+            unsafe {
+                libc::kill(pid as i32, signal);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn escalate_terminal(root_pid: u32, root_start_time: Option<u64>, initial: Vec<(u32, u64)>) {
+    let mut tracked: HashMap<u32, u64> = initial.into_iter().collect();
+    std::thread::sleep(Duration::from_millis(400));
+    for (pid, start_time) in linux_terminal_targets(root_pid, root_start_time) {
+        tracked.entry(pid).or_insert(start_time);
+    }
+    signal_tracked(&tracked, libc::SIGTERM);
+    std::thread::sleep(Duration::from_millis(800));
+    for (pid, start_time) in linux_terminal_targets(root_pid, root_start_time) {
+        tracked.entry(pid).or_insert(start_time);
+    }
+    signal_tracked(&tracked, libc::SIGKILL);
 }
 
 /// The bundled tool directory, published to the panel shell as
@@ -658,6 +797,22 @@ mod tests {
             None
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn parses_proc_stat_with_parentheses_in_comm() {
+        let line = "4242 (my ) shell) S 100 4242 4242 0 -1 4194304 123 0 0 0 1 2 0 0 20 0 1 0 98765 1000 200";
+        let entry = super::parse_proc_stat(4242, line).expect("parse");
+        assert_eq!(entry.ppid, 100);
+        assert_eq!(entry.session, 4242);
+        assert_eq!(entry.start_time, 98765);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn current_process_has_a_start_time() {
+        assert!(super::proc_start_time(std::process::id()).is_some());
     }
 
     #[test]

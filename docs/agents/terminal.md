@@ -38,8 +38,10 @@ xterm surface, its appearance and the PTY behind it.
   sent when the gap is larger than the server's ring. Input and resize are
   commands on the same channel; a lost stream never strands input in a race.
 - The shells live in the server process: a reload re-binds to the same shell, a
-  tab or pane close kills its shells, and quitting the app kills them all. A shell
-  whose process has exited is reported, not silently restarted.
+  tab or pane close kills every process left in that shell's PTY session (on
+  Linux including background, disowned or session-escaping descendants), and
+  quitting the app kills them all. A shell whose process has exited is reported,
+  not silently restarted.
 - A hidden page releases its terminal and file channels after 30 seconds of grace
   and takes them back when it is shown again; the agent channel stays, since a
   run must not stop because the tab is in the background.

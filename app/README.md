@@ -14,7 +14,7 @@ src/i18n.rs        壳文案（en / zh-CN / zh-TW），语言来自系统 locale
 src/quit.rs        关窗即退出、运行中会话的确认、ExitRequested 处理
 src/http.rs        子进程两个只读端点的最小 HTTP 客户端
 src/supervisor.rs  spawn / 事件解析 / 健康轮询 / 退避重启 / 进程树清理
-src/window.rs      splash、主窗口、关窗确认、状态注入
+src/window.rs      splash、主窗口、关窗确认、状态注入、主窗口未显示时的驱动提示
 src/commands.rs    仅 splash 可用的 desktop_action
 src/capture/       主 WebView 原生截图、按矩形裁剪/PNG 编码与剪贴板（linux/windows/macos）
 ui/index.html      内置 splash/错误页（无构建步骤）
@@ -90,3 +90,4 @@ pi-star 的会话与设置仍在 `~/.pi/agent`。
 - 不提供 frameless 标题栏和窗口控制桥；`app/DESIGN.md` 是更早的实验设计。
 - 安装包未签名/未公证。
 - 端口冲突时不自动换端口（稳定 origin 优先）。
+- Linux 下主窗口在启动期限内没有显示出来（或创建主窗口失败）时，会额外弹出原生 GTK 提示，提醒可能是 WebKitGTK/显卡驱动问题；如果进程在 GTK 初始化前就已崩溃，则只能依赖日志排查。
