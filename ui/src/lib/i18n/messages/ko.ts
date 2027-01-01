@@ -406,7 +406,6 @@ export const koLocale = {
     "debug.poll.hidden": "탭이 숨겨진 동안 폴링 일시 중지됨",
     "debug.health.ok": "정상",
     "debug.health.issues": "문제 {count}건",
-    "debug.issue.pool": "HTTP/1.1 오리진당 최대 연결 6개(전체 탭 공유) 중 현재 이 탭이 {count}개를 점유하고 있습니다",
     "debug.issue.noServerStream": "서버에 현재 탭의 SSE 이벤트 스트림이 등록되어 있지 않습니다",
     "debug.section.page": "현재 탭",
     "debug.section.stream": "SSE 스트림",

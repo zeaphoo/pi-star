@@ -270,10 +270,6 @@ const ISSUE_CASES = [
     { id: "reader", tone: "error", text: t("debug.stream.readerFailed") }],
   ["the running poll failed", { page: { runningPoll: { count: 4, failures: 1, last: { at: LOCAL - 2 * SECOND, durationMs: 30, outcome: "error", httpStatus: 503 } } } },
     { id: "runningPoll", tone: "warning", text: "Sidebar poll · failed · HTTP 503 · 2s ago" }],
-  ["five of six connections", { page: { sources: [1, 2, 3, 4, 5].map((id) => source(id, id === 1 ? "agent" : "terminal", id === 1 ? "s1" : "/w")) } },
-    { id: "pool", tone: "warning", text: "This page holds 5 of the six connections HTTP/1.1 allows per origin, for all tabs" }],
-  ["six of six connections", { page: { sources: [1, 2, 3, 4, 5, 6].map((id) => source(id, id === 1 ? "agent" : "terminal", id === 1 ? "s1" : "/w")) } },
-    { id: "pool", tone: "error", text: "This page holds 6 of the six connections HTTP/1.1 allows per origin, for all tabs" }],
   ["a source keeps failing to connect", { page: { sources: [source(1, "agent", "s1"), source(2, "file-watch", "/work/app/a.ts", { state: "connecting", errors: 2 })] } },
     { id: "source", tone: "warning", text: "File watch · a.ts · connecting · opened 1× · 2 errors" }],
   ["the stream's last error while it is down", { connection: { state: "retrying", lastError: { reason: "stale", message: null, at: LOCAL - 4 * SECOND }, retryDueAt: LOCAL + 3 * SECOND } },
@@ -315,20 +311,18 @@ for (const [name, input, expected] of ISSUE_CASES) {
 }
 
 test("issues near their thresholds stay quiet", () => {
-  // Retrying sources (the server down) hold no connection between attempts: no pool warning.
-  const retrying = [1, 2, 3, 4, 5].map((id) => source(id, "terminal", "/w", id === 1 ? {} : { state: "connecting" }));
-  assert.deepEqual(issuesOf({ page: { sources: retrying } }), [], "five sources, one open");
   assert.deepEqual(issuesOf({ page: { pollInFlightSince: LOCAL - 1500 } }), [], "a poll under 2 s");
   assert.deepEqual(issuesOf({ lease: { inFlightSince: LOCAL - 1500 } }), [], "a lease request under 2 s");
   assert.deepEqual(issuesOf({ connection: { lastSeenAt: LOCAL - 37 * SECOND } }), [], "under half the watchdog");
-  const four = [1, 2, 3, 4].map((id) => source(id, id === 1 ? "agent" : "file-watch", id === 1 ? "s1" : "/w/a"));
-  assert.deepEqual(issuesOf({ page: { sources: four } }), [], "four of six");
-  const six = [1, 2, 3, 4, 5, 6].map((id) => source(id, id === 1 ? "agent" : "file-watch", id === 1 ? "s1" : "/w/a"));
-  assert.deepEqual(issuesOf({ page: { sources: six, protocol: "h2" } }), [], "h2 has no six-connection limit");
   // The chat's own stream reconnecting is the stream's lines, not a source's.
   assert.deepEqual(issuesOf({ page: { sources: [source(1, "agent", "s1", { state: "connecting", errors: 3 })] } }), []);
   // An error the stream recovered from is history (the state's tooltip), not an issue.
   assert.deepEqual(issuesOf({ connection: { lastError: { reason: "error", message: "boom", at: LOCAL - MINUTE } } }), []);
+});
+
+test("stream-bus channels do not count against HTTP/1.1's connection limit", () => {
+  const six = [1, 2, 3, 4, 5, 6].map((id) => source(id, id === 1 ? "agent" : "terminal", id === 1 ? "s1" : "/w"));
+  assert.deepEqual(issuesOf({ page: { sources: six, protocol: "http/1.1" } }), []);
 });
 
 test("an error a deliberate close came after belongs to an outage that ended", () => {

@@ -406,7 +406,6 @@ export const zhCNLocale = {
     "debug.poll.hidden": "页面隐藏时暂停",
     "debug.health.ok": "正常",
     "debug.health.issues": "问题：{count}",
-    "debug.issue.pool": "本页面占用了 HTTP/1.1 每个源六个连接（所有标签页共用）中的 {count} 个",
     "debug.issue.noServerStream": "服务器上没有来自本页面的事件流",
     "debug.section.page": "本页面",
     "debug.section.stream": "流",

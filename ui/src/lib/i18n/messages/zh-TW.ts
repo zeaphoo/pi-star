@@ -406,7 +406,6 @@ export const zhTWLocale = {
     "debug.poll.hidden": "頁面隱藏時暫停",
     "debug.health.ok": "正常",
     "debug.health.issues": "問題：{count}",
-    "debug.issue.pool": "本頁面佔用了 HTTP/1.1 每個來源六個連線（所有分頁共用）中的 {count} 個",
     "debug.issue.noServerStream": "伺服器上沒有來自本頁面的串流",
     "debug.section.page": "本頁面",
     "debug.section.stream": "串流",

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { buildToolResultsMap, EMPTY_TRANSCRIPT, mergeTailPage, prependOlderPage } from "./subagent-viewer-state.ts";
 
 const message = (id) => ({ role: "user", content: id });
@@ -48,4 +49,10 @@ test("an older page is prepended once, and only onto the cursor it was asked for
   assert.equal(prepended.hasMore, false);
   // The same answer arriving again, or after a poll moved the cursor, is dropped.
   assert.equal(prependOlderPage(prepended, "e1", older), prepended);
+});
+
+test("a running subagent's current turn marks unfinished tool calls as pending", async () => {
+  const viewer = await readFile(new URL("./SubagentViewer.tsx", import.meta.url), "utf8");
+  assert.match(viewer, /lastMessageAnchorIndex\(messages\)/);
+  assert.match(viewer, /liveToolCalls=\{live && index >= liveTurnStart\}/);
 });

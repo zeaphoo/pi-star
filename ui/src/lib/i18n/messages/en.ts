@@ -406,7 +406,6 @@ export const enLocale = {
     "debug.poll.hidden": "Paused while the page is hidden",
     "debug.health.ok": "OK",
     "debug.health.issues": "Issues: {count}",
-    "debug.issue.pool": "This page holds {count} of the six connections HTTP/1.1 allows per origin, for all tabs",
     "debug.issue.noServerStream": "The server lists no event stream from this page",
     "debug.section.page": "This page",
     "debug.section.stream": "Stream",

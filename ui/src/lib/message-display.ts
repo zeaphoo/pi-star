@@ -124,6 +124,17 @@ export function isMessageGroupAnchor(message: { role?: AgentMessage["role"]; cus
     ));
 }
 
+/** Index of the last visible turn anchor in `messages`, or -1 when it has none. */
+export function lastMessageAnchorIndex(
+  messages: readonly { role?: AgentMessage["role"]; customType?: string; display?: boolean; content?: unknown }[],
+): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (isMessageGroupAnchor(message) && !isHiddenMessage(message)) return index;
+  }
+  return -1;
+}
+
 export function isEmptyThinkingBlock(block: AssistantContentBlock, options: DisplayOptions = {}): block is ThinkingContent {
   return block.type === "thinking" && !block.deferred && !options.isStreaming && block.thinking.trim() === "";
 }

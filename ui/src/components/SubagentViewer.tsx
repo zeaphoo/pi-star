@@ -8,6 +8,7 @@ import { StatusIcon, statusColor } from "./AgentSessionPanel";
 import { buildToolResultsMap, EMPTY_TRANSCRIPT, mergeTailPage, prependOlderPage, type SubagentTranscript } from "./subagent-viewer-state";
 import { useI18n } from "@/hooks/useI18n";
 import { isActiveSubagentStatus } from "@/lib/session-family";
+import { lastMessageAnchorIndex } from "@/lib/message-display";
 import type { SessionInfo } from "@/lib/types";
 import { SUBAGENT_STATUS_KEYS } from "@/lib/status-labels";
 import { HISTORY_TURN_PAGE_SIZE } from "@/lib/chat-lazy-load";
@@ -101,6 +102,10 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
   // status says the child is running (a standard PI child can be missing from
   // the running poll while its file still says running).
   const live = running || infoRunning;
+  // Only the current turn can still be receiving tool results; an older turn's
+  // missing result is genuinely interrupted. Without an anchor the whole
+  // transcript is the current turn.
+  const liveTurnStart = Math.max(0, lastMessageAnchorIndex(messages));
 
   // While the persisted status is the only live signal, refresh the session
   // info too so the header settles to completed/failed and polling stops.
@@ -368,6 +373,7 @@ export function SubagentViewer({ sessionId, fallbackLabel, running, onOpenFile, 
               <div key={entryIds[index] ?? index} style={{ padding: "2px 12px" }}>
                 <MessageView
                   message={message}
+                  liveToolCalls={live && index >= liveTurnStart}
                   toolResults={toolResults}
                   cwd={info?.cwd}
                   onOpenFile={onOpenFile}

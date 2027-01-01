@@ -362,3 +362,17 @@ test("finds a blank user prompt and its empty reply as one hidden exchange", asy
   ];
   assert.deepEqual(getBlankExchanges(messages), [true, true, false, false]);
 });
+
+test("finds the start of the last visible turn for live tool calls", async () => {
+  const { lastMessageAnchorIndex } = await loadSubject();
+  const user = (content) => ({ role: "user", content });
+  const hiddenNotice = { role: "custom", customType: "hidden", display: false, content: "x" };
+  const notification = { role: "custom", customType: "pi-star:subagent-notification", display: true, content: "done" };
+  const assistant = { role: "assistant", content: [] };
+  assert.equal(lastMessageAnchorIndex([]), -1);
+  assert.equal(lastMessageAnchorIndex([assistant]), -1);
+  assert.equal(lastMessageAnchorIndex([user("one"), assistant, user("two"), assistant]), 2);
+  assert.equal(lastMessageAnchorIndex([user("one"), assistant, notification, assistant]), 2);
+  assert.equal(lastMessageAnchorIndex([user("one"), hiddenNotice, assistant]), 0);
+  assert.equal(lastMessageAnchorIndex([user("  "), assistant, user("two"), assistant]), 2, "blank users are hidden");
+});

@@ -406,7 +406,6 @@ export const ruLocale = {
     "debug.poll.hidden": "Приостановлено, пока страница скрыта",
     "debug.health.ok": "ОК",
     "debug.health.issues": "Проблем: {count}",
-    "debug.issue.pool": "Эта страница содержит {count} из шести соединений, разрешённых HTTP/1.1 на источник для всех вкладок.",
     "debug.issue.noServerStream": "На сервере нет потока событий с этой страницы.",
     "debug.section.page": "Эта страница",
     "debug.section.stream": "SSE",

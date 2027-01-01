@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- **No false interrupted-tool warning in a running sub-agent's transcript** — while a sub-agent still runs, its newest tool call without a result now shows as pending instead of an interrupted call, and the crash/restart notice appears only once the run has actually settled or a recorded result is marked interrupted.
+- **No false connection-pool warning for stream-bus channels** — the Debug panel no longer warns that a page holding several WebSocket channels has filled HTTP/1.1's per-origin connection pool; those channels share one WebSocket.
 - **Linux desktop paste of clipboard images** — pasting an image into the composer now works in the Linux desktop app: when WebKitGTK delivers an empty paste event, the shell reads the clipboard image and attaches it.
 - **Linux desktop IME candidate window follows the caret** — the desktop shell now reports the focused editor's viewport caret rectangle to WebKitGTK, so the input method candidate window stays at the text after scrolling instead of drifting off position.
 - **Terminal close cleans up its process tree** — closing a Linux terminal now terminates processes left in its PTY session, including background, disowned or session-escaping jobs, instead of only signalling the shell process.
@@ -36,6 +38,8 @@
 
 **修复**
 
+- **运行中的子代理转录不再误报工具中断**：子代理仍在运行时，尚无结果的最新工具调用会显示为等待中，而不再显示为已中断；只有当运行确实结束或结果被标记为中断时，才会出现服务停止/重启的提示。
+- **流总线频道不再触发连接池误报**：调试面板不再把页面持有的多个 WebSocket 频道算作占满 HTTP/1.1 每个源的连接池；这些频道共用一条 WebSocket 连接。
 - **Linux 桌面版粘贴剪贴板图片**：当 WebKitGTK 的粘贴事件没有携带图片时，桌面壳直接读取系统剪贴板里的图片并加入输入框，图片粘贴在 Linux 桌面版恢复可用。
 - **Linux 桌面版输入法候选窗跟随光标**：桌面壳把当前输入框的光标矩形（视口坐标）告知 WebKitGTK，页面滚动后输入法候选窗仍停在输入位置，不再漂移。
 - **终端关闭会清理进程树**：关闭 Linux 终端时会结束该 PTY 会话里残留的进程，包括后台、被 disown 或脱离原会话的任务，不再只给 shell 进程发信号。

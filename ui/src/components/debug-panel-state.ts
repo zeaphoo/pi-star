@@ -769,7 +769,7 @@ export function sparkStats(samples: readonly DebugSample[]): { count: number; me
 
 export interface DebugIssue {
   id:
-    | "poll" | "reader" | "runningPoll" | "pool" | "source" | "stream" | "streamSilent" | "noServerStream"
+    | "poll" | "reader" | "runningPoll" | "source" | "stream" | "streamSilent" | "noServerStream"
     | "dropped" | "lease" | "extensions" | "provider" | "mcp";
   tone: "warning" | "error";
   text: string;
@@ -817,12 +817,6 @@ export function debugIssues({ page, server, detail, t, titleOf }: DebugIssueInpu
       running.httpStatus !== null && `HTTP ${running.httpStatus}`,
       formatAgo(now - running.at, t),
     ]);
-  }
-
-  // Only open sources: one retrying (the server down, say) holds no connection between attempts.
-  const count = page.sources.filter((source) => source.state === "open").length;
-  if (page.protocol === "http/1.1" && count >= HTTP1_CONNECTIONS - 1) {
-    add("pool", count >= HTTP1_CONNECTIONS ? "error" : "warning", [t("debug.issue.pool", { count })]);
   }
 
   const client = page.client;
