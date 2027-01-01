@@ -560,7 +560,7 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
         background: "color-mix(in srgb, var(--bg-panel) 35%, transparent)",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, maxWidth: "100%" }}>
         <button
           type="button"
           aria-expanded={visible}
@@ -610,7 +610,7 @@ function ProcessDetailsGroup({ turnKey, legacyTurnKey, messageCount, toolCallCou
             onClick={(event) => togglePeek(event.currentTarget)}
             aria-pressed={fold === "peek"}
             title={peekLabel}
-            style={PROCESS_FOLD_CHIP_STYLE}
+            style={{ ...PROCESS_FOLD_CHIP_STYLE, marginLeft: "auto" }}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               {peekIcon}
