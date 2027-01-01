@@ -45,6 +45,7 @@ let popupSeq = 0;
 let forceQuit = false;
 let confirmingQuit = false;
 let finishingQuit = false;
+let quittingFeedbackShown = false;
 let fatalMessage = null;
 let port = settings.DEFAULT_PORT;
 let consoleOrigins = [`http://127.0.0.1:${port}/`];
@@ -367,7 +368,7 @@ class Supervisor {
     this.generation = 0;
     this.restarts = 0;
     this.startedAt = Date.now();
-    this.mainReady = false;
+    this.mainReadyState = false;
     this.quitting = false;
     this.restartTimer = null;
   }
@@ -388,7 +389,11 @@ class Supervisor {
   }
 
   markMainReady() {
-    this.mainReady = true;
+    this.mainReadyState = true;
+  }
+
+  mainReady() {
+    return this.mainReadyState;
   }
 
   startupRemaining() {
@@ -426,7 +431,7 @@ class Supervisor {
   async start() {
     if (this.quitting) return;
     this.clearRestartTimer();
-    this.mainReady = false;
+    this.mainReadyState = false;
     this.quitting = false;
     if (devUrl) {
       this.state = "running";
@@ -893,10 +898,56 @@ function startWatchdog(serverPort) {
   if (typeof watchdogTimer.unref === "function") watchdogTimer.unref();
 }
 
+function quittingOverlayScript() {
+  const labels = {
+    en: copy.quitting("en"),
+    zhCn: copy.quitting("zh-CN"),
+    zhTw: copy.quitting("zh-TW"),
+  };
+  return `(function(){var id="pi-star-quitting-overlay";if(document.getElementById(id))return;` +
+    `var labels=${JSON.stringify(labels)};` +
+    `var raw="";try{raw=localStorage.getItem("pi-locale")||"";}catch(e){}` +
+    `if(!raw){try{raw=navigator.language||"";}catch(e){}}` +
+    `var lc=String(raw).toLowerCase();` +
+    `var text=lc.indexOf("zh-tw")===0||lc.indexOf("zh-hk")===0||lc.indexOf("zh-hant")===0?labels.zhTw:lc.indexOf("zh")===0?labels.zhCn:labels.en;` +
+    `var styleId=id+"-style";if(!document.getElementById(styleId)){var style=document.createElement("style");style.id=styleId;style.textContent="@keyframes pi-star-quitting-spin{to{transform:rotate(360deg)}}";(document.head||document.documentElement).appendChild(style);}` +
+    `var el=document.createElement("div");el.id=id;el.setAttribute("role","status");el.setAttribute("aria-live","polite");` +
+    `el.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.32);backdrop-filter:blur(2px);cursor:progress;user-select:none;";` +
+    `var box=document.createElement("div");box.style.cssText="display:flex;align-items:center;gap:10px;padding:12px 18px;border-radius:10px;background:var(--bg-panel,#1f1f1f);color:var(--text,#eee);border:1px solid var(--border,rgba(255,255,255,0.2));box-shadow:0 8px 28px rgba(0,0,0,0.28);font:600 14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;";` +
+    `var spinner=document.createElement("span");spinner.style.cssText="width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:pi-star-quitting-spin .8s linear infinite;";` +
+    `var label=document.createElement("span");label.textContent=text;box.appendChild(spinner);box.appendChild(label);el.appendChild(box);` +
+    `(document.body||document.documentElement).appendChild(el);})();`;
+}
+
+function clearQuittingOverlayScript() {
+  return `(function(){var el=document.getElementById("pi-star-quitting-overlay");if(el)el.remove();})();`;
+}
+
+function showQuittingFeedback() {
+  if (quittingFeedbackShown) return;
+  quittingFeedbackShown = true;
+  const script = quittingOverlayScript();
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue;
+    void win.webContents.executeJavaScript(script).catch(() => {});
+  }
+}
+
+function clearQuittingFeedback() {
+  if (!quittingFeedbackShown) return;
+  quittingFeedbackShown = false;
+  const script = clearQuittingOverlayScript();
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue;
+    void win.webContents.executeJavaScript(script).catch(() => {});
+  }
+}
+
 async function finishQuit() {
   if (finishingQuit) return;
   finishingQuit = true;
   forceQuit = true;
+  showQuittingFeedback();
   if (watchdogTimer) clearInterval(watchdogTimer);
   watchdogTimer = null;
   if (supervisor) await supervisor.shutdown();
@@ -904,12 +955,17 @@ async function finishQuit() {
 }
 
 async function requestQuit() {
-  if (finishingQuit || confirmingQuit) return;
+  if (finishingQuit) return;
+  if (confirmingQuit) {
+    showQuittingFeedback();
+    return;
+  }
   if (!supervisor || !supervisor.running()) {
     await finishQuit();
     return;
   }
   confirmingQuit = true;
+  showQuittingFeedback();
   const running = await settings.getRunningState(port);
   if (!running.sessions.length) {
     confirmingQuit = false;
@@ -926,11 +982,22 @@ async function requestQuit() {
     cancelId: 1,
     noLink: true,
   };
-  const result = mainWindow && !mainWindow.isDestroyed()
-    ? await dialog.showMessageBox(mainWindow, options)
-    : await dialog.showMessageBox(options);
+  let result;
+  try {
+    result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+  } catch {
+    confirmingQuit = false;
+    clearQuittingFeedback();
+    return;
+  }
   confirmingQuit = false;
-  if (result.response === 0) await finishQuit();
+  if (result.response === 0) {
+    await finishQuit();
+  } else {
+    clearQuittingFeedback();
+  }
 }
 
 function dispatchMenuCommand(id) {

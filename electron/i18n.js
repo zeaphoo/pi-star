@@ -159,6 +159,7 @@ const copy = {
   logLabel: (l) => pick(l, "Log: ", "日志：", "日誌："),
   logEnd: (l) => pick(l, "—— end of log ——", "—— 日志末尾 ——", "—— 日誌末尾 ——"),
   quitTitle: (l) => pick(l, "Quit Pi Star", "退出 Pi Star", "結束 Pi Star"),
+  quitting: (l) => pick(l, "Quitting…", "正在退出…", "正在結束…"),
   quit: (l) => pick(l, "Quit", "退出", "結束"),
   cancel: (l) => pick(l, "Cancel", "取消", "取消"),
   quitMessage: (l, count) => {

@@ -27,6 +27,7 @@ test("quit and failure copy stay complete in every language", () => {
     assert.ok(i18n.copy.starting(lang));
     assert.ok(i18n.copy.fatalTitle(lang));
     assert.ok(i18n.copy.quitTitle(lang));
+    assert.ok(i18n.copy.quitting(lang));
     assert.match(i18n.copy.quitMessage(lang, 2), /2/);
     assert.match(i18n.failureCopy(lang, "MissingBinary").hint, /pi-star/);
   }
@@ -154,4 +155,20 @@ test("macOS menu mirrors the Tauri allow-list and routes window.close natively",
   const closeItem = template[3].submenu.find((item) => item.label === "Close Window");
   closeItem.click();
   assert.equal(closed, 2);
+});
+
+test("supervisor exposes mainReady() as a method, not a boolean field", () => {
+  const source = fs.readFileSync(new URL("../main.js", import.meta.url), "utf8");
+  assert.match(source, /markMainReady\(\) \{\s*this\.mainReadyState = true;/);
+  assert.match(source, /mainReady\(\) \{\s*return this\.mainReadyState;/);
+  assert.doesNotMatch(source, /this\.mainReady = (?:true|false)/);
+});
+
+test("quitting shows an immediate overlay and cleans it up on cancel", () => {
+  const source = fs.readFileSync(new URL("../main.js", import.meta.url), "utf8");
+  assert.match(source, /function showQuittingFeedback\(\)/);
+  assert.match(source, /function clearQuittingFeedback\(\)/);
+  assert.match(source, /pi-star-quitting-overlay/);
+  assert.match(source, /if \(confirmingQuit\) \{\s*showQuittingFeedback\(\);/);
+  assert.match(source, /clearQuittingFeedback\(\);/);
 });
