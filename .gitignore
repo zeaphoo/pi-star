@@ -16,3 +16,7 @@
 /app/permissions
 /app/pi-runtime
 /dist
+
+# Electron desktop shell
+/electron/node_modules
+/electron/dist

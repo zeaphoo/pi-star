@@ -276,7 +276,12 @@ UI 热更新：先 `cd ui && npm run dev`（30152），再在 debug 构建下设
 ./scripts/package-linux-app.sh        # deb + AppImage
 ./scripts/package-windows.sh          # NSIS + MSI + portable zip（Git Bash）
 ./scripts/package-mac.sh              # .app + dmg
+./scripts/package-electron.sh         # 可选 Chromium/Electron 壳（Linux 为 deb + AppImage）
 ```
+
+`electron/` 是独立的 Chromium/Electron 桌面壳（Pi Star Desktop），同样启动内置的 `pi-star` 服务；它以
+`pi-star-desktop` 为包名输出到 `dist/electron/`，与 Tauri 版共享 `net.quadhub.pi-star/` 下的
+`desktop.toml`/日志，Chromium 配置目录独立为 `net.quadhub.pi-star-desktop/`，两版可并存安装。
 
 脚本顺序为：准备 `pi-runtime`（Node + pi + agent-extension + fd/ripgrep + `pi` 启动器 + Windows MinGit）→ 构建 UI →
 构建内嵌 UI 的 release `pi-star` → Tauri 安装包。发布前先把变更写入 `CHANGELOG.md` 的

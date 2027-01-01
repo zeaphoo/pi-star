@@ -60,6 +60,10 @@ jobs:
         run: cd ui && npm test
       - name: Agent extension tests
         run: node --test agent-extension/*.test.mjs
+      - name: Electron shell tests
+        run: |
+          node --check electron/*.js
+          node --test electron/test/*.test.mjs
       - name: Build
         run: |
           version="$(./scripts/check-desktop-version.sh)"

@@ -34,6 +34,17 @@ test("desktop marker is recognized", () => {
   );
 });
 
+test("the Electron shell marker is recognized too", () => {
+  withWindow(
+    { __PI_STAR__: { version: 1, desktop: true, platform: "linux", shell: "electron", capture: true } },
+    () => {
+      assert.equal(isDesktop(), true);
+      assert.equal(desktopBridge().shell, "electron");
+      assert.equal(desktopCaptureAvailable(), true);
+    },
+  );
+});
+
 test("capture capability follows the marker boolean", () => {
   withWindow(
     { __PI_STAR__: { version: 1, desktop: true, platform: "linux", shell: "tauri", capture: true } },

@@ -21,6 +21,14 @@ ui-typecheck:
 ui-test:
     cd ui && npm test
 
+# Build the Electron desktop shell (deb + AppImage on Linux)
+electron-package:
+    ./scripts/package-electron.sh
+
+# Run the Electron shell against the repo's pi-star build
+electron-dev:
+    cd electron && npm start
+
 # Offline Rust tests for the core crate
 core-test:
     cargo test --offline -p pi-star-core

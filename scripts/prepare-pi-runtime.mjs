@@ -29,6 +29,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -212,7 +213,10 @@ function binName(name) {
  * installer puts it (an AppImage mount, a .app, Program Files).
  */
 function relativiseSymlinks(dir, sourceRoot) {
-  const source = resolve(sourceRoot);
+  // Resolve symlinked work dirs (a target symlink outside the checkout, for
+  // instance) so copied links that point back at the staging tree are still
+  // recognized as internal and rewritten relatively.
+  const source = realpathSync(resolve(sourceRoot));
   const walk = (current) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const path = join(current, entry.name);

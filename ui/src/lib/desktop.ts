@@ -13,7 +13,7 @@ export interface PiStarDesktopBridge {
   version: number;
   desktop: true;
   platform: string;
-  shell: "tauri";
+  shell: "tauri" | "electron";
   /** Debug shells keep the system context menu on surfaces without an app menu. */
   debug?: boolean;
   /** The main window may invoke the narrow `preview_capture` command. */

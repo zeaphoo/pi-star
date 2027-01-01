@@ -17,13 +17,14 @@ fi
 workspace_version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -n1)"
 app_version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/app/Cargo.toml" | head -n1)"
 conf_version="$(node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(c.version||"")' "$ROOT/app/tauri.conf.json")"
+electron_version="$(node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(c.version||"")' "$ROOT/electron/package.json")"
 
-if [[ -z "$workspace_version" || -z "$app_version" || -z "$conf_version" ]]; then
-    echo "无法读取版本号：workspace='$workspace_version' app='$app_version' tauri.conf='$conf_version'" >&2
+if [[ -z "$workspace_version" || -z "$app_version" || -z "$conf_version" || -z "$electron_version" ]]; then
+    echo "无法读取版本号：workspace='$workspace_version' app='$app_version' tauri.conf='$conf_version' electron='$electron_version'" >&2
     exit 1
 fi
-if [[ "$workspace_version" != "$app_version" || "$workspace_version" != "$conf_version" ]]; then
-    echo "版本不一致：workspace=$workspace_version app/Cargo.toml=$app_version app/tauri.conf.json=$conf_version" >&2
+if [[ "$workspace_version" != "$app_version" || "$workspace_version" != "$conf_version" || "$workspace_version" != "$electron_version" ]]; then
+    echo "版本不一致：workspace=$workspace_version app/Cargo.toml=$app_version app/tauri.conf.json=$conf_version electron/package.json=$electron_version" >&2
     exit 1
 fi
 if [[ -n "$TAG" && "$TAG" != "v$conf_version" ]]; then

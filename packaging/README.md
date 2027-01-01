@@ -45,8 +45,8 @@ tkinter/idle and their Tcl/Tk data are dropped afterwards (about 19 MB, and no M
 Update this file and re-package when upgrading pi/Node/Python/fd/ripgrep/fodelta/just/MinGit. Windows targets do not
 need Git for Windows preinstalled; `pi-star` uses `pi-runtime/git/bin/bash.exe` and adds `git`/`cmd`/`usr/bin` and
 similar directories to the child process PATH. `scripts/check-desktop-version.sh` verifies
-`app/Cargo.toml`, `app/tauri.conf.json`, and the workspace version; release tags must be
-`v<version>`.
+`app/Cargo.toml`, `app/tauri.conf.json`, `electron/package.json`, and the workspace version;
+release tags must be `v<version>`.
 
 ## Local builds
 
@@ -57,6 +57,7 @@ similar directories to the child process PATH. `scripts/check-desktop-version.sh
 ./scripts/package-linux-app.sh            # deb + AppImage
 ./scripts/package-windows.sh              # NSIS + MSI + portable zip (Git Bash)
 ./scripts/package-mac.sh                  # .app + dmg
+./scripts/package-electron.sh             # optional Chromium/Electron shell (dist/electron)
 ```
 
 Common environment variables:
@@ -107,9 +108,15 @@ attributions and font licenses) in the resources directory (Linux `/usr/lib/PiSt
 | Linux | `pi-star-app_<ver>_linux_<arch>.deb`, `.AppImage` |
 | Windows | `pi-star-app_<ver>_windows_<arch>-setup.exe`, `..._<locale>.msi`, `..._portable.zip` |
 | macOS | `pi-star-app_<ver>_macos_<arch>.dmg` |
+| Pi Star Desktop (Linux) | `pi-star-desktop_<ver>_linux_<arch>.deb`, `.AppImage` |
+| Pi Star Desktop (macOS) | `pi-star-desktop_<ver>_macos_<arch>.dmg` |
+| Pi Star Desktop (Windows) | `pi-star-desktop_<ver>_windows_<arch>.exe` |
 
-The Windows main executable is `PiStarApp.exe`, which remains distinct from `pi-star.exe` even
-case-insensitively. The portable zip keeps both executables and `pi-runtime/` in the same directory.
+The optional Electron shell is packaged as `pi-star-desktop` (`PiStarDesktop`) with its own
+`net.quadhub.pi-star-desktop` Chromium profile and `dist/electron/` output; its `desktop.toml` and
+logs are shared with the Tauri shell in `net.quadhub.pi-star/`, so both shells can be installed side
+by side with the same configured port. The Windows main executable is `PiStarApp.exe`, which remains distinct from
+`pi-star.exe` even case-insensitively. The portable zip keeps both executables and `pi-runtime/` in the same directory.
 `pi/node_modules` paths are deep, so Windows build machines should enable long paths
 (`git config --global core.longpaths true` and the registry `LongPathsEnabled=1`); CI enables this
 automatically. `PI_RUNTIME_DIR` on Windows must be on the same drive as the repository: Tauri strips
@@ -125,9 +132,10 @@ and desktop shell compile checks on Linux/Windows/macOS.
 
 1. verify the tag, the version manifest, and that `## [<version>]` exists in `CHANGELOG.md`;
 2. Linux produces deb + AppImage;
-3. Windows produces NSIS, MSI, and portable zip;
-4. macOS produces dmg on Intel/Apple Silicon runners;
-5. `scripts/release-notes.sh` extracts the CHANGELOG section as the body, aggregates the artifacts,
+3. Linux also produces the separate `pi-star-desktop` deb + AppImage;
+4. Windows produces NSIS, MSI, and portable zip;
+5. macOS produces dmg on Intel/Apple Silicon runners;
+6. `scripts/release-notes.sh` extracts the CHANGELOG section as the body, aggregates the artifacts,
    and creates the GitHub Release (a manual run with `publish=false` only uploads artifacts).
 
 Update `CHANGELOG.md` before releasing:

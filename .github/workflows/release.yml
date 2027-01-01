@@ -109,6 +109,40 @@ jobs:
           path: dist/linux-app/*
           if-no-files-found: error
 
+  desktop-linux:
+    name: Linux Pi Star Desktop (deb + AppImage)
+    needs: verify
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ubuntu-22.04-pi-star-desktop
+          workspaces: |
+            . -> target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            electron/package-lock.json
+      - name: Cache bundled pi runtime
+        uses: actions/cache@v4
+        with:
+          path: app/pi-runtime
+          key: pi-runtime-linux-pi-star-desktop-${{ hashFiles('packaging/pi-runtime.json') }}
+      - name: Build
+        run: ./scripts/package-electron.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-star-desktop-linux
+          path: |
+            dist/electron/*.deb
+            dist/electron/*.AppImage
+          if-no-files-found: error
+
   windows:
     name: Windows app (NSIS + MSI + portable)
     needs: verify
@@ -230,7 +264,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [verify, linux, windows, macos]
+    needs: [verify, linux, desktop-linux, windows, macos]
     if: needs.verify.outputs.publish == 'true'
     runs-on: ubuntu-22.04
     steps:

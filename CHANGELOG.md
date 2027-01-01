@@ -12,6 +12,7 @@
 
 - **Desktop preview screenshots** — desktop Web preview tabs gain a capture button and `Mod+Shift+S` (`Cmd+Shift+S` on macOS) shortcut to capture the currently visible preview area or a dragged selection without including the selection overlay. Captures are copied to the clipboard and can be inserted into the current chat draft (without sending) or saved to pi-star's temporary capture folder; direct and proxy previews both work, while browsers show no capture entry.
 - **Preview capture boundary and cleanup** — preview capture only runs in the desktop app's main window and never captures the desktop or other apps; saved captures live in a temporary folder that expires files after 24 hours and caps file count and total size.
+- **Pi Star Desktop (Chromium-based package)** — a separate Chromium-based shell (`electron/`) runs alongside the Tauri app with its own `pi-star-desktop` package name, data directory for its Chromium profile (`net.quadhub.pi-star-desktop`), shared desktop config/logs with Tauri (`net.quadhub.pi-star`), and artifact names (`pi-star-desktop_<ver>_linux_<arch>.deb` / `.AppImage`); it bundles the same `pi-star` server and `pi-runtime`, keeps the desktop marker and command bridge (clipboard-image fallback, preview capture, startup splash, quit confirmation, renderer watchdog and macOS native menu), cleans up process trees on Windows, and is built with `./scripts/package-electron.sh`.
 
 ### Changed
 
@@ -33,6 +34,7 @@
 
 - **桌面版预览截图**：桌面应用的 Web 预览标签新增截图按钮与 `Mod+Shift+S`（macOS `Cmd+Shift+S`）快捷键，可截取当前可见的预览区域或拖拽选区，选区界面不会进入图片。截图会写入剪贴板，并可插入当前对话草稿（不自动发送）或保存到 pi-star 的临时截图目录；direct 与 proxy 预览均可用，普通浏览器不显示入口。
 - **预览截图的权限与清理边界**：预览截图仅在桌面应用主窗口内进行，不截取桌面或其他应用；保存的截图位于临时目录，超过 24 小时自动清理，并限制文件数量与总大小。
+- **Pi Star Desktop（Chromium 桌面版）**：新增独立的 Chromium/Electron 壳（`electron/`），与 Tauri 版并存，使用单独的 `pi-star-desktop` 包名、Chromium 配置目录（`net.quadhub.pi-star-desktop`）、与 Tauri 共享的桌面配置/日志目录（`net.quadhub.pi-star`）和安装包名称（`pi-star-desktop_<ver>_linux_<arch>.deb` / `.AppImage`）；同样内嵌 `pi-star` 服务和 `pi-runtime`，保留桌面标记与命令桥（剪贴板图片兜底、预览截图、启动 splash、退出确认、渲染器看门狗和 macOS 原生菜单），补齐 Windows 进程树清理，构建命令为 `./scripts/package-electron.sh`。
 
 **变更**
 

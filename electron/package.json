@@ -1,0 +1,118 @@
+{
+  "name": "pi-star-desktop",
+  "productName": "PiStarDesktop",
+  "version": "0.11.1",
+  "description": "Pi Star desktop app using Chromium via Electron",
+  "author": {
+    "name": "pi-star",
+    "email": "zeaphoo@qq.com"
+  },
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "electron": "40.10.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "net.quadhub.pi-star-desktop",
+    "productName": "PiStarDesktop",
+    "directories": {
+      "output": "../dist/electron",
+      "buildResources": "../app/icons"
+    },
+    "files": [
+      "main.js",
+      "settings.js",
+      "menu.js",
+      "i18n.js",
+      "capture.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../app/ui/index.html",
+        "to": "ui/index.html"
+      },
+      {
+        "from": "../app/pi-star",
+        "to": "pi-star"
+      },
+      {
+        "from": "../app/pi-runtime",
+        "to": "pi-runtime"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "../NOTICE",
+        "to": "NOTICE"
+      }
+    ],
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "executableName": "pi-star-desktop",
+      "category": "Development",
+      "icon": "../app/icons/icon.png",
+      "artifactName": "pi-star-desktop_${version}_linux_${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "Pi Star Desktop",
+          "Comment": "Pi Star Desktop app (Chromium)"
+        }
+      },
+      "syncDesktopName": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "executableName": "pi-star-desktop",
+      "category": "public.app-category.developer-tools",
+      "icon": "../app/icons/icon.icns",
+      "artifactName": "pi-star-desktop_${version}_macos_${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "executableName": "pi-star-desktop",
+      "icon": "../app/icons/icon.ico",
+      "artifactName": "pi-star-desktop_${version}_windows_${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "../app/ui/index.html",
+          "to": "ui/index.html"
+        },
+        {
+          "from": "../app/pi-star.exe",
+          "to": "pi-star.exe"
+        },
+        {
+          "from": "../app/pi-runtime",
+          "to": "pi-runtime"
+        },
+        {
+          "from": "../LICENSE",
+          "to": "LICENSE"
+        },
+        {
+          "from": "../NOTICE",
+          "to": "NOTICE"
+        }
+      ]
+    }
+  },
+  "homepage": "https://github.com/zeaphoo/pi-star",
+  "desktopName": "net.quadhub.pi-star-desktop"
+}

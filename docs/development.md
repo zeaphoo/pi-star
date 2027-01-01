@@ -305,7 +305,13 @@ Packaging (current platform):
 ./scripts/package-linux-app.sh        # deb + AppImage
 ./scripts/package-windows.sh          # NSIS + MSI + portable zip (Git Bash)
 ./scripts/package-mac.sh              # .app + dmg
+./scripts/package-electron.sh         # optional Chromium/Electron shell (deb + AppImage on Linux)
 ```
+
+The `Pi Star Desktop` shell in `electron/` is a separate Chromium-based shell that spawns the same bundled
+`pi-star` service; it packages as `pi-star-desktop` under `dist/electron/`, shares `desktop.toml`/logs with
+the Tauri shell in `net.quadhub.pi-star/`, and keeps its Chromium profile in
+`net.quadhub.pi-star-desktop/` so both shells can be installed side by side.
 
 The script order is: prepare `pi-runtime` (Node + pi + agent-extension + fd/ripgrep + the `pi` launcher + Windows
 MinGit) → build the UI → build the release `pi-star` with embedded UI → Tauri installers. Before
