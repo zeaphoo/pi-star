@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { loadDirectorySort, loadShowHiddenFolders, saveDirectorySort, saveShowHiddenFolders } from "@/lib/sidebar-prefs";
-import { formatDirectoryModified, sortDirectoryEntries, filterDirectoryEntries, directoryFilterText, type DirectorySort } from "@/lib/directory-picker";
+import { formatDirectoryModified, sortDirectoryEntries, filterDirectoryEntries, directoryFilterText, directorySuggestionDirectory, sameDirectory, type DirectorySort } from "@/lib/directory-picker";
 
 interface DirectoryEntry {
   name: string;
@@ -151,11 +151,11 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   // typed shows its folder but keeps their text, which Select then browses.
   const editRef = useRef(0);
 
-  const navigateTo = useCallback(async (directory?: string, hidden?: boolean) => {
+  const navigateTo = useCallback(async (directory?: string, hidden?: boolean, keepInput = false) => {
     const browse = ++browseRef.current;
     const edit = editRef.current;
     setLoading(true);
-    setLoadError(null);
+    if (!keepInput) setLoadError(null);
     try {
       const data = await loadDirectories(directory, hidden ?? showHiddenRef.current);
       if (browse !== browseRef.current) return;
@@ -163,11 +163,13 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
       setCurrentPath(nextPath);
       setHomePath(data.homePath ?? "");
       setParentDirectory(data.parentPath ?? null);
-      if (edit === editRef.current) setPathInput(nextPath);
+      if (!keepInput && edit === editRef.current) setPathInput(nextPath);
       setDirectories(data.directories ?? []);
       setDrives(data.drives ?? null);
     } catch (cause) {
-      if (browse === browseRef.current) setLoadError(cause instanceof Error ? cause.message : String(cause));
+      // A suggestion lookup for a partially typed parent may miss; keep the last
+      // listing quietly and let an explicit Go report the bad path.
+      if (!keepInput && browse === browseRef.current) setLoadError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       if (browse === browseRef.current) setLoading(false);
     }
@@ -240,7 +242,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     saveDirectorySort(next);
   };
 
-  const hasUncommittedPath = pathInput.trim() !== currentPath;
+  const hasUncommittedPath = !sameDirectory(pathInput.trim(), currentPath);
   const canSelect = Boolean(currentPath) && !hasUncommittedPath && !busy && !loading;
   const canNavigateUp = Boolean(parentDirectory) || isWindowsDriveRoot(currentPath);
 
@@ -309,9 +311,17 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             spellCheck={false}
             aria-invalid={Boolean(loadError || error)}
             onChange={(event) => {
-              setPathInput(event.target.value);
+              const value = event.target.value;
+              setPathInput(value);
               editRef.current += 1;
               setLoadError(null);
+              // Suggest from the directory the typed path points into, not from
+              // the folder that happened to be open before editing. Leaving the
+              // typed text untouched lets the list narrow while it loads.
+              const suggestion = directorySuggestionDirectory(value);
+              if (suggestion && !sameDirectory(suggestion, currentPath) && !sameDirectory(value, currentPath)) {
+                void navigateTo(suggestion, undefined, true);
+              }
             }}
             style={{ ...textInputStyle, minWidth: 0, flex: 1 }}
           />

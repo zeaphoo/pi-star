@@ -41,6 +41,39 @@ function comparableDirectory(path: string): string {
   return trimmed === "" ? "/" : trimmed;
 }
 
+/** Whether two paths name the same directory despite separator spelling. */
+export function sameDirectory(a: string, b: string): boolean {
+  return comparableDirectory(a) === comparableDirectory(b);
+}
+
+/**
+ * The directory whose entries should be listed while `input` is being typed.
+ * An absolute path names its parent directory (or itself when it ends in a
+ * separator); a relative name names an entry of the folder already shown, so
+ * it returns null. Windows and POSIX separators are both recognized.
+ */
+export function directorySuggestionDirectory(input: string): string | null {
+  const typed = input.trim();
+  if (!typed) return null;
+  const absolute = typed.startsWith("/") || typed.startsWith("\\") || /^[A-Za-z]:([\\/]|$)/.test(typed);
+  if (!absolute) return null;
+  // A trailing separator means "list this directory itself".
+  if (/[\\/]$/.test(typed)) {
+    if (/^[\\/]+$/.test(typed)) return typed[0];
+    if (/^[A-Za-z]:[\\/]+$/.test(typed)) return typed.slice(0, 2) + typed[2];
+    return typed.replace(/[\\/]+$/, "");
+  }
+  // A bare drive ("C:") names no directory; typing "C:/" lists its root.
+  if (/^[A-Za-z]:$/.test(typed)) return null;
+  const separator = Math.max(typed.lastIndexOf("/"), typed.lastIndexOf("\\"));
+  if (separator < 0) return null;
+  if (separator === 0) return typed[0];
+  const parent = typed.slice(0, separator);
+  // "C:/repo" has parent "C:/", not "C:" (which names the drive itself).
+  if (/^[A-Za-z]:$/.test(parent)) return typed.slice(0, separator + 1);
+  return parent;
+}
+
 /**
  * The name to filter the folder shown by, read from the path input. Typing
  * `/home/me/pro` while showing `/home/me` filters by `pro`, as does typing

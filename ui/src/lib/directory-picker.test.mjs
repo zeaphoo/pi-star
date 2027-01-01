@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-const { directoryFilterText, filterDirectoryEntries, formatDirectoryModified, sortDirectoryEntries } = await createJiti(import.meta.url).import("./directory-picker.ts");
+const { directoryFilterText, directorySuggestionDirectory, sameDirectory, filterDirectoryEntries, formatDirectoryModified, sortDirectoryEntries } = await createJiti(import.meta.url).import("./directory-picker.ts");
 
 const entries = [
   { name: "zeta", modifiedMs: 30 },
@@ -45,6 +45,30 @@ test("the path input filters the folder shown by the name being typed", () => {
   assert.equal(directoryFilterText("C:\\repo\\pr", "C:\\repo"), "pr");
   assert.equal(directoryFilterText("C:\\repo", "C:\\repo"), "");
   assert.equal(directoryFilterText("C:\\other", "C:\\repo"), "");
+});
+
+test("suggestion lookup lists the parent of the path being typed", () => {
+  // Editing the last segment of an absolute path must narrow that parent's
+  // listing, even while the picker still shows the previously opened folder.
+  assert.equal(directorySuggestionDirectory("/home/ubuntu/workspace/bbb"), "/home/ubuntu/workspace");
+  // A trailing separator lists that directory itself.
+  assert.equal(directorySuggestionDirectory("/home/ubuntu/workspace/"), "/home/ubuntu/workspace");
+  assert.equal(directorySuggestionDirectory("/"), "/");
+  assert.equal(directorySuggestionDirectory("C:\\repo\\pr"), "C:\\repo");
+  assert.equal(directorySuggestionDirectory("C:\\repo\\"), "C:\\repo");
+  assert.equal(directorySuggestionDirectory("C:\\repo"), "C:\\");
+  assert.equal(directorySuggestionDirectory("C:/"), "C:/");
+  // Relative names filter the folder already shown; home paths are left alone.
+  assert.equal(directorySuggestionDirectory("bbb"), null);
+  assert.equal(directorySuggestionDirectory("~/pro"), null);
+  assert.equal(directorySuggestionDirectory(""), null);
+});
+
+test("sameDirectory ignores separator and trailing slash spelling", () => {
+  assert.equal(sameDirectory("/home/me/", "/home/me"), true);
+  assert.equal(sameDirectory("C:\\repo", "C:/repo/"), true);
+  assert.equal(sameDirectory("/home/me", "/home/other"), false);
+  assert.equal(sameDirectory("", "/home/me"), false);
 });
 
 test("filtering folders is case-insensitive and keeps the chosen order", () => {
