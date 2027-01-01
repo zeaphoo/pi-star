@@ -50,7 +50,8 @@ pub fn desktop_action(app: AppHandle, action: String) -> Result<(), String> {
 /// 只是图片兜底：当 WebKitGTK 的 `paste` 事件没有给出 `image/*` 项时，输入框
 /// 调用它再试一次，不改变普通文本粘贴的任何行为。
 #[tauri::command]
-pub async fn read_clipboard_image() -> Result<Option<crate::clipboard::ClipboardImagePayload>, String> {
+pub async fn read_clipboard_image(
+) -> Result<Option<crate::clipboard::ClipboardImagePayload>, String> {
     crate::clipboard::read_image_base64().await
 }
 

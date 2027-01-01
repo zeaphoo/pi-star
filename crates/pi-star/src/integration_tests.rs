@@ -91,6 +91,10 @@ async fn router_with_password(fixture: &Fixture, password: Option<&str>) -> axum
     crate::app::router(state)
 }
 
+fn displayed_path(path: &Path) -> String {
+    pi_star_core::config::display_path(path)
+}
+
 fn trust_fixture_project(fixture: &Fixture) {
     let config = pi_star_core::Config::new(
         Some(fixture.agent_dir.clone()),
@@ -8285,18 +8289,10 @@ async fn session_artifacts_merge_explicit_writes_with_checkpoint_turns() {
         .unwrap()
         .path();
     std::fs::write(fixture.cwd.join("generated.ts"), "export const x = 1\n").unwrap();
-    let cwd = fixture.cwd.to_string_lossy().into_owned();
-    let generated = fixture
-        .cwd
-        .join("generated.ts")
-        .to_string_lossy()
-        .into_owned();
-    let hello = fixture.cwd.join("hello.txt").to_string_lossy().into_owned();
-    let deleted = fixture
-        .cwd
-        .join("deleted.ts")
-        .to_string_lossy()
-        .into_owned();
+    let cwd = displayed_path(&fixture.cwd);
+    let generated = displayed_path(&fixture.cwd.join("generated.ts"));
+    let hello = displayed_path(&fixture.cwd.join("hello.txt"));
+    let deleted = displayed_path(&fixture.cwd.join("deleted.ts"));
     let extra = [
         json!({
             "type": "message",
@@ -8506,7 +8502,7 @@ async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
     let hello = fixture.cwd.join("hello.txt");
     let hello_change = files
         .iter()
-        .find(|file| file["filePath"] == hello.to_string_lossy().as_ref())
+        .find(|file| file["filePath"] == displayed_path(&hello).as_str())
         .expect("hello.txt change");
     assert_eq!(hello_change["status"], "modified", "{body}");
 
@@ -8543,7 +8539,7 @@ async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
         "/api/sessions/{}/checkpoints/diff?rev={}&path={}",
         fixture.session_id,
         turn1.oid,
-        hello.to_string_lossy()
+        displayed_path(&hello)
     );
     let (status, body) = call(
         app.clone(),
@@ -8570,7 +8566,7 @@ async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
             .uri(format!(
                 "/api/sessions/{}/checkpoints/diff?rev=missing&path={}",
                 fixture.session_id,
-                hello.to_string_lossy()
+                displayed_path(&hello)
             ))
             .body(Body::empty())
             .unwrap(),
@@ -8596,7 +8592,7 @@ async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
             .uri(format!(
                 "/api/sessions/{}/checkpoints/diff?rev=worktree&path={}",
                 fixture.session_id,
-                outside.to_string_lossy()
+                displayed_path(&outside)
             ))
             .body(Body::empty())
             .unwrap(),
@@ -8612,7 +8608,7 @@ async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
             "/api/sessions/{}/checkpoints/blob?rev={}&path={}&side=after",
             fixture.session_id,
             turn2.oid,
-            image.to_string_lossy()
+            displayed_path(&image)
         ),
     )
     .await;
@@ -8624,7 +8620,7 @@ async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
             "/api/sessions/{}/checkpoints/blob?rev={}&path={}&side=before",
             fixture.session_id,
             turn2.oid,
-            image.to_string_lossy()
+            displayed_path(&image)
         ),
     )
     .await;
@@ -8636,7 +8632,7 @@ async fn checkpoint_routes_read_list_status_diff_blob_and_leave_worktree() {
             .uri(format!(
                 "/api/sessions/{}/checkpoints/blob?rev=worktree&path={}",
                 fixture.session_id,
-                hello.to_string_lossy()
+                displayed_path(&hello)
             ))
             .body(Body::empty())
             .unwrap(),

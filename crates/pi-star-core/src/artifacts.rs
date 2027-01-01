@@ -22,6 +22,7 @@ use serde_json::Value;
 use crate::checkpoints::status::CheckpointFileChange;
 use crate::checkpoints::store::{CheckpointStore, OpenStore};
 use crate::checkpoints::turns::{self, CheckpointKind, CheckpointRecord};
+use crate::config::display_path;
 use crate::file_access::normalize_lexical;
 use crate::session::{self, entry_type};
 
@@ -74,7 +75,7 @@ pub fn collect_session_artifacts(
 ) -> Result<SessionArtifacts> {
     let session = session::read_session(session_path)?;
     let branch = branch_entries(&session.entries, leaf);
-    let cwd_text = cwd.to_string_lossy();
+    let cwd_text = display_path(cwd);
     let mut events = collect_tool_events(&branch, &cwd_text);
 
     let mut incomplete = false;
@@ -656,15 +657,6 @@ fn resolve_local_path(raw_path: &str, cwd: &str) -> Option<String> {
         Path::new(cwd).join(path)
     };
     Some(display_path(&normalize_lexical(&candidate)))
-}
-
-fn display_path(path: &Path) -> String {
-    let text = path.to_string_lossy().into_owned();
-    if cfg!(windows) {
-        text.replace('\\', "/")
-    } else {
-        text
-    }
 }
 
 fn relative_display(file_path: &str, cwd: &str) -> String {

@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- **Windows checkpoint and artifact paths** — checkpoint and session-artifact file paths on Windows now use the plain display form without the extended-length prefix, so relative paths and file links match the rest of the UI.
 - **Line numbers and diff markers stay out of code selections** — selecting code in the file viewer, unified or split diffs, patch cards, markdown code blocks, dataset source and the editor no longer includes or highlights the gutter's line numbers, `+`/`-` markers or fold chevrons.
 - **No false interrupted-tool warning in a running sub-agent's transcript** — while a sub-agent still runs, its newest tool call without a result now shows as pending instead of an interrupted call, and the crash/restart notice appears only once the run has actually settled or a recorded result is marked interrupted.
 - **No false connection-pool warning for stream-bus channels** — the Debug panel no longer warns that a page holding several WebSocket channels has filled HTTP/1.1's per-origin connection pool; those channels share one WebSocket.
@@ -39,6 +40,7 @@
 
 **修复**
 
+- **Windows 检查点与产物路径**：Windows 上的检查点和会话产物文件路径改用不带扩展长度前缀的显示形式，相对路径和文件链接与界面其余部分保持一致。
 - **行号和 diff 标记不再被一起选中**：在文件视图、统一或分栏 diff、补丁卡片、Markdown 代码块、数据集源码和编辑器中选中代码时，不再包含或高亮左侧行号、`+`/`-` 标记和折叠箭头。
 - **运行中的子代理转录不再误报工具中断**：子代理仍在运行时，尚无结果的最新工具调用会显示为等待中，而不再显示为已中断；只有当运行确实结束或结果被标记为中断时，才会出现服务停止/重启的提示。
 - **流总线频道不再触发连接池误报**：调试面板不再把页面持有的多个 WebSocket 频道算作占满 HTTP/1.1 每个源的连接池；这些频道共用一条 WebSocket 连接。

@@ -305,6 +305,18 @@ pub fn simplify_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+/// A path as the UI spells it: no Windows extended-length prefix and `/`
+/// separators on Windows. Filesystem operations take a `Path`; strings that
+/// cross the API or compare with UI paths go through this.
+pub fn display_path(path: &Path) -> String {
+    let text = simplify_path(path).to_string_lossy().into_owned();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
+}
+
 /// Encode a cwd the way pi names a session directory. pi's
 /// `getDefaultSessionDirPath` is the reference — one leading separator dropped,
 /// then `/`, `\` and `:` replaced by `-`:
@@ -516,5 +528,19 @@ mod tests {
     fn simplify_path_is_the_identity_off_windows() {
         let path = Path::new("/home/me/repo");
         assert_eq!(simplify_path(path), path);
+    }
+
+    #[test]
+    fn display_path_uses_forward_slashes() {
+        assert_eq!(display_path(Path::new("/home/me/repo")), "/home/me/repo");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn display_path_drops_the_verbatim_prefix_and_normalizes_separators() {
+        assert_eq!(
+            display_path(Path::new("\\\\?\\C:\\Users\\me\\repo")),
+            "C:/Users/me/repo"
+        );
     }
 }

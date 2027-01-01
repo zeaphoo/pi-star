@@ -9,13 +9,7 @@
 /// 把焦点编辑框的光标矩形（视口坐标）告知 WebKit 的输入法上下文，让系统
 /// 候选窗跟着光标走，尤其是页面滚动之后（见 Tauri issue #11412 的定位问题）。
 #[cfg(target_os = "linux")]
-pub fn notify_cursor_area(
-    window: &tauri::WebviewWindow,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-) {
+pub fn notify_cursor_area(window: &tauri::WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
     use webkit2gtk::{InputMethodContextExt, WebViewExt};
 
     if let Err(error) = window.with_webview(move |platform_webview| {
@@ -35,4 +29,5 @@ pub fn notify_cursor_area(
     _y: i32,
     _width: i32,
     _height: i32,
-) {}
+) {
+}

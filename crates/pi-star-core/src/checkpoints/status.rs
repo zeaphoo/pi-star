@@ -94,16 +94,7 @@ pub fn parse(cwd: &Path, output: &FodeltaOutput) -> CheckpointStatus {
 /// A status path as the rest of the app spells it: `/`-separated, because the
 /// paths fodelta prints and the ones the diff view compares come from git.
 fn status_path(cwd: &Path, relative: &str) -> String {
-    let text = cwd.join(relative).to_string_lossy().into_owned();
-    #[cfg(windows)]
-    {
-        // A Windows file name cannot contain a backslash, so this is lossless.
-        text.replace('\\', "/")
-    }
-    #[cfg(not(windows))]
-    {
-        text
-    }
+    crate::config::display_path(&cwd.join(relative))
 }
 
 fn file(cwd: &Path, path: &[u8], old: Option<&[u8]>, letter: char) -> GitFileStatus {

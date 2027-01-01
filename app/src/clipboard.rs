@@ -61,11 +61,17 @@ mod tests {
         use base64::Engine;
         use gtk::prelude::*;
 
-        let pixbuf = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 2, 2).unwrap();
+        let pixbuf =
+            gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 2, 2).unwrap();
         pixbuf.fill(0xff0000ff);
         let bytes = pixbuf.save_to_bufferv("png", &[]).unwrap();
         assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
         let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        assert_eq!(base64::engine::general_purpose::STANDARD.decode(encoded).unwrap(), bytes);
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .unwrap(),
+            bytes
+        );
     }
 }
