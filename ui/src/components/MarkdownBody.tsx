@@ -23,6 +23,7 @@ function isUnifiedPatch(text: string): boolean {
 }
 
 const MarkdownLinkContext = createContext(false);
+const MarkdownStreamingContext = createContext<boolean | undefined>(undefined);
 
 interface MarkdownBodyProps {
   children: string;
@@ -203,20 +204,29 @@ function renderFence(lang: string, code: string, isStreaming: boolean | undefine
 
 export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(children), [children]);
-  // A streaming reply grows by a few characters per chunk; parsing all of it
-  // each time made a long reply quadratic. Its finished blocks keep their
-  // parse and only the last is parsed again. A finished message is one block.
+  // Split a streamed reply into top-level blocks so finished blocks keep their
+  // parse and only the last one is parsed again as text arrives. A finished chat
+  // answer keeps the same split: switching to one whole block unmounted every
+  // block after the first and replaced the whole answer's DOM at the moment the
+  // run settled, which read as a refresh and lost the reader's scroll position.
+  // Documents with heading anchors and user/custom text keep one parse for their
+  // own whole-document rules (duplicate heading slugs, per-line text layout).
+  const keepSplit = isStreaming || (!onNavigateLink && !keepLineBreaks && !keepTextLayout);
   const blocks = useMemo(
-    () => (isStreaming ? splitMarkdownBlocks(normalizedMarkdown) : [normalizedMarkdown]),
-    [isStreaming, normalizedMarkdown],
+    () => (keepSplit ? splitMarkdownBlocks(normalizedMarkdown) : [normalizedMarkdown]),
+    [keepSplit, normalizedMarkdown],
   );
-  // Stable renderer identities keep stateful blocks mounted across message hover updates.
+  // Stable renderer identities keep stateful blocks mounted across message hover
+  // updates and across the streaming-to-settled flip. The streaming flag travels
+  // through context so a code fence updates in place instead of remounting its
+  // renderer when the reply finishes.
   const components = useMemo<Components>(() => ({
     code({ className, children, ...props }) {
+      const streaming = useContext(MarkdownStreamingContext);
       const lang = className?.replace("language-", "").toLowerCase() ?? "";
       const raw = String(children);
       const isBlock = className?.includes("language-") || raw.includes("\n");
-      if (isBlock) return renderFence(lang, raw.replace(/\n$/, ""), isStreaming);
+      if (isBlock) return renderFence(lang, raw.replace(/\n$/, ""), streaming);
       return (
         <code
           className="markdown-inline-code"
@@ -308,28 +318,37 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
         </div>
       );
     },
-  }), [cwd, isStreaming, onOpenFile, onNavigateLink]);
+  }), [cwd, onOpenFile, onNavigateLink]);
 
   return (
-    <div className={["markdown-body", "markdown-bidi", className].filter(Boolean).join(" ")}>
-      {blocks.map((block, index) => {
-        // While streaming, a block that is only a code fence skips the markdown
-        // parser: a long fence grows every chunk, and parsing all of it again
-        // each time was most of a streamed reply's work. A closed diagram fence
-        // previews straight away while code blocks keep skipping Prism.
-        const fence = isStreaming ? parseFenceBlock(block) : null;
-        if (fence) return <Fragment key={index}>{renderFence(fence.lang, fence.code, true, !fence.closed)}</Fragment>;
-        return (
-        <MarkdownBlock
-          key={index}
-          markdown={block}
-          remarkPlugins={keepTextLayout ? markdownTextLayoutRemarkPlugins : keepLineBreaks ? markdownUserRemarkPlugins : markdownRemarkPlugins}
-          urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
-          rehypePlugins={onNavigateLink ? markdownBidiDocumentRehypePlugins : markdownBidiRehypePlugins}
-          components={components}
-        />
-        );
-      })}
-    </div>
+    <MarkdownStreamingContext.Provider value={isStreaming}>
+      <div className={["markdown-body", "markdown-bidi", className].filter(Boolean).join(" ")}>
+        {blocks.map((block, index) => {
+          // A block that is only a code fence skips the markdown parser for the
+          // whole reply, not just while streaming: a long fence grows every
+          // chunk, and at settle switching to the parser would mount a second
+          // CodeBlock/Diff view and change the height. A closed diagram fence
+          // previews straight away while code blocks keep skipping Prism.
+          const fence = parseFenceBlock(block);
+          if (fence) {
+            return (
+              <Fragment key={index}>
+                {renderFence(fence.lang, fence.code, isStreaming, isStreaming ? !fence.closed : false)}
+              </Fragment>
+            );
+          }
+          return (
+            <MarkdownBlock
+              key={index}
+              markdown={block}
+              remarkPlugins={keepTextLayout ? markdownTextLayoutRemarkPlugins : keepLineBreaks ? markdownUserRemarkPlugins : markdownRemarkPlugins}
+              urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
+              rehypePlugins={onNavigateLink ? markdownBidiDocumentRehypePlugins : markdownBidiRehypePlugins}
+              components={components}
+            />
+          );
+        })}
+      </div>
+    </MarkdownStreamingContext.Provider>
   );
 });

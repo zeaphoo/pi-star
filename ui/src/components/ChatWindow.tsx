@@ -1,7 +1,7 @@
 "use client";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import Image from "next/image";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, BlockingExtensionUiRequest, ExtensionUiRequest, SessionInfo, SessionTreeNode, SubagentSessionStatus, ToolResultMessage } from "@/lib/types";
 import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeText } from "@/lib/notice-text";
@@ -308,6 +308,84 @@ function findRenderedEntryRow(content: HTMLElement, entryId: string): HTMLElemen
 function hasRenderedEntry(content: HTMLElement, entryId: string): boolean {
   return Array.from(content.querySelectorAll<HTMLElement>("[data-entry-id]"))
     .some((element) => element.dataset.entryId === entryId);
+}
+
+/**
+ * The reader's place inside a detached transcript, down to the visible markdown
+ * block when there is one. A turn's final answer is moved between live and
+ * settled layouts and its blocks can be re-split; a row-level anchor alone would
+ * keep the row top fixed while the text the reader was looking at moved up.
+ */
+interface ReadingScrollAnchor {
+  rowTurn: string | null;
+  rowEntryId: string | null;
+  rowOffset: number;
+  blockIndex: number | null;
+  blockOffset: number;
+}
+
+function isTranscriptRow(child: Element): child is HTMLElement {
+  return child instanceof HTMLElement && (Boolean(child.dataset.entryId) || Boolean(child.dataset.answerTurn));
+}
+
+function readingMarkdownBlocks(row: HTMLElement): HTMLElement[] {
+  return Array.from(row.querySelectorAll<HTMLElement>(".markdown-body > *"));
+}
+
+function captureReadingScrollAnchor(container: HTMLElement, content: HTMLElement | null): ReadingScrollAnchor | null {
+  if (!content) return null;
+  const viewportTop = container.getBoundingClientRect().top;
+  const row = Array.from(content.children).find((child): child is HTMLElement => (
+    isTranscriptRow(child) && child.getBoundingClientRect().bottom > viewportTop
+  ));
+  if (!row) return null;
+  const rowRect = row.getBoundingClientRect();
+  let blockIndex: number | null = null;
+  let blockOffset = 0;
+  const blocks = readingMarkdownBlocks(row);
+  for (let index = 0; index < blocks.length; index++) {
+    const rect = blocks[index].getBoundingClientRect();
+    if (rect.bottom > viewportTop) {
+      blockIndex = index;
+      blockOffset = rect.top - viewportTop;
+      break;
+    }
+  }
+  return {
+    rowTurn: row.dataset.answerTurn ?? null,
+    rowEntryId: row.dataset.entryId ?? null,
+    rowOffset: rowRect.top - viewportTop,
+    blockIndex,
+    blockOffset,
+  };
+}
+
+function findReadingRow(content: HTMLElement, anchor: ReadingScrollAnchor): HTMLElement | null {
+  for (const child of Array.from(content.children)) {
+    if (!isTranscriptRow(child)) continue;
+    if (anchor.rowTurn !== null && child.dataset.answerTurn === anchor.rowTurn) return child;
+    if (anchor.rowTurn === null && anchor.rowEntryId !== null && child.dataset.entryId === anchor.rowEntryId) return child;
+  }
+  return null;
+}
+
+function restoreReadingScrollAnchor(container: HTMLElement, content: HTMLElement | null, anchor: ReadingScrollAnchor): void {
+  if (!content) return;
+  const row = findReadingRow(content, anchor);
+  if (!row) return;
+  const viewportTop = container.getBoundingClientRect().top;
+  let target: HTMLElement = row;
+  let savedOffset = anchor.rowOffset;
+  if (anchor.blockIndex !== null) {
+    const block = readingMarkdownBlocks(row)[anchor.blockIndex];
+    if (block) {
+      target = block;
+      savedOffset = anchor.blockOffset;
+    }
+  }
+  const currentOffset = target.getBoundingClientRect().top - viewportTop;
+  if (Math.abs(currentOffset - savedOffset) <= 0.5) return;
+  container.scrollTop = resolveHistoryAnchorScroll(savedOffset, currentOffset, container.scrollTop);
 }
 
 function hasFinalAssistantAnswer(message: AgentMessage): boolean {
@@ -798,6 +876,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
   const messageContentRef = useRef<HTMLDivElement | null>(null);
   const skipOffscreenRows = useSkipOffscreenRows(messageContentRef);
+  const readingScrollAnchorRef = useRef<ReadingScrollAnchor | null>(null);
   const prevScrollDistanceRef = useRef<number | null>(null);
   const prevScrollAnchorRef = useRef<HistoryScrollAnchor | null>(null);
   const prevScrollHeadRef = useRef<string | null>(null);
@@ -1416,6 +1495,36 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       container.removeEventListener("change", markInteraction, true);
     };
   }, [isNearBottomRef, scrollContainerRef, scrollToBottom, searchTarget, transcriptShown]);
+  // A detached reader's place in the transcript survives the live-to-settled
+  // layout change: record the visible markdown block while they scroll (never
+  // while following the tail) and put it back after any layout change that
+  // rewrites the last turn. The answer row keeps its identity across the
+  // handoff; this is the fallback for heights that still change (fold details,
+  // turn artifacts, a late session read).
+  useEffect(() => {
+    if (!transcriptShown) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const track = () => {
+      if (isNearBottomRef.current) {
+        readingScrollAnchorRef.current = null;
+        return;
+      }
+      readingScrollAnchorRef.current = captureReadingScrollAnchor(container, messageContentRef.current)
+        ?? readingScrollAnchorRef.current;
+    };
+    container.addEventListener("scroll", track, { passive: true });
+    return () => container.removeEventListener("scroll", track);
+  }, [isNearBottomRef, scrollContainerRef, transcriptShown]);
+  useLayoutEffect(() => {
+    if (!active || loading || pendingScrollRestoreRef.current) return;
+    const anchor = readingScrollAnchorRef.current;
+    if (!anchor || isNearBottomRef.current) return;
+    if (prevScrollAnchorRef.current || prevScrollDistanceRef.current) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    restoreReadingScrollAnchor(container, messageContentRef.current, anchor);
+  }, [active, agentRunning, entryIds, isStreaming, loading, messages, scrollContainerRef, visibleCount]);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   // Only completed results: a streaming bash card changes activeToolResults
   // on every chunk and must not recompute (or republish) the artifact list.
@@ -1538,9 +1647,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }
 
   // The live turn's process blocks stay in the same fold group as its
-  // persisted steps, while its answer streams outside the border from the
-  // first token — the answer is not a process detail. Both parts subscribe to
-  // the streaming store together, so a chunk re-renders only their own views.
+  // persisted steps; its answer is a row in the transcript with a stable key
+  // from the first token through settling (see the live tail below), so the
+  // answer never moves into the process border or remounts when the run ends.
   const streamingProcessReply = isStreaming && hasStreamingContent ? (
     <StreamingReply
       key="live-streaming-process"
@@ -1557,22 +1666,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       runningToolCallIds={runningToolCallIds}
     />
   ) : null;
-  const streamingAnswerReply = isStreaming && hasStreamingContent ? (
-    <StreamingReply
-      key="live-streaming-answer"
-      part="answer"
-      store={streamingStore}
-      toolResults={toolResultsMap}
-      modelNames={modelNames}
-      cwd={messageCwd}
-      onOpenFile={onOpenFile}
-      onOpenSession={onOpenSession}
-      onOpenSubagent={onOpenSubagent}
-      subagentStatuses={subagentStatuses}
-      subagentChildren={subagentChildren}
-      runningToolCallIds={runningToolCallIds}
-    />
-  ) : null;
+  let liveAnswerRendered = false;
 
   return (
     <div
@@ -1719,7 +1813,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 messageRefs.current[refIndex] = el;
               };
 
-              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean; withLabels?: boolean; liveToolCalls?: boolean; showTurnChanges?: boolean } = {}): ReactNode => {
+              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean; withLabels?: boolean; liveToolCalls?: boolean; showTurnChanges?: boolean; keyOverride?: string; answerSlot?: boolean; answerStore?: StreamingStore | null; answerTurnKey?: string } = {}): ReactNode => {
                 const msg = options.messageOverride ?? messages[idx];
                 if (isHiddenMessage(msg)) return null;
                 // pi's notices.* (#1265): read from the stored message, not a turn view's copy.
@@ -1737,6 +1831,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 // Not the entry id alone: a message sent or streamed in this run
                 // gets its id only when the file is read again (#1184).
                 const messageKey = messageKeys[idx];
+                const renderKey = options.keyOverride ?? messageKey;
                 let showTimestamp = false;
                 if (msg.role === "assistant") {
                   showTimestamp = true;
@@ -1756,11 +1851,80 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     ?? (msg.timestamp !== undefined ? liveUserEntryIds.get(`ts:${String(msg.timestamp)}`) : undefined)
                   : undefined;
                 const forkEntryId = liveForkEntryId ?? entryIds[idx];
-                const view = (
-                  <MessageView
-                    key={`${keyPrefix}-view-${messageKey}`}
+                const messageViewProps = {
+                  liveToolCalls: options.liveToolCalls,
+                  toolResults: toolResultsMap,
+                  modelNames,
+                  cwd: messageCwd,
+                  onOpenFile,
+                  onOpenSession,
+                  missingWrittenPaths,
+                  onOpenSubagent,
+                  subagentStatuses,
+                  subagentChildren,
+                  runningToolCallIds,
+                  entryId: entryIds[idx],
+                  forkEntryId,
+                  searchBlock: entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined,
+                  onFork: bashRunning || isNew ? undefined : handleFork,
+                  onQuote: chatInputRef?.current ? (text: string) => chatInputRef.current?.insertQuote(text) : undefined,
+                  forking: forkingEntryId === forkEntryId,
+                  onEditContent: sessionBusy ? undefined : handleEditContent,
+                  onCancelEdit: cancelEdit,
+                  isEditing: editEntryId === entryIds[idx],
+                  showTimestamp,
+                  prevTimestamp: idx > 0 ? (messages[idx - 1] as AgentMessage & { timestamp?: number }).timestamp : undefined,
+                  sessionId: session?.id ?? sessionIdRef.current ?? undefined,
+                  writtenFiles: options.writtenFiles,
+                  turnCheckpoint: checkpoint && turnSessionId
+                    ? { sessionId: turnSessionId, oid: checkpoint.oid, files: checkpoint.files }
+                    : undefined,
+                  onOpenTurnFile,
+                  onOpenArtifacts,
+                  turnDurationMs: options.turnDurationMs,
+                  onCompact: options.recoverTruncation ? handleCompact : undefined,
+                  isCompacting: options.recoverTruncation ? isCompacting : undefined,
+                  compactError: options.recoverTruncation ? compactError : undefined,
+                };
+                const viewKey = `${keyPrefix}-view-${renderKey}`;
+                const view = options.answerSlot ? (
+                  <AnswerView
+                    key={viewKey}
+                    store={options.answerStore ?? null}
                     message={msg}
-                    liveToolCalls={options.liveToolCalls}
+                    {...messageViewProps}
+                  />
+                ) : (
+                  <MessageView
+                    key={viewKey}
+                    message={msg}
+                    {...messageViewProps}
+                  />
+                );
+                const noticeLines = notices.length > 0 ? <TranscriptNoticeLines key={`${keyPrefix}-notices-${renderKey}`} notices={notices} /> : null;
+                const labels = options.withLabels === false ? undefined : messageLabels?.[idx];
+                const labelMark = labels ? <EntryLabelMark key={`${keyPrefix}-labels-${renderKey}`} labels={labels} align={msg.role === "user" ? "end" : "start"} /> : null;
+                // One shape with or without notices, so lines arriving on a reload do not remount the view.
+                if (!isVisible || currentRefIdx === undefined) return <Fragment key={`${keyPrefix}-${renderKey}`}>{labelMark}{view}{noticeLines}</Fragment>;
+                return (
+                  <div key={`${keyPrefix}-${renderKey}`} data-entry-id={entryIds[idx]} data-answer-turn={options.answerTurnKey} ref={options.attachRef === false ? undefined : attachVisibleRef(idx, currentRefIdx)}>
+                    {labelMark}
+                    {view}
+                    {noticeLines}
+                  </div>
+                );
+              };
+
+              // Before the final assistant message is persisted, the streaming
+              // store holds the answer. It uses the same row key and the same
+              // AnswerView as the persisted row that replaces it, so the first
+              // token, message_end and the settled turn are one mounted view.
+              const renderLiveAnswerOnly = (renderKey: string, turnKey: string): ReactNode => (
+                <div key={`message-${renderKey}`} data-answer-turn={turnKey}>
+                  <AnswerView
+                    key={`message-view-${renderKey}`}
+                    store={streamingStore}
+                    message={null}
                     toolResults={toolResultsMap}
                     modelNames={modelNames}
                     cwd={messageCwd}
@@ -1771,43 +1935,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     subagentStatuses={subagentStatuses}
                     subagentChildren={subagentChildren}
                     runningToolCallIds={runningToolCallIds}
-                    entryId={entryIds[idx]}
-                    forkEntryId={forkEntryId}
-                    searchBlock={entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined}
                     onFork={bashRunning || isNew ? undefined : handleFork}
                     onQuote={chatInputRef?.current ? (text) => chatInputRef.current?.insertQuote(text) : undefined}
-                    forking={forkingEntryId === forkEntryId}
-                    onEditContent={sessionBusy ? undefined : handleEditContent}
-                    onCancelEdit={cancelEdit}
-                    isEditing={editEntryId === entryIds[idx]}
-                    showTimestamp={showTimestamp}
-                    prevTimestamp={idx > 0 ? (messages[idx - 1] as AgentMessage & { timestamp?: number }).timestamp : undefined}
                     sessionId={session?.id ?? sessionIdRef.current ?? undefined}
-                    writtenFiles={options.writtenFiles}
-                    turnCheckpoint={checkpoint && turnSessionId
-                      ? { sessionId: turnSessionId, oid: checkpoint.oid, files: checkpoint.files }
-                      : undefined}
                     onOpenTurnFile={onOpenTurnFile}
                     onOpenArtifacts={onOpenArtifacts}
-                    turnDurationMs={options.turnDurationMs}
-                    onCompact={options.recoverTruncation ? handleCompact : undefined}
-                    isCompacting={options.recoverTruncation ? isCompacting : undefined}
-                    compactError={options.recoverTruncation ? compactError : undefined}
                   />
-                );
-                const noticeLines = notices.length > 0 ? <TranscriptNoticeLines key={`${keyPrefix}-notices-${messageKey}`} notices={notices} /> : null;
-                const labels = options.withLabels === false ? undefined : messageLabels?.[idx];
-                const labelMark = labels ? <EntryLabelMark key={`${keyPrefix}-labels-${messageKey}`} labels={labels} align={msg.role === "user" ? "end" : "start"} /> : null;
-                // One shape with or without notices, so lines arriving on a reload do not remount the view.
-                if (!isVisible || currentRefIdx === undefined) return <Fragment key={`${keyPrefix}-${messageKey}`}>{labelMark}{view}{noticeLines}</Fragment>;
-                return (
-                  <div key={`${keyPrefix}-${messageKey}`} data-entry-id={entryIds[idx]} ref={options.attachRef === false ? undefined : attachVisibleRef(idx, currentRefIdx)}>
-                    {labelMark}
-                    {view}
-                    {noticeLines}
-                  </div>
-                );
-              };
+                </div>
+              );
 
               const rendered: ReactNode[] = [];
               for (let idx = 0; idx < messages.length;) {
@@ -1852,6 +1987,30 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 // partial turn needs the stable server anchor across prepends.
                 const processGroupKey = hasAnchor ? groupKey : (persistedGroupEntryId || groupKey);
 
+                const answerKey = `answer-${processGroupKey}`;
+                const turnDurationMs = hasAnchor && entryIds[userIdx] ? getTurnDurationMs(messages, userIdx, endIdx) : undefined;
+                const finalViews = finalAssistantIdx === -1
+                  ? null
+                  : getFinalAnswerViews(finalAnswerViewCache, messages[finalAssistantIdx] as AssistantMessage);
+                const finalAnswerMessage = finalViews?.answer ?? null;
+                // Each tool call is stored as its own assistant entry, so the
+                // final answer alone carries no record of what the turn wrote.
+                // Gather the turn's assistant blocks and derive the file list
+                // from the write/edit calls among them. Artifacts belong to the
+                // turn, not to whether it produced a final answer.
+                const turnContent: AssistantContentBlock[] = [];
+                if (finalAssistantIdx !== -1) {
+                  for (let i = userIdx + 1; i <= finalAssistantIdx; i++) {
+                    const m = messages[i];
+                    if (m?.role === "assistant") {
+                      for (const b of (m as AssistantMessage).content ?? []) turnContent.push(b);
+                    }
+                  }
+                }
+                const writtenFiles = finalViews
+                  ? keepWrittenFiles(finalViews, extractTurnWrittenFiles(turnContent, toolResultsMap, messageCwd))
+                  : [];
+
                 const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
                 if (isLiveTail) {
                   const queuedCount = (queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0);
@@ -1888,8 +2047,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                       continue;
                     }
                     if (processMessage.role !== "assistant") continue;
-                    const blocks = getDisplayableAssistantBlocks(processMessage as AssistantMessage);
+                    const processView = renderIdx === finalAssistantIdx && finalViews ? finalViews.process : processMessage;
+                    const blocks = getDisplayableAssistantBlocks(processView as AssistantMessage);
                     if (blocks.length === 0) {
+                      // The final answer owns the turn's notices once it has one;
+                      // its empty process copy must not put them inside the box.
+                      if (renderIdx === finalAssistantIdx && finalAnswerMessage) continue;
                       const notices = getTranscriptNotices(processMessage);
                       if (notices.length > 0) liveProcessViews.push(<TranscriptNoticeLines key={`process-notices-${messageKeys[renderIdx]}`} notices={notices} />);
                       continue;
@@ -1897,7 +2060,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     liveProcessRefIdx ??= visibleRefIndexByMessage.get(renderIdx);
                     liveToolCount += countToolCallBlocks(blocks);
                     liveMessageCount += 1;
-                    liveProcessViews.push(renderMessage(renderIdx, { attachRef: false, keyPrefix: "process", liveToolCalls: agentRunning, showTurnChanges: false }));
+                    liveProcessViews.push(renderMessage(renderIdx, {
+                      attachRef: false,
+                      keyPrefix: "process",
+                      messageOverride: renderIdx === finalAssistantIdx && finalViews ? finalViews.process : undefined,
+                      withNotices: renderIdx !== finalAssistantIdx || !finalAnswerMessage,
+                      liveToolCalls: agentRunning,
+                      showTurnChanges: false,
+                    }));
                   }
                   // The live turn's bordered process group exists from the
                   // waiting state onward: waiting feedback and streaming
@@ -1933,6 +2103,27 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                       </div>,
                     );
                   }
+                  // The answer is a transcript row with the same key from the
+                  // first streamed token through settling. Between message_end
+                  // and agent_settled the persisted final message already
+                  // exists; it stays in this answer slot, never folded into the
+                  // process group above (which would also hide it in a collapsed
+                  // or peeked group and clamp the reader's scroll).
+                  if (finalAssistantIdx !== -1 && finalAnswerMessage) {
+                    rendered.push(renderMessage(finalAssistantIdx, {
+                      messageOverride: finalAnswerMessage,
+                      keyOverride: answerKey,
+                      answerSlot: true,
+                      answerStore: streamingStore,
+                      answerTurnKey: processGroupKey,
+                      writtenFiles,
+                      turnDurationMs: liveProcessViews.length === 0 ? turnDurationMs : undefined,
+                      recoverTruncation: endIdx === messages.length && !isStreaming && !hasAssistantAnswer(finalAnswerMessage),
+                    }));
+                  } else {
+                    rendered.push(renderLiveAnswerOnly(answerKey, processGroupKey));
+                  }
+                  liveAnswerRendered = true;
                   idx = endIdx;
                   continue;
                 }
@@ -1946,27 +2137,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 }
 
                 if (hasAnchor) rendered.push(renderMessage(userIdx));
-
-                // A leading segment without its anchor has no start time, and neither has the bubble a
-                // send shows at once: it carries the browser's clock, not pi's, until the reload after
-                // the run brings the session file's entry (the only kind with an entry id).
-                const turnDurationMs = hasAnchor && entryIds[userIdx] ? getTurnDurationMs(messages, userIdx, endIdx) : undefined;
-
-                const finalViews = getFinalAnswerViews(finalAnswerViewCache, messages[finalAssistantIdx] as AssistantMessage);
-                const finalAnswerMessage = finalViews.answer;
-                // Each tool call is stored as its own assistant entry, so the
-                // final answer alone carries no record of what the turn wrote.
-                // Gather the turn's assistant blocks and derive the file list
-                // from the write/edit calls among them. Artifacts belong to the
-                // turn, not to whether it produced a final answer.
-                const turnContent: AssistantContentBlock[] = [];
-                for (let i = userIdx + 1; i <= finalAssistantIdx; i++) {
-                  const m = messages[i];
-                  if (m?.role === "assistant") {
-                    for (const b of (m as AssistantMessage).content ?? []) turnContent.push(b);
-                  }
-                }
-                const writtenFiles = keepWrittenFiles(finalViews, extractTurnWrittenFiles(turnContent, toolResultsMap, messageCwd));
 
                 const processViews: ReactNode[] = [];
                 // processViews also holds the notice lines of steps that show nothing else.
@@ -1993,7 +2163,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     processLabels.push(...(messageLabels?.[processIdx] ?? []));
                     continue;
                   }
-                  const message = processIdx === finalAssistantIdx ? finalViews.process : processMessage;
+                  const message = processIdx === finalAssistantIdx && finalViews ? finalViews.process : processMessage;
                   // The final message's notices go under its answer when it has one.
                   const withNotices = processIdx !== finalAssistantIdx || !finalAnswerMessage;
                   if (withNotices) processLabels.push(...(messageLabels?.[processIdx] ?? []));
@@ -2056,6 +2226,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 if (finalAnswerMessage) {
                   rendered.push(renderMessage(finalAssistantIdx, {
                     messageOverride: finalAnswerMessage,
+                    keyOverride: answerKey,
+                    answerSlot: true,
+                    answerStore: null,
+                    answerTurnKey: processGroupKey,
                     writtenFiles,
                     // Without process details the turn's time goes under the answer.
                     turnDurationMs: processViews.length === 0 ? turnDurationMs : undefined,
@@ -2103,7 +2277,30 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 </>
               );
             })()}
-            {streamingAnswerReply}
+            {!liveAnswerRendered && isStreaming && hasStreamingContent && (
+              <div key="message-answer-live-fallback">
+                <AnswerView
+                  key="message-view-answer-live-fallback"
+                  store={streamingStore}
+                  message={null}
+                  toolResults={toolResultsMap}
+                  modelNames={modelNames}
+                  cwd={messageCwd}
+                  onOpenFile={onOpenFile}
+                  onOpenSession={onOpenSession}
+                  missingWrittenPaths={missingWrittenPaths}
+                  onOpenSubagent={onOpenSubagent}
+                  subagentStatuses={subagentStatuses}
+                  subagentChildren={subagentChildren}
+                  runningToolCallIds={runningToolCallIds}
+                  onFork={bashRunning || isNew ? undefined : handleFork}
+                  onQuote={chatInputRef?.current ? (text) => chatInputRef.current?.insertQuote(text) : undefined}
+                  sessionId={session?.id ?? sessionIdRef.current ?? undefined}
+                  onOpenTurnFile={onOpenTurnFile}
+                  onOpenArtifacts={onOpenArtifacts}
+                />
+              </div>
+            )}
 
             {bashRunning && !pendingBash && (
               <div className="py-2 text-[13px] text-text-muted">
@@ -2226,6 +2423,72 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     </div>
   );
 }
+
+/**
+ * The streaming message of an optional store. A settled answer row keeps the
+ * same component mounted and passes no store, so its DOM is not torn down when
+ * the live store clears.
+ */
+function useOptionalStreamingMessage(store: StreamingStore | null | undefined): AssistantMessage | null {
+  const [message, setMessage] = useState<AssistantMessage | null>(() => (
+    store ? selectStreamingMessage(store.getState()) : null
+  ));
+  useLayoutEffect(() => {
+    if (!store) {
+      setMessage(null);
+      return;
+    }
+    const update = () => setMessage(selectStreamingMessage(store.getState()));
+    update();
+    return store.subscribe(update);
+  }, [store]);
+  return store ? message : null;
+}
+
+type AnswerViewProps = Omit<ComponentProps<typeof MessageView>, "message" | "isStreaming" | "showStreamingMetrics"> & {
+  store?: StreamingStore | null;
+  message?: AgentMessage | null;
+};
+
+/**
+ * A turn's answer, whether still streaming from the live store or already the
+ * persisted final assistant message. Both cases render the same MessageView, so
+ * message_end swaps its props instead of unmounting the markdown DOM.
+ */
+const AnswerView = memo(function AnswerView({ store, message, ...props }: AnswerViewProps) {
+  const streamingMessage = useOptionalStreamingMessage(store);
+  const copyRef = useRef<{ blocks: AssistantContentBlock[]; message: AssistantMessage } | null>(null);
+  let active: AssistantMessage | null = message?.role === "assistant" ? message as AssistantMessage : null;
+  let streaming = false;
+  if (streamingMessage) {
+    const { answerBlocks } = splitFinalAssistantBlocks(streamingMessage, { isStreaming: true });
+    if (answerBlocks.length === 0) {
+      copyRef.current = null;
+    } else {
+      const previous = copyRef.current;
+      const unchanged = previous
+        && previous.message.provider === streamingMessage.provider
+        && previous.message.model === streamingMessage.model
+        && previous.message.timestamp === streamingMessage.timestamp
+        && previous.blocks.length === answerBlocks.length
+        && previous.blocks.every((block, index) => block === answerBlocks[index]);
+      if (!unchanged) {
+        copyRef.current = { blocks: answerBlocks, message: { ...streamingMessage, content: answerBlocks } };
+      }
+      active = copyRef.current!.message;
+      streaming = true;
+    }
+  }
+  if (!active) return null;
+  return (
+    <MessageView
+      {...props}
+      message={active}
+      isStreaming={streaming}
+      showStreamingMetrics={streaming}
+    />
+  );
+});
 
 // One part of the reply being streamed: a chunk re-renders only these views,
 // and its process and answer copies keep stable objects while the other part

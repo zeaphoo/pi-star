@@ -3,49 +3,47 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("./ChatWindow.tsx", import.meta.url), "utf8");
+const liveTail = () => source.slice(
+  source.indexOf("const isLiveTail ="),
+  source.indexOf("if (finalAssistantIdx === -1) {"),
+);
+const settledBranch = () => source.slice(
+  source.indexOf("if (finalAssistantIdx === -1) {"),
+  source.indexOf("const { startIndex } ="),
+);
 
 test("the live turn marks unresolved tool calls as running, not interrupted", () => {
   // The transcript is read from the session file while the turn runs, and its
   // tool calls only get a result when they finish. Only the live turn may
   // pass that state to MessageView; settled history keeps the interrupted
   // marking for dangling calls.
-  const liveTail = source.slice(
-    source.indexOf("const isLiveTail ="),
-    source.indexOf("const finalViews ="),
-  );
-  assert.match(liveTail, /liveToolCalls: agentRunning/);
-  assert.match(source, /liveToolCalls=\{options\.liveToolCalls\}/);
-  const settled = source.slice(
-    source.indexOf("const finalViews ="),
-    source.indexOf("const { startIndex } ="),
-  );
-  assert.doesNotMatch(settled, /liveToolCalls/);
+  assert.match(liveTail(), /liveToolCalls: agentRunning/);
+  assert.match(source, /liveToolCalls: options\.liveToolCalls/);
+  assert.doesNotMatch(settledBranch(), /liveToolCalls/);
 });
 
 test("the live turn renders its process steps in the collapsible group, expanded by default", () => {
-  const liveTail = source.slice(
-    source.indexOf("const isLiveTail ="),
-    source.indexOf("const finalViews ="),
-  );
-  assert.match(liveTail, /<ProcessDetailsGroup/);
-  assert.match(liveTail, /\bdefaultExpanded\b/);
-  assert.match(liveTail, /liveStep=\{livePhase\}/);
-  assert.match(liveTail, /keyPrefix: "process"/);
+  assert.match(liveTail(), /<ProcessDetailsGroup/);
+  assert.match(liveTail(), /\bdefaultExpanded\b/);
+  assert.match(liveTail(), /liveStep=\{livePhase\}/);
+  assert.match(liveTail(), /keyPrefix: "process"/);
 });
 
 test("the live streaming process stays inside the group and its answer streams outside", () => {
-  const liveTail = source.slice(
-    source.indexOf("const isLiveTail ="),
-    source.indexOf("const finalViews ="),
-  );
   // Process blocks (thinking, tool calls, pre-tool text) are the fold group's
   // content; the answer belongs below its border from the first streamed token,
   // just as it renders once the turn settles.
-  assert.match(liveTail, /\{liveProcessViews\}\s*\{streamingProcessReply\}/);
-  assert.match(source, /\{streamingAnswerReply\}/);
+  assert.match(liveTail(), /\{liveProcessViews\}\s*\{streamingProcessReply\}/);
+  // The answer is a transcript row with a stable key, never the old sibling
+  // streaming bubble that remounted at message_end.
+  assert.match(liveTail(), /rendered\.push\(renderLiveAnswerOnly\(answerKey, processGroupKey\)\)/);
+  assert.match(liveTail(), /keyOverride: answerKey/);
+  assert.match(liveTail(), /answerSlot: true/);
+  assert.match(settledBranch(), /keyOverride: answerKey/);
+  assert.match(settledBranch(), /answerSlot: true/);
+  assert.doesNotMatch(source, /\{streamingAnswerReply\}/);
   assert.doesNotMatch(source, /streamingInsideProcessGroup/);
   assert.match(source, /part="process"/);
-  assert.match(source, /part="answer"/);
   assert.match(source, /splitFinalAssistantBlocks\(message, \{ isStreaming: true \}\)/);
   assert.match(source, /selectHasStreamingProcessContent/);
   assert.doesNotMatch(source, /\{isStreaming && hasStreamingContent && \(\s*<StreamingReply/);
@@ -85,12 +83,8 @@ test("the live turn keeps its bordered process group from the waiting state onwa
   assert.match(source, /liveStep=\{livePhase\}/);
   // Waiting feedback lives inside the group header, not in a separate row that
   // later gets wrapped by a newly appearing border.
-  const liveTail = source.slice(
-    source.indexOf("const isLiveTail ="),
-    source.indexOf("const finalViews ="),
-  );
-  assert.doesNotMatch(liveTail, /live-phase-/);
-  assert.doesNotMatch(liveTail, /if \(liveMessageCount === 0\)/);
+  assert.doesNotMatch(liveTail(), /live-phase-/);
+  assert.doesNotMatch(liveTail(), /if \(liveMessageCount === 0\)/);
   assert.doesNotMatch(source, /\{\(agentRunning \|\| isCompacting\) && !hasStreamingContent/);
   assert.doesNotMatch(source, /animate-\[pulse_1\.5s_infinite\]\}>\{phaseLabel/);
 });
@@ -121,7 +115,7 @@ test("turn artifacts render under the final answer, not inside the process block
 });
 
 test("turn artifacts render even when the turn has no final answer", () => {
-  const writtenFilesAt = source.indexOf("const writtenFiles = keepWrittenFiles");
+  const writtenFilesAt = source.indexOf("const writtenFiles = finalViews");
   const answerAt = source.indexOf("if (finalAnswerMessage)");
   assert.ok(writtenFilesAt > 0 && answerAt > writtenFilesAt, "written files are computed before the answer branch");
   const noAnswerBranch = source.slice(
@@ -180,16 +174,8 @@ test("only a live followed turn anchors the tail; settled turns use the same hea
   assert.match(source, /if \(live && isScrollAtTail\(container\.scrollTop, container\.clientHeight, container\.scrollHeight\)\) \{/);
   assert.match(source, /if \("bottom" in anchor\) \{/);
   // The live tail group marks itself live; the settled group does not.
-  const liveTail = source.slice(
-    source.indexOf("const isLiveTail ="),
-    source.indexOf("const finalViews ="),
-  );
-  assert.match(liveTail, /<ProcessDetailsGroup[\s\S]*?\blive\s*$/m);
-  const settled = source.slice(
-    source.indexOf("const finalViews ="),
-    source.indexOf("const { startIndex } ="),
-  );
-  assert.doesNotMatch(settled, /\blive\n/);
+  assert.match(liveTail(), /<ProcessDetailsGroup[\s\S]*?\blive\s*$/m);
+  assert.doesNotMatch(settledBranch(), /\blive\n/);
   assert.match(source, /pendingAnchorRef\.current = \{ element: anchorElement, top: anchorTop \};/);
 });
 
@@ -211,4 +197,28 @@ test("a live turn shows its process group while waiting for the first assistant 
   const liveAt = loop.indexOf("if (isLiveTail)");
   const fallbackAt = loop.indexOf("if (finalAssistantIdx === -1)");
   assert.ok(liveAt > 0 && fallbackAt > liveAt, "live-turn handling runs before the no-assistant fallback");
+});
+
+test("the persisted answer stays in its answer slot between message_end and agent_settled", () => {
+  const tail = liveTail();
+  // The final assistant entry is split: its process copy goes in the fold group,
+  // its answer stays in the transcript row below the group.
+  assert.match(tail, /renderIdx === finalAssistantIdx && finalViews \? finalViews\.process : processMessage/);
+  assert.match(tail, /messageOverride: renderIdx === finalAssistantIdx && finalViews \? finalViews\.process : undefined/);
+  assert.match(tail, /if \(renderIdx === finalAssistantIdx && finalAnswerMessage\) continue;/);
+  assert.match(tail, /if \(finalAssistantIdx !== -1 && finalAnswerMessage\) \{/);
+  // The streaming-only row and the persisted/settled row share one wrapper key
+  // and one answer component, so settling does not replace the markdown DOM.
+  assert.match(source, /key=\{`message-\$\{renderKey\}`\} data-answer-turn=\{turnKey\}/);
+  assert.match(source, /keyOverride: answerKey/);
+  assert.match(source, /answerSlot: true/);
+  assert.match(source, /store=\{options\.answerStore \?\? null\}/);
+});
+
+test("a detached reader keeps their reading position across the settle layout", () => {
+  assert.match(source, /function captureReadingScrollAnchor\(/);
+  assert.match(source, /function restoreReadingScrollAnchor\(/);
+  assert.match(source, /readingScrollAnchorRef/);
+  assert.match(source, /data-answer-turn=\{turnKey\}/);
+  assert.match(source, /data-answer-turn=\{options\.answerTurnKey\}/);
 });

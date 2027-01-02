@@ -88,7 +88,11 @@ history pages above it, the notices under a turn, and the composer that sends.
   (thinking, tool calls and any text before them) render in the same fold group
   the settled turn uses, expanded by default, while its still-streaming answer
   renders outside the border below the group — the answer is not a process
-  detail and streams in its final place from the first token. The bordered group
+  detail and streams in its final place from the first token. The live tail also
+  splits a persisted final assistant entry into its process copy and answer, and
+  gives the answer one transcript-row key (`answer-<turn key>`) and one
+  `AnswerView` from the first token through `message_end` and `agent_settled`, so
+  the answer never moves into the process box or remounts when the run ends. The bordered group
   exists from the waiting state onward: before its first step its header shows
   the live phase (waiting for the model, responding, compaction, queued
   messages) with a spinner and a ticking elapsed time, and its body appears once
@@ -140,6 +144,12 @@ history pages above it, the notices under a turn, and the composer that sends.
   walks from the cursor through the hit without the normal window cap, then
   continues the requested turns above it; a hit on another branch returns
   `context: null` (`branch_holds()` in `session.rs`).
+- A detached reader's place survives the live-to-settled rewrite as well: while
+  the reader is away from the tail `ChatWindow` records the visible transcript
+  row (by `data-answer-turn` or `data-entry-id`) and its visible markdown block
+  plus viewport offset on scroll, and restores that block in a layout effect
+  after a settle, history or session-read layout change (never while following
+  the tail, and never while a history prepend/restore owns the anchor).
 - Asynchronous growth of the transcript — an image finishing its decode, a
   lazily loaded preview, a diagram or a highlighted fence — re-pins a reader
   who is following the tail (`ResizeObserver` on the transcript rows in
@@ -384,7 +394,12 @@ is checked by `lib/stream-outlets.test.mjs`; the
 
 - `MarkdownBody` renders `mermaid` fences as diagrams (preview by default) and
   `svg` fences as images; every other fence is `CodeBlock` with the same
-  highlighter, and an unfinished stream re-parses only its last block.
+  highlighter, and a finished chat answer keeps the same top-level block split
+  as its streamed form (only whole-document text — heading slugs, line-preserving
+  user/custom messages — goes back to one parse). Renderer identities stay
+  stable across the streaming flag, which travels through context, and a
+  single-fence block keeps its direct fence path after settling, so the end of a
+  stream does not unmount the answer's markdown or re-create its code/diff views.
 - A complete `diff` or `patch` fence that `parseUnifiedPatch()` accepts renders as
   the same two-column/one-column `SplitPatchView` an edit card uses, inside the
   code block's `PreviewFrame` so its language label and Copy button stay; a patch

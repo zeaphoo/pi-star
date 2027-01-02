@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -639,4 +640,16 @@ test("a diff fence drawn as a patch keeps its language label and a Copy button",
   assert.ok(html.includes("markdown-code-block"));
   assert.match(html, /class="markdown-code-lang">diff</);
   assert.match(html, /class="markdown-code-action">Copy</);
+});
+
+test("a finished chat answer keeps its streaming blocks and renderer identities", async () => {
+  const source = await readFile(new URL("./MarkdownBody.tsx", import.meta.url), "utf8");
+  // Chat answers use the same block split while streaming and after settling;
+  // only whole-document text (heading slugs, line-preserving user/custom text)
+  // goes back to one parse.
+  assert.match(source, /const keepSplit = isStreaming \|\| \(!onNavigateLink && !keepLineBreaks && !keepTextLayout\);/);
+  assert.match(source, /\[keepSplit, normalizedMarkdown\]/);
+  assert.match(source, /const components = useMemo<Components>\(\(\) => \(\{[\s\S]*?\}\), \[cwd, onOpenFile, onNavigateLink\]\);/);
+  assert.match(source, /const fence = parseFenceBlock\(block\);/);
+  assert.doesNotMatch(source, /isStreaming \? parseFenceBlock\(block\)/);
 });
