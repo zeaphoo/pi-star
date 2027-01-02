@@ -53,7 +53,7 @@ Git for Windows；`pi-star` 会使用 `pi-runtime/git/bin/bash.exe`，并把 `gi
 ./scripts/package-linux-app.sh            # deb + AppImage
 ./scripts/package-windows.sh              # NSIS + MSI + portable zip（Git Bash）
 ./scripts/package-mac.sh                  # .app + dmg
-./scripts/package-electron.sh             # 可选 Chromium/Electron 壳（dist/electron）
+./scripts/package-electron.sh             # 可选 Chromium/Electron 壳（当前平台，dist/electron）
 ```
 
 常用环境变量：
@@ -116,8 +116,8 @@ Linux/Windows/macOS 做桌面壳编译检查。
 
 1. 校验 tag、版本清单，以及 `CHANGELOG.md` 中存在 `## [<version>]` 段落；
 2. Linux 产出 `pi-star-desktop` 的 deb + AppImage（Tauri/WebKitGTK 的 Linux 壳仍可通过 `./scripts/package-linux-app.sh` 本地构建）；
-3. Windows 产出 NSIS、MSI 与 portable zip；
-4. macOS 分别在 Intel/Apple Silicon runner 产出 dmg；
+3. Windows 产出 Tauri 版的 NSIS、MSI 与 portable zip，以及 Pi Star Desktop 的 NSIS `.exe`；
+4. macOS 分别在 Intel/Apple Silicon runner 产出 Tauri 版 dmg 与 Pi Star Desktop 的 dmg；
 5. 用 `scripts/release-notes.sh` 抽取 CHANGELOG 段落作为正文，汇总并创建 GitHub Release
    （手动触发时 `publish=false` 只上传 artifacts）。
 
@@ -131,7 +131,7 @@ Linux/Windows/macOS 做桌面壳编译检查。
 
 ### macOS 签名与公证
 
-官方 Release 的 macOS 包已签名、公证并钉票，用户首次启动无需额外操作。本地构建未配置
+官方 Release 的 macOS 包（包括 Tauri 版与 Pi Star Desktop）已签名、公证并钉票，用户首次启动无需额外操作。本地构建未配置
 secrets 时产出**未签名** dmg。签名与公证由以下 secrets 驱动：
 
 | secret | 说明 |

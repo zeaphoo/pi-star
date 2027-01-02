@@ -276,7 +276,7 @@ UI 热更新：先 `cd ui && npm run dev`（30152），再在 debug 构建下设
 ./scripts/package-linux-app.sh        # deb + AppImage
 ./scripts/package-windows.sh          # NSIS + MSI + portable zip（Git Bash）
 ./scripts/package-mac.sh              # .app + dmg
-./scripts/package-electron.sh         # 可选 Chromium/Electron 壳（Linux 为 deb + AppImage）
+./scripts/package-electron.sh         # 可选 Chromium/Electron 壳（Linux 为 deb + AppImage，Windows 为 NSIS，macOS 为 dmg）
 ```
 
 `electron/` 是独立的 Chromium/Electron 桌面壳（Pi Star Desktop），同样启动内置的 `pi-star` 服务；它以

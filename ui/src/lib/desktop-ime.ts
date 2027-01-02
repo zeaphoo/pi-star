@@ -1,4 +1,4 @@
-import { desktopInvoke, desktopPlatform } from "@/lib/desktop";
+import { desktopBridge, desktopInvoke, desktopPlatform } from "@/lib/desktop";
 
 /**
  * The caret's rectangle in viewport coordinates for an input or textarea,
@@ -61,6 +61,8 @@ function focusedEditable(): HTMLInputElement | HTMLTextAreaElement | null {
 /** Keep WebKitGTK's IME candidate window on the caret on Linux desktops. */
 export function installDesktopImeCursor(): () => void {
   if (typeof window === "undefined" || desktopPlatform() !== "linux") return () => {};
+  // Chromium/Electron places the IME candidate window itself; only WebKitGTK needs this hint.
+  if (desktopBridge()?.shell !== "tauri") return () => {};
   if (typeof window.__TAURI__?.core?.invoke !== "function") return () => {};
   let frame: number | null = null;
   const report = () => {

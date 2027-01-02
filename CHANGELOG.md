@@ -13,6 +13,7 @@
 - **Desktop preview screenshots** — desktop Web preview tabs gain a capture button and `Mod+Shift+S` (`Cmd+Shift+S` on macOS) shortcut to capture the currently visible preview area or a dragged selection without including the selection overlay. Captures are copied to the clipboard and can be inserted into the current chat draft (without sending) or saved to pi-star's temporary capture folder; direct and proxy previews both work, while browsers show no capture entry.
 - **Preview capture boundary and cleanup** — preview capture only runs in the desktop app's main window and never captures the desktop or other apps; saved captures live in a temporary folder that expires files after 24 hours and caps file count and total size.
 - **Pi Star Desktop (Chromium-based package)** — a separate Chromium-based shell (`electron/`) runs alongside the Tauri app with its own `pi-star-desktop` package name, data directory for its Chromium profile (`net.quadhub.pi-star-desktop`), shared desktop config/logs with Tauri (`net.quadhub.pi-star`), and artifact names (`pi-star-desktop_<ver>_linux_<arch>.deb` / `.AppImage`); it bundles the same `pi-star` server and `pi-runtime`, keeps the desktop marker and command bridge (clipboard-image fallback, preview capture, startup splash, quit confirmation, renderer watchdog and macOS native menu), cleans up process trees on Windows, and is built with `./scripts/package-electron.sh`.
+- **Pi Star Desktop releases for Windows and macOS** — release builds now also publish the Chromium-based desktop app for Windows (NSIS installer) and macOS (Intel and Apple Silicon DMGs), alongside the Linux deb and AppImage; the macOS package uses the same hardened runtime and signing/notarization credentials as the Tauri app when configured.
 
 ### Changed
 
@@ -28,6 +29,8 @@
 - **Linux desktop paste of clipboard images** — pasting an image into the composer now works in the Linux desktop app: when WebKitGTK delivers an empty paste event, the shell reads the clipboard image and attaches it.
 - **Linux desktop IME candidate window follows the caret** — the desktop shell now reports the focused editor's viewport caret rectangle to WebKitGTK, so the input method candidate window stays at the text after scrolling instead of drifting off position.
 - **Terminal close cleans up its process tree** — closing a Linux terminal now terminates processes left in its PTY session, including background, disowned or session-escaping jobs, instead of only signalling the shell process.
+- **Desktop recovery from a frozen window no longer quits** — when the renderer watchdog rebuilds an unresponsive Chromium main window, the app stays running and reopens the console instead of treating the brief windowless state as the user closing the last window.
+- **Shared desktop preferences parse consistently** — the Chromium shell now reads the shared desktop preferences as TOML just like the Tauri shell, accepting comments and legacy keys instead of overwriting valid port settings or accepting invalid values.
 
 ### 中文
 
@@ -36,6 +39,7 @@
 - **桌面版预览截图**：桌面应用的 Web 预览标签新增截图按钮与 `Mod+Shift+S`（macOS `Cmd+Shift+S`）快捷键，可截取当前可见的预览区域或拖拽选区，选区界面不会进入图片。截图会写入剪贴板，并可插入当前对话草稿（不自动发送）或保存到 pi-star 的临时截图目录；direct 与 proxy 预览均可用，普通浏览器不显示入口。
 - **预览截图的权限与清理边界**：预览截图仅在桌面应用主窗口内进行，不截取桌面或其他应用；保存的截图位于临时目录，超过 24 小时自动清理，并限制文件数量与总大小。
 - **Pi Star Desktop（Chromium 桌面版）**：新增独立的 Chromium/Electron 壳（`electron/`），与 Tauri 版并存，使用单独的 `pi-star-desktop` 包名、Chromium 配置目录（`net.quadhub.pi-star-desktop`）、与 Tauri 共享的桌面配置/日志目录（`net.quadhub.pi-star`）和安装包名称（`pi-star-desktop_<ver>_linux_<arch>.deb` / `.AppImage`）；同样内嵌 `pi-star` 服务和 `pi-runtime`，保留桌面标记与命令桥（剪贴板图片兜底、预览截图、启动 splash、退出确认、渲染器看门狗和 macOS 原生菜单），补齐 Windows 进程树清理，构建命令为 `./scripts/package-electron.sh`。
+- **Pi Star Desktop 的 Windows 与 macOS 发布包**：发布构建现在除了 Linux 的 deb 与 AppImage，也会产出 Windows（NSIS 安装包）和 macOS（Intel、Apple Silicon DMG）的 Chromium 桌面版；macOS 包在配置了与 Tauri 版相同的签名和公证凭据时，也使用硬化运行时完成签名、公证。
 
 **变更**
 
@@ -51,6 +55,8 @@
 - **Linux 桌面版粘贴剪贴板图片**：当 WebKitGTK 的粘贴事件没有携带图片时，桌面壳直接读取系统剪贴板里的图片并加入输入框，图片粘贴在 Linux 桌面版恢复可用。
 - **Linux 桌面版输入法候选窗跟随光标**：桌面壳把当前输入框的光标矩形（视口坐标）告知 WebKitGTK，页面滚动后输入法候选窗仍停在输入位置，不再漂移。
 - **终端关闭会清理进程树**：关闭 Linux 终端时会结束该 PTY 会话里残留的进程，包括后台、被 disown 或脱离原会话的任务，不再只给 shell 进程发信号。
+- **桌面窗口卡死重建时不再退出应用**：Chromium 桌面版的渲染器看门狗重建无响应的主窗口时，应用会保持运行并重新打开控制台，不会把短暂没有窗口的状态误判为用户关闭了最后一个窗口。
+- **共享桌面偏好解析一致**：Chromium 桌面版现在和 Tauri 版一样按 TOML 读取共享的桌面偏好，支持注释和旧版遗留键，不再覆盖合法的端口配置或接受非法取值。
 
 ## [0.11.1] - 2026-12-30
 

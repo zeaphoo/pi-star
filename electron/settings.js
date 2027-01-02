@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { parse: parseToml } = require("smol-toml");
 
 const APP_ID = "net.quadhub.pi-star-desktop";
 const SHELL_APP_ID = "net.quadhub.pi-star";
@@ -41,9 +42,20 @@ function profileDataRoot(options) {
 }
 
 function parsePrefs(text) {
-  const match = String(text).match(/^\s*port\s*=\s*(\d+)\s*$/m);
-  if (!match) return { state: "Partial", prefs: { port: null } };
-  return { state: "Ok", prefs: { port: Number(match[1]) } };
+  let parsed;
+  try {
+    parsed = parseToml(String(text));
+  } catch {
+    return { state: "Unreadable", prefs: { port: null } };
+  }
+  if (!parsed || typeof parsed !== "object" || !Object.prototype.hasOwnProperty.call(parsed, "port")) {
+    return { state: "Partial", prefs: { port: null } };
+  }
+  const port = parsed.port;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    return { state: "Unreadable", prefs: { port: null } };
+  }
+  return { state: "Ok", prefs: { port } };
 }
 
 function effectivePort(prefs) {
@@ -58,9 +70,6 @@ function loadPrefs(dataRoot) {
     text = fs.readFileSync(file, "utf8");
   } catch {
     return { state: "Missing", prefs: { port: null } };
-  }
-  if (/^\s*port\s*=\s*\[/m.test(text)) {
-    return { state: "Unreadable", prefs: { port: null } };
   }
   return parsePrefs(text);
 }

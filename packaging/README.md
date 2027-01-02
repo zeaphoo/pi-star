@@ -57,7 +57,7 @@ release tags must be `v<version>`.
 ./scripts/package-linux-app.sh            # deb + AppImage
 ./scripts/package-windows.sh              # NSIS + MSI + portable zip (Git Bash)
 ./scripts/package-mac.sh                  # .app + dmg
-./scripts/package-electron.sh             # optional Chromium/Electron shell (dist/electron)
+./scripts/package-electron.sh             # optional Chromium/Electron shell (current platform, dist/electron)
 ```
 
 Common environment variables:
@@ -132,8 +132,8 @@ and desktop shell compile checks on Linux/Windows/macOS.
 
 1. verify the tag, the version manifest, and that `## [<version>]` exists in `CHANGELOG.md`;
 2. Linux produces the `pi-star-desktop` deb + AppImage (the Tauri/WebKitGTK Linux shell remains available locally via `./scripts/package-linux-app.sh`);
-3. Windows produces NSIS, MSI, and portable zip;
-4. macOS produces dmg on Intel/Apple Silicon runners;
+3. Windows produces the Tauri app NSIS, MSI, and portable zip plus the Pi Star Desktop NSIS `.exe`;
+4. macOS produces the Tauri dmg and the Pi Star Desktop dmg (Intel and Apple Silicon runners);
 5. `scripts/release-notes.sh` extracts the CHANGELOG section as the body, aggregates the artifacts,
    and creates the GitHub Release (a manual run with `publish=false` only uploads artifacts).
 
@@ -147,8 +147,8 @@ Update `CHANGELOG.md` before releasing:
 
 ### macOS signing and notarization
 
-Official Release macOS builds are signed, notarized, and stapled, so users need no extra steps on
-first launch. Local builds without the secrets below produce an **unsigned** dmg. Signing and
+Official Release macOS builds (both the Tauri app and Pi Star Desktop) are signed, notarized, and
+stapled, so users need no extra steps on first launch. Local builds without the secrets below produce an **unsigned** dmg. Signing and
 notarization are driven by these secrets:
 
 | secret | Purpose |

@@ -305,7 +305,7 @@ Packaging (current platform):
 ./scripts/package-linux-app.sh        # deb + AppImage
 ./scripts/package-windows.sh          # NSIS + MSI + portable zip (Git Bash)
 ./scripts/package-mac.sh              # .app + dmg
-./scripts/package-electron.sh         # optional Chromium/Electron shell (deb + AppImage on Linux)
+./scripts/package-electron.sh         # optional Chromium/Electron shell (deb/AppImage, NSIS, dmg)
 ```
 
 The `Pi Star Desktop` shell in `electron/` is a separate Chromium-based shell that spawns the same bundled

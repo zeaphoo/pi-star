@@ -72,6 +72,28 @@ test("desktop.toml parses, falls back and roundtrips", () => {
   }
 });
 
+test("desktop.toml parsing matches the Tauri shell's TOML semantics", () => {
+  assert.deepEqual(settings.parsePrefs("# comment\nport = 30152 # inline\n"), {
+    state: "Ok",
+    prefs: { port: 30152 },
+  });
+  assert.deepEqual(
+    settings.parsePrefs("schema = 1\nautostart = true\nclose_to_tray = false\nport = 30152\n"),
+    { state: "Ok", prefs: { port: 30152 } },
+  );
+  assert.deepEqual(settings.parsePrefs("schema = 2\n"), { state: "Partial", prefs: { port: null } });
+  assert.deepEqual(settings.parsePrefs("port = 0\n"), { state: "Ok", prefs: { port: 0 } });
+  for (const invalid of [
+    "port = [oops\n",
+    "port = 70000\n",
+    "port = -1\n",
+    'port = "30152"\n',
+    "port = 30152\nport = 30153\n",
+  ]) {
+    assert.deepEqual(settings.parsePrefs(invalid), { state: "Unreadable", prefs: { port: null } });
+  }
+});
+
 test("locatePiStar prefers bundled resources in packaged mode and repo target in dev", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-star-desktop-locate-"));
   try {
@@ -171,4 +193,24 @@ test("quitting shows an immediate overlay and cleans it up on cancel", () => {
   assert.match(source, /pi-star-quitting-overlay/);
   assert.match(source, /if \(confirmingQuit\) \{\s*showQuittingFeedback\(\);/);
   assert.match(source, /clearQuittingFeedback\(\);/);
+});
+
+
+test("watchdog reconstruction is not mistaken for a user closing the last window", () => {
+  const source = fs.readFileSync(new URL("../main.js", import.meta.url), "utf8");
+  assert.match(source, /let rebuildingMainWindow = false;/);
+  assert.match(source, /rebuildingMainWindow = true;\s*\n\s*if \(mainWindow[^\n]*\) mainWindow\.destroy\(\);/);
+  assert.match(source, /app\.on\("window-all-closed", \(\) => \{\s*\n\s*if \(rebuildingMainWindow\) return;\s*\n\s*app\.quit\(\);/);
+  assert.match(source, /setTimeout\(\(\) => \{\s*\n\s*rebuildingMainWindow = false;/);
+});
+
+test("electron release config covers Windows and macOS artifacts", () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.build.mac.hardenedRuntime, true);
+  assert.equal(pkg.build.mac.entitlements, "../packaging/macos/entitlements.plist");
+  const workflow = fs.readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+  assert.match(workflow, /^  desktop-windows:/m);
+  assert.match(workflow, /^  desktop-macos:/m);
+  assert.match(workflow, /artifacts\/pi-star-desktop-windows\/\*\.exe/);
+  assert.match(workflow, /artifacts\/pi-star-desktop-macos-\*\/\*\.dmg/);
 });

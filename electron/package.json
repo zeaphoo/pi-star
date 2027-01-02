@@ -14,6 +14,9 @@
     "start": "electron .",
     "test": "node --test test/*.test.mjs"
   },
+  "dependencies": {
+    "smol-toml": "1.9.1"
+  },
   "devDependencies": {
     "electron": "40.10.2",
     "electron-builder": "26.18.0"
@@ -80,7 +83,11 @@
       "executableName": "pi-star-desktop",
       "category": "public.app-category.developer-tools",
       "icon": "../app/icons/icon.icns",
-      "artifactName": "pi-star-desktop_${version}_macos_${arch}.${ext}"
+      "artifactName": "pi-star-desktop_${version}_macos_${arch}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "../packaging/macos/entitlements.plist",
+      "entitlementsInherit": "../packaging/macos/entitlements.plist"
     },
     "win": {
       "target": [

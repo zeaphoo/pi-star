@@ -50,6 +50,8 @@ let fatalMessage = null;
 let port = settings.DEFAULT_PORT;
 let consoleOrigins = [`http://127.0.0.1:${port}/`];
 let devUrl = null;
+// Watchdog rebuilds briefly leave no window; do not treat that as a user quit.
+let rebuildingMainWindow = false;
 
 // Keep the shell's data separate from the Tauri shell while using the same
 // per-user layout. Set before requesting the single-instance lock so Electron
@@ -889,9 +891,11 @@ function startWatchdog(serverPort) {
     watchedSince = null;
     const detail = age === null ? "从未收到心跳" : `${age}ms 未收到心跳`;
     desktopLog(`渲染器无响应：${detail}，重建主窗口（连续第 ${reloads} 次）`);
+    rebuildingMainWindow = true;
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
     mainWindow = null;
     setTimeout(() => {
+      rebuildingMainWindow = false;
       if (supervisor && supervisor.running() && !forceQuit) supervisor.openConsole();
     }, 800).unref();
   }, 2000);
@@ -1044,7 +1048,10 @@ function focusExistingWindow() {
 
 async function bootstrap() {
   app.on("second-instance", () => focusExistingWindow());
-  app.on("window-all-closed", () => app.quit());
+  app.on("window-all-closed", () => {
+    if (rebuildingMainWindow) return;
+    app.quit();
+  });
   app.on("before-quit", (event) => {
     if (!forceQuit) {
       event.preventDefault();

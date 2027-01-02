@@ -70,6 +70,7 @@ if [[ "$SHELL_PLATFORM" == "win" ]]; then
         "$RUNTIME_DIR/agent-extension/index.js" "$RUNTIME_DIR/agent-extension/subagent-child.js"
         "$RUNTIME_DIR/bin/rg.exe" "$RUNTIME_DIR/bin/fd.exe" "$RUNTIME_DIR/bin/fodelta.exe"
         "$RUNTIME_DIR/bin/just.exe" "$RUNTIME_DIR/bin/pi" "$RUNTIME_DIR/bin/node"
+        "$RUNTIME_DIR/bin/pi.cmd" "$RUNTIME_DIR/bin/node.cmd"
         "$RUNTIME_DIR/python/python.exe"
     )
 else
@@ -149,9 +150,20 @@ if [[ "$SHELL_PLATFORM" == "linux" ]]; then
         resources/ui/index.html; do
         grep -Eq "${path}( -> .*)?$" <<<"$listing" || { echo "deb 缺少 $path" >&2; exit 1; }
     done
+elif [[ "$SHELL_PLATFORM" == "mac" ]]; then
+    shopt -s nullglob
+    dmgs=("$DIST_DIR"/pi-star-desktop_*_macos_*.dmg)
+    shopt -u nullglob
+    [[ ${#dmgs[@]} -eq 1 ]] || { echo "未找到 pi-star-desktop dmg 产物" >&2; exit 1; }
+elif [[ "$SHELL_PLATFORM" == "win" ]]; then
+    shopt -s nullglob
+    exes=("$DIST_DIR"/pi-star-desktop_*_windows_*.exe)
+    shopt -u nullglob
+    [[ ${#exes[@]} -eq 1 ]] || { echo "未找到 pi-star-desktop exe 产物" >&2; exit 1; }
 fi
 
-rm -rf "$DIST_DIR/linux-unpacked" "$DIST_DIR/win-unpacked" "$DIST_DIR/mac" "$DIST_DIR/builder-debug.yml"
+rm -rf "$DIST_DIR/linux-unpacked" "$DIST_DIR/win-unpacked" "$DIST_DIR/mac" \
+    "$DIST_DIR"/mac-* "$DIST_DIR/builder-debug.yml"
 
 echo "生成完成："
 ls -lh "$DIST_DIR"
