@@ -42,7 +42,8 @@
           "English"
         ],
         "displayLanguageSelector": true,
-        "installMode": "perMachine"
+        "installMode": "perMachine",
+        "installerHooks": "../packaging/windows/nsis-hooks.nsh"
       },
       "wix": {
         "language": [
