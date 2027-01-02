@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import { useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { openStackedDialog } from "@/lib/stacked-dialog";
@@ -9,6 +10,7 @@ import { rememberRecentTask, type ProjectTask } from "@/lib/project-tasks";
 import {
   closeTerminalPane,
   collectTerminalIds,
+  collectTerminalPanes,
   markTerminalPaneCommandSent,
   countTerminalPanes,
   emptyTerminalWorkspace,
@@ -335,60 +337,41 @@ function TerminalPane({
   );
 }
 
+function createTerminalPaneHost(): HTMLDivElement {
+  const host = document.createElement("div");
+  host.className = "terminal-pane-host";
+  host.style.display = "flex";
+  host.style.flex = "1";
+  host.style.width = "100%";
+  host.style.height = "100%";
+  host.style.minWidth = "0";
+  host.style.minHeight = "0";
+  return host;
+}
+
+interface TerminalNodeLayoutProps {
+  node: TerminalTreeNode;
+  /** Move the stable host that owns a pane into this slot; used on the client. */
+  attachPaneSlot?: (paneId: string, slot: HTMLDivElement | null) => void;
+  /** Render the pane directly where portals are unavailable (server rendering). */
+  renderPane?: (pane: TerminalPaneState) => React.ReactNode;
+  onResizeSplit: (splitId: string, sizes: number[]) => void;
+}
+
 function TerminalNodeView({
   node,
-  tab,
-  activePaneId,
-  paneStatuses,
-  onActivatePane,
-  onExpiredPane,
-  onCwdChangePane,
-  onStartedPane,
-  onStatusChangePane,
-  onExitPane,
-  onRestartPane,
-  onClosePane,
-  onCommandSentPane,
-  canClosePane,
-  fallbackCwd,
+  attachPaneSlot,
+  renderPane,
   onResizeSplit,
-}: {
-  node: TerminalTreeNode;
-  tab: TerminalWorkspaceTab;
-  activePaneId: string | null;
-  paneStatuses: Record<string, TerminalStatus>;
-  onActivatePane: (paneId: string) => void;
-  onExpiredPane: (paneId: string) => void;
-  onCwdChangePane: (paneId: string, cwd: string) => void;
-  onStartedPane: (paneId: string) => void;
-  onStatusChangePane: (paneId: string, status: TerminalStatus) => void;
-  onExitPane: (paneId: string, exitCode: number) => void;
-  onRestartPane: (paneId: string) => void;
-  onClosePane: (paneId: string) => void;
-  onCommandSentPane: (paneId: string) => void;
-  canClosePane: boolean;
-  fallbackCwd: string | null;
-  onResizeSplit: (splitId: string, sizes: number[]) => void;
-}) {
+}: TerminalNodeLayoutProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   if (node.kind === "pane") {
+    if (renderPane) return <>{renderPane(node)}</>;
     return (
-      <TerminalPane
-        pane={node}
-        active={node.id === activePaneId}
-        exited={paneStatuses[node.id] === "exited" || paneStatuses[node.id] === "error"}
-        onActivate={() => onActivatePane(node.id)}
-        onExpired={() => onExpiredPane(node.id)}
-        onCwdChange={(cwd) => onCwdChangePane(node.id, cwd)}
-        onStarted={() => onStartedPane(node.id)}
-        onStatusChange={(status) => onStatusChangePane(node.id, status)}
-        onExit={(exitCode) => onExitPane(node.id, exitCode)}
-        onRestart={() => onRestartPane(node.id)}
-        onClose={() => onClosePane(node.id)}
-        onCommandSent={() => onCommandSentPane(node.id)}
-        canClose={canClosePane}
-        fallbackCwd={fallbackCwd}
+      <div
+        ref={(slot) => attachPaneSlot?.(node.id, slot)}
+        style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", overflow: "hidden" }}
       />
     );
   }
@@ -406,7 +389,7 @@ function TerminalNodeView({
       }}
     >
       {split.children.map((child, index) => (
-        <div key={child.kind === "pane" ? child.id : child.id} style={{ display: "contents" }}>
+        <div key={child.id} style={{ display: "contents" }}>
           <div
             style={{
               flexGrow: split.sizes[index] ?? 1 / split.children.length,
@@ -419,20 +402,8 @@ function TerminalNodeView({
           >
             <TerminalNodeView
               node={child}
-              tab={tab}
-              activePaneId={activePaneId}
-              paneStatuses={paneStatuses}
-              onActivatePane={onActivatePane}
-              onExpiredPane={onExpiredPane}
-              onCwdChangePane={onCwdChangePane}
-              onStartedPane={onStartedPane}
-              onStatusChangePane={onStatusChangePane}
-              onExitPane={onExitPane}
-              onRestartPane={onRestartPane}
-              onClosePane={onClosePane}
-              onCommandSentPane={onCommandSentPane}
-              canClosePane={canClosePane}
-              fallbackCwd={fallbackCwd}
+              attachPaneSlot={attachPaneSlot}
+              renderPane={renderPane}
               onResizeSplit={onResizeSplit}
             />
           </div>
@@ -474,6 +445,21 @@ export function TerminalWorkspace({
   const tabElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const workspace = state ?? emptyTerminalWorkspace(projectRoot ?? "");
   const activeTab = workspace.tabs.find((tab) => tab.id === workspace.activeTabId) ?? null;
+  // A pane's xterm and stream live in a React portal whose host element is
+  // moved between layout slots. Splitting changes the tree shape around the
+  // pane, but never unmounts its TerminalPanel: the shell, scrollback and
+  // selection stay where they are and only the layout slot resizes.
+  const canHostPanes = typeof document !== "undefined";
+  const paneHostsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const activePanes = canHostPanes && activeTab ? collectTerminalPanes(activeTab.root) : [];
+  if (canHostPanes) {
+    for (const pane of activePanes) {
+      if (!paneHostsRef.current.has(pane.id)) {
+        paneHostsRef.current.set(pane.id, createTerminalPaneHost());
+      }
+    }
+  }
+  const activePaneIdsKey = activePanes.map((pane) => pane.id).join("\u0000");
   // Two panes can recover from a lost PTY in the same tick. Each callback used
   // to close over the same workspace snapshot, so the later `onChange` wrote
   // back the earlier pane's dead terminal id: one pane recovered, the other
@@ -552,6 +538,23 @@ export function TerminalWorkspace({
     if (!closingTabId) return;
     return openStackedDialog(document, closeDialogRef.current, () => setClosingTabId(null));
   }, [closingTabId]);
+
+  useEffect(() => {
+    if (!canHostPanes) return;
+    const keep = new Set(activePaneIdsKey ? activePaneIdsKey.split("\u0000") : []);
+    for (const [paneId, host] of paneHostsRef.current) {
+      if (keep.has(paneId)) continue;
+      host.remove();
+      paneHostsRef.current.delete(paneId);
+    }
+  }, [activePaneIdsKey, canHostPanes]);
+
+  const attachPaneSlot = useCallback((paneId: string, slot: HTMLDivElement | null) => {
+    if (!slot) return;
+    const host = paneHostsRef.current.get(paneId);
+    if (!host) return;
+    if (host.parentElement !== slot) slot.replaceChildren(host);
+  }, []);
 
   const activatePane = (paneId: string) => {
     if (!activeTab) return;
@@ -694,6 +697,25 @@ export function TerminalWorkspace({
     ? workspace.tabs.find((tab) => tab.id === closingTabId) ?? null
     : null;
   const chrome = terminalTheme.chrome;
+
+  const renderPane = (pane: TerminalPaneState) => (
+    <TerminalPane
+      pane={pane}
+      active={pane.id === activeTab?.activePaneId}
+      exited={paneStatuses[pane.id] === "exited" || paneStatuses[pane.id] === "error"}
+      onActivate={() => activatePane(pane.id)}
+      onExpired={() => recoverPane(pane.id)}
+      onCwdChange={(cwd) => changePaneCwd(pane.id, cwd)}
+      onStarted={() => markPaneStarted(pane.id)}
+      onStatusChange={(status) => changePaneStatus(pane.id, status)}
+      onExit={(exitCode) => handlePaneExit(pane.id, exitCode)}
+      onRestart={() => restartPane(pane.id)}
+      onClose={() => closePane(pane.id)}
+      onCommandSent={() => consumePaneCommand(pane.id)}
+      canClose={canClosePane}
+      fallbackCwd={defaultCwd ?? projectRoot}
+    />
+  );
 
   const moveTerminalTab = (delta: 1 | -1) => {
     const current = workspaceRef.current;
@@ -902,24 +924,18 @@ export function TerminalWorkspace({
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", padding: 1 }}>
           <TerminalNodeView
             node={activeTab.root}
-            tab={activeTab}
-            activePaneId={activeTab.activePaneId}
-            paneStatuses={paneStatuses}
-            onActivatePane={activatePane}
-            onExpiredPane={recoverPane}
-            onCwdChangePane={changePaneCwd}
-            onStartedPane={markPaneStarted}
-            onStatusChangePane={changePaneStatus}
-            onExitPane={handlePaneExit}
-            onRestartPane={restartPane}
-            onClosePane={closePane}
-            onCommandSentPane={consumePaneCommand}
-            canClosePane={canClosePane}
-            fallbackCwd={defaultCwd ?? projectRoot}
+            attachPaneSlot={canHostPanes ? attachPaneSlot : undefined}
+            renderPane={canHostPanes ? undefined : renderPane}
             onResizeSplit={resizeSplit}
           />
         </div>
       )}
+
+      {canHostPanes && activeTab && activePanes.map((pane) => {
+        const host = paneHostsRef.current.get(pane.id);
+        if (!host) return null;
+        return createPortal(renderPane(pane), host, pane.id);
+      })}
 
       {pendingCloseTab && (
         <div

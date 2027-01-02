@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import {
   DEFAULT_TERMINAL_APPEARANCE,
   sanitizeTerminalAppearance,
@@ -75,9 +75,9 @@ export function resetTerminalAppearance(): void {
 /** Terminal-only typography; changing it never recreates the shell or stream. */
 export function useTerminalAppearance() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => DEFAULT_TERMINAL_APPEARANCE);
-  return {
+  return useMemo(() => ({
     ...snapshot,
     setAppearance: setTerminalAppearance,
     resetAppearance: resetTerminalAppearance,
-  };
+  }), [snapshot]);
 }

@@ -31,6 +31,7 @@
 - **Terminal close cleans up its process tree** — closing a Linux terminal now terminates processes left in its PTY session, including background, disowned or session-escaping jobs, instead of only signalling the shell process.
 - **Desktop recovery from a frozen window no longer quits** — when the renderer watchdog rebuilds an unresponsive Chromium main window, the app stays running and reopens the console instead of treating the brief windowless state as the user closing the last window.
 - **Shared desktop preferences parse consistently** — the Chromium shell now reads the shared desktop preferences as TOML just like the Tauri shell, accepting comments and legacy keys instead of overwriting valid port settings or accepting invalid values.
+- **Terminal splits no longer refresh the existing pane** — adding a split in the main terminal or the dock keeps the existing shell's screen, scrollback, selection and focus in place instead of tearing down and replaying the terminal, and focuses the newly created pane.
 
 ### 中文
 
@@ -48,6 +49,7 @@
 
 **修复**
 
+- **终端分屏不再刷新已有窗格**：在主终端或右侧停靠栏新增分屏时，已有终端的画面、滚屏历史、选区和焦点保持不变，不再重建并重放整段输出；焦点会落到新建的窗格。
 - **Windows 检查点与产物路径**：Windows 上的检查点和会话产物文件路径改用不带扩展长度前缀的显示形式，相对路径和文件链接与界面其余部分保持一致。
 - **行号和 diff 标记不再被一起选中**：在文件视图、统一或分栏 diff、补丁卡片、Markdown 代码块、数据集源码和编辑器中选中代码时，不再包含或高亮左侧行号、`+`/`-` 标记和折叠箭头。
 - **运行中的子代理转录不再误报工具中断**：子代理仍在运行时，尚无结果的最新工具调用会显示为等待中，而不再显示为已中断；只有当运行确实结束或结果被标记为中断时，才会出现服务停止/重启的提示。

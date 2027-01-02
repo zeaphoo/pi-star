@@ -108,6 +108,8 @@ export function TerminalPanel({
   const [reconnectKey, setReconnectKey] = useState(0);
   const [modifiers, setModifiers] = useState<TerminalModifiers>(NO_TERMINAL_MODIFIERS);
   const modifiersRef = useRef(modifiers);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   // Always call the hook: `extraKeysEnabled` only decides whether the keys
   // render, never whether this component calls a hook.
   const extraKeysVisible = useTerminalExtraKeysVisible();
@@ -312,7 +314,9 @@ export function TerminalPanel({
       setStatus("ready");
       fitAndResize();
       writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
-      if (container.offsetWidth && container.offsetHeight) terminal.focus();
+      // A pane being reattached or restored must not take focus from the pane
+      // the user is actually in (a new split makes the new pane active).
+      if (activeRef.current && container.offsetWidth && container.offsetHeight) terminal.focus();
     };
 
     // A pane that never attaches is a black rectangle with no error anywhere.
@@ -478,7 +482,20 @@ export function TerminalPanel({
         // The fallback stack stays; it is what xterm already measured.
       });
     }
-  }, [appearance, preset, fontFamily, fontWeight, fontSize, fontPreferences.mono, fontPreferences.monoWeight]);
+  }, [
+    appearance.lineHeight,
+    appearance.letterSpacing,
+    appearance.cursorStyle,
+    appearance.cursorBlink,
+    appearance.minimumContrastRatio,
+    appearance.scrollback,
+    preset,
+    fontFamily,
+    fontWeight,
+    fontSize,
+    fontPreferences.mono,
+    fontPreferences.monoWeight,
+  ]);
 
   useEffect(() => {
     if (active) terminalRef.current?.focus();

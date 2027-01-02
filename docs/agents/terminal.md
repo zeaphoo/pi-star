@@ -25,6 +25,12 @@ xterm surface, its appearance and the PTY behind it.
   with its own shell; a split's sizes are ratios, so a resize keeps the layout.
 - Closing a tab or a pane asks before it kills more than one shell; a pane with a
   single shell closes without a question, a tab always asks.
+- A pane's xterm and stream live in a stable host moved between layout slots
+  (React portals), keyed by pane id, not inside the recursive split tree. Splitting
+  wraps the target in a new split node and changes its parent keys; when the panel
+  lived in that tree it was unmounted and reattached on every split, replaying its
+  backlog as `reset: true` and looking like a refresh. The dock keeps its leaves the
+  same way, so a dock split never tears down a terminal leaf either.
 - A terminal tab survives a page reload by ID; a restored pane is re-bound to the
   shell the server still has rather than silently starting a second one. After a
   server restart the layout and each pane's saved `cwd` stay; the stale

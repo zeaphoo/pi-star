@@ -170,6 +170,11 @@ export function countTerminalPanes(node: TerminalTreeNode): number {
   return node.children.reduce((total, child) => total + countTerminalPanes(child), 0);
 }
 
+export function collectTerminalPanes(node: TerminalTreeNode): TerminalPaneState[] {
+  if (node.kind === "pane") return [node];
+  return node.children.flatMap(collectTerminalPanes);
+}
+
 export function collectTerminalIds(node: TerminalTreeNode): string[] {
   if (node.kind === "pane") return [node.terminalId];
   return node.children.flatMap(collectTerminalIds);

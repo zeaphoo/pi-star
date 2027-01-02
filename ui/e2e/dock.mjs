@@ -157,6 +157,12 @@ try {
     const firstTerminalIds = await dockTerminalIds();
     assert.equal(firstTerminalIds.length, 1);
     assert.equal(created.size, 1, "only the dock asked for a shell so far");
+    await page.evaluate(() => {
+      const panel = document.querySelector("#right-dock .terminal-panel");
+      window.__dockPanel = panel;
+      window.__dockXterm = panel.querySelector(".xterm");
+      window.__dockScreen = panel.querySelector(".xterm-screen");
+    });
 
     // The main view's terminal is its own instance, not the dock's. Both are
     // visible at once, so wait for the shell it asks for rather than for "a"
@@ -184,6 +190,13 @@ try {
     await dock.locator('[data-dock-add="terminal"]').first().click();
     await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem("pi-star:dock:v1") || "{}")).length > 0);
     assert.equal((await dockTerminalIds()).length, 2, "two dock shells now");
+    await page.waitForFunction(() => document.querySelectorAll("#right-dock .terminal-panel").length === 2);
+    const dockKeptAcrossSplit = await page.evaluate(() => ({
+      panel: [...document.querySelectorAll("#right-dock .terminal-panel")].includes(window.__dockPanel),
+      xterm: window.__dockPanel.querySelector(".xterm") === window.__dockXterm,
+      screen: window.__dockPanel.querySelector(".xterm-screen") === window.__dockScreen,
+    }));
+    assert.deepEqual(dockKeptAcrossSplit, { panel: true, xterm: true, screen: true }, "splitting the dock keeps the existing terminal mounted");
 
     // The terminal budget is two leaves: a fresh empty pane cannot pick Terminal.
     await splitPane();

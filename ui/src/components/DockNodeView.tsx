@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import { openStackedDialog } from "@/lib/stacked-dialog";
 import { CodeWorkspace } from "./CodeWorkspace";
@@ -352,7 +353,68 @@ function DockLeaf({ leaf, ...shared }: SharedProps & { leaf: DockLeafNode }) {
   );
 }
 
-function DockSplitView({ split, ...shared }: SharedProps & { split: DockSplitNode }) {
+type LeafRenderer = (leaf: DockLeafNode) => React.ReactNode;
+type LeafSlotAttacher = (leafId: string, slot: HTMLDivElement | null) => void;
+
+function createDockLeafHost(): HTMLDivElement {
+  const host = document.createElement("div");
+  host.className = "dock-leaf-host";
+  host.style.display = "flex";
+  host.style.flex = "1";
+  host.style.width = "100%";
+  host.style.height = "100%";
+  host.style.minWidth = "0";
+  host.style.minHeight = "0";
+  host.style.overflow = "hidden";
+  return host;
+}
+
+function collectDockLeaves(node: DockNode): DockLeafNode[] {
+  if (node.kind === "leaf") return [node];
+  return node.children.flatMap(collectDockLeaves);
+}
+
+function DockLayoutNode({
+  node,
+  renderLeaf,
+  attachLeafSlot,
+  onResizeSplit,
+}: {
+  node: DockNode;
+  renderLeaf?: LeafRenderer;
+  attachLeafSlot?: LeafSlotAttacher;
+  onResizeSplit: (splitId: string, sizes: number[]) => void;
+}) {
+  if (node.kind === "leaf") {
+    if (renderLeaf) return <>{renderLeaf(node)}</>;
+    return (
+      <div
+        ref={(slot) => attachLeafSlot?.(node.id, slot)}
+        style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", overflow: "hidden" }}
+      />
+    );
+  }
+  return (
+    <DockSplitLayout
+      split={node}
+      renderLeaf={renderLeaf}
+      attachLeafSlot={attachLeafSlot}
+      onResizeSplit={onResizeSplit}
+    />
+  );
+}
+
+function DockSplitLayout({
+  split,
+  renderLeaf,
+  attachLeafSlot,
+  onResizeSplit,
+}: {
+  split: DockSplitNode;
+  renderLeaf?: LeafRenderer;
+  attachLeafSlot?: LeafSlotAttacher;
+  onResizeSplit: (splitId: string, sizes: number[]) => void;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const style: CSSProperties = {
     flex: 1,
@@ -375,7 +437,12 @@ function DockSplitView({ split, ...shared }: SharedProps & { split: DockSplitNod
               overflow: "hidden",
             }}
           >
-            <DockNodeView node={child} {...shared} />
+            <DockLayoutNode
+              node={child}
+              renderLeaf={renderLeaf}
+              attachLeafSlot={attachLeafSlot}
+              onResizeSplit={onResizeSplit}
+            />
           </div>
           {index < split.children.length - 1 && (
             <Sash
@@ -383,7 +450,7 @@ function DockSplitView({ split, ...shared }: SharedProps & { split: DockSplitNod
               containerRef={containerRef}
               index={index}
               sizes={split.sizes}
-              onResize={(sizes) => shared.onChange((current) => resizeDockSplit(current, split.id, sizes))}
+              onResize={(sizes) => onResizeSplit(split.id, sizes)}
             />
           )}
         </div>
@@ -392,7 +459,59 @@ function DockSplitView({ split, ...shared }: SharedProps & { split: DockSplitNod
   );
 }
 
+function StaticDockNodeView({ node, ...shared }: SharedProps & { node: DockNode }) {
+  const renderLeaf = (leaf: DockLeafNode) => <DockLeaf key={leaf.id} leaf={leaf} {...shared} />;
+  return (
+    <DockLayoutNode
+      node={node}
+      renderLeaf={renderLeaf}
+      onResizeSplit={(splitId, sizes) => shared.onChange((current) => resizeDockSplit(current, splitId, sizes))}
+    />
+  );
+}
+
+function LiveDockNodeView({ node, ...shared }: SharedProps & { node: DockNode }) {
+  // Like the main terminal workspace: a leaf's React subtree stays in a portal
+  // whose host element moves between layout slots, so splitting or resizing the
+  // dock never tears down the leaf and replays its terminal.
+  const leafHostsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const leaves = collectDockLeaves(node);
+  for (const leaf of leaves) {
+    if (!leafHostsRef.current.has(leaf.id)) {
+      leafHostsRef.current.set(leaf.id, createDockLeafHost());
+    }
+  }
+  const leafIdsKey = leaves.map((leaf) => leaf.id).join("\u0000");
+  useEffect(() => {
+    const keep = new Set(leafIdsKey ? leafIdsKey.split("\u0000") : []);
+    for (const [leafId, host] of leafHostsRef.current) {
+      if (keep.has(leafId)) continue;
+      host.remove();
+      leafHostsRef.current.delete(leafId);
+    }
+  }, [leafIdsKey]);
+  const attachLeafSlot = useCallback((leafId: string, slot: HTMLDivElement | null) => {
+    if (!slot) return;
+    const host = leafHostsRef.current.get(leafId);
+    if (!host) return;
+    if (host.parentElement !== slot) slot.replaceChildren(host);
+  }, []);
+  const resizeSplit = useCallback((splitId: string, sizes: number[]) => {
+    shared.onChange((current) => resizeDockSplit(current, splitId, sizes));
+  }, [shared.onChange]);
+  return (
+    <>
+      <DockLayoutNode node={node} attachLeafSlot={attachLeafSlot} onResizeSplit={resizeSplit} />
+      {leaves.map((leaf) => {
+        const host = leafHostsRef.current.get(leaf.id);
+        if (!host) return null;
+        return createPortal(<DockLeaf leaf={leaf} {...shared} />, host, leaf.id);
+      })}
+    </>
+  );
+}
+
 export function DockNodeView({ node, ...shared }: SharedProps & { node: DockNode }) {
-  if (node.kind === "leaf") return <DockLeaf leaf={node} {...shared} />;
-  return <DockSplitView split={node} {...shared} />;
+  if (typeof document === "undefined") return <StaticDockNodeView node={node} {...shared} />;
+  return <LiveDockNodeView node={node} {...shared} />;
 }

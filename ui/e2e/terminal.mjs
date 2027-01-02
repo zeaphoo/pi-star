@@ -288,9 +288,24 @@ try {
         for (const workspace of Object.values(all)) for (const tab of workspace.tabs) walk(tab.root);
         return panes.some((pane) => pane.cwd === expected);
       }, workspaceSubdir);
+      await run("printf '\\nSPLIT_KEEP:%s\\n' \"$$\"");
+      await waitOutput("SPLIT_KEEP:[0-9]+");
+      await page.evaluate(() => {
+        const panel = document.querySelector(".terminal-panel");
+        window.__splitPanel = panel;
+        window.__splitXterm = panel.querySelector(".xterm");
+        window.__splitScreen = panel.querySelector(".xterm-screen");
+      });
       await page.getByRole("button", { name: "Split pane right", exact: true }).click();
       await page.waitForFunction(() => document.querySelectorAll(".terminal-panel").length === 2);
       await page.waitForFunction(() => [...document.querySelectorAll(".terminal-panel")].every((element) => element.getAttribute("data-status") === "ready"));
+      const keptAcrossSplit = await page.evaluate(() => ({
+        panel: [...document.querySelectorAll(".terminal-panel")].includes(window.__splitPanel),
+        xterm: window.__splitPanel.querySelector(".xterm") === window.__splitXterm,
+        screen: window.__splitPanel.querySelector(".xterm-screen") === window.__splitScreen,
+        output: window.__splitPanel.querySelector(".xterm-rows").textContent.includes("SPLIT_KEEP"),
+      }));
+      assert.deepEqual(keptAcrossSplit, { panel: true, xterm: true, screen: true, output: true }, "a split keeps the existing terminal mounted instead of replaying it");
       const beforeSplitRecovery = created.size;
       const splitTerminalIds = await savedTerminalIds();
       assert.equal(splitTerminalIds.length, 2, "a split tab remembers both shells");
