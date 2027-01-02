@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -419,7 +419,7 @@ pub struct ContextModel {
     pub model_id: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionStats {
     pub user_messages: usize,
@@ -580,95 +580,94 @@ pub fn read_session(path: &Path) -> Result<SessionFile> {
     })
 }
 
-/// Read one session's list row without materializing its transcript.
-///
-/// `read_session(path)?.info()` parses every line into `serde_json::Value` and
-/// keeps the whole vector, so a large transcript costs hundreds of megabytes
-/// just to learn its message count and title. This walks the file once and
-/// keeps the same fields `SessionFile::info()` reports.
-pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
-    let file = fs::File::open(path).ok()?;
-    let mut reader = BufReader::new(file);
-    let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
-    let header: SessionHeader = serde_json::from_str(line.trim()).ok()?;
-    if header.kind != "session" {
-        return None;
+fn trim_ascii(bytes: &[u8]) -> &[u8] {
+    let mut start = 0;
+    let mut end = bytes.len();
+    while start < end && bytes[start].is_ascii_whitespace() {
+        start += 1;
     }
+    while end > start && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    &bytes[start..end]
+}
 
-    let mut message_count = 0usize;
-    let mut first_message: Option<String> = None;
-    let mut name: Option<String> = None;
-    let mut subagent_status: Option<String> = None;
-    let mut subagent: Option<(String, String, String, Option<String>)> = None;
-    let mut subagent_seen = false;
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
 
-    for line in reader.lines() {
-        let Ok(line) = line else {
-            break;
-        };
-        let trimmed = line.trim();
+#[derive(Debug, Clone, Default)]
+struct InfoBuilder {
+    message_count: usize,
+    first_message: Option<String>,
+    name: Option<String>,
+    subagent_status: Option<String>,
+    subagent: Option<(String, String, String, Option<String>)>,
+    subagent_seen: bool,
+}
+
+impl InfoBuilder {
+    /// Consume one newline-terminated JSONL record. Most message lines are
+    /// counted from their prefix without parsing the potentially huge line.
+    fn consume_line(&mut self, line: &[u8], path: &Path) {
+        let trimmed = trim_ascii(line);
         if trimmed.is_empty() {
-            continue;
+            return;
         }
-        // pi writes every entry with `"type"` first. Reading a transcript to
-        // learn its row used to parse every message line — including huge tool
-        // outputs — into a JSON tree just to count it. Count message lines by
-        // their prefix, parse only a line that can set the first user text,
-        // and keep full parsing for session_info/custom rows and any line that
-        // does not use the compact prefix.
-        let value: Value = if let Some(rest) = trimmed.strip_prefix("{\"type\":\"") {
-            let kind = rest.split('"').next().unwrap_or_default();
+        if let Some(rest) = trimmed.strip_prefix(b"{\"type\":\"")
+            && let Some(kind_end) = rest.iter().position(|&byte| byte == b'"')
+        {
+            let kind = &rest[..kind_end];
             match kind {
-                "message" => {
-                    message_count += 1;
-                    if first_message.is_none()
-                        && trimmed.contains("\"role\":\"user\"")
-                        && let Ok(value) = serde_json::from_str::<Value>(trimmed)
+                b"message" => {
+                    self.message_count += 1;
+                    if self.first_message.is_none()
+                        && contains_bytes(trimmed, b"\"role\":\"user\"")
+                        && let Ok(value) = serde_json::from_slice::<Value>(trimmed)
                         && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
                         && !entry_is_blank_user(&value)
                     {
-                        first_message = Some(message_text(&value));
+                        self.first_message = Some(message_text(&value));
                     }
-                    continue;
+                    return;
                 }
-                "session_info" | "custom" => match serde_json::from_str::<Value>(trimmed) {
-                    Ok(value) => value,
+                b"session_info" | b"custom" => match serde_json::from_slice::<Value>(trimmed) {
+                    Ok(value) => self.apply_value(&value),
                     Err(error) => {
                         tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
-                        continue;
                     }
                 },
-                _ => continue,
+                _ => return,
             }
-        } else {
-            match serde_json::from_str::<Value>(trimmed) {
-                Ok(value) => value,
-                Err(error) => {
-                    tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
-                    continue;
-                }
-            }
-        };
-        if entry_type(&value) == Some("session") {
-            continue;
+            return;
         }
-        match entry_type(&value) {
+        match serde_json::from_slice::<Value>(trimmed) {
+            Ok(value) => self.apply_value(&value),
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "skipping invalid session line");
+            }
+        }
+    }
+
+    fn apply_value(&mut self, value: &Value) {
+        match entry_type(value) {
             Some("message") => {
-                message_count += 1;
-                if first_message.is_none()
+                self.message_count += 1;
+                if self.first_message.is_none()
                     && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
-                    && !entry_is_blank_user(&value)
+                    && !entry_is_blank_user(value)
                 {
-                    first_message = Some(message_text(&value));
+                    self.first_message = Some(message_text(value));
                 }
             }
             Some("session_info") => {
-                name = value.get("name").and_then(Value::as_str).map(str::to_owned);
+                self.name = value.get("name").and_then(Value::as_str).map(str::to_owned);
             }
             Some("custom") => match value.get("customType").and_then(Value::as_str) {
                 Some(custom_type) if is_subagent_status_type(Some(custom_type)) => {
-                    subagent_status = value
+                    self.subagent_status = value
                         .pointer("/data/status")
                         .and_then(Value::as_str)
                         .map(str::to_owned);
@@ -676,13 +675,15 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
                 Some(custom_type) if is_subagent_result_type(Some(custom_type)) => {
                     let status = value.pointer("/data/status").and_then(Value::as_str);
                     if matches!(status, Some("completed" | "failed" | "aborted")) {
-                        subagent_status = status.map(str::to_owned);
+                        self.subagent_status = status.map(str::to_owned);
                     }
                 }
-                Some(custom_type) if is_subagent_meta_type(Some(custom_type)) && !subagent_seen => {
-                    subagent_seen = true;
+                Some(custom_type)
+                    if is_subagent_meta_type(Some(custom_type)) && !self.subagent_seen =>
+                {
+                    self.subagent_seen = true;
                     if let Some(data) = value.get("data") {
-                        subagent = Some((
+                        self.subagent = Some((
                             data.get("parentSessionId")
                                 .and_then(Value::as_str)
                                 .unwrap_or_default()
@@ -706,69 +707,232 @@ pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
             _ => {}
         }
     }
+}
 
-    let parent_session_id = header.parent_session.as_deref().and_then(|path| {
-        read_header(Path::new(path))
-            .ok()
-            .map(|header| header.id)
-            .or_else(|| {
-                Path::new(path)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .map(|s| s.rsplit('_').next().unwrap_or(s).to_string())
-            })
-    });
-    let relation = subagent
-        .map(
-            |(parent_session_id, profile, description, inline_status)| SessionRelation::Subagent {
-                parent_session_id,
-                profile,
-                description,
-                status: subagent_status
-                    .or(inline_status)
-                    .unwrap_or_else(|| "completed".to_string()),
-            },
-        )
-        .or_else(|| {
-            header
-                .parent_session
-                .as_ref()
-                .map(|_| SessionRelation::Fork {
-                    origin_session_id: parent_session_id.clone(),
+/// Incremental reader for the lightweight `SessionInfo` row of one JSONL
+/// session file. Keeping the consumed offset lets a growing (append-only)
+/// session update its count/title/status without materializing the transcript
+/// or rescanning earlier lines.
+#[derive(Debug, Clone)]
+pub(crate) struct SessionInfoState {
+    header: SessionHeader,
+    offset: u64,
+    builder: InfoBuilder,
+}
+
+impl SessionInfoState {
+    pub(crate) fn load(path: &Path) -> Option<Self> {
+        let file = fs::File::open(path).ok()?;
+        let mut reader = BufReader::new(file);
+        let mut header_line = Vec::new();
+        let read = reader.read_until(b'\n', &mut header_line).ok()?;
+        if read == 0 {
+            return None;
+        }
+        let header: SessionHeader = serde_json::from_slice(trim_ascii(&header_line)).ok()?;
+        if header.kind != "session" {
+            return None;
+        }
+        let mut state = Self {
+            header,
+            offset: read as u64,
+            builder: InfoBuilder::default(),
+        };
+        state.read_remaining(&mut reader, path).ok()?;
+        Some(state)
+    }
+
+    fn read_remaining<R: BufRead>(&mut self, reader: &mut R, path: &Path) -> std::io::Result<()> {
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let read = reader.read_until(b'\n', &mut line)?;
+            if read == 0 {
+                break;
+            }
+            // A trailing partial line is left for the next scan: pi appends
+            // complete JSONL records, and a writer may still be mid-line.
+            if line.last() != Some(&b'\n') {
+                break;
+            }
+            self.offset += read as u64;
+            self.builder.consume_line(&line, path);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn advance(&mut self, path: &Path) -> std::io::Result<()> {
+        let mut file = fs::File::open(path)?;
+        file.seek(SeekFrom::Start(self.offset))?;
+        let mut reader = BufReader::new(file);
+        self.read_remaining(&mut reader, path)
+    }
+
+    pub(crate) fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    pub(crate) fn info(&self, path: &Path) -> SessionInfo {
+        let parent_session_id = self.header.parent_session.as_deref().and_then(|parent| {
+            read_header(Path::new(parent))
+                .ok()
+                .map(|header| header.id)
+                .or_else(|| {
+                    Path::new(parent)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.rsplit('_').next().unwrap_or(s).to_string())
                 })
         });
-    let modified = fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .map(format_time)
-        .unwrap_or_else(|| header.timestamp.clone());
-    let cwd = header.cwd.clone();
-    let has_user_entry = first_message.is_some();
-    let first = first_message.unwrap_or_default();
-    let mut info = SessionInfo {
-        path: path.to_string_lossy().into_owned(),
-        id: header.id,
-        cwd: header.cwd,
-        name,
-        created: header.timestamp,
-        modified,
-        message_count,
-        first_message: if first.is_empty() {
-            "(no messages)".to_string()
+        let relation = self
+            .builder
+            .subagent
+            .clone()
+            .map(|(parent_session_id, profile, description, inline_status)| {
+                SessionRelation::Subagent {
+                    parent_session_id,
+                    profile,
+                    description,
+                    status: self
+                        .builder
+                        .subagent_status
+                        .clone()
+                        .or(inline_status)
+                        .unwrap_or_else(|| "completed".to_string()),
+                }
+            })
+            .or_else(|| {
+                self.header
+                    .parent_session
+                    .as_ref()
+                    .map(|_| SessionRelation::Fork {
+                        origin_session_id: parent_session_id.clone(),
+                    })
+            });
+        let modified = fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .map(format_time)
+            .unwrap_or_else(|| self.header.timestamp.clone());
+        let cwd = self.header.cwd.clone();
+        let has_user_entry = self.builder.first_message.is_some();
+        let first = self.builder.first_message.clone().unwrap_or_default();
+        let mut info = SessionInfo {
+            path: path.to_string_lossy().into_owned(),
+            id: self.header.id.clone(),
+            cwd: cwd.clone(),
+            name: self.builder.name.clone(),
+            created: self.header.timestamp.clone(),
+            modified,
+            message_count: self.builder.message_count,
+            first_message: if first.is_empty() {
+                "(no messages)".to_string()
+            } else {
+                first_message_preview(&first)
+            },
+            details_pending: if has_user_entry { None } else { Some(true) },
+            parent_session_id,
+            relation,
+            project_root: None,
+            project_key: None,
+            branch: None,
+            is_worktree: None,
+            transient: Some(false),
+        };
+        info.attach_project(&cwd);
+        info
+    }
+}
+
+/// Read one session's list row without materializing its transcript.
+///
+/// `read_session(path)?.info()` parses every line into `serde_json::Value` and
+/// keeps the whole vector, so a large transcript costs hundreds of megabytes
+/// just to learn its message count and title. This scans bytes with a reusable
+/// line buffer and keeps the same fields `SessionFile::info()` reports.
+pub fn read_session_info(path: &Path) -> Option<SessionInfo> {
+    SessionInfoState::load(path).map(|state| state.info(path))
+}
+
+/// Read one row and keep the scan state so an append can be applied
+/// incrementally by the session index.
+pub(crate) fn read_session_info_state(path: &Path) -> Option<(SessionInfo, SessionInfoState)> {
+    let state = SessionInfoState::load(path)?;
+    let info = state.info(path);
+    Some((info, state))
+}
+
+/// Parse the last few complete JSONL records of a session without reading the
+/// whole transcript. Used where a writer just appended a user message and the
+/// caller only needs to find its entry id.
+pub fn tail_entries(path: &Path, max_entries: usize) -> Result<Vec<Value>> {
+    if max_entries == 0 {
+        return Ok(Vec::new());
+    }
+    let file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let len = file.metadata()?.len();
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    drop(file);
+
+    let mut budget = (64 * 1024u64).min(len);
+    loop {
+        let start = len.saturating_sub(budget);
+        let mut file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+        let starts_on_boundary = if start == 0 {
+            true
         } else {
-            first_message_preview(&first)
-        },
-        details_pending: if has_user_entry { None } else { Some(true) },
-        parent_session_id,
-        relation,
-        project_root: None,
-        project_key: None,
-        branch: None,
-        is_worktree: None,
-        transient: Some(false),
-    };
-    info.attach_project(&cwd);
-    Some(info)
+            let mut previous = [0u8; 1];
+            file.seek(SeekFrom::Start(start - 1))?;
+            file.read_exact(&mut previous)?;
+            previous[0] == b'\n'
+        };
+        file.seek(SeekFrom::Start(start))?;
+        let mut data = vec![0u8; (len - start) as usize];
+        file.read_exact(&mut data)?;
+        let ends_with_newline = data.last() == Some(&b'\n');
+        let effective_end = if ends_with_newline || start == 0 {
+            data.len()
+        } else {
+            data.iter()
+                .rposition(|&byte| byte == b'\n')
+                .map_or(0, |index| index + 1)
+        };
+        if effective_end > 0 {
+            let slice = &data[..effective_end];
+            let mut segments: Vec<&[u8]> = slice.split(|&byte| byte == b'\n').collect();
+            if !starts_on_boundary && !segments.is_empty() {
+                // The first segment may begin in the middle of a line.
+                segments.remove(0);
+            }
+            let mut entries = Vec::new();
+            for segment in segments.into_iter().rev() {
+                let segment = trim_ascii(segment);
+                if segment.is_empty() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_slice::<Value>(segment) else {
+                    continue;
+                };
+                if value.get("type").and_then(Value::as_str) == Some("session") {
+                    continue;
+                }
+                entries.push(value);
+                if entries.len() >= max_entries {
+                    break;
+                }
+            }
+            if entries.len() >= max_entries || start == 0 || budget >= len {
+                entries.reverse();
+                return Ok(entries);
+            }
+        }
+        if start == 0 || budget >= len {
+            return Ok(Vec::new());
+        }
+        budget = (budget.saturating_mul(2)).min(len);
+    }
 }
 
 pub fn resolve_session_path(config: &Config, id: &str) -> Option<PathBuf> {
@@ -1103,15 +1267,22 @@ pub fn append_custom_entry(path: &Path, custom_type: &str, data: Value) -> Resul
 /// parser sees it.
 pub fn custom_entries(path: &Path, custom_type: &str) -> Result<Vec<Value>> {
     let file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    let mut reader = BufReader::new(file);
     let needle = format!("\"{custom_type}\"");
+    let needle = needle.as_bytes();
     let mut entries = Vec::new();
-    for line in reader.lines() {
-        let line = line?;
-        if !line.contains(&needle) {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        let trimmed = trim_ascii(&line);
+        if !contains_bytes(trimmed, needle) {
             continue;
         }
-        match serde_json::from_str::<Value>(&line) {
+        match serde_json::from_slice::<Value>(trimmed) {
             Ok(value)
                 if value.get("type").and_then(Value::as_str) == Some("custom")
                     && value.get("customType").and_then(Value::as_str) == Some(custom_type) =>
@@ -1192,13 +1363,20 @@ pub fn entry_id(entry: &Value) -> Option<String> {
 /// is not this entry.
 pub fn read_entry(path: &Path, wanted: &str) -> Result<Option<Value>> {
     let file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let reader = BufReader::new(file);
-    for line in reader.lines() {
-        let line = line?;
-        if line.trim().is_empty() || !line.contains(wanted) {
+    let mut reader = BufReader::new(file);
+    let wanted_bytes = wanted.as_bytes();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        let trimmed = trim_ascii(&line);
+        if trimmed.is_empty() || !contains_bytes(trimmed, wanted_bytes) {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+        let Ok(value) = serde_json::from_slice::<Value>(trimmed) else {
             continue;
         };
         if value.get("type").and_then(Value::as_str) == Some("session") {
@@ -2387,53 +2565,55 @@ pub fn session_settings(
 }
 
 pub fn compute_stats(entries: &[Value]) -> SessionStats {
-    let mut stats = SessionStats {
-        user_messages: 0,
-        assistant_messages: 0,
-        tool_calls: 0,
-        tool_results: 0,
-        total_messages: 0,
-        tokens: TokenStats::default(),
-        cost: 0.0,
-    };
+    let mut stats = SessionStats::default();
     for entry in entries {
-        match entry_type(entry) {
-            Some("compaction" | "branch_summary" | "usage") => {
-                add_usage(&mut stats, entry.get("usage"));
-            }
-            Some("message") => {
-                stats.total_messages += 1;
-                match entry.pointer("/message/role").and_then(Value::as_str) {
-                    Some("user") => stats.user_messages += 1,
-                    Some("toolResult") => {
-                        stats.tool_results += 1;
-                        add_usage(&mut stats, entry.pointer("/message/usage"));
-                    }
-                    Some("assistant") => {
-                        stats.assistant_messages += 1;
-                        if let Some(content) =
-                            entry.pointer("/message/content").and_then(Value::as_array)
-                        {
-                            stats.tool_calls += content
-                                .iter()
-                                .filter(|block| {
-                                    block.get("type").and_then(Value::as_str) == Some("toolCall")
-                                })
-                                .count();
-                        }
-                        add_usage(&mut stats, entry.pointer("/message/usage"));
-                    }
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
+        accumulate_stats(&mut stats, entry);
     }
+    finalize_stats(&mut stats);
+    stats
+}
+
+/// Add one entry's contribution to an in-progress summary. The caller finalizes
+/// tokens.total once after all entries.
+pub(crate) fn accumulate_stats(stats: &mut SessionStats, entry: &Value) {
+    match entry_type(entry) {
+        Some("compaction" | "branch_summary" | "usage") => {
+            add_usage(stats, entry.get("usage"));
+        }
+        Some("message") => {
+            stats.total_messages += 1;
+            match entry.pointer("/message/role").and_then(Value::as_str) {
+                Some("user") => stats.user_messages += 1,
+                Some("toolResult") => {
+                    stats.tool_results += 1;
+                    add_usage(stats, entry.pointer("/message/usage"));
+                }
+                Some("assistant") => {
+                    stats.assistant_messages += 1;
+                    if let Some(content) =
+                        entry.pointer("/message/content").and_then(Value::as_array)
+                    {
+                        stats.tool_calls += content
+                            .iter()
+                            .filter(|block| {
+                                block.get("type").and_then(Value::as_str) == Some("toolCall")
+                            })
+                            .count();
+                    }
+                    add_usage(stats, entry.pointer("/message/usage"));
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn finalize_stats(stats: &mut SessionStats) {
     stats.tokens.total = stats.tokens.input
         + stats.tokens.output
         + stats.tokens.cache_read
         + stats.tokens.cache_write;
-    stats
 }
 
 fn add_usage(stats: &mut SessionStats, usage: Option<&Value>) {
@@ -2480,7 +2660,7 @@ pub fn merge_active_spans(mut spans: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
     merged
 }
 
-fn entry_timestamp_ms(entry: &Value) -> Option<i64> {
+pub(crate) fn entry_timestamp_ms(entry: &Value) -> Option<i64> {
     entry
         .get("timestamp")
         .and_then(Value::as_str)
@@ -2488,7 +2668,7 @@ fn entry_timestamp_ms(entry: &Value) -> Option<i64> {
         .map(|t| t.timestamp_millis())
 }
 
-fn entry_duration_ms(entry: &Value) -> Option<i64> {
+pub(crate) fn entry_duration_ms(entry: &Value) -> Option<i64> {
     let duration = entry
         .pointer("/message/durationMs")
         .or_else(|| entry.get("durationMs"))
@@ -2741,6 +2921,30 @@ mod tests {
             serde_json::to_value(read_session_info(&path).expect("streamed info")).unwrap();
         let full = serde_json::to_value(read_session(&path).unwrap().info()).unwrap();
         assert_eq!(streamed, full);
+    }
+
+    #[test]
+    fn tail_entries_reads_the_newest_records_without_the_whole_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("s.jsonl");
+        let header = json!({"type":"session","id":"s1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp/repo"});
+        let big = "x".repeat(200_000);
+        let lines = vec![
+            header.to_string(),
+            json!({"type":"message","id":"e1","message":{"role":"user","content":big}}).to_string(),
+            json!({"type":"message","id":"e2","message":{"role":"user","content":"latest"}})
+                .to_string(),
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let entries = tail_entries(&path, 1).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entry_id(&entries[0]).as_deref(), Some("e2"));
+        assert_eq!(message_text(&entries[0]), "latest");
+        // A partial trailing line is left for the next call rather than parsed.
+        std::fs::write(&path, lines.join("\n") + "\n" + "{\"type\":\"message\"").unwrap();
+        let entries = tail_entries(&path, 2).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entry_id(&entries[1]).as_deref(), Some("e2"));
     }
 
     #[test]

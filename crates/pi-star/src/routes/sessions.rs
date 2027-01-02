@@ -452,7 +452,7 @@ pub async fn delete_many(
 }
 
 fn delete_session_file(state: &AppState, path: &Path) -> usize {
-    let target_id = read_session(path).ok().map(|session| session.header.id);
+    let target_id = session::read_header(path).ok().map(|header| header.id);
     let mut deleted = 0usize;
     for candidate in state.session_index.scan(&state.config, false) {
         let parent_matches = candidate
@@ -921,17 +921,19 @@ pub async fn artifacts(
             }
             return Ok(value);
         }
-        let session = read_session(&read_path).map_err(|error| error.to_string())?;
-        let cwd = PathBuf::from(&session.header.cwd);
-        let leaf = requested_leaf.or_else(|| session.leaf_id());
-        let computed =
-            pi_star_core::artifacts::collect_session_artifacts(&read_path, &cwd, leaf.as_deref())
-                .map_err(|error| error.to_string())?;
+        let header = session::read_header(&read_path).map_err(|error| error.to_string())?;
+        let cwd = PathBuf::from(&header.cwd);
+        let computed = pi_star_core::artifacts::collect_session_artifacts(
+            &read_path,
+            &cwd,
+            requested_leaf.as_deref(),
+        )
+        .map_err(|error| error.to_string())?;
         let revision = format!(
             "{}:{}:{}",
             modified,
-            session.entries.len(),
-            leaf.unwrap_or_default()
+            computed.entry_count,
+            computed.leaf_id.as_deref().unwrap_or("")
         );
         let value = json!({
             "artifacts": computed.artifacts,

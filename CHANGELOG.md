@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- **Lower idle memory for the local server** — the session catalogue now updates incrementally and stops re-reading unchanged or long-unopened transcripts, active sessions parse and summarize only newly appended lines, and artifacts and newly appended user messages read only the records they need instead of the whole transcript.
 - **Finished answers settle without refreshing or jumping** — a turn's markdown stays in the same transcript row and keeps its parsed blocks and code/diff views from the first streamed token through message end and settling, while a reader who scrolled away keeps their place in the answer instead of being pulled back up.
 - **Windows checkpoint and artifact paths** — checkpoint and session-artifact file paths on Windows now use the plain display form without the extended-length prefix, so relative paths and file links match the rest of the UI.
 - **Line numbers and diff markers stay out of code selections** — selecting code in the file viewer, unified or split diffs, patch cards, markdown code blocks, dataset source and the editor no longer includes or highlights the gutter's line numbers, `+`/`-` markers or fold chevrons.
@@ -52,6 +53,7 @@
 
 **修复**
 
+- **降低本地服务端的常驻内存**：会话目录改为增量更新，不再反复读取未变化或很久未打开的会话；运行中的会话只解析并汇总新追加的行；读取会话产物和新追加的用户消息时只读取需要的记录，不再整份解析会话记录。
 - **回答结束时不再刷新或跳动**：一个回合的 Markdown 从首个流式 token 到消息结束和最终结算始终保持同一行与同一套已解析块及代码/diff 视图，滚到中间阅读的读者也会留在原位置，不再被拉回上方。
 - **终端分屏不再刷新已有窗格**：在主终端或右侧停靠栏新增分屏时，已有终端的画面、滚屏历史、选区和焦点保持不变，不再重建并重放整段输出；焦点会落到新建的窗格。
 - **Windows 检查点与产物路径**：Windows 上的检查点和会话产物文件路径改用不带扩展长度前缀的显示形式，相对路径和文件链接与界面其余部分保持一致。

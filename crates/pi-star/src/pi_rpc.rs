@@ -1475,16 +1475,14 @@ fn agent_extension_path() -> Option<PathBuf> {
 
 /// Persist a tool-selection entry without borrowing the live session.
 fn append_tool_selection_at(path: &Path, tools: Option<&[String]>) {
-    let Ok(session) = read_session(path) else {
-        return;
-    };
+    let parent = latest_session_entry_id(path);
     let data = match tools {
         Some(tools) => json!({"version": 1, "tools": tools}),
         None => json!({"version": 1, "cleared": true}),
     };
     let entry = new_entry(
         "custom",
-        session.leaf_id().as_deref(),
+        parent.as_deref(),
         [
             (
                 "customType".to_string(),

@@ -13,11 +13,13 @@
 //! disk stays listed and is marked `missing` instead.
 
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::checkpoints::status::CheckpointFileChange;
 use crate::checkpoints::store::{CheckpointStore, OpenStore};
@@ -58,6 +60,8 @@ pub struct SessionArtifacts {
     pub artifacts: Vec<SessionArtifact>,
     pub checkpoint_available: bool,
     pub incomplete: bool,
+    pub entry_count: usize,
+    pub leaf_id: Option<String>,
 }
 
 /// The active branch's entries, root first. `leaf` defaults to the file's last
@@ -67,14 +71,198 @@ pub fn branch_entries(entries: &[Value], leaf: Option<&str>) -> Vec<Value> {
     session::slice_active_branch(entries, leaf, tail, false)
 }
 
+struct LightEntry {
+    id: Option<String>,
+    parent: Option<String>,
+    /// Compact message carrying only the write/edit/apply tool calls and their
+    /// results; large text/tool bodies are dropped while streaming the file.
+    message: Option<Value>,
+}
+
+fn is_relevant_tool_name(name: &str) -> bool {
+    is_write_tool_name(name) || is_edit_tool_name(name) || is_apply_patch_tool_name(name)
+}
+
+/// Read a session's entries one line at a time, retaining parent links and the
+/// few message fields artifacts needs instead of materializing the transcript.
+fn read_light_entries(path: &Path) -> Result<(Vec<LightEntry>, Option<String>)> {
+    session::read_header(path)?;
+    let file = File::open(path)?;
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let header = reader.read_until(b'\n', &mut line)?;
+    if header == 0 {
+        return Ok((Vec::new(), None));
+    }
+    let mut entries = Vec::new();
+    let mut wanted_calls: HashSet<String> = HashSet::new();
+    let mut last_id: Option<String> = None;
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        if line.last() != Some(&b'\n') {
+            break;
+        }
+        let trimmed = trim_ascii(&line);
+        if trimmed.is_empty() {
+            continue;
+        }
+        let value: Value = match serde_json::from_slice(trimmed) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        if entry_type(&value) == Some("session") {
+            continue;
+        }
+        let id = value.get("id").and_then(Value::as_str).map(str::to_owned);
+        let parent = session::entry_parent_id(&value);
+        let message = if entry_type(&value) == Some("message") {
+            let message = value.get("message");
+            match message.and_then(|m| m.get("role")).and_then(Value::as_str) {
+                Some("assistant") => {
+                    let relevant: Vec<Value> = message
+                        .and_then(|m| m.get("content"))
+                        .and_then(Value::as_array)
+                        .map(|blocks| {
+                            blocks
+                                .iter()
+                                .filter(|block| {
+                                    block.get("type").and_then(Value::as_str) == Some("toolCall")
+                                        && is_relevant_tool_name(&tool_name(block))
+                                })
+                                .cloned()
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if relevant.is_empty() {
+                        None
+                    } else {
+                        for block in &relevant {
+                            let call_id = tool_call_id(block);
+                            if !call_id.is_empty() {
+                                wanted_calls.insert(call_id);
+                            }
+                        }
+                        let mut compact = Map::new();
+                        compact.insert("role".into(), Value::String("assistant".into()));
+                        compact.insert("content".into(), Value::Array(relevant));
+                        Some(Value::Object(compact))
+                    }
+                }
+                Some("toolResult") => {
+                    let call_id = message
+                        .and_then(|m| m.get("toolCallId").or_else(|| m.get("tool_call_id")))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    let result_tool_name = message
+                        .and_then(|m| m.get("toolName"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let relevant = call_id.as_ref().is_some_and(|id| {
+                        wanted_calls.contains(id) || is_relevant_tool_name(result_tool_name)
+                    });
+                    if !relevant {
+                        None
+                    } else {
+                        let mut compact = Map::new();
+                        compact.insert("role".into(), Value::String("toolResult".into()));
+                        if let Some(id) = call_id {
+                            compact.insert("toolCallId".into(), Value::String(id));
+                        }
+                        if let Some(m) = message {
+                            for key in ["toolName", "isError", "details", "timestamp"] {
+                                if let Some(value) = m.get(key) {
+                                    compact.insert(key.into(), value.clone());
+                                }
+                            }
+                        }
+                        Some(Value::Object(compact))
+                    }
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(id) = &id {
+            last_id = Some(id.clone());
+        }
+        entries.push(LightEntry {
+            id,
+            parent,
+            message,
+        });
+    }
+    Ok((entries, last_id))
+}
+
+fn trim_ascii(bytes: &[u8]) -> &[u8] {
+    let mut start = 0;
+    let mut end = bytes.len();
+    while start < end && bytes[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    while end > start && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    &bytes[start..end]
+}
+
 /// Compute the session's artifact list from its transcript and checkpoints.
 pub fn collect_session_artifacts(
     session_path: &Path,
     cwd: &Path,
     leaf: Option<&str>,
 ) -> Result<SessionArtifacts> {
-    let session = session::read_session(session_path)?;
-    let branch = branch_entries(&session.entries, leaf);
+    let (entries, last_id) = read_light_entries(session_path)?;
+    let leaf_id = match leaf {
+        Some(leaf) => Some(leaf.to_string()),
+        None => last_id,
+    };
+    let id_to_index: HashMap<&str, usize> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| entry.id.as_deref().map(|id| (id, index)))
+        .collect();
+    let mut branch_indexes = Vec::new();
+    let mut seen = HashSet::new();
+    let mut current = leaf_id
+        .as_deref()
+        .and_then(|id| id_to_index.get(id).copied())
+        .or_else(|| entries.len().checked_sub(1));
+    while let Some(index) = current {
+        if !seen.insert(index) {
+            break;
+        }
+        branch_indexes.push(index);
+        current = entries[index]
+            .parent
+            .as_deref()
+            .and_then(|id| id_to_index.get(id).copied());
+    }
+    branch_indexes.reverse();
+    let branch: Vec<Value> = branch_indexes
+        .iter()
+        .map(|&index| {
+            let entry = &entries[index];
+            let mut object = Map::new();
+            if let Some(id) = &entry.id {
+                object.insert("id".into(), Value::String(id.clone()));
+            }
+            if let Some(parent) = &entry.parent {
+                object.insert("parentId".into(), Value::String(parent.clone()));
+            }
+            if let Some(message) = &entry.message {
+                object.insert("type".into(), Value::String("message".into()));
+                object.insert("message".into(), message.clone());
+            }
+            Value::Object(object)
+        })
+        .collect();
+    let entry_count = entries.len();
     let cwd_text = display_path(cwd);
     let mut events = collect_tool_events(&branch, &cwd_text);
 
@@ -101,6 +289,8 @@ pub fn collect_session_artifacts(
         artifacts: merge_artifact_events(events, &cwd_text),
         checkpoint_available,
         incomplete,
+        entry_count,
+        leaf_id,
     })
 }
 

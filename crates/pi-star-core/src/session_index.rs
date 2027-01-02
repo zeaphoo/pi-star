@@ -1,10 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::Config;
 use crate::session::{self, SessionInfo};
@@ -14,6 +16,9 @@ struct CachedInfo {
     size: u64,
     mtime_ms: u64,
     info: SessionInfo,
+    /// In-memory append cursor; never persisted.
+    #[serde(skip)]
+    scan: Option<Arc<session::SessionInfoState>>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -22,12 +27,50 @@ struct IndexFile {
     entries: HashMap<String, CachedInfo>,
 }
 
+struct EntriesRef<'a>(&'a HashMap<PathBuf, Arc<CachedInfo>>);
+
+impl Serialize for EntriesRef<'_> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (path, entry) in self.0 {
+            map.serialize_entry(path.to_string_lossy().as_ref(), entry.as_ref())?;
+        }
+        map.end()
+    }
+}
+
+#[derive(Serialize)]
+struct IndexFileRef<'a> {
+    version: u32,
+    entries: EntriesRef<'a>,
+}
+
+/// Delta produced by the sidebar's background discovery scan.
+#[derive(Debug, Clone)]
+pub struct SessionScanDelta {
+    pub updated: Vec<SessionInfo>,
+    pub removed: Vec<String>,
+    pub version: u64,
+    pub changed: bool,
+}
+
+struct RefreshResult {
+    all: Vec<Arc<CachedInfo>>,
+    updated: Vec<Arc<CachedInfo>>,
+    removed: Vec<String>,
+    version: u64,
+    changed: bool,
+}
+
 /// pi-web's session index: unchanged JSONL files reuse their previous row so a
 /// sidebar poll does not parse every transcript again. The index is a cache —
 /// a missing, corrupt or stale file only costs a re-read.
 pub struct SessionIndex {
     path: PathBuf,
-    entries: Mutex<HashMap<String, CachedInfo>>,
+    entries: Mutex<HashMap<PathBuf, Arc<CachedInfo>>>,
     dirty: AtomicBool,
     last_persist: Mutex<SystemTime>,
     /// Bumped whenever the listing's contents change. The sidebar's light poll
@@ -61,35 +104,57 @@ impl SessionIndex {
         self.version.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub fn scan(&self, config: &Config, summary: bool) -> Vec<SessionInfo> {
+    fn refresh(&self, config: &Config, summary: bool, want_all: bool) -> RefreshResult {
         let files = session_files(&config.sessions_dir);
-        let cached = self.entries.lock().clone();
-        let mut next = HashMap::with_capacity(files.len());
-        let mut changed = false;
+        let fingerprinted: Vec<(PathBuf, Option<(u64, u64)>)> = files
+            .into_iter()
+            .map(|path| {
+                let stamp = fingerprint(&path);
+                (path, stamp)
+            })
+            .collect();
 
-        // Phase 1: decide which files need parsing. Doing the stat calls before
-        // the parallel parse keeps the common "nothing changed" path cheap.
-        let mut todo = Vec::new();
-        for path in &files {
-            let key = path.to_string_lossy().into_owned();
-            let fingerprint = fingerprint(path);
-            if let (Some(cached), Some(fingerprint)) = (cached.get(&key), fingerprint) {
-                // Even a summary listing must notice a file that grew: a row
-                // cached while the session still had no messages would otherwise
-                // keep its "(no messages)" placeholder forever.
-                let same_file = cached.size == fingerprint.0 && cached.mtime_ms == fingerprint.1;
-                let reusable = same_file && (summary || cached.info.details_pending != Some(true));
-                if reusable {
-                    let mut entry = cached.clone();
-                    // Project identity is derived from the cwd, not from this
-                    // file: never reuse it from the index, or a `git init` or a
-                    // new worktree would leave the row in its old group.
-                    entry.info.clear_project();
-                    next.insert(key, entry);
-                    continue;
+        let mut next: HashMap<PathBuf, Arc<CachedInfo>> =
+            HashMap::with_capacity(fingerprinted.len());
+        let mut todo: Vec<(
+            PathBuf,
+            Option<(u64, u64)>,
+            Option<(Arc<session::SessionInfoState>, u64)>,
+        )> = Vec::new();
+
+        // Phase 1: decide which files need parsing while copying only Arc
+        // handles for unchanged rows.
+        {
+            let entries = self.entries.lock();
+            for (path, stamp) in fingerprinted {
+                if let (Some(cached), Some((size, mtime_ms))) = (entries.get(&path), stamp) {
+                    let same_file = cached.size == size && cached.mtime_ms == mtime_ms;
+                    let reusable =
+                        same_file && (summary || cached.info.details_pending != Some(true));
+                    if reusable {
+                        next.insert(path, Arc::clone(cached));
+                        continue;
+                    }
                 }
+                let incremental = if summary {
+                    None
+                } else {
+                    stamp.and_then(|(new_size, _)| {
+                        entries.get(&path).and_then(|cached| {
+                            if new_size > cached.size {
+                                cached
+                                    .scan
+                                    .as_ref()
+                                    .filter(|scan| scan.offset() <= cached.size)
+                                    .map(|scan| (Arc::clone(scan), cached.size))
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                };
+                todo.push((path, stamp, incremental));
             }
-            todo.push((key, path.clone()));
         }
 
         let worker_count = std::thread::available_parallelism()
@@ -97,26 +162,42 @@ impl SessionIndex {
             .unwrap_or(4)
             .min(8)
             .max(1);
-        let next_index = std::sync::atomic::AtomicUsize::new(0);
+        let next_index = AtomicUsize::new(0);
         let parsed = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
             for _ in 0..worker_count {
                 scope.spawn(|| {
                     loop {
                         let index = next_index.fetch_add(1, Ordering::Relaxed);
-                        let Some((key, path)) = todo.get(index) else {
+                        let Some((key, stamp, incremental)) = todo.get(index) else {
                             break;
                         };
-                        let fingerprint = fingerprint(&path);
-                        let info = if summary {
-                            session::read_header_only_info(&path)
+                        let stamp = (*stamp).or_else(|| fingerprint(key));
+                        let (info, scan) = if summary {
+                            (session::read_header_only_info(key), None)
+                        } else if let Some((old_scan, old_size)) = incremental
+                            && let Some((new_size, _)) = stamp
+                            && new_size > *old_size
+                        {
+                            let mut state = (**old_scan).clone();
+                            if state.advance(key).is_ok() {
+                                (Some(state.info(key)), Some(Arc::new(state)))
+                            } else {
+                                match session::read_session_info_state(key) {
+                                    Some((info, state)) => (Some(info), Some(Arc::new(state))),
+                                    None => (None, None),
+                                }
+                            }
                         } else {
-                            // Streaming row read: a transcript must not be
-                            // materialized just to refresh the sidebar.
-                            session::read_session_info(&path)
+                            match session::read_session_info_state(key) {
+                                Some((info, state)) => (Some(info), Some(Arc::new(state))),
+                                None => (None, None),
+                            }
                         };
-                        if let (Some(info), Some((size, mtime_ms))) = (info, fingerprint) {
-                            let mut info = info;
+                        if let (Some(mut info), Some((size, mtime_ms))) = (info, stamp) {
+                            // Project identity is derived from the cwd, not from
+                            // this file: store rows cleared of it and attach it
+                            // only when emitting a row.
                             info.clear_project();
                             parsed.lock().push((
                                 key.clone(),
@@ -124,6 +205,7 @@ impl SessionIndex {
                                     size,
                                     mtime_ms,
                                     info,
+                                    scan,
                                 },
                             ));
                         }
@@ -131,43 +213,68 @@ impl SessionIndex {
                 });
             }
         });
-        for (key, entry) in parsed.into_inner() {
-            next.insert(key, entry);
-            changed = true;
+
+        let mut updated: Vec<Arc<CachedInfo>> = Vec::new();
+        for (key, cached) in parsed.into_inner() {
+            let cached = Arc::new(cached);
+            next.insert(key, Arc::clone(&cached));
+            updated.push(cached);
         }
 
-        // Drop entries whose file disappeared.
-        let live: HashSet<String> = files
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect();
-        let before = next.len();
-        next.retain(|key, _| live.contains(key));
-        if before != next.len() {
-            changed = true;
-        }
+        let all = if want_all {
+            next.values().cloned().collect()
+        } else {
+            Vec::new()
+        };
 
-        let mut sessions: Vec<SessionInfo> = next
-            .values()
-            .map(|entry| {
-                let mut info = entry.info.clone();
-                let cwd = info.cwd.clone();
-                info.attach_project(&cwd);
-                info
-            })
-            .collect();
-        sessions.sort_by(|a, b| b.modified.cmp(&a.modified));
-        *self.entries.lock() = next;
+        let (removed, changed) = {
+            let mut entries = self.entries.lock();
+            let mut removed = Vec::new();
+            for (path, cached) in entries.iter() {
+                if !next.contains_key(path) {
+                    removed.push(cached.info.id.clone());
+                }
+            }
+            let changed = !updated.is_empty() || !removed.is_empty();
+            *entries = next;
+            (removed, changed)
+        };
+
         if changed {
             self.dirty.store(true, Ordering::Relaxed);
             self.bump_version();
         }
+        let version = self.version();
         self.maybe_persist();
-        sessions
+        RefreshResult {
+            all,
+            updated,
+            removed,
+            version,
+            changed,
+        }
+    }
+
+    pub fn scan(&self, config: &Config, summary: bool) -> Vec<SessionInfo> {
+        let result = self.refresh(config, summary, true);
+        rows_to_infos(result.all)
+    }
+
+    /// Refresh the index and return only rows that changed or disappeared.
+    /// Unchanged sessions incur a `stat` and no row serialization/cloning.
+    pub fn scan_delta(&self, config: &Config) -> SessionScanDelta {
+        let result = self.refresh(config, false, false);
+        let updated = rows_to_infos(result.updated);
+        SessionScanDelta {
+            updated,
+            removed: result.removed,
+            version: result.version,
+            changed: result.changed,
+        }
     }
 
     pub fn invalidate(&self, path: &Path) {
-        self.entries.lock().remove(path.to_string_lossy().as_ref());
+        self.entries.lock().remove(path);
         self.dirty.store(true, Ordering::Relaxed);
         self.bump_version();
         self.maybe_persist();
@@ -189,21 +296,25 @@ impl SessionIndex {
             return;
         }
         *last = SystemTime::now();
-        let file = IndexFile {
-            // Bump when `SessionInfo` gains fields/relations the cache must not keep stale.
-            // v3 stores rows without the derived project identity. v4 re-read the
-            // relation of files written before the `pi-star:` rename, which v3
-            // cached as a fork. v5 also re-reads their settled status, which v4
-            // took from the in-flight `pi-web:subagent-status` only. v6 writes the
-            // relation's fields camelCase, as the UI reads them. v7 re-reads rows
-            // cached while a session had no user message yet (the "(no messages)"
-            // placeholder that later overwrote the live title). v8 re-reads rows
-            // whose firstMessage was cached unbounded before the list preview was
-            // capped.
-            version: 8,
-            entries: self.entries.lock().clone(),
+        let bytes = {
+            let entries = self.entries.lock();
+            let file = IndexFileRef {
+                // Bump when `SessionInfo` gains fields/relations the cache must not keep stale.
+                // v3 stores rows without the derived project identity. v4 re-reads the
+                // relation of files written before the `pi-star:` rename, which v3
+                // cached as a fork. v5 also re-reads their settled status, which v4
+                // took from the in-flight `pi-web:subagent-status` only. v6 writes the
+                // relation's fields camelCase, as the UI reads them. v7 re-reads rows
+                // cached while a session had no user message yet (the "(no messages)"
+                // placeholder that later overwrote the live title). v8 re-reads rows
+                // whose firstMessage was cached unbounded before the list preview was
+                // capped.
+                version: 8,
+                entries: EntriesRef(&entries),
+            };
+            serde_json::to_vec(&file).ok()
         };
-        if let Ok(bytes) = serde_json::to_vec(&file) {
+        if let Some(bytes) = bytes {
             let temp = self.path.with_file_name(format!(
                 ".{}-{}.tmp",
                 self.path
@@ -222,7 +333,21 @@ impl SessionIndex {
     }
 }
 
-fn load_index(path: &Path) -> HashMap<String, CachedInfo> {
+fn rows_to_infos(rows: Vec<Arc<CachedInfo>>) -> Vec<SessionInfo> {
+    let mut sessions: Vec<SessionInfo> = rows
+        .into_iter()
+        .map(|entry| {
+            let mut info = entry.info.clone();
+            let cwd = info.cwd.clone();
+            info.attach_project(&cwd);
+            info
+        })
+        .collect();
+    sessions.sort_by(|a, b| b.modified.cmp(&a.modified));
+    sessions
+}
+
+fn load_index(path: &Path) -> HashMap<PathBuf, Arc<CachedInfo>> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return HashMap::new();
     };
@@ -233,6 +358,12 @@ fn load_index(path: &Path) -> HashMap<String, CachedInfo> {
         return HashMap::new();
     }
     file.entries
+        .into_iter()
+        .map(|(key, mut entry)| {
+            entry.info.clear_project();
+            (PathBuf::from(key), Arc::new(entry))
+        })
+        .collect()
 }
 
 fn session_files(sessions_dir: &Path) -> Vec<PathBuf> {
@@ -397,5 +528,50 @@ mod tests {
             "a changed file bumps the version"
         );
         assert!(config.session_index_path().exists());
+    }
+
+    #[test]
+    fn a_delta_scan_reports_only_changed_and_removed_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config::with_data_dir(
+            Some(temp.path().join("agent")),
+            Some(temp.path().join("data")),
+            None,
+        )
+        .unwrap();
+        let cwd = temp.path().join("project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let dir = config.sessions_dir.join(crate::config::encode_cwd(&cwd));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("2026-01-01T00-00-00.000Z_test.jsonl");
+        let header = json!({"type":"session","version":3,"id":"test","timestamp":"2026-01-01T00:00:00.000Z","cwd":cwd.to_string_lossy()});
+        let first = json!({"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":"first"}});
+        std::fs::write(&path, format!("{}\n{}\n", header, first)).unwrap();
+
+        let index = SessionIndex::new(&config);
+        let delta = index.scan_delta(&config);
+        assert!(delta.changed);
+        assert_eq!(delta.updated.len(), 1);
+        assert_eq!(delta.updated[0].message_count, 1);
+        assert!(delta.removed.is_empty());
+
+        let unchanged = index.scan_delta(&config);
+        assert!(!unchanged.changed);
+        assert!(unchanged.updated.is_empty());
+        assert!(unchanged.removed.is_empty());
+        assert_eq!(unchanged.version, delta.version);
+
+        let second = json!({"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-01T00:00:02.000Z","message":{"role":"assistant","content":"second"}});
+        std::fs::write(&path, format!("{}\n{}\n{}\n", header, first, second)).unwrap();
+        let appended = index.scan_delta(&config);
+        assert!(appended.changed);
+        assert_eq!(appended.updated.len(), 1);
+        assert_eq!(appended.updated[0].message_count, 2);
+
+        std::fs::remove_file(&path).unwrap();
+        let removed = index.scan_delta(&config);
+        assert!(removed.changed);
+        assert_eq!(removed.removed, vec!["test".to_string()]);
+        assert!(removed.updated.is_empty());
     }
 }

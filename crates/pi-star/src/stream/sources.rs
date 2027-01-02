@@ -85,6 +85,10 @@ const SESSIONS_STATUS_CHECK: Duration = Duration::from_millis(500);
 /// the blocking pool so those entries are discovered without any browser
 /// polling; in-memory run state is picked up by the faster snapshot check.
 const SESSIONS_DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
+/// Project identity (git root/branch/worktree) is derived from the cwd and can
+/// change without a session file changing. Refresh the full catalogue once a
+/// minute so grouping catches up without cloning every row on every poll.
+const SESSIONS_FULL_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The sidebar's cross-session state, pushed through the bus instead of
 /// asking every visible page to poll `GET /api/agent/running`. The server
@@ -144,6 +148,7 @@ impl Source for SessionsStatusSource {
                 object.insert("sessionListVersion".into(), json!(advertised_version));
             }
             let mut known_sessions: Option<HashMap<String, SessionInfo>> = None;
+            let mut last_full_refresh: Option<tokio::time::Instant> = None;
             let mut ticker = tokio::time::interval(SESSIONS_STATUS_CHECK);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             ticker.tick().await;
@@ -161,37 +166,62 @@ impl Source for SessionsStatusSource {
                     next_discovery = tokio::time::Instant::now() + SESSIONS_DISCOVERY_INTERVAL;
                     let config = state.config.clone();
                     let index = state.session_index.clone();
-                    if let Ok(sessions) =
-                        tokio::task::spawn_blocking(move || index.scan(&config, false)).await
-                    {
-                        let current: HashMap<String, SessionInfo> = sessions
-                            .into_iter()
-                            .map(|session| (session.id.clone(), session))
-                            .collect();
-                        let current_version = state.session_index.version();
-                        if let Some(known) = known_sessions.as_ref() {
-                            for (id, session) in &current {
-                                if known.get(id) != Some(session) {
-                                    updated_sessions.push(session.clone());
+                    let full_refresh = known_sessions.is_none()
+                        || last_full_refresh
+                            .is_none_or(|at| at.elapsed() >= SESSIONS_FULL_REFRESH_INTERVAL);
+                    if full_refresh {
+                        last_full_refresh = Some(tokio::time::Instant::now());
+                        if let Ok(sessions) =
+                            tokio::task::spawn_blocking(move || index.scan(&config, false)).await
+                        {
+                            let current: HashMap<String, SessionInfo> = sessions
+                                .into_iter()
+                                .map(|session| (session.id.clone(), session))
+                                .collect();
+                            let current_version = state.session_index.version();
+                            if let Some(known) = known_sessions.as_ref() {
+                                for (id, session) in &current {
+                                    if known.get(id) != Some(session) {
+                                        updated_sessions.push(session.clone());
+                                    }
                                 }
-                            }
-                            for id in known.keys() {
-                                if !current.contains_key(id) {
-                                    removed_session_ids.push(id.clone());
+                                for id in known.keys() {
+                                    if !current.contains_key(id) {
+                                        removed_session_ids.push(id.clone());
+                                    }
                                 }
-                            }
-                            if !updated_sessions.is_empty() || !removed_session_ids.is_empty() {
-                                delta_from = Some(advertised_version);
+                                if !updated_sessions.is_empty() || !removed_session_ids.is_empty() {
+                                    delta_from = Some(advertised_version);
+                                    advertised_version = current_version;
+                                }
+                            } else if current_version != advertised_version {
+                                // First scan of a channel: the index changed outside
+                                // the push path (e.g. the initial details load), so
+                                // ask clients to resync the catalog once.
                                 advertised_version = current_version;
+                                list_snapshot = true;
                             }
-                        } else if current_version != advertised_version {
-                            // First scan of a channel: the index changed outside
-                            // the push path (e.g. the initial details load), so
-                            // ask clients to resync the catalog once.
-                            advertised_version = current_version;
-                            list_snapshot = true;
+                            known_sessions = Some(current);
                         }
-                        known_sessions = Some(current);
+                    } else if let Ok(delta) =
+                        tokio::task::spawn_blocking(move || index.scan_delta(&config)).await
+                    {
+                        if let Some(known) = known_sessions.as_mut() {
+                            for session in &delta.updated {
+                                known.insert(session.id.clone(), session.clone());
+                            }
+                            for id in &delta.removed {
+                                known.remove(id);
+                            }
+                        }
+                        if !delta.updated.is_empty() || !delta.removed.is_empty() {
+                            updated_sessions = delta.updated;
+                            removed_session_ids = delta.removed;
+                            delta_from = Some(advertised_version);
+                            advertised_version = delta.version;
+                        } else if delta.changed {
+                            advertised_version = delta.version;
+                        }
                     }
                 }
                 let mut base = state.running_snapshot_async().await;
@@ -601,15 +631,15 @@ async fn announce_user_message_entry(
     for _ in 0..ATTEMPTS {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         let read_path = path.clone();
-        let session = match tokio::task::spawn_blocking(move || {
-            pi_star_core::session::read_session(&read_path)
+        let entries = match tokio::task::spawn_blocking(move || {
+            pi_star_core::session::tail_entries(&read_path, 8)
         })
         .await
         {
-            Ok(Ok(session)) => session,
+            Ok(Ok(entries)) => entries,
             _ => continue,
         };
-        let Some(entry) = session.entries.iter().rev().find(|entry| {
+        let Some(entry) = entries.iter().rev().find(|entry| {
             pi_star_core::session::entry_type(entry) == Some("message")
                 && entry
                     .get("message")
